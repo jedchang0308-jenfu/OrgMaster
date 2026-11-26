@@ -3,12 +3,23 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, afterEach } from 'vitest'
 import { FakeManagementMethodDraftGenerator } from './managementMethodAi'
-import { createManagementMethod, provideReadable, readManagementMethodStore, restoreDraft, saveDraft, stopReadable, updateMethodMetadata } from './managementMethodStore'
+import { createManagementMethod, initializeManagementMethodStore, provideReadable, readManagementMethodStore, restoreDraft, saveDraft, stopReadable, updateMethodMetadata } from './managementMethodStore'
 
 const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
 
 describe('ManagementMethodStoreV1', () => {
+  it('initializes a missing store with an explicit actor and reads it back', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'orgmaster-dev072-method-store-')); roots.push(root)
+    const initialized = await initializeManagementMethodStore(root, 'test-principal')
+    const readback = await readManagementMethodStore(root)
+
+    expect(initialized.store.methods).toEqual([])
+    expect(initialized.revision).toBeTruthy()
+    expect(readback.store.methods).toEqual([])
+    expect(readback.revision).toBe(initialized.revision)
+  })
+
   it('allocates permanent code once and keeps readable snapshot isolated', async () => {
     const root = await mkdtemp(join(tmpdir(), 'orgmaster-dev032-')); roots.push(root)
     const input = { creationRequestId: crypto.randomUUID(), requestedTitle: '測試辦法', goalAndPurpose: '建立測試原則', confirmedCurrentFacts: '', confirmedTargetRules: '', existingContent: null, selectedMedia: [] }

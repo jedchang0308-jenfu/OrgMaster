@@ -1,5 +1,14 @@
 # OrgMaster 開發任務
 
+<a id="dev-072-local-orgmaster-test-data"></a>
+
+## DEV-072：OrgMaster 專用 1010 正式來源衍生測試資料
+
+- **目標**　建立獨立 OrgMaster 1010 profile，以唯讀正式環境 V7 匯出的組織結構取代該專用副本的合成業務資料，並加入 DEV-071 六部門職掌與管理辦法示例。原四系統共用 shared-daily profile 保留不動。
+- **狀態**　已完成 DEV-072 本機實作與 API 驗收；Platform 1000、OrgMaster 1010 與獨立 PostgreSQL clone 維持啟動供使用者操作。未正式發布、未寫入正式資料。
+- **來源／範圍**　OrgMaster backup SHA-256 `5273c89214f77ae0d410812fc68778e246360f3ed87aa0510e8f45ac8697a078`；6 部門、14 位來源員工、30 職位、42 任用，另有 16 位無部門／職位／任用且明確標示為本機權限測試 fixture 的員工列；33 職掌大項、116 細項、0 職掌職位指派；4 份示例辦法與 1 份明確標示、未連結的來源測試文件。原 shared-daily 資料保留未改，正式 backup 認證與 Secret 未匯入。
+- **契約／入口**　[DEV-072 規格與驗收](specs/DEV-072-local-production-derived-orgmaster-test-data.md) · [受限匯入器](../scripts/dev072-test-data-import.mjs)。
+
 - 2026-11-25 Platform DEV-015 consumer source candidate：[SSO 拒絕／取消返回及原目的頁恢復](specs/DEV-013-orgmaster-sso-consumer.md#dev015-sso-error-return)。新增[DEV070 FMS 行政投影073 forward](specs/DEV-070-platform-super-admin-authority-contract.md#fms-行政投影-current-function-forward2026-11-25platform-dev-015-candidate)，修正常app-admin已ack卻因050 rename後舊OID而無Portal入口；24真PG＋71focused通過，current71（merge master 的DEV057073/074後）與歷史68／FMS69 generation分開；原620 native073 receipt保留。原登入／首敗證據保留，候選整鏈與CI待主控記錄，未正式發布。
 - 同日來源同步：以 merge `c78adb4` 納入 `origin/master@de4009cb`，保留原候選／失敗紀錄；受影響 SSO HTTP＋AuthApi 補驗 71/71 與型別 PASS，未變的 AuthGate 13 項沿用，詳上列契約。無 rebase／force push／provider／發布。
 
