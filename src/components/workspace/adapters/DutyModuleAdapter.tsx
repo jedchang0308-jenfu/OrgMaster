@@ -4,7 +4,7 @@ import { WorkspaceListDetailSurface, type WorkspaceListDetailSurfaceProps } from
 import { WorkbenchDetailFrame } from '../WorkbenchPresentationPrimitives'
 
 interface Props {
-  mode: 'configuration' | 'audit' | 'distribution'
+  mode: 'configuration' | 'audit'
   visibility: WorkspaceSurfaceVisibility
   children?: ReactNode
   list?: ReactNode

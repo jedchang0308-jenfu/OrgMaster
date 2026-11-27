@@ -186,7 +186,7 @@ const duties = moduleDescriptor({
     return {
       dutyId: cleanId(params.get('duty')),
       lane: lane && dutyLanes.has(lane as DutyConfigurationExactLane) ? lane as DutyConfigurationExactLane : null,
-      view: view === 'audit' || view === 'distribution' || view === 'map' ? view : 'configuration',
+      view: view === 'map' ? 'map' : view === 'audit' || view === 'distribution' ? 'audit' : 'configuration',
       ...(view === 'map' ? { mapState: readDutyMapView(params) } : {}),
       query: cleanQuery(params.get('dutyQ')),
       statusFilters: dutyStatuses.filter((status) => statuses.includes(status)),
@@ -211,10 +211,11 @@ const duties = moduleDescriptor({
     const dutyId = state.duties.some((duty) => duty.id === context.dutyId) ? context.dutyId : null
     const source = state.dutyPositionRelations.find((relation) => relation.id === context.sourceRelationId)
     const sourceRelationId = source?.target.kind === 'pending-reassignment' && (!dutyId || source.dutyId === dutyId) ? source.id : null
+    const storedView = context.view as string
     return {
       dutyId,
       lane: dutyId && context.lane && dutyLanes.has(context.lane) ? context.lane : null,
-      view: context.view === 'audit' || context.view === 'distribution' || context.view === 'map' ? context.view : 'configuration',
+      view: storedView === 'distribution' || storedView === 'audit' ? 'audit' : storedView === 'map' ? 'map' : 'configuration',
       ...(context.mapState ? { mapState: sanitizeDutyMapView(context.mapState, state) } : {}),
       query: cleanQuery(context.query),
       statusFilters: dutyStatuses.filter((status) => context.statusFilters.includes(status) && dutyStatusSet.has(status)),

@@ -20,24 +20,33 @@ function fixture() {
   return buildDutyMapProjection(state, { versionId: 'v1', versionName: '完整規劃', versionKind: 'draft', revision: 'r1' }, [], true)
 }
 const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve() })
+function stubFrames() {
+  let id = 0
+  const frames = new Map<number, FrameRequestCallback>()
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frames.set(++id, callback); return id })
+  vi.stubGlobal('cancelAnimationFrame', (key: number) => frames.delete(key))
+  return () => act(() => { for (let pass = 0; pass < 4 && frames.size; pass++) { const next = [...frames.values()]; frames.clear(); next.forEach(callback => callback(0)) } })
+}
+
 async function mount(projection: DutyMapProjection, initial: DutyMapViewState = { ...DEFAULT_DUTY_MAP_VIEW }, create?: () => Promise<void>) {
   vi.spyOn(dutyMapClient, 'get').mockResolvedValue(projection)
   const host = document.createElement('div'); document.body.append(host)
   const root = createRoot(host); mounts.push({ root, host })
   let current = initial
   const open = vi.fn()
-  function Harness({ version = 'v1', revision }: {version?: string; revision?: string | null}) {
+  function Harness({ version = 'v1', revision, unsaved = false }: {version?: string; revision?: string | null; unsaved?: boolean}) {
     const [context, setContext] = useState(initial); current = context
-    return <DutyMindMap versionId={version} revision={revision} context={context} onContextChange={setContext} onOpenMethod={open} onCreateDraft={create} />
+    return <DutyMindMap versionId={version} revision={revision} hasUnsavedChanges={unsaved} context={context} onContextChange={setContext} onOpenMethod={open} onCreateDraft={create} />
   }
   await act(async () => root.render(<Harness />)); await flush()
   return { host, root, open, current: () => current,
     switchVersion: async (version: string) => { await act(async () => root.render(<Harness version={version} />)); await flush() },
+    switchUnsaved: async (unsaved: boolean) => { await act(async () => root.render(<Harness unsaved={unsaved} />)); await flush() },
     switchRevision: async (revision: string) => { await act(async () => root.render(<Harness revision={revision} />)); await flush() },
   }
 }
-function button(host: HTMLElement, text: string) { const found = [...host.querySelectorAll('button')].find(b => b.textContent === text); if (!found) throw Error('Button absent: ' + text); return found }
-function click(element: Element) { act(() => element.dispatchEvent(new MouseEvent('click', { bubbles: true }))) }
+function button(host: HTMLElement, text: string) { const found = [...host.querySelectorAll('button')].find(b => b.textContent === text || b.getAttribute('aria-label') === text); if (!found) throw Error('Button absent: ' + text); return found }
+function click(element: Element, init: MouseEventInit = {}) { act(() => element.dispatchEvent(new MouseEvent('click', { bubbles: true, ...init }))) }
 function select(host: HTMLElement, label: string, value: string) { const element = host.querySelector(`select[aria-label="${label}"]`) as HTMLSelectElement; act(() => { element.value = value; element.dispatchEvent(new Event('change', { bubbles: true })) }) }
 function reviewResult(p: DutyMapProjection, requestId: string): DutyMapReviewResult {
   const first = p.duties.find(d => d.title === '現場維修、保養與改造執行')!, second = p.duties.find(d => d.title === '產品操作、安裝與維護技術文件')!
@@ -51,13 +60,68 @@ describe('DutyMindMap RD UI checks', () => {
     expect(host.querySelectorAll('.duty-mind-map__chapter-row')).toHaveLength(12)
     expect(host.querySelectorAll('[data-duty-map-node^="department:"]')).toHaveLength(6)
     expect(host.querySelectorAll('[data-duty-map-node^="group:"]')).toHaveLength(33)
-    expect(host.textContent).toContain('草稿 · 完整規劃')
-    click(host.querySelector('.duty-mind-map__node--group button')!)
+    expect(host.querySelector('.duty-mind-map__version')).toBeNull()
+    click(host.querySelector('.duty-mind-map__node--group .duty-mind-map__fold')!)
     expect(host.querySelectorAll('[data-duty-map-node^="duty:"]').length).toBeGreaterThan(0)
     select(host, '篩選部門', p.departments.find(d => d.name === '財務部')!.id)
     click(button(host, '供應商、採購與付款管理'))
     expect(host.querySelectorAll('[data-duty-map-node^="department:"]')).toHaveLength(1)
     expect(review).not.toHaveBeenCalled()
+  })
+  it('canvas selection, fold and detail actions remain separate', async () => {
+    const { host } = await mount(fixture())
+    const node = host.querySelector('.duty-mind-map__node--group')!
+    click(node.querySelector('.duty-mind-map__node-title')!)
+    expect(node.classList.contains('is-selected')).toBe(true)
+    expect(host.querySelectorAll('.duty-mind-map__node--duty')).toHaveLength(0)
+    expect(host.querySelector('.duty-mind-map__detail')).toBeNull()
+    click(node.querySelector('.duty-mind-map__fold')!)
+    expect(host.querySelectorAll('.duty-mind-map__node--duty').length).toBeGreaterThan(0)
+    click(host.querySelector('[aria-label="開啟職掌明細"]')!)
+    expect(host.querySelector('.duty-mind-map__detail')).not.toBeNull()
+  })
+  it('unsaved changes cancel in-flight review and block another request until saved', async () => {
+    let signal: AbortSignal | undefined
+    const review = vi.spyOn(dutyMapClient, 'review').mockImplementation((_input, received) => { signal = received; return new Promise(() => undefined) })
+    const { host, switchUnsaved } = await mount(fixture())
+    click(button(host, '請 AI 盤點'))
+    expect(review).toHaveBeenCalledTimes(1)
+    await switchUnsaved(true)
+    expect(signal?.aborted).toBe(true)
+    expect((button(host, '請 AI 盤點') as HTMLButtonElement).disabled).toBe(true)
+    expect(host.querySelector('.duty-mind-map__results')).toBeNull()
+    await switchUnsaved(false)
+    expect((button(host, '請 AI 盤點') as HTMLButtonElement).disabled).toBe(false)
+  })
+  it('uses ProJED multi selection and copies both forests without changing source data', async () => {
+    const p = fixture(), original = structuredClone(p), { host, current } = await mount(p)
+    const nodes = host.querySelectorAll('.duty-mind-map__node--group')
+    click(nodes[0].querySelector('.duty-mind-map__node-title')!)
+    click(nodes[1].querySelector('.duty-mind-map__node-title')!, {ctrlKey:true})
+    expect(host.querySelectorAll('.duty-mind-map__node.is-selected')).toHaveLength(2)
+    const text = new Map<string,string>()
+    const event = new Event('copy',{bubbles:true,cancelable:true})
+    Object.defineProperty(event,'clipboardData',{value:{setData:(kind:string,value:string)=>text.set(kind,value)}})
+    act(() => host.querySelector('.duty-mind-map__viewport')!.dispatchEvent(event))
+    expect(event.defaultPrevented).toBe(true)
+    expect(text.get('text/plain')).toContain(nodes[0].querySelector('.duty-mind-map__node-title')!.textContent)
+    expect(text.get('text/plain')).toContain(nodes[1].querySelector('.duty-mind-map__node-title')!.textContent)
+    expect(current().selectedNode?.kind).toBe('group')
+    expect(p).toEqual(original)
+  })
+  it('marquee selects hit centers and cancellation restores the previous selection', async () => {
+    const {host}=await mount(fixture())
+    const view=host.querySelector('.duty-mind-map__viewport')!, nodes=host.querySelectorAll('.duty-mind-map__node--group')
+    const rect=(x:number,y:number)=>({left:x,top:y,width:80,height:30,right:x+80,bottom:y+30,x,y,toJSON(){}})
+    vi.spyOn(nodes[0],'getBoundingClientRect').mockReturnValue(rect(20,20))
+    vi.spyOn(nodes[1],'getBoundingClientRect').mockReturnValue(rect(120,70))
+    const pointer=(type:string,x:number,y:number)=>{const e=new MouseEvent(type,{bubbles:true,cancelable:true,clientX:x,clientY:y,button:0});Object.defineProperties(e,{pointerId:{value:1},pointerType:{value:'mouse'}});act(()=>view.dispatchEvent(e))}
+    pointer('pointerdown',10,10);pointer('pointermove',230,120);pointer('pointerup',230,120)
+    expect(host.querySelectorAll('.duty-mind-map__node.is-selected')).toHaveLength(2)
+    click(nodes[0].querySelector('.duty-mind-map__node-title')!)
+    pointer('pointerdown',110,60);pointer('pointermove',230,120);pointer('pointercancel',230,120)
+    expect(nodes[0].classList.contains('is-selected')).toBe(true)
+    expect(nodes[1].classList.contains('is-selected')).toBe(false)
   })
   it('shows descriptions, long-term marker only in detail, direct and parent readable method groups', async () => {
     const p = fixture(), duty = p.duties.find(d => d.title === '進料與委外品質驗收')!, membership = p.map!.memberships.find(m => m.dutyId === duty.id)!
@@ -66,7 +130,12 @@ describe('DutyMindMap RD UI checks', () => {
     p.map!.methodLinks.push({ id: 'l1', target: { kind: 'duty', id: duty.id }, methodId: 'direct' }, { id: 'l2', target: { kind: 'group', id: membership.groupId }, methodId: 'common' }, { id: 'l3', target: { kind: 'duty', id: duty.id }, methodId: 'hidden-secret-id' })
     const { host, open } = await mount(p, { ...DEFAULT_DUTY_MAP_VIEW, expandedGroupIds: [membership.groupId] })
     expect(host.textContent).not.toContain('中長期規劃')
-    click(host.querySelector(`[data-duty-map-node="duty:${duty.id}"] button`)!)
+    const inline = host.querySelector(`[data-duty-map-node="duty:${duty.id}"] .duty-mind-map__method`)!
+    expect(inline.textContent).toBe('MP-0002 · 委外驗收說明')
+    expect(inline.closest('.duty-mind-map__tags')?.previousElementSibling?.classList.contains('duty-mind-map__node-title')).toBe(true)
+    click(inline); expect(open).toHaveBeenCalledWith('direct')
+    expect(host.querySelector('.duty-mind-map__detail')).toBeNull()
+    act(() => host.querySelector(`[data-duty-map-node="duty:${duty.id}"] .duty-mind-map__node-title`)!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
     expect(host.querySelector('.duty-mind-map__detail')?.textContent).toContain(duty.description)
     expect(host.querySelector('.duty-mind-map__detail')?.textContent).toContain('中長期規劃')
     expect(host.querySelector('[aria-label="本細項辦法"]')?.textContent).toContain('委外驗收說明')
@@ -83,7 +152,7 @@ describe('DutyMindMap RD UI checks', () => {
     click(host.querySelector('.duty-mind-map__node--department button')!); expect(current().expandedGroupIds).toEqual(ids)
     click(host.querySelector('input[type="checkbox"]')!); expect(current().expandedGroupIds).toEqual(ids)
     click(button(host, '策略、治理、風險與法遵管理')); expect(current().expandedGroupIds).toEqual(ids)
-    expect(host.querySelectorAll('.duty-mind-map__node--group button[aria-expanded="true"]')).toHaveLength(2)
+    expect(host.querySelectorAll('.duty-mind-map__node--group .duty-mind-map__fold[aria-expanded="true"]')).toHaveLength(2)
   })
   it('reveals cross-department original branches only on success and restores exact current context on close', async () => {
     const p = fixture(), finance = p.departments.find(d => d.name === '財務部')!, group = p.map!.groups.find(g => g.departmentId === finance.id)!
@@ -111,7 +180,7 @@ describe('DutyMindMap RD UI checks', () => {
     vi.mocked(dutyMapClient.get).mockResolvedValue({ ...p, versionId: 'v2', versionName: '下一版本', versionKind: 'current' })
     await switchVersion('v2'); expect(signal?.aborted).toBe(true)
     await act(async () => finish(reviewResult(p, requestId))); await flush()
-    expect(host.textContent).toContain('現行版 · 下一版本'); expect(host.querySelectorAll('.duty-mind-map__ai-mark')).toHaveLength(0)
+    expect(host.querySelector('.duty-mind-map__version')).toBeNull(); expect(host.querySelectorAll('.duty-mind-map__ai-mark')).toHaveLength(0)
     click(button(host, '請 AI 盤點')); act(() => root.unmount()); expect(signal?.aborted).toBe(true)
     mounts.splice(mounts.findIndex(m => m.root === root), 1); host.remove()
   })
@@ -302,7 +371,7 @@ describe('DutyMindMap RD UI checks', () => {
     expect(reviewSignal?.aborted).toBe(false)
     expect(button(host, '取消盤點')).toBeDefined()
   })
-  it('DEV071 viewport: compact filters stay keyboard-expandable while wide panels keep all four sections open', async () => {
+  it('DEV071 viewport: compact controls open in a panel while the toolbar stays one row', async () => {
     let width = 188
     const observers = new Set<() => void>()
     vi.stubGlobal('ResizeObserver', class { constructor(private callback: () => void) { observers.add(callback) } observe() {} disconnect() { observers.delete(this.callback) } })
@@ -311,7 +380,7 @@ describe('DutyMindMap RD UI checks', () => {
     const filters = host.querySelector('details')!
     expect(host.querySelector('.duty-mind-map.is-compact')).not.toBeNull()
     expect(filters.open).toBe(false)
-    expect(filters.querySelector('summary')?.textContent).toContain('篩選與顯示')
+    expect(filters.querySelector('summary')?.textContent).toContain('篩選')
     act(() => { filters.open = true; filters.dispatchEvent(new Event('toggle')) })
     expect(filters.open).toBe(true)
     click(button(host, '供應商、採購與付款管理'))
@@ -329,31 +398,31 @@ describe('DutyMindMap RD UI checks', () => {
     let width = 0, height = 0
     const observers = new Set<() => void>()
     vi.stubGlobal('ResizeObserver', class { constructor(private callback: () => void) { observers.add(callback) } observe() {} disconnect() { observers.delete(this.callback) } })
-    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { callback(0); return 1 })
-    vi.stubGlobal('cancelAnimationFrame', () => undefined)
+    const flushFrames = stubFrames()
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function(this: HTMLElement) { return this.classList.contains('duty-mind-map__viewport') ? width : 600 })
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => height)
     const { host } = await mount(fixture())
+    flushFrames()
     const viewport = host.querySelector('.duty-mind-map__viewport') as HTMLElement
     const company = host.querySelector('.duty-mind-map__company') as HTMLElement
     const companyX = parseFloat(company.style.left) + parseFloat(company.style.width) / 2
     const companyY = parseFloat(company.style.top) + parseFloat(company.style.minHeight) / 2
     expect(viewport.scrollTop).toBe(0)
     width = 600; height = 360
-    act(() => observers.forEach(notify => notify()))
-    expect(viewport.scrollLeft + width / 2).toBe(companyX)
-    expect(viewport.scrollTop + height / 2).toBe(companyY)
+    act(() => observers.forEach(notify => notify())); flushFrames()
+    expect(viewport.scrollLeft + width / 2).toBeCloseTo(companyX + Number((viewport.querySelector<HTMLElement>('.duty-mind-map__scene')!.style.transform.match(/matrix\(([^)]+)\)/)?.[1].split(',') ?? [])[4] ?? 0))
+    expect(viewport.scrollTop + height / 2).toBeCloseTo(companyY + Number((viewport.querySelector<HTMLElement>('.duty-mind-map__scene')!.style.transform.match(/matrix\(([^)]+)\)/)?.[1].split(',') ?? [])[5] ?? 0))
     width = 188; height = 260
-    act(() => observers.forEach(notify => notify()))
-    expect(viewport.scrollLeft + width / 2).toBe(companyX)
-    expect(viewport.scrollTop + height / 2).toBe(companyY)
+    act(() => observers.forEach(notify => notify())); flushFrames()
+    expect(viewport.scrollLeft + width / 2).toBeCloseTo(companyX + Number((viewport.querySelector<HTMLElement>('.duty-mind-map__scene')!.style.transform.match(/matrix\(([^)]+)\)/)?.[1].split(',') ?? [])[4] ?? 0))
+    expect(viewport.scrollTop + height / 2).toBeCloseTo(companyY + Number((viewport.querySelector<HTMLElement>('.duty-mind-map__scene')!.style.transform.match(/matrix\(([^)]+)\)/)?.[1].split(',') ?? [])[5] ?? 0))
     width = 0; height = 0
-    act(() => observers.forEach(notify => notify()))
+    act(() => observers.forEach(notify => notify())); flushFrames()
     viewport.scrollLeft = 0; viewport.scrollTop = 0
     width = 600; height = 400
-    act(() => observers.forEach(notify => notify()))
-    expect(viewport.scrollLeft + width / 2).toBe(companyX)
-    expect(viewport.scrollTop + height / 2).toBe(companyY)
+    act(() => observers.forEach(notify => notify())); flushFrames()
+    expect(viewport.scrollLeft + width / 2).toBeCloseTo(companyX + Number((viewport.querySelector<HTMLElement>('.duty-mind-map__scene')!.style.transform.match(/matrix\(([^)]+)\)/)?.[1].split(',') ?? [])[4] ?? 0))
+    expect(viewport.scrollTop + height / 2).toBeCloseTo(companyY + Number((viewport.querySelector<HTMLElement>('.duty-mind-map__scene')!.style.transform.match(/matrix\(([^)]+)\)/)?.[1].split(',') ?? [])[5] ?? 0))
     expect(dutyMapClient.get).toHaveBeenCalledTimes(1)
   })
   it('DEV071 revision: same-version changes reload the projection, cancel old AI and reject late results without clearing view filters', async () => {
@@ -394,16 +463,17 @@ describe('DutyMindMap RD UI checks', () => {
   it('DEV071 structural: finance to clear and flywheel changes center the new hub while local disclosure preserves pan', async () => {
     const observers = new Set<() => void>()
     vi.stubGlobal('ResizeObserver', class { constructor(private callback: () => void) { observers.add(callback) } observe() {} disconnect() { observers.delete(this.callback) } })
-    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { callback(0); return 1 })
-    vi.stubGlobal('cancelAnimationFrame', () => undefined)
+    const flushFrames = stubFrames()
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => 188)
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => 400)
     const p = fixture(), { host } = await mount(p)
+    flushFrames()
     const viewport = host.querySelector('.duty-mind-map__viewport') as HTMLElement
     const centered = () => {
+      flushFrames()
       const company = host.querySelector('.duty-mind-map__company') as HTMLElement
-      expect(viewport.scrollLeft + 94).toBe(parseFloat(company.style.left) + parseFloat(company.style.width) / 2)
-      expect(viewport.scrollTop + 200).toBe(parseFloat(company.style.top) + parseFloat(company.style.minHeight) / 2)
+      expect(viewport.scrollLeft + 94).toBeCloseTo(parseFloat(company.style.left) + parseFloat(company.style.width) / 2 + Number((viewport.querySelector<HTMLElement>('.duty-mind-map__scene')!.style.transform.match(/matrix\(([^)]+)\)/)?.[1].split(',') ?? [])[4] ?? 0))
+      expect(viewport.scrollTop + 200).toBeCloseTo(parseFloat(company.style.top) + parseFloat(company.style.minHeight) / 2 + Number((viewport.querySelector<HTMLElement>('.duty-mind-map__scene')!.style.transform.match(/matrix\(([^)]+)\)/)?.[1].split(',') ?? [])[5] ?? 0))
     }
     const filters = host.querySelector('details')!
     act(() => { filters.open = true; filters.dispatchEvent(new Event('toggle')) })
@@ -416,10 +486,10 @@ describe('DutyMindMap RD UI checks', () => {
       select(host, '篩選成長飛輪', flywheel)
       centered()
     }
-    click(button(host, '清除篩選'))
-    viewport.scrollLeft = 444; viewport.scrollTop = 111
+    click(button(host, '清除篩選')); flushFrames()
+    viewport.scrollLeft = 444; viewport.scrollTop = 111; viewport.dispatchEvent(new Event('scroll'))
     click(host.querySelector('.duty-mind-map__node--group .duty-mind-map__node-title')!)
-    act(() => observers.forEach(notify => notify()))
+    act(() => observers.forEach(notify => notify())); flushFrames()
     expect(viewport.scrollLeft).toBe(444); expect(viewport.scrollTop).toBe(111)
     click(button(host, '清除篩選')) // Also resets a disclosure when structural filters were already default.
     centered()

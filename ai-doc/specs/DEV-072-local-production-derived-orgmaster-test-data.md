@@ -27,6 +27,7 @@
 - 專用 PostgreSQL cluster：`C:\VIBE CODING\.local\orgmaster-1010-production-derived-test\postgres`
 - OrgMaster worktree 綁定本 DEV-072 worktree，origin 為 `http://localhost:1010`。
 - Platform 使用現有 owner launcher 重新綁定與啟停；不得手動改其他服務、停止未知 PID 或清除原 shared-daily profile。
+- 此專用副本沿用 `shared-daily` 資料庫身分；Platform 本機綁定須明示 `sourcePolicy: "bound"`，讓整合模式依 profile 指定的 DEV-072 工作樹啟動，避免一般日常來源規則將 1010 改回主目錄的舊版。日常環境預設 `primary` 保留。
 - 本機 suite 由 Platform owner launcher 維持啟動，保留專用 profile、匯入資料與來源 provenance，供使用者直接在 1010 測試；不啟動會佔用原 shared-daily ports 的服務。
 
 ## 驗收狀態
@@ -43,3 +44,11 @@
 - [x] 針對性匯入測試 2/2、辦法 store 測試 2/2、`npm run build` 及 `git diff --check` 通過；本機 Platform 1000 與 OrgMaster 1010 HTTP 回應 200。
 
 本次驗收包含隔離本機環境的 authenticated API readback；未做瀏覽器畫面截圖檢視（本機 Playwright Chromium 執行檔不可用），也未執行正式資料核對、正式權限驗收、部署或發布。
+
+### 2026-11-27 本機來源與畫布入口修復
+
+實際發現 1010 由主目錄 `C:\VIBE CODING\OrgMaster` 啟動，責任盤點頁只顯示舊的兩個頁籤。原 DEV-072 工作樹已有四個共用入口；修復 Platform 的明示 profile 來源選擇，經 owner 入口停止及重啟專用套件，原 PostgreSQL 與測試資料沿用。來源選擇與控制測試 13/13 通過；1010 的程序來源及 HTTP 模組回讀均確認已使用 DEV-072 工作樹。
+
+已在使用者目前的 1010 瀏覽器工作階段，從原責任盤點頁點擊「關係圖」，確認 URL 切至 `dutyView=map`，畫布載入 6 部門、33 大項，入口及原職掌資料均可見。[畫面證據](../../output/dev072/canvas-entry-restored.jpg)。本次為 RD 本機查證，未正式發布、未寫入正式資料。
+
+同日稍後，Platform 的本機綁定改指共用 profile，仍使用原 1010 專用 PostgreSQL cluster；啟動紀錄與 HTTP 前端模組均證實 1010 轉由 OrgMaster 主工作樹供應。當時主工作樹尚無新版畫布，功能因而消失。專用 profile 仍保留 DEV-072 工作樹綁定。本機合併只整合程式與文件，機器專用的啟動綁定及資料仍由原本機配置管理。

@@ -5,7 +5,7 @@
 ## DEV-072：OrgMaster 專用 1010 正式來源衍生測試資料
 
 - **目標**　建立獨立 OrgMaster 1010 profile，以唯讀正式環境 V7 匯出的組織結構取代該專用副本的合成業務資料，並加入 DEV-071 六部門職掌與管理辦法示例。原四系統共用 shared-daily profile 保留不動。
-- **狀態**　已完成 DEV-072 本機實作與 API 驗收；Platform 1000、OrgMaster 1010 與獨立 PostgreSQL clone 維持啟動供使用者操作。未正式發布、未寫入正式資料。
+- **狀態**　已完成 DEV-072 本機實作與 API 驗收。1010 的即時程式來源應以啟動程序與回讀為準，2026-11-27 的 profile 漂移及查證見開發規格。
 - **來源／範圍**　OrgMaster backup SHA-256 `5273c89214f77ae0d410812fc68778e246360f3ed87aa0510e8f45ac8697a078`；6 部門、14 位來源員工、30 職位、42 任用，另有 16 位無部門／職位／任用且明確標示為本機權限測試 fixture 的員工列；33 職掌大項、116 細項、0 職掌職位指派；4 份示例辦法與 1 份明確標示、未連結的來源測試文件。原 shared-daily 資料保留未改，正式 backup 認證與 Secret 未匯入。
 - **契約／入口**　[DEV-072 規格與驗收](specs/DEV-072-local-production-derived-orgmaster-test-data.md) · [受限匯入器](../scripts/dev072-test-data-import.mjs)。
 
@@ -16,9 +16,14 @@
 
 ## DEV-071：部門職掌與管理辦法心智圖
 
+- **2026-11-26 畫布重構（本機完成）**　依使用者要求重用 ProJED `edd88b1` 心智圖程式：七份座標／縮放／平移／rAF／鍵盤／選取／框選核心直接移植或必要適配，另適配子樹剪貼、導航、實字高排版與關聯線互動。已整合單擊與獨立收合、游標定點縮放、中鍵／Space／工具平移、觸控、Ctrl／Shift 多選及框選、搜尋、快速輸入／F2、Tab／Enter、Alt 排序、批次拖曳、分支複製／剪下／Tab 文字貼上、原子刪除及原歷程復原保存。飛輪關聯可改文字、拖標籤／控制點／端點、改接、新增、刪除及重設；原有五色與有向 ID 保留。操作契約見 [§6.2.1](specs/DEV-071-duty-chapter-mind-map.md#621-2026-11-26-畫布互動重構)，來源雜湊與重用邊界見 `src/components/mindMap/README.md`。
+- **畫布重構證據**　`output/dev071/canvas/result.json` 的 27 組隔離無頭 Edge 情境在最終前端 `/assets/index-B9b_yf9L.js` 通過，頁面錯誤 0；4 次版本保存回覆均 200，保存以本次 PUT 回覆與精確讀回比對後重開，不以舊幾何存在作為成功。覆蓋 155 節點無重疊／全圖容納、多選與整批剪貼／復原、文字階層匯入、部門改側、關聯控制點與端點、取消、篩選與保存重開、窄版。剪貼情境使用瀏覽器 ClipboardEvent／DataTransfer，不改使用者系統剪貼簿。原辦法／AI 正常入口 12 組於本輪整合後通過，未變的閱讀／AI 路徑沿用有效證據。畫布元件 24、layout 18、關聯層 12 及初輪 clipboard／reducer 68（同一 focused command 合計 122）通過；補強既有職掌契約後，clipboard／reducer 77 項、scoped TypeScript 通過，原畫布核心 16 項重用。最終完整前後端 build、型別與 `git diff --check` 通過。均為 RD 本機自查，不宣稱正式環境／真實模型驗收。
+- **畫布重構矯正與交付**　修正 CJK 換行重疊、新節點選取／展開被舊資料清除、點選與收合混用、不同節點選取跳鏡頭。統一檢查原 Duty 與部門契約，121 字細項原子拒絕，120 字細項及 500 字大項可往返文件保存。
+- **2026-11-27 本機整合驗收**　36px 單列工具列保留關係圖、職掌配置與責任盤點。窄版篩選以浮層呈現，舊責任分布連結開啟責任盤點。用同一份前後端建置通過 153 項相關測試與 40 組隔離無頭 Edge 操作，包含 320px 窄版、職掌拖曳、復原與儲存重開。另通過 2 項 DEV-072 匯入規則測試。
+
 - **分類／目標**　OrgMaster 產品交付點。在既有職掌工作台，以單張可篩選心智圖查閱部門職掌、管理辦法對應、成長飛輪及主管按需發起的 AI 盤點。
 - **有效契約**　[開發規格](specs/DEV-071-duty-chapter-mind-map.md) 保存首版範圍、資料與權限、API、四個工作切片及 A01～A26。2026-11-26 使用者已選 A：沿用整份版本閱讀權限，部門選單只作畫面篩選；已同步定案 A05、A14，保留其餘 24 項文字、完整 26 項分母與六部門／33 大項／116 細項基準。
-- **現況**　開發實作與隔離環境驗收完成，權限決策及 A17 畫面證據缺口均已解除。已整合 `master@061052f`，交付沿[PR #288](https://github.com/jedchang0308-jenfu/OrgMaster/pull/288)，required CI 以 [PR 最新檢查](https://github.com/jedchang0308-jenfu/OrgMaster/pull/288/checks)所綁定的來源為準。尚未合併或正式發布；使用者已明確要求暫不正式發布。
+- **現況**　開發實作與隔離環境驗收完成，權限決策及 A17 畫面證據缺口均已解除。本機整合包含 `origin/master@061052f` 的既有基底；前輪遠端審查紀錄見 [PR #288](https://github.com/jedchang0308-jenfu/OrgMaster/pull/288)。本機整合與遠端 CI、正式發布分別記錄。
 - **自查與 CI 證據**　`a6c5d00` 的 [Source QC](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/45657826197)及驗收補強後 `7c549b5` 的 [Source QC](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/45663081634)均成功，含 runtime／tool images、PG18 與來源 QC。本機整合套件 1741 PASS／9 skip、sandbox 64 PASS；兩項新增 opt-in PG 案例另以真實 v3 writer/fence 實跑 2/2，涵蓋發布前、department scope、撤權、偽造 admin grant、錯誤 epoch 及原 admin definition/hash 保留。UI 19 項包含具名採購跨版本、三種盤點結果、付款歸章及精確 60 秒逾時。最後的身分重驗 HTTP／API／Auth 66 項與投影資料 8 項、TypeScript 及前後端 build 通過；身分 repository、sandbox verifier 與模型仍使用隔離替身，來源與限制見 `output/dev071/identity-revalidation/rd-evidence.json`。
 - **證據重用**　最後產品程式 `fdf8b15` 的 [完整 Source QC](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/45665322500)已成功。本次 A 定案只改規格、任務與驗收程式，未改產品執行碼；原生走讀再次核對前後端產物 hash 相符，既有型別、build、PG writer 與身分撤權證據仍適用。本輪新增元件篩選 1 項與工作區授權 2 項亦通過，不將定向執行時未選取的其他案例計為失敗或通過。
 - **正常入口證據**　`output/dev071/browser/result.json` 與同目錄畫面記錄 12 組隔離 Edge 操作，包含功能導覽進入、UI 建草稿、6／33／116、四份示例辦法及五筆連結、共通／專項／其他細項的繼承差異、付款兩部門反查、規劃標記、完整模型輸入、無效引用、檢視還原、窄螢幕與唯讀零業務寫入。A17 再依次點選兩個原分支細項，確認選取與 AI 標記、兩端完整路徑及同一理由可讀，證據為 `a17EndpointChecks`、`a17-production-endpoint.png`、`a17-research-endpoint.png`。記錄前端檔案及 server bundle hash；屬 RD 合成資料自查。走讀先用正常 API 準備既有空工作區，不涵蓋併發 legacy 初始化。未用真實模型評估品質，未匯入正式資料或正式發布。

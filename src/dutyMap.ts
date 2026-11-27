@@ -12,7 +12,7 @@ export interface DutyMapData {
   chapterLinks: Array<{ id: string; target: DutyMapTarget; chapterId: string; kind: 'primary' | 'collaboration'; explanation: string }>
   methodLinks: Array<{ id: string; target: DutyMapTarget; methodId: string }>
   flywheels: Array<{ id: string; title: string; colorKey: 'blue' | 'orange' | 'green' | 'purple' | 'teal'; presentation: 'cross-department' | 'department-cycle'; departmentId: string | null; steps: string[] }>
-  relationships: Array<{ id: string; flywheelId: string; fromDepartmentId: string; toDepartmentId: string; delivery: string; geometry?: { startAnchor?: DutyMapPoint; endAnchor?: DutyMapPoint; controlPoints?: [DutyMapPoint, DutyMapPoint]; labelPosition?: DutyMapPoint } }>
+  relationships: Array<{ id: string; flywheelId: string; fromDepartmentId: string; toDepartmentId: string; delivery: string; geometry?: { startAnchor?: DutyMapPoint; endAnchor?: DutyMapPoint; controlPoints?: [DutyMapPoint, DutyMapPoint]; labelPosition?: DutyMapPoint; /** Endpoint centers in the same pre-normalization frame as stored points. */ basis?: { from: DutyMapPoint; to: DutyMapPoint } } }>
   departmentLayout: Array<{ departmentId: string; side: 'left' | 'right'; order: number }>
   sourceBindings: Array<{ sourceKey: string; target: DutyMapNodeRef }>
 }
@@ -105,7 +105,7 @@ export const dutyMapDataSchema = z.object({
   chapterLinks: z.array(z.object({ id: identifier, target: targetSchema, chapterId: z.string().regex(/^\d{2}$/), kind: z.enum(['primary', 'collaboration']), explanation: z.string().max(10000) }).strict()),
   methodLinks: z.array(z.object({ id: identifier, target: targetSchema, methodId: identifier }).strict()),
   flywheels: z.array(z.object({ id: identifier, title: z.string().trim().min(1).max(500), colorKey: z.enum(['blue', 'orange', 'green', 'purple', 'teal']), presentation: z.enum(['cross-department', 'department-cycle']), departmentId: identifier.nullable(), steps: z.array(z.string().trim().min(1).max(2000)) }).strict()),
-  relationships: z.array(z.object({ id: identifier, flywheelId: identifier, fromDepartmentId: identifier, toDepartmentId: identifier, delivery: z.string().trim().min(1).max(3000), geometry: z.object({ startAnchor: pointSchema.optional(), endAnchor: pointSchema.optional(), controlPoints: z.tuple([pointSchema, pointSchema]).optional(), labelPosition: pointSchema.optional() }).strict().optional() }).strict()),
+  relationships: z.array(z.object({ id: identifier, flywheelId: identifier, fromDepartmentId: identifier, toDepartmentId: identifier, delivery: z.string().trim().min(1).max(3000), geometry: z.object({ startAnchor: pointSchema.optional(), endAnchor: pointSchema.optional(), controlPoints: z.tuple([pointSchema, pointSchema]).optional(), labelPosition: pointSchema.optional(), basis: z.object({ from: pointSchema, to: pointSchema }).strict().optional() }).strict().optional() }).strict()),
   departmentLayout: z.array(z.object({ departmentId: identifier, side: z.enum(['left', 'right']), order: z.number().int().nonnegative() }).strict()),
   sourceBindings: z.array(z.object({ sourceKey: z.string().trim().min(1).max(2048), target: nodeRefSchema }).strict()),
 }).strict()

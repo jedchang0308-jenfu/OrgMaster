@@ -1,5 +1,5 @@
 import { DEFAULT_DUTY_MAP_VIEW, dutyMapTargetKey } from './dutyMap'
-import type { DutyMapData, DutyMapNodeRef, DutyMapPoint, DutyMapProjection, DutyMapReviewFinding, DutyMapTarget, DutyMapViewState } from './dutyMap'
+import type { DutyMapData, DutyMapNodeRef, DutyMapPoint, DutyMapProjection, DutyMapReviewFinding, DutyMapTarget, DutyMapViewState, DutyMethodSummary } from './dutyMap'
 
 export const DUTY_MAP_COLORS = { blue: '#286eb5', orange: '#ac570e', green: '#26804c', purple: '#8151a0', teal: '#147b76' }
 const chapterShortNames = ['策略治理', '客戶商務', '產品工程', '採購付款', '生產庫存', '品質管理', '安裝售後', '人力薪工', '設施環安', '資訊知識', '會計財務', '稽核改善']
@@ -17,6 +17,7 @@ export function getDutyMapMethods(projection: DutyMapProjection, target: DutyMap
   const ids = new Set(projection.map?.methodLinks.filter(link => link.target.kind === target.kind && link.target.id === target.id).map(link => link.methodId))
   return projection.methods.filter(method => ids.has(method.id))
 }
+export const dutyMapMethodLabel = (method: DutyMethodSummary) => (method.code ? `${method.code} · ` : '') + method.title
 
 export function filterDutyMap(projection: DutyMapProjection, view: DutyMapViewState) {
   const map = projection.map
@@ -58,8 +59,20 @@ export function revealDutyMapFindings(projection: DutyMapProjection, findings: D
 }
 
 export interface DutyMapRect { x: number; y: number; width: number; height: number }
-export interface DutyMapLayoutNode extends DutyMapRect { key: string; ref: DutyMapNodeRef; title: string; side: 'left' | 'right'; parentKey: string; expanded?: boolean }
-export interface DutyMapLayout { width: number; height: number; company: DutyMapRect; nodes: DutyMapLayoutNode[]; branches: string[]; relationships: Array<{ relationship: DutyMapData['relationships'][number]; d: string; label: DutyMapPoint; start: DutyMapPoint; end: DutyMapPoint }> }
+export interface DutyMapLayoutNode extends DutyMapRect { key: string; ref: DutyMapNodeRef; title: string; titleWidth: number; side: 'left' | 'right'; parentKey: string; expanded?: boolean; childCount: number }
+export interface DutyMapLayout {
+  width: number
+  height: number
+  /** Content bounds in the returned, nonnegative scene coordinates (excluding scene padding). */
+  bounds: DutyMapRect
+  /** Final relationship/label normalization shift, excluded from persisted geometry. */
+  coordinateOffset: DutyMapPoint
+  company: DutyMapRect
+  nodes: DutyMapLayoutNode[]
+  branches: string[]
+  cycles: Array<DutyMapRect & { departmentId: string }>
+  relationships: Array<{ relationship: DutyMapData['relationships'][number]; d: string; label: DutyMapPoint; start: DutyMapPoint; end: DutyMapPoint; controlPoints: [DutyMapPoint, DutyMapPoint] }>
+}
 const center = (r: DutyMapRect): DutyMapPoint => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 })
 
 export function intersectDutyMapRect(rect: DutyMapRect, toward: DutyMapPoint): DutyMapPoint {
@@ -81,10 +94,10 @@ function branchPath(from: DutyMapRect, to: DutyMapRect, side: 'left' | 'right') 
   const right = side === 'right'
   const a = { x: from.x + (right ? from.width : 0), y: center(from).y }
   const b = { x: to.x + (right ? 0 : to.width), y: center(to).y }
-  const delta = Math.max(Math.abs(b.x - a.x) * .45, 24) * (right ? 1 : -1)
+  const delta = Math.abs(b.x - a.x) * .5 * (right ? 1 : -1)
   return cubicPath(a, { x: a.x + delta, y: a.y }, { x: b.x - delta, y: b.y }, b)
 }
-export function makeDutyMapRelationship(from: DutyMapRect, to: DutyMapRect, lane = 0, geometry?: DutyMapData['relationships'][number]['geometry']) {
+function relationshipCurve(from: DutyMapRect, to: DutyMapRect, lane = 0, geometry?: DutyMapData['relationships'][number]['geometry']) {
   const a = center(from), b = center(to), distance = Math.max(1, Math.hypot(b.x - a.x, b.y - a.y))
   // Reversed endpoints reverse the normal too: opposite arrows retain separate lanes.
   const offset = 110 + lane * 72
@@ -93,71 +106,146 @@ export function makeDutyMapRelationship(from: DutyMapRect, to: DutyMapRect, lane
   const c2 = geometry?.controlPoints?.[1] ?? { x: a.x + (b.x - a.x) * 2 / 3 + normal.x, y: a.y + (b.y - a.y) * 2 / 3 + normal.y }
   const start = intersectDutyMapRect(from, geometry?.startAnchor ?? c1)
   const end = intersectDutyMapRect(to, geometry?.endAnchor ?? c2)
-  return { d: cubicPath(start, c1, c2, end), label: geometry?.labelPosition ?? cubicMiddle(start, c1, c2, end), start, end }
+  return { c1, c2, label: geometry?.labelPosition ?? cubicMiddle(start, c1, c2, end), start, end }
 }
 
-function textHeight(text: string, width: number, extra = 0) {
-  // Conservative CJK wrapping reserves space before render; CSS never clips overflow.
-  return Math.max(40, Math.ceil([...text].length / Math.max(1, Math.floor((width - 28) / 15))) * 23 + 18 + extra)
+export function makeDutyMapRelationship(from: DutyMapRect, to: DutyMapRect, lane = 0, geometry?: DutyMapData['relationships'][number]['geometry']) {
+  const { c1, c2, ...points } = relationshipCurve(from, to, lane, geometry)
+  return { ...points, controlPoints: [c1, c2] as [DutyMapPoint, DutyMapPoint], d: cubicPath(points.start, c1, c2, points.end) }
 }
 
-export function buildDutyMapLayout(projection: DutyMapProjection, view: DutyMapViewState): DutyMapLayout {
-  const filtered = filterDutyMap(projection, view), map = projection.map
-  const nodes: DutyMapLayoutNode[] = [], branches: string[] = []
-  const width = 1960, hub: DutyMapRect = { x: 885, y: 0, width: 190, height: textHeight(map?.companyName ?? '', 190) + 14 }
-  const sides = new Map(projection.departments.map((d, index) => [d.id, map?.departmentLayout.find(l => l.departmentId === d.id) ?? { departmentId: d.id, side: index % 2 ? 'right' as const : 'left' as const, order: index }]))
-  const departmentHeights = new Map<string, number>()
-  const groupSizes = new Map<string, { height: number; headerHeight: number; duties: Array<{ id: string; title: string; height: number }> }>()
-  for (const group of filtered.groups) {
-    const expanded = view.level === 'details' || view.expandedGroupIds.includes(group.id)
-    const duties = expanded ? group.memberships.flatMap(m => {
-      const duty = projection.duties.find(d => d.id === m.dutyId)
-      return duty ? [{ id: duty.id, title: duty.title, height: textHeight(duty.title, 290, view.showChapters ? dutyMapChapterLinks(projection, { kind: 'duty', id: duty.id }).length * 24 : 0) }] : []
-    }) : []
-    const headerHeight = textHeight(group.title, 270, view.showChapters ? Math.ceil(new Set(dutyMapChapterLinks(projection, { kind: 'group', id: group.id }, true).map(l => l.chapterId + l.kind)).size / 3) * 24 : 0)
-    groupSizes.set(group.id, { headerHeight, duties, height: Math.max(headerHeight, duties.reduce((sum, d) => sum + d.height + 12, 0) - (duties.length ? 12 : 0)) })
-  }
-  for (const dept of filtered.departments) {
-    const content = view.level === 'departments' ? 0 : filtered.groups.filter(g => g.departmentId === dept.id).reduce((sum, g) => sum + groupSizes.get(g.id)!.height + 16, 0)
-    const cycle = map?.flywheels.find(f => f.id === view.flywheelId && f.presentation === 'department-cycle' && f.departmentId === dept.id)
-    departmentHeights.set(dept.id, Math.max(90, content) + (cycle ? textHeight(cycle.steps.join(' → '), 270) + 70 : 0))
-  }
-  const totals = (['left', 'right'] as const).map(side => filtered.departments.filter(d => sides.get(d.id)!.side === side).reduce((sum, d) => sum + departmentHeights.get(d.id)! + 42, 0))
-  const height = Math.max(420, ...totals.map(t => t + 120))
-  hub.y = height / 2 - hub.height / 2
-  for (const side of ['left', 'right'] as const) {
-    const departments = filtered.departments.filter(d => sides.get(d.id)!.side === side).sort((a, b) => sides.get(a.id)!.order - sides.get(b.id)!.order)
-    let y = (height - totals[side === 'left' ? 0 : 1]) / 2
-    for (const dept of departments) {
-      const size = departmentHeights.get(dept.id)!, deptHeight = textHeight(dept.name, 140)
-      const deptNode: DutyMapLayoutNode = { key: 'department:' + dept.id, ref: { kind: 'department', id: dept.id }, parentKey: 'company', title: dept.name, side, x: side === 'left' ? 695 : 1125, y: y + size / 2 - deptHeight / 2, width: 140, height: deptHeight }
-      nodes.push(deptNode); branches.push(branchPath(hub, deptNode, side))
-      let groupY = y
-      if (view.level !== 'departments') for (const group of filtered.groups.filter(g => g.departmentId === dept.id)) {
-        const groupSize = groupSizes.get(group.id)!
-        const groupNode: DutyMapLayoutNode = { key: 'group:' + group.id, ref: { kind: 'group', id: group.id }, parentKey: deptNode.key, title: group.title, side, x: side === 'left' ? 385 : 1305, y: groupY + groupSize.height / 2 - groupSize.headerHeight / 2, width: 270, height: groupSize.headerHeight, expanded: view.level === 'details' || view.expandedGroupIds.includes(group.id) }
-        nodes.push(groupNode); branches.push(branchPath(deptNode, groupNode, side))
-        let dutyY = groupY
-        for (const duty of groupSize.duties) {
-          const node: DutyMapLayoutNode = { key: 'duty:' + duty.id, ref: { kind: 'duty', id: duty.id }, parentKey: groupNode.key, title: duty.title, side, x: side === 'left' ? 55 : 1615, y: dutyY, width: 290, height: duty.height }
-          nodes.push(node); branches.push(branchPath(groupNode, node, side)); dutyY += duty.height + 12
-        }
-        groupY += groupSize.height + 16
-      }
-      y += size + 42
+// ProJED-derived metrics: 14px titles, 260px maximum title box, 20px between
+// levels and 12px between children. Topic padding is compacted to 3px/6px.
+// No DOM or persisted layout state.
+const SCENE_PADDING = 24, CHILD_GAP = 12, DEPARTMENT_GAP = 16, NODE_GAP = 20
+const textWidth = (text: string, font: number) => [...text].reduce((sum, char) => sum + (/\p{Mark}/u.test(char) ? 0 : char === '\t' ? font * 2.4 : char.codePointAt(0)! > 255 ? font : font * .6), 0)
+function textLines(text: string, width: number, font: number) {
+  let lines = 1, used = 0
+  // Keep Latin words together when possible, with overflow-wrap:anywhere for long tokens.
+  for (const token of text.replace(/\r\n?/g, '\n').match(/\n|[!-~]+|[^\S\n]+|[^\x00-\x7f]/gu) ?? []) {
+    if (token === '\n') { lines++; used = 0; continue }
+    const size = textWidth(token, font)
+    if (used && used + size > width) { lines++; used = 0 }
+    if (/^\s+$/.test(token) && !used) continue
+    for (const char of token) {
+      const next = textWidth(char, font)
+      if (used && used + next > width) { lines++; used = 0 }
+      used += next
     }
   }
+  return lines
+}
+function nodeSize(projection: DutyMapProjection, view: DutyMapViewState, ref: DutyMapNodeRef, title: string) {
+  const department = ref.kind === 'department'
+  const tags = !department && view.showChapters ? dutyMapChapterLinks(projection, ref as DutyMapTarget, ref.kind === 'group')
+    .filter((link, index, links) => links.findIndex(l => l.chapterId === link.chapterId && l.kind === link.kind) === index)
+    .flatMap(link => {
+      const chapter = projection.chapters.find(c => c.chapterId === link.chapterId)
+      return chapter ? [(link.kind === 'collaboration' ? '↗ ' : '') + dutyChapterShortName(chapter.chapterId, chapter.displayName)] : []
+    }) : []
+  // Annotations follow the title in one horizontal row. Reserve their complete
+  // width so branches, adjacent topics and fit-to-view include readable methods.
+  const labels = [...tags, ...(!department ? getDutyMapMethods(projection, ref as DutyMapTarget).map(dutyMapMethodLabel) : [])]
+  const titleWidth = Math.ceil(Math.max(18, Math.min(department ? 166 : 246, Math.max(...title.split('\n').map(line => textWidth(line, 14))))))
+  const labelWidths = labels.map(label => Math.ceil(Math.min(246, textWidth(label, 11) + 10)))
+  const annotationsWidth = labelWidths.reduce((sum, width) => sum + width, 0) + Math.max(0, labels.length - 1) * 2
+  const annotationsHeight = Math.max(0, ...labels.map((label, i) => textLines(label, labelWidths[i] - 10, 11) * 18))
+  return { titleWidth, width: titleWidth + 14 + (labels.length ? annotationsWidth + 6 : 0), height: Math.max(30, 8 + Math.max(textLines(title, titleWidth, 14) * 22, annotationsHeight)) }
+}
+const stackHeight = (heights: number[], gap: number) => heights.reduce((sum, height) => sum + height, 0) + Math.max(0, heights.length - 1) * gap
+function unionRects(rects: DutyMapRect[]): DutyMapRect {
+  const x = Math.min(...rects.map(r => r.x)), y = Math.min(...rects.map(r => r.y))
+  return { x, y, width: Math.max(...rects.map(r => r.x + r.width)) - x, height: Math.max(...rects.map(r => r.y + r.height)) - y }
+}
+function curveBounds(curve: ReturnType<typeof relationshipCurve>): DutyMapRect {
+  const { start, c1, c2, end } = curve
+  // True cubic extrema keep the scene compact even when controls extend far outside it.
+  const extent = (a: number, b: number, c: number, d: number) => {
+    const qa = -a + 3 * b - 3 * c + d, qb = 2 * (a - 2 * b + c), qc = b - a
+    const discriminant = qb * qb - 4 * qa * qc
+    const roots = Math.abs(qa) < 1e-9 ? (Math.abs(qb) < 1e-9 ? [] : [-qc / qb])
+      : discriminant < 0 ? [] : [(-qb + Math.sqrt(discriminant)) / (2 * qa), (-qb - Math.sqrt(discriminant)) / (2 * qa)]
+    const values = [a, d, ...roots.filter(t => t > 0 && t < 1).map(t => (1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t ** 2 * c + t ** 3 * d)]
+    return [Math.min(...values), Math.max(...values)]
+  }
+  const [left, right] = extent(start.x, c1.x, c2.x, end.x), [top, bottom] = extent(start.y, c1.y, c2.y, end.y)
+  // Stroke and arrowhead clearance, including endpoints.
+  return { x: left - 10, y: top - 10, width: right - left + 20, height: bottom - top + 20 }
+}
+
+export function buildDutyMapLayout(projection: DutyMapProjection, view: DutyMapViewState, options: { collapsedDepartmentIds?: readonly string[]; nodeHeights?: ReadonlyMap<string, number> } = {}): DutyMapLayout {
+  const filtered = filterDutyMap(projection, view), map = projection.map
+  const nodes: DutyMapLayoutNode[] = [], cycles: DutyMapLayout['cycles'] = []
+  const hub: DutyMapRect = { x: -95, y: -32, width: 190, height: 64 }
+  const collapsed = new Set(options.collapsedDepartmentIds), dutiesById = new Map(projection.duties.map(d => [d.id, d]))
+  const sides = new Map(projection.departments.map((d, index) => [d.id, map?.departmentLayout.find(l => l.departmentId === d.id) ?? { side: index % 2 ? 'right' as const : 'left' as const, order: index }]))
+  type Tree = { node: DutyMapLayoutNode; children: Tree[]; contentHeight: number; height: number; cycle?: DutyMapLayout['cycles'][number] }
+  const tree = (ref: DutyMapNodeRef, title: string, side: 'left' | 'right', parentKey: string, children: Tree[], childCount: number, expanded?: boolean): Tree => {
+    const node = { key: dutyMapTargetKey(ref), ref, title, side, parentKey, expanded, childCount, x: 0, y: 0, ...nodeSize(projection, view, ref, title) }
+    node.height = Math.max(30, options.nodeHeights?.get(node.key) ?? node.height)
+    const contentHeight = Math.max(node.height, stackHeight(children.map(c => c.height), CHILD_GAP))
+    return { node, children, contentHeight, height: contentHeight }
+  }
+  const departments = filtered.departments.map(dept => {
+    const side = sides.get(dept.id)!.side, groups = filtered.groups.filter(g => g.departmentId === dept.id)
+    const expanded = view.level !== 'departments' && !collapsed.has(dept.id)
+    const children = expanded ? groups.map(group => {
+      const groupExpanded = view.level === 'details' || view.expandedGroupIds.includes(group.id)
+      const duties = group.memberships.flatMap(m => { const duty = dutiesById.get(m.dutyId); return duty ? [duty] : [] })
+      return tree({ kind: 'group', id: group.id }, group.title, side, 'department:' + dept.id,
+        groupExpanded ? duties.map(d => tree({ kind: 'duty', id: d.id }, d.title, side, 'group:' + group.id, [], 0)) : [], duties.length, groupExpanded)
+    }) : []
+    const result = tree({ kind: 'department', id: dept.id }, dept.name, side, 'company', children, groups.length, expanded && groups.length > 0)
+    const cycle = map?.flywheels.find(f => f.id === view.flywheelId && f.presentation === 'department-cycle' && f.departmentId === dept.id)
+    if (cycle) {
+      // Match the 270px cycle card (8px padding, 3px side border), including
+      // the closing step rendered by DutyMindMap. Round 13px * 1.55 up to 21px.
+      const width = 270, body = [...cycle.steps, ...cycle.steps.slice(0, 1)].join(' → ')
+      const height = 16 + (textLines(cycle.title, width - 20, 13) + textLines(body, width - 20, 13)) * 21
+      result.cycle = { departmentId: dept.id, x: 0, y: 0, width, height }
+      result.height += CHILD_GAP + height
+    }
+    return result
+  })
+  const place = (item: Tree, parent: DutyMapRect, top: number, gap: number) => {
+    const { node } = item
+    node.x = node.side === 'right' ? parent.x + parent.width + gap : parent.x - gap - node.width
+    node.y = top + (item.contentHeight - node.height) / 2
+    nodes.push(node)
+    let childY = top + (item.contentHeight - stackHeight(item.children.map(c => c.height), CHILD_GAP)) / 2
+    for (const child of item.children) { place(child, node, childY, NODE_GAP); childY += child.height + CHILD_GAP }
+    if (item.cycle) {
+      item.cycle.x = node.side === 'right' ? node.x : node.x + node.width - item.cycle.width
+      item.cycle.y = top + item.contentHeight + CHILD_GAP
+      cycles.push(item.cycle)
+    }
+  }
+  for (const side of ['left', 'right'] as const) {
+    const items = departments.filter(d => d.node.side === side).sort((a, b) => sides.get(a.node.ref.id)!.order - sides.get(b.node.ref.id)!.order)
+    let top = -stackHeight(items.map(d => d.height), DEPARTMENT_GAP) / 2
+    for (const item of items) { place(item, hub, top, 48); top += item.height + DEPARTMENT_GAP }
+  }
+  const moveRect = (rect: DutyMapRect, dx: number, dy: number) => { rect.x += dx; rect.y += dy }
+  // Establish the same tree coordinate frame used by stored/manual relationship geometry.
+  const treeBounds = unionRects([hub, ...nodes, ...cycles])
+  for (const rect of [hub, ...nodes, ...cycles]) moveRect(rect, SCENE_PADDING - treeBounds.x, SCENE_PADDING - treeBounds.y)
+  const baselineNodes = (view.departmentId || view.chapterId) && filtered.relationships.some(r => r.geometry && !r.geometry.basis)
+    ? buildDutyMapLayout(projection, { ...view, departmentId: null, chapterId: null, flywheelId: null }, options).nodes : nodes
   const labelRects: DutyMapRect[] = []
-  const overlaps = (a: DutyMapRect, b: DutyMapRect) => a.x < b.x + b.width + 10 && a.x + a.width + 10 > b.x && a.y < b.y + b.height + 10 && a.y + a.height + 10 > b.y
-  const baselineNodes = (view.departmentId || view.chapterId) && filtered.relationships.some(r => r.geometry)
-    ? buildDutyMapLayout(projection, { ...view, departmentId: null, chapterId: null, flywheelId: null }).nodes : nodes
-  const relationships = filtered.relationships.flatMap((relationship, index) => {
+  const curves: Array<{ relationship: DutyMapData['relationships'][number]; curve: ReturnType<typeof relationshipCurve> }> = []
+  for (const [index, relationship] of filtered.relationships.entries()) {
     const from = nodes.find(n => n.key === 'department:' + relationship.fromDepartmentId), to = nodes.find(n => n.key === 'department:' + relationship.toDepartmentId)
-    if (!from || !to) return []
+    if (!from || !to) continue
     let geometry = relationship.geometry
-    if (geometry && baselineNodes !== nodes) {
+    if (geometry?.basis || geometry && baselineNodes !== nodes) {
       const originalFrom = baselineNodes.find(n => n.key === from.key) ?? from, originalTo = baselineNodes.find(n => n.key === to.key) ?? to
-      const deltaA = { x: from.x - originalFrom.x, y: center(from).y - center(originalFrom).y }, deltaB = { x: to.x - originalTo.x, y: center(to).y - center(originalTo).y }
+      // New geometry binds to endpoint centers in the tree frame. It survives
+      // normalization changes, disclosure and filters without a recursive baseline.
+      // Geometry without a basis retains the original filter-only behavior.
+      const deltaA = geometry.basis ? { x: center(from).x - geometry.basis.from.x, y: center(from).y - geometry.basis.from.y }
+        : { x: from.x - originalFrom.x, y: center(from).y - center(originalFrom).y }
+      const deltaB = geometry.basis ? { x: center(to).x - geometry.basis.to.x, y: center(to).y - geometry.basis.to.y }
+        : { x: to.x - originalTo.x, y: center(to).y - center(originalTo).y }
       const moved = (point: DutyMapPoint, delta: DutyMapPoint) => ({ x: point.x + delta.x, y: point.y + delta.y })
       geometry = { ...geometry,
         startAnchor: geometry.startAnchor && moved(geometry.startAnchor, deltaA), endAnchor: geometry.endAnchor && moved(geometry.endAnchor, deltaB),
@@ -165,23 +253,33 @@ export function buildDutyMapLayout(projection: DutyMapProjection, view: DutyMapV
         labelPosition: geometry.labelPosition && moved(geometry.labelPosition, { x: (deltaA.x + deltaB.x) / 2, y: (deltaA.y + deltaB.y) / 2 }),
       }
     }
+    const labelHeight = 12 + 18 * (textLines(from.title + ' → ' + to.title, 206, 12) + textLines(relationship.delivery, 206, 12))
     if (!geometry?.labelPosition && !geometry?.controlPoints) {
-      const a = center(from), b = center(to), labelHeight = textHeight(relationship.delivery + from.title + to.title, 224, 20)
-      const preferredY = (a.y + b.y) / 2
-      const obstacles = [hub, ...nodes, ...labelRects]
-      // The central corridor is free of branches; give each directed handoff a readable lane.
-      let label: DutyMapPoint = { x: center(hub).x, y: preferredY }
-      for (let attempt = 0; attempt < 40; attempt++) {
-        const delta = Math.ceil(attempt / 2) * (labelHeight + 18) * (attempt % 2 ? -1 : 1)
-        const candidate = { x: center(hub).x, y: Math.max(labelHeight / 2 + 20, Math.min(height - labelHeight / 2 - 20, preferredY + delta)) }
-        const rect = { x: candidate.x - 112, y: candidate.y - labelHeight / 2, width: 224, height: labelHeight }
-        if (!obstacles.some(o => overlaps(rect, o))) { label = candidate; break }
-      }
-      labelRects.push({ x: label.x - 112, y: label.y - labelHeight / 2, width: 224, height: labelHeight })
-      const dx = (label.x - (a.x + b.x) / 2) / .75, dy = (label.y - (a.y + b.y) / 2) / .75
+      const a = center(from), b = center(to), x = center(hub).x, preferredY = (a.y + b.y) / 2
+      // Search free vertical intervals, including outside the tree if necessary. Never
+      // clamp an unsuccessful search back into occupied space or clip a long label.
+      const obstacles = [hub, ...nodes, ...cycles, ...labelRects].filter(o => o.x < x + 122 && o.x + o.width > x - 122)
+      const intervals = obstacles.map(o => ({ top: o.y - labelHeight / 2 - 12, bottom: o.y + o.height + labelHeight / 2 + 12 }))
+      const candidates = [preferredY, ...intervals.flatMap(i => [i.top, i.bottom])].sort((a, b) => Math.abs(a - preferredY) - Math.abs(b - preferredY))
+      const y = candidates.find(y => intervals.every(i => y <= i.top || y >= i.bottom))!
+      const label = { x, y }, dx = (x - (a.x + b.x) / 2) / .75, dy = (y - (a.y + b.y) / 2) / .75
       geometry = { ...geometry, labelPosition: label, controlPoints: [{ x: a.x + (b.x - a.x) / 3 + dx, y: a.y + (b.y - a.y) / 3 + dy }, { x: a.x + (b.x - a.x) * 2 / 3 + dx, y: a.y + (b.y - a.y) * 2 / 3 + dy }] }
     }
-    return [{ relationship, ...makeDutyMapRelationship(from, to, Math.floor(index / 2), geometry) }]
+    const curve = relationshipCurve(from, to, Math.floor(index / 2), geometry)
+    labelRects.push({ x: curve.label.x - 112, y: curve.label.y - labelHeight / 2, width: 224, height: labelHeight })
+    curves.push({ relationship, curve })
+  }
+  const rawBounds = unionRects([hub, ...nodes, ...cycles, ...labelRects, ...curves.map(c => curveBounds(c.curve))])
+  const dx = SCENE_PADDING - rawBounds.x, dy = SCENE_PADDING - rawBounds.y
+  for (const rect of [hub, ...nodes, ...cycles]) moveRect(rect, dx, dy)
+  const relationships = curves.map(({ relationship, curve }) => {
+    const move = (p: DutyMapPoint) => ({ x: p.x + dx, y: p.y + dy })
+    const start = move(curve.start), end = move(curve.end)
+    const controlPoints: [DutyMapPoint, DutyMapPoint] = [move(curve.c1), move(curve.c2)]
+    return { relationship, start, end, controlPoints, label: move(curve.label), d: cubicPath(start, ...controlPoints, end) }
   })
-  return { width, height, company: hub, nodes, branches, relationships }
+  const byKey = new Map(nodes.map(n => [n.key, n]))
+  const branches = nodes.map(node => branchPath(node.parentKey === 'company' ? hub : byKey.get(node.parentKey)!, node, node.side))
+  const bounds = { ...rawBounds, x: SCENE_PADDING, y: SCENE_PADDING }
+  return { width: Math.ceil(bounds.width + 2 * SCENE_PADDING), height: Math.ceil(bounds.height + 2 * SCENE_PADDING), bounds, coordinateOffset: { x: dx, y: dy }, company: hub, nodes, branches, cycles, relationships }
 }

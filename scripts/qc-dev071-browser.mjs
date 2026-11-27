@@ -150,7 +150,7 @@ try {
   if (await closeOrganization.count()) await closeOrganization.click()
   const graph = page.locator('.duty-mind-map')
   const expandGroup = async title => {
-    const toggle = graph.locator('.duty-mind-map__node--group').filter({ hasText: title }).locator('.duty-mind-map__node-title')
+    const toggle = graph.locator('.duty-mind-map__node--group').filter({ hasText: title }).locator('.duty-mind-map__fold')
     if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click()
   }
   const beforeWorkspace = await page.evaluate(async () => (await fetch('/api/orgmaster/workspace')).json())
@@ -181,10 +181,12 @@ try {
   })
   await page.screenshot({ path: join(evidence, 'map-overview-1440.png'), fullPage: true })
   await check('A11 chapter and department intersection', async () => {
+    if (!await graph.getByRole('navigation', { name: '四部十二章篩選', exact: true }).isVisible()) await graph.locator('.duty-mind-map__chapter-toggle').click()
     await graph.getByRole('button', { name: '供應商、採購與付款管理', exact: true }).click()
     await expectCount(graph.locator('.duty-mind-map__node--department'), 4)
     await graph.getByRole('button', { name: '清除篩選', exact: true }).click()
     await expectCount(graph.locator('.duty-mind-map__node--department'), 6)
+    await graph.locator('.duty-mind-map__chapter-toggle').click()
   })
   await check('A21-A23 colored flywheels and opposite handoffs', async () => {
     for (const [id, count] of [['flywheel-customer', 4], ['flywheel-knowledge', 2], ['flywheel-cost', 3]]) {
@@ -302,10 +304,43 @@ try {
   await page.reload({ waitUntil: 'networkidle' })
   await page.getByLabel('切換組織版本', { exact: true }).selectOption(draft.id)
   await expectCount(graph.locator('.duty-mind-map__node--group'), 33)
+  await check('Inline chapters and readable methods follow the title without topic overlap', async () => {
+    await graph.getByLabel('職掌顯示層級', { exact: true }).selectOption('details')
+    await graph.getByRole('button', { name: '全圖', exact: true }).click()
+    await page.waitForTimeout(260)
+    await expectCount(graph.locator('.duty-mind-map__node'), 155)
+    await expectCount(graph.locator('.duty-mind-map__method'), 5)
+    const rows = await graph.locator('.duty-mind-map__node').evaluateAll(elements => elements.map(element => {
+      const rect = element.getBoundingClientRect(), title = element.querySelector('.duty-mind-map__node-title').getBoundingClientRect()
+      const tags = element.querySelector('.duty-mind-map__tags')?.getBoundingClientRect()
+      return { key: element.dataset.dutyMapNode, x: rect.x, y: rect.y, right: rect.right, bottom: rect.bottom,
+        aligned: !tags || tags.left >= title.right && Math.abs(tags.top + tags.height / 2 - title.top - title.height / 2) < 1,
+        // Fold controls intentionally sit outside the card; only content must fit.
+        overflow: [title, tags].filter(Boolean).some(part => part.left < rect.left - .1 || part.right > rect.right + .1 || part.top < rect.top - .1 || part.bottom > rect.bottom + .1) }
+    }))
+    assert(rows.every(row => row.aligned && !row.overflow), JSON.stringify(rows.filter(row => !row.aligned || row.overflow)))
+    for (let i = 0; i < rows.length; i++) for (let j = i + 1; j < rows.length; j++) {
+      const a = rows[i], b = rows[j]
+      assert(!(a.x < b.right && a.right > b.x && a.y < b.bottom && a.bottom > b.y), `${a.key} overlaps ${b.key}`)
+    }
+    await graph.getByLabel('章節標記', { exact: true }).uncheck()
+    await expectCount(graph.locator('.duty-mind-map__tag'), 0)
+    await expectCount(graph.locator('.duty-mind-map__method'), 5)
+    await graph.getByLabel('章節標記', { exact: true }).check()
+    await graph.getByLabel('篩選部門', { exact: true }).selectOption(purchase.departmentId)
+    await graph.getByLabel('職掌顯示層級', { exact: true }).selectOption('groups')
+    await graph.getByRole('button', { name: '全圖', exact: true }).click()
+    await graph.locator(`[data-duty-map-node="group:${purchase.id}"] .duty-mind-map__node-title`).click()
+    await graph.getByRole('button', { name: '100%', exact: true }).click()
+    await page.waitForTimeout(260)
+    await page.screenshot({ path: join(evidence, 'inline-methods-1242.png') })
+    await graph.getByRole('button', { name: '清除篩選', exact: true }).click()
+  })
   await check('A08-A09 purchasing common method opens from its unassigned child duty', async () => {
     await expandGroup('生產採購、委外與供應商管理')
     await graph.locator('.duty-mind-map__node--duty').filter({ hasText: '委外加工與外部服務交付管理' }).locator('.duty-mind-map__node-title').click()
-    await graph.getByRole('button', { name: /採購與委外作業辦法/ }).click()
+    if (await graph.getByRole('button', { name: '開啟職掌明細', exact: true }).getAttribute('aria-pressed') !== 'true') await graph.getByRole('button', { name: '開啟職掌明細', exact: true }).click()
+    await graph.locator(`[data-duty-map-node="group:${purchase.id}"] .duty-mind-map__method`).click()
     await page.locator('.management-method-reader').getByText(/發包時交代適用圖面、工作範圍/).waitFor()
     await page.getByRole('button', { name: '職掌對照', exact: true }).click()
     const drawer = page.locator('.management-method-duty-drawer')
@@ -318,14 +353,17 @@ try {
   await check('A04 A06-A09 explicit specialized and common method lookup', async () => {
     await expandGroup('品質策劃、檢驗與放行')
     await graph.locator('.duty-mind-map__node--duty').filter({ hasText: '進料與委外品質驗收' }).locator('.duty-mind-map__node-title').click()
-    await expectCount(graph.getByRole('button', { name: /水槽焊接委外驗收作業說明/ }), 1)
-    await expectCount(graph.getByRole('button', { name: /品質檢驗與放行辦法/ }), 1)
+    if (await graph.getByRole('button', { name: '開啟職掌明細', exact: true }).getAttribute('aria-pressed') !== 'true') await graph.getByRole('button', { name: '開啟職掌明細', exact: true }).click()
+    await expectCount(graph.locator('.duty-mind-map__detail').getByRole('button', { name: /水槽焊接委外驗收作業說明/ }), 1)
+    await expectCount(graph.locator('.duty-mind-map__detail').getByRole('button', { name: /品質檢驗與放行辦法/ }), 1)
     await graph.locator('.duty-mind-map__node--duty').filter({ hasText: '量測設備適用性與失準影響管理' }).locator('.duty-mind-map__node-title').click()
-    await expectCount(graph.getByRole('button', { name: /水槽焊接委外驗收作業說明/ }), 0)
-    await expectCount(graph.getByRole('button', { name: /品質檢驗與放行辦法/ }), 1)
+    if (await graph.getByRole('button', { name: '開啟職掌明細', exact: true }).getAttribute('aria-pressed') !== 'true') await graph.getByRole('button', { name: '開啟職掌明細', exact: true }).click()
+    await expectCount(graph.locator('.duty-mind-map__detail').getByRole('button', { name: /水槽焊接委外驗收作業說明/ }), 0)
+    await expectCount(graph.locator('.duty-mind-map__detail').getByRole('button', { name: /品質檢驗與放行辦法/ }), 1)
     await graph.locator('.duty-mind-map__node--duty').filter({ hasText: '進料與委外品質驗收' }).locator('.duty-mind-map__node-title').click()
-    await expectCount(graph.getByRole('button', { name: /水槽焊接委外驗收作業說明/ }), 1)
-    await graph.getByRole('button', { name: /品質檢驗與放行辦法/ }).click()
+    if (await graph.getByRole('button', { name: '開啟職掌明細', exact: true }).getAttribute('aria-pressed') !== 'true') await graph.getByRole('button', { name: '開啟職掌明細', exact: true }).click()
+    await expectCount(graph.locator('.duty-mind-map__detail').getByRole('button', { name: /水槽焊接委外驗收作業說明/ }), 1)
+    await graph.locator('.duty-mind-map__detail').getByRole('button', { name: /品質檢驗與放行辦法/ }).click()
     await page.locator('.management-method-reader').getByText(/檢驗須有適用依據與可回查的結果/).waitFor()
     await page.getByRole('button', { name: '職掌對照', exact: true }).click()
     const commonDrawer = page.locator('.management-method-duty-drawer')
@@ -334,7 +372,7 @@ try {
     assert((await commonDrawer.innerText()).includes('研發部 · 職掌大項'))
     await page.getByRole('button', { name: '關閉職掌對照', exact: true }).click()
     await page.locator('#workspace-tab-duties').click()
-    await graph.getByRole('button', { name: /水槽焊接委外驗收作業說明/ }).click()
+    await graph.locator(`[data-duty-map-node="duty:${duty('進料與委外品質驗收').id}"] .duty-mind-map__method`).click()
     await page.getByRole('button', { name: '職掌對照', exact: true }).waitFor()
     assert.equal(new URL(page.url()).searchParams.get('methodView'), 'readable')
     assert.equal(await page.getByLabel('切換組織版本', { exact: true }).inputValue(), draft.id)
@@ -349,7 +387,8 @@ try {
     await page.locator('#workspace-tab-duties').click()
     await expandGroup('生產採購、委外與供應商管理')
     await graph.locator('.duty-mind-map__node--duty').filter({ hasText: '採購對帳與付款資料交接' }).locator('.duty-mind-map__node-title').click()
-    await graph.getByRole('button', { name: /委外對帳與付款交接辦法/ }).click()
+    if (await graph.getByRole('button', { name: '開啟職掌明細', exact: true }).getAttribute('aria-pressed') !== 'true') await graph.getByRole('button', { name: '開啟職掌明細', exact: true }).click()
+    await graph.locator('.duty-mind-map__detail').getByRole('button', { name: /委外對帳與付款交接辦法/ }).click()
     await page.getByRole('button', { name: '職掌對照', exact: true }).click()
     const drawer = page.locator('.management-method-duty-drawer')
     await expectCount(drawer.locator('.management-method-duty-drawer__rows > div'), 2)
@@ -376,6 +415,7 @@ try {
     await expectCount(graph.getByText('中長期規劃', { exact: true }), 0)
     await expandGroup('品質策劃、檢驗與放行')
     await graph.locator('.duty-mind-map__node--duty').filter({ hasText: '品質系統建置與技術經驗標準化' }).locator('.duty-mind-map__node-title').click()
+    if (await graph.getByRole('button', { name: '開啟職掌明細', exact: true }).getAttribute('aria-pressed') !== 'true') await graph.getByRole('button', { name: '開啟職掌明細', exact: true }).click()
     await graph.getByText('中長期規劃', { exact: true }).waitFor()
     const reviewResponse = page.waitForResponse(response => response.url().endsWith('/api/orgmaster/duty-map/reviews') && response.request().method() === 'POST')
     await graph.getByRole('button', { name: '請 AI 盤點', exact: true }).click()
@@ -404,8 +444,18 @@ try {
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)
       assert.equal(overflow, false, 'page overflow at ' + width)
       if (await graph.locator('.duty-mind-map__filters > summary').isVisible()) await graph.locator('.duty-mind-map__filters > summary').click()
-      const navRects = await page.locator('.duty-map-workspace > nav button').evaluateAll(buttons => buttons.map(button => ({ width: button.getBoundingClientRect().width, scrollWidth: button.scrollWidth, clientWidth: button.clientWidth })))
-      assert(navRects.every(rect => rect.width > 0 && rect.scrollWidth <= rect.clientWidth + 1), 'clipped duty-view navigation at ' + width)
+      const toolbar = graph.locator('.duty-workspace-toolbar')
+      assert.equal((await toolbar.boundingBox()).height, 36)
+      const views = toolbar.getByRole('navigation', { name: '職掌檢視' }).getByRole('button')
+      assert.deepEqual(await views.allTextContents(), ['關係圖', '職掌配置', '責任盤點'])
+      const navRects = await views.evaluateAll(buttons => buttons.map(button => {
+        const { top, left, right } = button.getBoundingClientRect()
+        return { top, left, right }
+      }))
+      const navBounds = await views.first().locator('..').boundingBox()
+      assert(navRects.every(rect => rect.top === navRects[0].top), 'wrapped duty-view navigation at ' + width)
+      assert(navRects[0].left >= navBounds.x && navRects[0].right <= navBounds.x + navBounds.width + 1,
+        'clipped canvas entry at ' + width)
       await graph.locator('.duty-mind-map__viewport').scrollIntoViewIfNeeded()
       await page.waitForFunction(() => {
         const hub = document.querySelector('.duty-mind-map__company')?.getBoundingClientRect()

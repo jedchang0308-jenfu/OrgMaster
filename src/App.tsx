@@ -73,7 +73,9 @@ import {
 import { Toolbar } from './components/Toolbar'
 import { DutyCenter } from './components/DutyCenter'
 import { DutyMindMap } from './components/DutyMindMap'
+import { DutyPlanningTabs, type DutyWorkspaceView } from './components/DutyPlanningTabs'
 import { DEFAULT_DUTY_MAP_VIEW } from './dutyMap'
+import { editDutyMap } from './dutyMapEditing'
 import { initializeDutyMapDraft } from './dutyMapDraft'
 import { DutyDetailDrawer } from './components/DutyDetailDrawer'
 import { DutyDeleteDialog, DutyEditDialog } from './components/DutyDialogs'
@@ -101,7 +103,6 @@ import {
 } from './documentStorage'
 import { loadWorkspaceIndex, loadWorkspaceVersion, saveWorkspaceDocument, createWorkspaceDraft as createWorkspaceDraftRequest, updateWorkspaceEntryClient } from './serverWorkspaceStorage'
 import { startWorkspaceSynchronization } from './workspace/serverSynchronization'
-import { type DutyPlanningStatusFilter, type DutyPlanningView } from './dutyPlanningRoute'
 import { readDutyConfigurationLocation, type DutyConfigurationExactLane, type DutyConfigurationLocation } from './dutyConfigurationRoute'
 import { canMutateDutyConfiguration } from './dutyConfigurationCapability'
 import { buildProcessPlanningUrl, readProcessPlanningLocation, type ProcessPlanningLocation } from './processPlanningRoute'
@@ -563,19 +564,6 @@ function ProtectedApp() {
     document.title = focused ? `${getWorkspaceModule(focused).label}｜OrgMaster` : 'OrgMaster 工作台'
   }, [workspaceController.state.session.focusedPanel])
 
-  const openDutyPlanningPage = useCallback((view: DutyPlanningView = 'audit', query = '', anomalyTypes: DutyPlanningStatusFilter[] = []) => {
-    workspaceController.openOrFocus('duties', {
-      dutyId: null,
-      lane: null,
-      view,
-      query,
-      statusFilters: anomalyTypes,
-      focusPositionId: null,
-      sourceRelationId: null,
-      attentionOnly: false,
-    }, 'cross-panel')
-  }, [workspaceController.openOrFocus])
-
   const openProcessPlanningPage = useCallback((processId?: string | null, view: 'mindmap' | 'flow' = 'mindmap') => {
     const context = { view, processId: processId ?? null, processNodeId: null, dutyId: null }
     workspaceController.openOrFocus('processes', context, 'cross-panel')
@@ -732,7 +720,7 @@ function ProtectedApp() {
       }
     : { ...dutyConfigurationLocation, active: false }, [dutyConfigurationLocation, dutyPanelContext])
   const dutyConfigurationActive = effectiveDutyConfigurationLocation.active
-  const dutyConfigurationWritable = dutyConfigurationActive && canMutateDutyConfiguration({
+  const dutyEditingEnvironmentAllowed = canMutateDutyConfiguration({
     editingEnabled,
     serverReady,
     recoveryOpen,
@@ -741,6 +729,8 @@ function ProtectedApp() {
     hoverCapable: window.matchMedia('(hover: hover)').matches,
     finePointer: window.matchMedia('(pointer: fine)').matches,
   })
+  const dutyConfigurationWritable = dutyConfigurationActive && dutyEditingEnvironmentAllowed
+  const dutyMapWritable = dutyPanelContext?.view === 'map' && dutyEditingEnvironmentAllowed
   const masterDataEditingEnabled = editingEnabled
   const organizationEditingEnabled = masterDataEditingEnabled && !dutyConfigurationActive
   const workspaceMutationAllowed = resolveModuleCapability('organization', workspaceEnvironment, { canRead: true, canMutate: workspaceWriteAllowed }).canMutate
@@ -2802,8 +2792,6 @@ function ProtectedApp() {
       onSelectDuty={selectDutyFromPicker}
       onSelectDutyLane={selectDutyLane}
       onOpenDutyConfigurationDetail={openDutyConfigurationDetail}
-      onOpenDutyPlanning={() => openDutyPlanningPage('audit')}
-      onOpenDutyMap={openDutyMapPage}
       workspaceEntityDragSource={kind === 'duties' ? 'duties' : kind === 'employees' ? 'employees' : undefined}
       onRelationCommit={kind === 'duties' ? commitRelationPlacementTarget : undefined}
       initialQuery={kind === 'employees'
@@ -3142,18 +3130,26 @@ function ProtectedApp() {
     levels: (visibility) => renderMasterDataPanel('levels', visibility),
     duties: (visibility) => {
       const context = workspaceController.state.session.panels.duties?.context
-      if (context?.view === 'map') return <section className="duty-map-workspace" data-visibility={visibility}>
-        <nav className="duty-planning-tabs" aria-label="職掌檢視">
-          <button type="button" aria-current="page">關係圖</button>
-          <button type="button" onClick={() => workspaceController.updatePanelContext('duties', { ...context, view: 'configuration' })}>職掌配置</button>
-          <button type="button" onClick={() => workspaceController.updatePanelContext('duties', { ...context, view: 'audit' })}>責任盤點</button>
-          <button type="button" onClick={() => workspaceController.updatePanelContext('duties', { ...context, view: 'distribution' })}>責任分布</button>
-        </nav>
+      const storedView = context?.view as string | undefined
+      const view: DutyWorkspaceView = storedView === 'distribution' ? 'audit' : storedView === 'map' || storedView === 'audit' ? storedView : 'configuration'
+      const planningContext = context ? { ...context, view } : null
+      const updateDutyView = (view: DutyWorkspaceView) => {
+        if (view === 'map') { openDutyMapPage(); return }
+        const current = workspaceController.state.session.panels.duties?.context
+        if (current) workspaceController.updatePanelContext('duties', { ...current, view })
+        else workspaceController.openOrFocus('duties', { dutyId: null, lane: null, view, query: '', statusFilters: [], focusPositionId: null, sourceRelationId: null, attentionOnly: false }, 'cross-panel')
+      }
+      if (context && view === 'map') return <section className="duty-planning-workspace" data-visibility={visibility}>
         <DutyMindMap
           versionId={activeVersionId}
           revision={serverRevision}
-          context={context.mapState ?? DEFAULT_DUTY_MAP_VIEW}
-          onContextChange={mapState => workspaceController.updatePanelContext('duties', { ...context, mapState })}
+          editableState={dutyMapWritable ? currentState : undefined}
+          onEdit={dutyMapWritable ? edit => commitState(editDutyMap(currentState, edit)) : undefined}
+          hasUnsavedChanges={isDirty}
+          onSave={() => { void saveDocument() }}
+          onNavigate={updateDutyView}
+          context={planningContext!.mapState ?? DEFAULT_DUTY_MAP_VIEW}
+          onContextChange={mapState => workspaceController.updatePanelContext('duties', { ...planningContext!, mapState })}
           onOpenMethod={methodId => {
             workspaceController.openOrFocus('management-methods', { methodId, view: 'readable', query: '', chapter: null }, 'cross-panel')
             void workspaceController.requestWorkspaceDetailTransition('management-methods', { visible: true })
@@ -3175,20 +3171,22 @@ function ProtectedApp() {
           } : undefined}
         />
       </section>
-       if (!context || context.view === 'configuration') return <DutyModuleAdapter mode="configuration" visibility={visibility} detail={dutyConfigurationDetail} detailVisible={workspaceController.state.session.openDetails.includes('duties')} onDetailWidthTransition={(visible) => requestWorkbenchDetailForWidth('duties', visible)} listWidthPx={workbenchListWidths.duties ?? null} onListWidthChange={(width) => updateWorkbenchListWidth('duties', width)} onListWidthCommit={(width) => commitWorkbenchListWidth('duties', width)}>{renderDirectorySurface('duties')}</DutyModuleAdapter>
+      const planningView: 'configuration' | 'audit' = view === 'audit' ? 'audit' : 'configuration'
+      if (!context || planningView === 'configuration') return <section className="duty-planning-workspace" data-visibility={visibility}>
+        <DutyPlanningTabs view="configuration" onNavigate={updateDutyView} />
+        <div className="duty-planning-workspace__content"><DutyModuleAdapter mode="configuration" visibility={visibility} detail={dutyConfigurationDetail} detailVisible={workspaceController.state.session.openDetails.includes('duties')} onDetailWidthTransition={(visible) => requestWorkbenchDetailForWidth('duties', visible)} listWidthPx={workbenchListWidths.duties ?? null} onListWidthChange={(width) => updateWorkbenchListWidth('duties', width)} onListWidthCommit={(width) => commitWorkbenchListWidth('duties', width)}>{renderDirectorySurface('duties')}</DutyModuleAdapter></div>
+      </section>
       const selectPlanningDuty = (dutyId: string | null) => {
-        void workspaceController.requestWorkspaceDetailTransition('duties', { visible: Boolean(dutyId), context: { ...context, dutyId, lane: null } })
+        void workspaceController.requestWorkspaceDetailTransition('duties', { visible: Boolean(dutyId), context: { ...planningContext!, dutyId, lane: null } })
       }
       const planningList = <DutyCenter
             state={currentState}
-            view={context.view}
+            view={planningView}
             query={context.query}
             anomalyTypes={context.statusFilters}
-            onNavigateView={(view) => workspaceController.updatePanelContext('duties', { ...context, view })}
-            onOpenDutyMap={openDutyMapPage}
-            onQueryChange={(query) => workspaceController.updatePanelContext('duties', { ...context, query })}
-            onAnomalyTypesChange={(statusFilters) => workspaceController.updatePanelContext('duties', { ...context, statusFilters })}
-            onClearFilters={() => workspaceController.updatePanelContext('duties', { ...context, query: '', statusFilters: [] })}
+            onQueryChange={(query) => workspaceController.updatePanelContext('duties', { ...planningContext!, query })}
+            onAnomalyTypesChange={(statusFilters) => workspaceController.updatePanelContext('duties', { ...planningContext!, statusFilters })}
+            onClearFilters={() => workspaceController.updatePanelContext('duties', { ...planningContext!, query: '', statusFilters: [] })}
             onOpenDutyConfiguration={(dutyId) => openDutyConfiguration(null, dutyId)}
             displayMode="panel"
             selectedDutyId={context.dutyId}
@@ -3197,21 +3195,22 @@ function ProtectedApp() {
           />
       const planningDetail = <DutyCenter
         state={currentState}
-        view={context.view}
+        view={planningView}
         query={context.query}
         anomalyTypes={context.statusFilters}
-        onNavigateView={(view) => workspaceController.updatePanelContext('duties', { ...context, view })}
-        onOpenDutyMap={openDutyMapPage}
-        onQueryChange={(query) => workspaceController.updatePanelContext('duties', { ...context, query })}
-        onAnomalyTypesChange={(statusFilters) => workspaceController.updatePanelContext('duties', { ...context, statusFilters })}
-        onClearFilters={() => workspaceController.updatePanelContext('duties', { ...context, query: '', statusFilters: [] })}
+        onQueryChange={(query) => workspaceController.updatePanelContext('duties', { ...planningContext!, query })}
+        onAnomalyTypesChange={(statusFilters) => workspaceController.updatePanelContext('duties', { ...planningContext!, statusFilters })}
+        onClearFilters={() => workspaceController.updatePanelContext('duties', { ...planningContext!, query: '', statusFilters: [] })}
         onOpenDutyConfiguration={(dutyId) => openDutyConfiguration(null, dutyId)}
         displayMode="panel"
         selectedDutyId={context.dutyId}
         onSelectDutyId={selectPlanningDuty}
         slot="detail"
       />
-      return <DutyModuleAdapter mode={context.view} visibility={visibility} detail={planningDetail} detailVisible={workspaceController.state.session.openDetails.includes('duties')} onDetailWidthTransition={(visible) => requestWorkbenchDetailForWidth('duties', visible)} onListRowNavigate={(rowId) => selectPlanningDuty(rowId)} listWidthPx={workbenchListWidths.duties ?? null} onListWidthChange={(width) => updateWorkbenchListWidth('duties', width)} onListWidthCommit={(width) => commitWorkbenchListWidth('duties', width)} list={planningList} />
+      return <section className="duty-planning-workspace" data-visibility={visibility}>
+        <DutyPlanningTabs view={view} onNavigate={updateDutyView} />
+        <div className="duty-planning-workspace__content"><DutyModuleAdapter mode={planningView} visibility={visibility} detail={planningDetail} detailVisible={workspaceController.state.session.openDetails.includes('duties')} onDetailWidthTransition={(visible) => requestWorkbenchDetailForWidth('duties', visible)} onListRowNavigate={(rowId) => selectPlanningDuty(rowId)} listWidthPx={workbenchListWidths.duties ?? null} onListWidthChange={(width) => updateWorkbenchListWidth('duties', width)} onListWidthCommit={(width) => commitWorkbenchListWidth('duties', width)} list={planningList} /></div>
+      </section>
     },
     processes: (visibility) => {
       const context = workspaceController.state.session.panels.processes?.context
