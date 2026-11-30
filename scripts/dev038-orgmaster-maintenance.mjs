@@ -52,11 +52,9 @@ const short = (value) =>
     .split("/")
     .at(-1);
 
-export async function verifyOrgmasterHoldingSource({
+export async function verifyOrgmasterOfficialSource({
   root,
   source,
-  input,
-  transport,
   githubToken,
   fetchImpl = fetch,
 }) {
@@ -109,6 +107,23 @@ export async function verifyOrgmasterHoldingSource({
     )
   )
     fail("DEV038_MAINTENANCE_SOURCE_QC_REQUIRED");
+  return { profile, git };
+}
+
+export async function verifyOrgmasterHoldingSource({
+  root,
+  source,
+  input,
+  transport,
+  githubToken,
+  fetchImpl = fetch,
+}) {
+  const { profile, git } = await verifyOrgmasterOfficialSource({
+    root,
+    source,
+    githubToken,
+    fetchImpl,
+  });
   const build = (
     await transport.readJson(input.runnerProvenanceRef, BUCKET, ["receipts"])
   ).value;
