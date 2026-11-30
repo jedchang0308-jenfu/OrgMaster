@@ -11,7 +11,7 @@ const project = process.cwd(), tempBase = resolve(project, '.codex-tmp'), eviden
 await mkdir(tempBase, {recursive:true}); await mkdir(evidence, {recursive:true})
 const root = await mkdtemp(join(tempBase, 'canvas-browser-'))
 const checks=[], errors=[], writes=[]
-let browser, server, page
+let browser, server, entryServer, page
 const state={employees:[], departments:[], roles:[], positions:[], assignments:[], members:[], roleCombinationRiskRules:[], organizationLevels:[{id:'fixture-level-company',name:'公司',order:0}], organizationLayout:{mode:'tree',showLevelGuides:true,positionYOverrides:{}}, duties:[],dutyPositionRelations:[],processes:[],processNodes:[],processEdges:[],processNodeDutyLinks:[]}
 async function check(name, run){ await run(); checks.push({name,result:'PASS'}); console.log('PASS',name) }
 async function count(locator,n){ await locator.first().waitFor(); assert.equal(await locator.count(),n) }
@@ -82,6 +82,46 @@ try {
   await graph.getByLabel('職掌顯示層級',{exact:true}).selectOption('details');await settle()
   const overlaps=await graph.locator('[data-duty-map-node]').evaluateAll(es=>{const rs=es.map(e=>({key:e.dataset.dutyMapNode,r:e.getBoundingClientRect()})),hits=[];for(let i=0;i<rs.length;i++)for(let j=i+1;j<rs.length;j++){const a=rs[i].r,b=rs[j].r;if(a.left<b.right-1&&a.right>b.left+1&&a.top<b.bottom-1&&a.bottom>b.top+1)hits.push([rs[i].key,rs[j].key])}return hits});assert.deepEqual(overlaps,[])
   await graph.getByRole('button',{name:'全圖',exact:true}).click();await settle();const inside=await viewport.evaluate(e=>{const v=e.getBoundingClientRect();return [...e.querySelectorAll('[data-duty-map-node]')].every(n=>{const r=n.getBoundingClientRect();return r.left>=v.left&&r.right<=v.right&&r.top>=v.top&&r.bottom<=v.bottom})});assert(inside,'fit must include every topic even below 25 percent')
+  await resetView()
+ })
+ await check('Renaming a wrapped CJK title preserves sibling spacing even if autosave refreshes during editing', async () => {
+  const mixedTitle = '產品圖面、BOM與工程基線管理'
+  const nextTitle = '超標準工程變更與技術風險評估'
+  await graph.getByLabel('職掌顯示層級', { exact: true }).selectOption('details')
+  const topic = graph.getByRole('treeitem', { name: mixedTitle, exact: true }).locator('xpath=ancestor::*[@data-duty-map-node][1]')
+  const key = await topic.getAttribute('data-duty-map-node')
+  const topicNode = graph.locator(`[data-duty-map-node="${key}"]`)
+  const titleButton = topicNode.locator('.duty-mind-map__node-title')
+  const input = topicNode.getByRole('textbox', { name: '編輯職掌名稱' })
+  const siblingTitle = graph.getByRole('treeitem', { name: nextTitle, exact: true })
+  const siblingNode = siblingTitle.locator('xpath=ancestor::*[@data-duty-map-node][1]')
+  const gap = () => siblingNode.evaluate((sibling, key) => {
+    const root = sibling.closest('.duty-mind-map')
+    const node = [...root.querySelectorAll('[data-duty-map-node]')].find(element => element.dataset.dutyMapNode === key)
+    return sibling.getBoundingClientRect().top - node.getBoundingClientRect().bottom
+  }, key)
+  const startEditing = async () => { await titleButton.dblclick(); await input.waitFor() }
+  const savedProjection = () => page.waitForResponse(response => response.request().method() === 'GET' &&
+    response.url().includes('/api/orgmaster/duty-map?versionId=') && response.ok())
+  await startEditing()
+  const shorterSaved = savedProjection()
+  await input.fill('圖面與基線管理')
+  await input.press('Enter')
+  await shorterSaved
+  await settle()
+  const refetch = savedProjection()
+  await startEditing()
+  await input.fill(mixedTitle)
+  await input.press('Enter')
+  await startEditing()
+  await refetch
+  await settle()
+  await input.press('Escape')
+  await settle()
+  assert.equal(await titleButton.innerText(), mixedTitle)
+  assert(await gap() >= 0, 'renamed topic overlapped the next title by ' + -(await gap()) + 'px')
+  assert(await titleButton.evaluate(title => title.offsetHeight >= 44), 'mixed title must exercise real two-line wrapping')
+  await page.screenshot({ path: join(evidence, 'rename-wrap-spacing.png') })
   await resetView()
  })
  await check('Chapter filter remains collapsed and opens beside marker',async()=>{const toggle=graph.getByRole('button',{name:'四部十二章篩選',exact:true});assert.equal(await toggle.getAttribute('aria-expanded'),'false');await toggle.click();assert(await graph.getByRole('navigation',{name:'四部十二章篩選'}).isVisible());await toggle.click()})
@@ -177,6 +217,159 @@ try {
  await page.screenshot({path:join(evidence,'final-overview-1242.png')})
  await page.setViewportSize({width:650,height:700});await settle();await page.screenshot({path:join(evidence,'narrow-650.png')})
  await check('Narrow viewport keeps canvas and compact filter disclosure',async()=>{assert(await graph.locator('details.duty-mind-map__filters > summary').isVisible());assert((await viewport.boundingBox()).height>200)})
+ await check('Relationship map opens a draft and persists a previewed move, title and description', async () => {
+  const fixtureDraftId = await page.getByLabel('切換組織版本', { exact: true }).inputValue()
+  const source = JSON.parse(await readFile(join(root, 'data/orgmaster-versions', fixtureDraftId + '.json'), 'utf8'))
+  const entryRoot = join(root, 'draft-entry')
+  await cp(join(root, 'dist'), join(entryRoot, 'dist'), { recursive: true })
+  await mkdir(join(entryRoot, 'data'), { recursive: true })
+  await writeFile(join(entryRoot, 'data/orgmaster-document.v7.json'), JSON.stringify({ ...source, kind: 'document' }))
+  entryServer = createOrgmasterServer({ root: entryRoot, devIdentityEnabled: true, authRuntime: {
+    configResult: { configured: false, missing: ['ORGMASTER_POSTGRES_URL'], reason: 'isolated draft entry check' },
+  } })
+  await new Promise(resolve => entryServer.listen(0, '127.0.0.1', resolve))
+  const entryBase = 'http://127.0.0.1:' + entryServer.address().port
+  const editContext = await browser.newContext({ viewport: { width: 1242, height: 667 } })
+  editContext.setDefaultTimeout(12000)
+  assert.equal((await editContext.request.post(entryBase + '/api/auth/development/session', {
+    headers: { Origin: entryBase }, data: { profileId: 'administrator' },
+  })).status(), 200)
+  assert.equal((await editContext.request.get(entryBase + '/api/orgmaster/workspace')).status(), 200)
+  page = await editContext.newPage()
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto(entryBase + '/?panels=duties&focus=duties&details=none&dutyView=map', { waitUntil: 'networkidle' })
+  const map = page.locator('.duty-mind-map')
+  const toolbar = map.locator('.duty-workspace-toolbar')
+  const entry = toolbar.getByRole('button', { name: '草稿編輯', exact: true })
+  await entry.waitFor()
+  assert.equal((await toolbar.boundingBox()).height, 36)
+  const currentId = await page.getByLabel('切換組織版本', { exact: true }).inputValue()
+  await entry.click()
+  const drawer = page.getByRole('dialog', { name: '組織方案' })
+  const draftName = drawer.getByRole('textbox', { name: '草稿名稱' })
+  assert(await draftName.evaluate(element => document.activeElement === element))
+  await draftName.fill('畫布操作驗收草稿')
+  await drawer.getByRole('button', { name: '建立', exact: true }).click()
+  await drawer.waitFor({ state: 'hidden' })
+  const draftId = await page.getByLabel('切換組織版本', { exact: true }).inputValue()
+  assert.notEqual(draftId, currentId)
+  const original = source.state.dutyMap.memberships[0]
+  const originalGroup = source.state.dutyMap.groups.find(group => group.id === original.groupId)
+  const target = source.state.dutyMap.groups.find(group => group.departmentId !== originalGroup.departmentId)
+  const targetDepartment = source.state.departments.find(department => department.id === target.departmentId)
+  const selectNode = (key) => map.locator(`[data-duty-map-node="${key}"]`)
+  const duty = selectNode('duty:' + original.dutyId)
+  const dutyTitle = duty.locator('.duty-mind-map__node-title')
+  const destination = selectNode('group:' + target.id)
+  const mapViewport = map.locator('.duty-mind-map__viewport')
+  const camera = () => mapViewport.evaluate(surface => {
+    const scene = surface.querySelector('.duty-mind-map__scene')
+    const scale = new DOMMatrixReadOnly(getComputedStyle(scene).transform).a
+    const hub = scene.querySelector('[data-duty-map-company]').getBoundingClientRect()
+    const view = surface.getBoundingClientRect()
+    return { x: hub.left + hub.width / 2 - view.left, y: hub.top + hub.height / 2 - view.top, scale }
+  })
+  const assertCameraPreserved = async (before, action) => {
+    const after = await camera()
+    assert.equal(after.scale, before.scale, action + ' changed zoom')
+    assert(Math.abs(after.x - before.x) <= 2 && Math.abs(after.y - before.y) <= 2,
+      action + ' shifted the canvas: ' + JSON.stringify({ before, after }))
+  }
+  await selectNode('group:' + original.groupId).locator('.duty-mind-map__fold').click()
+  await map.getByRole('button', { name: '全圖', exact: true }).click()
+  await settle()
+  const dragOver = async (targetNode, ratio) => {
+    const origin = await duty.boundingBox(), end = await targetNode.boundingBox()
+    const x = end.x + end.width / 2, y = end.y + end.height * ratio
+    await page.mouse.move(origin.x + origin.width / 2, origin.y + origin.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(x, y, { steps: 14 })
+    await page.mouse.move(x + 1, y)
+  }
+  const siblingId = source.state.dutyMap.memberships.find(item => item.groupId === original.groupId && item.dutyId !== original.dutyId).dutyId
+  const sibling = selectNode('duty:' + siblingId)
+  const siblings = map.locator(`[data-parent-key="group:${original.groupId}"]`)
+  const siblingKeys = () => siblings.evaluateAll(elements => elements.map(element => element.getAttribute('data-duty-map-node')))
+  const initialOrder = await siblingKeys()
+  await dragOver(sibling, 0.9)
+  await map.locator('[data-drop-position=after]').waitFor()
+  assert.equal(await sibling.getAttribute('data-drop-position'), 'after')
+  await page.mouse.up()
+  await settle()
+  const reordered = await siblingKeys()
+  assert.equal(reordered.indexOf('duty:' + original.dutyId), reordered.indexOf('duty:' + siblingId) + 1)
+  await mapViewport.focus()
+  await page.keyboard.press('Control+z')
+  await settle()
+  assert.deepEqual(await siblingKeys(), initialOrder)
+
+  const move = async (capture) => {
+    const before = await camera()
+    await dragOver(destination, 0.5)
+    const preview = map.locator('.duty-mind-map__drop-preview')
+    await preview.waitFor()
+    assert.equal(await destination.getAttribute('data-drop-position'), 'child')
+    assert.equal(await preview.innerText(), '移入 ' + target.title + ' · 移至 ' + targetDepartment.name)
+    await assertCameraPreserved(before, 'drag preview')
+    if (capture) await page.screenshot({ path: join(evidence, 'draft-drop-preview.png') })
+    await page.mouse.up()
+    await settle()
+    assert.equal(await duty.getAttribute('data-parent-key'), 'group:' + target.id)
+    assert.equal(await preview.count(), 0)
+    await assertCameraPreserved(before, 'drop')
+  }
+  const beforeMove = await camera()
+  await move(true)
+  await mapViewport.focus()
+  await page.keyboard.press('Control+z')
+  await settle()
+  assert.equal(await duty.getAttribute('data-parent-key'), 'group:' + original.groupId)
+  await assertCameraPreserved(beforeMove, 'undo')
+  await map.getByLabel('職掌顯示層級', { exact: true }).selectOption('details')
+  await map.getByRole('button', { name: '全圖', exact: true }).click()
+  await settle()
+  await move(false)
+  assert.equal(await map.getByLabel('職掌顯示層級', { exact: true }).inputValue(), 'details')
+
+  await dutyTitle.dblclick()
+  const titleInput = map.getByRole('textbox', { name: '編輯職掌名稱' })
+  await titleInput.fill('畫布操作驗收職掌')
+  await titleInput.press('Enter')
+  await map.getByRole('button', { name: '開啟職掌明細', exact: true }).click()
+  await map.getByRole('button', { name: '編輯說明', exact: true }).click()
+  const description = '第一行：確認工作責任。\n第二行：交接資料由草稿保存。'
+  const descriptionInput = map.getByRole('textbox', { name: '編輯職掌說明' })
+  await descriptionInput.fill(description)
+  await map.getByRole('button', { name: '套用說明', exact: true }).click()
+  assert.equal(await map.locator('.duty-mind-map__description').textContent(), description)
+  await map.getByRole('button', { name: '關閉職掌明細', exact: true }).click()
+  await mapViewport.focus()
+  await page.keyboard.press('Control+z')
+  await map.getByRole('button', { name: '開啟職掌明細', exact: true }).click()
+  assert.notEqual(await map.locator('.duty-mind-map__description').textContent(), description)
+  await map.getByRole('button', { name: '關閉職掌明細', exact: true }).click()
+  await mapViewport.focus()
+  await page.keyboard.press('Control+y')
+  await page.keyboard.press('Control+s')
+  await page.waitForFunction(async ({ draftId, dutyId, targetId, description }) => {
+    const projection = await (await fetch('/api/orgmaster/duty-map?versionId=' + draftId)).json()
+    const duty = projection.duties?.find(item => item.id === dutyId)
+    return duty?.title === '畫布操作驗收職掌' && duty.description === description &&
+      projection.map.memberships.some(item => item.dutyId === dutyId && item.groupId === targetId)
+  }, { draftId, dutyId: original.dutyId, targetId: target.id, description })
+  await page.reload({ waitUntil: 'networkidle' })
+  assert.equal(await page.getByLabel('切換組織版本', { exact: true }).inputValue(), draftId)
+  await map.getByLabel('職掌顯示層級', { exact: true }).selectOption('details')
+  assert.equal(await dutyTitle.textContent(), '畫布操作驗收職掌')
+  assert.equal(await duty.getAttribute('data-parent-key'), 'group:' + target.id)
+  const draftRead = await editContext.request.get(entryBase + '/api/orgmaster/duty-map?versionId=' + draftId)
+  assert.equal((await draftRead.json()).duties.find(item => item.id === original.dutyId).description, description)
+  const currentRead = await editContext.request.get(entryBase + '/api/orgmaster/duty-map?versionId=' + currentId)
+  const unchanged = await currentRead.json()
+  assert.equal(unchanged.duties.find(item => item.id === original.dutyId).title, source.state.duties.find(item => item.id === original.dutyId).title)
+  assert.equal(unchanged.map.memberships.find(item => item.dutyId === original.dutyId).groupId, original.groupId)
+  await editContext.close()
+ })
  assert.deepEqual(errors,[])
  const clientEntry=(await readFile(join(project,'dist/index.html'),'utf8')).match(/src="([^"]+\.js)"/)?.[1]
  await writeFile(join(evidence,'result.json'),JSON.stringify({kind:'RD_LOCAL_SYNTHETIC_CANVAS',generatedAt:new Date().toISOString(),clientEntry,checks,writes,pageErrors:errors},null,2))
@@ -186,6 +379,7 @@ try {
  await writeFile(join(evidence,'failure.json'),JSON.stringify({checks,error:String(error),writes,pageErrors:errors},null,2));throw error
 } finally {
  await browser?.close()
+ if(entryServer) await new Promise(resolve=>{entryServer.close(resolve);entryServer.closeAllConnections()})
  if(server) await new Promise(resolve=>{server.close(resolve);server.closeAllConnections()})
  assert(root.startsWith(tempBase+sep)); await rm(root,{recursive:true,force:true})
 }

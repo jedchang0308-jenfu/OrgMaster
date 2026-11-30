@@ -132,7 +132,7 @@ describe('DutyMindMap RD UI checks', () => {
     expect(host.textContent).not.toContain('中長期規劃')
     const inline = host.querySelector(`[data-duty-map-node="duty:${duty.id}"] .duty-mind-map__method`)!
     expect(inline.textContent).toBe('MP-0002 · 委外驗收說明')
-    expect(inline.closest('.duty-mind-map__tags')?.previousElementSibling?.classList.contains('duty-mind-map__node-title')).toBe(true)
+    expect(inline.closest('.duty-mind-map__tags')?.previousElementSibling?.querySelector('.duty-mind-map__node-title')?.textContent).toBe(duty.title)
     click(inline); expect(open).toHaveBeenCalledWith('direct')
     expect(host.querySelector('.duty-mind-map__detail')).toBeNull()
     act(() => host.querySelector(`[data-duty-map-node="duty:${duty.id}"] .duty-mind-map__node-title`)!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
@@ -142,6 +142,27 @@ describe('DutyMindMap RD UI checks', () => {
     expect(host.querySelector('[aria-label="所屬大項共通辦法"]')?.textContent).toContain('品質共通辦法')
     click(button(host, 'MP-0001 · 品質共通辦法')); expect(open).toHaveBeenCalledWith('common')
     expect(host.textContent).not.toContain('hidden-secret-id'); expect(host.textContent).not.toContain(duty.id)
+  })
+  it('hides method labels independently of filtering and preserves direct method access in detail', async () => {
+    const p = fixture(), group = p.map!.groups[0]
+    p.methods = [{ id: 'common', code: 'MP-0001', title: '共通辦法' }]
+    p.map!.methodLinks = [{ id: 'common-link', target: { kind: 'group', id: group.id }, methodId: 'common' }]
+    const { host, current, open } = await mount(p)
+    select(host, '篩選管理辦法', 'common')
+    expect(host.querySelectorAll('.duty-mind-map__node--group')).toHaveLength(1)
+    const labels = () => host.querySelectorAll('.duty-mind-map__method')
+    expect(labels()).toHaveLength(1)
+    click([...host.querySelectorAll('label')].find(item => item.textContent === '辦法標記')!.querySelector('input')!)
+    expect(labels()).toHaveLength(0)
+    expect(current()).toMatchObject({ methodId: 'common', showMethods: false })
+    expect(host.querySelectorAll('.duty-mind-map__node--group')).toHaveLength(1)
+    act(() => host.querySelector('.duty-mind-map__node--group .duty-mind-map__node-title')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
+    click(button(host, 'MP-0001 · 共通辦法'))
+    expect(open).toHaveBeenCalledWith('common')
+    click(button(host, '清除篩選'))
+    expect(current()).toMatchObject({ methodId: null, showMethods: true })
+    expect(host.querySelectorAll('.duty-mind-map__node--group')).toHaveLength(33)
+    expect(labels()).toHaveLength(1)
   })
   it('keeps multiple disclosures when selecting another duty, department or chapter and toggling tags', async () => {
     const p = fixture(), ids = p.map!.groups.slice(0, 2).map(g => g.id)

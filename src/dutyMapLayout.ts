@@ -22,19 +22,29 @@ export const dutyMapMethodLabel = (method: DutyMethodSummary) => (method.code ? 
 export function filterDutyMap(projection: DutyMapProjection, view: DutyMapViewState) {
   const map = projection.map
   const selectedRelationships = map?.relationships.filter(r => r.flywheelId === view.flywheelId) ?? []
+  const methodId = view.methodId && projection.methods.some(method => method.id === view.methodId) ? view.methodId : null
   const departmentIds = new Set(view.departmentId ? [view.departmentId] : projection.departments.map(d => d.id))
   if (view.departmentId && view.flywheelId) selectedRelationships.forEach(r => {
     if (r.fromDepartmentId === view.departmentId) departmentIds.add(r.toDepartmentId)
     if (r.toDepartmentId === view.departmentId) departmentIds.add(r.fromDepartmentId)
   })
   const groups = (map?.groups ?? []).filter(group => departmentIds.has(group.departmentId)).flatMap(group => {
-    const groupMatches = !view.chapterId || dutyMapChapterLinks(projection, { kind: 'group', id: group.id }).some(l => l.chapterId === view.chapterId)
+    const groupTarget = { kind: 'group' as const, id: group.id }
+    const groupHasChapter = !view.chapterId || dutyMapChapterLinks(projection, groupTarget).some(l => l.chapterId === view.chapterId)
+    const groupHasMethod = !methodId || Boolean(map?.methodLinks.some(link => link.target.kind === 'group' && link.target.id === group.id && link.methodId === methodId))
+    const groupMatches = groupHasChapter && groupHasMethod
     const memberships = (map?.memberships ?? []).filter(m => m.groupId === group.id)
-      .filter(m => groupMatches || dutyMapChapterLinks(projection, { kind: 'duty', id: m.dutyId }).some(l => l.chapterId === view.chapterId))
+      .filter(m => {
+        const dutyTarget = { kind: 'duty' as const, id: m.dutyId }
+        const dutyHasChapter = !view.chapterId || groupHasChapter || dutyMapChapterLinks(projection, dutyTarget).some(l => l.chapterId === view.chapterId)
+        const dutyHasMethod = !methodId || groupHasMethod || Boolean(map?.methodLinks.some(link => link.target.kind === 'duty' && link.target.id === m.dutyId && link.methodId === methodId))
+        return groupMatches || dutyHasChapter && dutyHasMethod
+      })
       .sort((a, b) => a.order - b.order)
     return groupMatches || memberships.length ? [{ ...group, memberships }] : []
   }).sort((a, b) => a.order - b.order)
-  const departments = projection.departments.filter(d => departmentIds.has(d.id) && (!view.chapterId || groups.some(g => g.departmentId === d.id)))
+  const hasDutyFilter = Boolean(view.chapterId || methodId)
+  const departments = projection.departments.filter(d => departmentIds.has(d.id) && (!hasDutyFilter || groups.some(g => g.departmentId === d.id)))
   const visibleIds = new Set(departments.map(d => d.id))
   return { departments, groups, relationships: selectedRelationships.filter(r => visibleIds.has(r.fromDepartmentId) && visibleIds.has(r.toDepartmentId)) }
 }
@@ -145,7 +155,7 @@ function nodeSize(projection: DutyMapProjection, view: DutyMapViewState, ref: Du
     }) : []
   // Annotations follow the title in one horizontal row. Reserve their complete
   // width so branches, adjacent topics and fit-to-view include readable methods.
-  const labels = [...tags, ...(!department ? getDutyMapMethods(projection, ref as DutyMapTarget).map(dutyMapMethodLabel) : [])]
+  const labels = [...tags, ...(!department && view.showMethods ? getDutyMapMethods(projection, ref as DutyMapTarget).map(dutyMapMethodLabel) : [])]
   const titleWidth = Math.ceil(Math.max(18, Math.min(department ? 166 : 246, Math.max(...title.split('\n').map(line => textWidth(line, 14))))))
   const labelWidths = labels.map(label => Math.ceil(Math.min(246, textWidth(label, 11) + 10)))
   const annotationsWidth = labelWidths.reduce((sum, width) => sum + width, 0) + Math.max(0, labels.length - 1) * 2
@@ -229,8 +239,8 @@ export function buildDutyMapLayout(projection: DutyMapProjection, view: DutyMapV
   // Establish the same tree coordinate frame used by stored/manual relationship geometry.
   const treeBounds = unionRects([hub, ...nodes, ...cycles])
   for (const rect of [hub, ...nodes, ...cycles]) moveRect(rect, SCENE_PADDING - treeBounds.x, SCENE_PADDING - treeBounds.y)
-  const baselineNodes = (view.departmentId || view.chapterId) && filtered.relationships.some(r => r.geometry && !r.geometry.basis)
-    ? buildDutyMapLayout(projection, { ...view, departmentId: null, chapterId: null, flywheelId: null }, options).nodes : nodes
+  const baselineNodes = (view.departmentId || view.chapterId || view.methodId) && filtered.relationships.some(r => r.geometry && !r.geometry.basis)
+    ? buildDutyMapLayout(projection, { ...view, departmentId: null, chapterId: null, methodId: null, flywheelId: null }, options).nodes : nodes
   const labelRects: DutyMapRect[] = []
   const curves: Array<{ relationship: DutyMapData['relationships'][number]; curve: ReturnType<typeof relationshipCurve> }> = []
   for (const [index, relationship] of filtered.relationships.entries()) {

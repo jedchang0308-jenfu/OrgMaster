@@ -8,6 +8,7 @@ import type { OrgDirectoryState } from './types'
 
 export type DutyMapEdit =
   | { type: 'rename'; target: DutyMapNodeRef; title: string }
+  | { type: 'describe-duty'; dutyId: string; description: string }
   | { type: 'insert'; parent: DutyMapNodeRef; id: string; title: string; afterId?: string }
   | { type: 'move'; target: DutyMapNodeRef; parent: DutyMapNodeRef; beforeId?: string }
   | { type: 'place-department'; departmentId: string; side: 'left' | 'right'; beforeId?: string }
@@ -175,6 +176,13 @@ function applyDutyMapEdit(state: OrgDirectoryState, edit: DutyMapEdit): OrgDirec
     if (edit.target.kind === 'department') next = { ...next, departments: state.departments.map(d => d.id === edit.target.id ? { ...d, name: title } : d) }
     else if (edit.target.kind === 'group') map.groups = map.groups.map(g => g.id === edit.target.id ? { ...g, title } : g)
     else next = { ...next, duties: state.duties.map(d => d.id === edit.target.id ? { ...d, title } : d) }
+  } else if (edit.type === 'describe-duty') {
+    const duty = state.duties.find(item => item.id === edit.dutyId)
+    if (!duty || !map.memberships.some(item => item.dutyId === edit.dutyId)) throw new Error('細部職掌不存在')
+    const description = edit.description.trim() || null
+    if (description && description.length > 2000) throw new Error('職掌說明最多 2000 個字')
+    if (duty.description === description) return state
+    next = { ...next, duties: state.duties.map(item => item.id === duty.id ? { ...item, description } : item) }
   } else if (edit.type === 'place-department') {
     if (!state.departments.some(d => d.id === edit.departmentId)) throw new Error('部門不存在')
     // Match buildDutyMapLayout's implicit side/order for departments without an

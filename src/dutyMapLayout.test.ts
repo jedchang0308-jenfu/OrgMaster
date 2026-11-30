@@ -370,6 +370,32 @@ describe('duty map filtering and layout', () => {
     relationship.geometry.basis.to.y = Infinity
     expect(dutyMapDataSchema.safeParse(map).success).toBe(false)
   })
+  it('filters by common and direct methods, intersects chapters and reclaims hidden label width', () => {
+    const p = fixture(), map = p.map!, group = map.groups[0]
+    const siblings = map.memberships.filter(item => item.groupId === group.id)
+    expect(siblings.length).toBeGreaterThan(1)
+    p.methods = [{ id: 'common', code: 'MP-0001', title: '共通辦法' }, { id: 'direct', code: 'MP-0002', title: '專項辦法' }]
+    map.methodLinks = [
+      { id: 'common-link', target: { kind: 'group', id: group.id }, methodId: 'common' },
+      { id: 'direct-link', target: { kind: 'duty', id: siblings[0].dutyId }, methodId: 'direct' },
+      { id: 'private-link', target: { kind: 'duty', id: siblings[1].dutyId }, methodId: 'private' },
+    ]
+    const before = structuredClone(p)
+    const common = filterDutyMap(p, view({ methodId: 'common' }))
+    expect(common.groups.map(item => item.id)).toEqual([group.id])
+    expect(common.groups[0].memberships).toHaveLength(siblings.length)
+    expect(common.departments.map(item => item.id)).toEqual([group.departmentId])
+    expect(filterDutyMap(p, view({ methodId: 'direct' })).groups[0].memberships.map(item => item.dutyId)).toEqual([siblings[0].dutyId])
+    map.chapterLinks = [{ id: 'chapter-link', target: { kind: 'duty', id: siblings[1].dutyId }, chapterId: '03', kind: 'primary', explanation: '' }]
+    expect(filterDutyMap(p, view({ methodId: 'direct', chapterId: '03' })).groups).toEqual([])
+    expect(filterDutyMap(p, view({ methodId: 'common', chapterId: '03' })).groups[0].memberships.map(item => item.dutyId)).toEqual([siblings[1].dutyId])
+    p.map!.chapterLinks = before.map!.chapterLinks
+    const marked = buildDutyMapLayout(p, view({ methodId: 'common' }))
+    const hidden = buildDutyMapLayout(p, view({ methodId: 'common', showMethods: false }))
+    expect(hidden.nodes.map(item => item.key)).toEqual(marked.nodes.map(item => item.key))
+    expect(hidden.nodes.find(item => item.key === 'group:' + group.id)!.width).toBeLessThan(marked.nodes.find(item => item.key === 'group:' + group.id)!.width)
+    expect(p).toEqual(before)
+  })
   it('resolves only readable methods and marks chapter-only findings without inventing links', () => {
     const p = fixture(), group = p.map!.groups[0], duty = p.map!.memberships.find(m => m.groupId === group.id)!
     p.methods = [{ id: 'readable', code: 'MP-0001', title: '共通辦法' }]

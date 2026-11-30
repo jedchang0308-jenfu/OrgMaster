@@ -34,15 +34,17 @@ export interface DutyMapProjection {
 export interface DutyMapViewState {
   departmentId: string | null
   chapterId: string | null
+  methodId: string | null
   flywheelId: string | null
   expandedGroupIds: string[]
   showChapters: boolean
+  showMethods: boolean
   level: 'departments' | 'groups' | 'details'
   selectedNode: DutyMapNodeRef | null
 }
 export const DEFAULT_DUTY_MAP_VIEW: DutyMapViewState = {
-  departmentId: null, chapterId: null, flywheelId: null,
-  expandedGroupIds: [], showChapters: true, level: 'groups', selectedNode: null,
+  departmentId: null, chapterId: null, methodId: null, flywheelId: null,
+  expandedGroupIds: [], showChapters: true, showMethods: true, level: 'groups', selectedNode: null,
 }
 export type DutyMapFindingKind = 'duty-unmapped' | 'chapter-collaboration-only' | 'chapter-no-duty' | 'handoff-gap' | 'mapping-suggestion' | 'needs-confirmation'
 export interface DutyMapReviewFinding {

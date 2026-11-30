@@ -91,6 +91,11 @@ frame, keyboard, selection and marquee modules are unchanged apart from attribut
 the minimum scale from 0.25 to 0.05 for OrgMaster; its other math is retained.
 The file hashes bind the actual source bytes independently of checkout status.
 
+The node drop indicator also ports `getDropModeFromPointer` from
+`src/components/MindMap/mindMapDrag.ts` at the same ProJED revision.
+OrgMaster applies its department, group, and duty hierarchy to the pointer result
+and uses one drop plan for placement and history.
+
 | Direct port | Source SHA-256 |
 | --- | --- |
 | `mindMapCoordinateSystem.ts` | `5bfb1228b11afd3e3b4de5e8eace417cd54f6149a6b322f7e2efa7b910242301` |

@@ -380,7 +380,7 @@ function ProtectedApp() {
   const [workspaceIndex, setWorkspaceIndex] = useState<OrgWorkspaceIndex | null>(null)
   const [activeVersionId, setActiveVersionId] = useState<string | null>(null)
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('current-view')
-  const [workspaceDrawerOpen, setWorkspaceDrawerOpen] = useState(false)
+  const [workspaceDrawer, setWorkspaceDrawer] = useState<'versions' | 'draft' | null>(null)
   const [workspaceBusy, setWorkspaceBusy] = useState(false)
   const [workspaceHydration, setWorkspaceHydration] = useState<WorkspaceHydrationState>({ kind: 'loading' })
   const [workspaceHydrationRetry, setWorkspaceHydrationRetry] = useState(0)
@@ -1440,7 +1440,7 @@ function ProtectedApp() {
       return
     }
     setWorkspaceMode(result.value.version.kind === 'draft' && result.value.version.status === 'active' ? 'draft-edit' : 'current-view')
-    setWorkspaceDrawerOpen(false)
+    setWorkspaceDrawer(null)
     setAssignmentNotice(`已切換至「${result.value.version.name}」`)
     try { window.sessionStorage.setItem('orgmaster.workspace.active-version.v1', versionId) } catch { /* best effort */ }
   }, [hydrateWorkspaceVersion, isDirty, persistDraft])
@@ -1493,7 +1493,8 @@ function ProtectedApp() {
     const loaded = await hydrateWorkspaceVersion(result.value.createdVersionId)
     if (loaded.status === 'loaded') {
       setWorkspaceMode('draft-edit')
-      setWorkspaceDrawerOpen(false)
+      setWorkspaceDrawer(null)
+      try { window.sessionStorage.setItem('orgmaster.workspace.active-version.v1', loaded.value.version.id) } catch { /* best effort */ }
       setAssignmentNotice(`已建立草稿「${loaded.value.version.name}」`)
     } else {
       setAssignmentNotice(loaded.message)
@@ -3147,6 +3148,9 @@ function ProtectedApp() {
           onEdit={dutyMapWritable ? edit => commitState(editDutyMap(currentState, edit)) : undefined}
           hasUnsavedChanges={isDirty}
           onSave={() => { void saveDocument() }}
+          onOpenDraftWorkspace={versionMutationAllowed && serverReady && !recoveryOpen && !workspaceBusy && activeWorkspaceVersion?.kind === 'current' && workspaceMode === 'current-view'
+            ? () => setWorkspaceDrawer('draft')
+            : undefined}
           onNavigate={updateDutyView}
           context={planningContext!.mapState ?? DEFAULT_DUTY_MAP_VIEW}
           onContextChange={mapState => workspaceController.updatePanelContext('duties', { ...planningContext!, mapState })}
@@ -3385,7 +3389,7 @@ function ProtectedApp() {
           activeVersionId={activeVersionId}
           workspaceMode={workspaceMode}
           onSelectVersion={(versionId) => { void switchWorkspaceVersion(versionId) }}
-          onOpenWorkspace={() => setWorkspaceDrawerOpen(true)}
+           onOpenWorkspace={() => setWorkspaceDrawer('versions')}
           onToggleCurrentMaintenance={() => { void toggleCurrentMaintenance() }}
         />}
         renderPanel={(moduleId, visibility) => renderWorkspacePanel(moduleId, visibility, panelRenderers)}
@@ -3489,7 +3493,7 @@ function ProtectedApp() {
         </div>)
       )}
 
-      {workspaceDrawerOpen && workspaceIndex && (
+      {workspaceDrawer && workspaceIndex && (
         renderGlobalOverlay(<VersionWorkspacePanel
           versions={workspaceIndex.versions}
           activeVersionId={activeVersionId}
@@ -3499,7 +3503,8 @@ function ProtectedApp() {
           onArchive={(versionId) => { void updateWorkspaceEntry(versionId, 'archive') }}
           onRestore={(versionId) => { void updateWorkspaceEntry(versionId, 'restore') }}
           onEnterCurrentMaintenance={enterCurrentMaintenance}
-          onClose={() => setWorkspaceDrawerOpen(false)}
+          onClose={() => setWorkspaceDrawer(null)}
+          focusDraftName={workspaceDrawer === 'draft'}
           busy={workspaceBusy}
           mutationAllowed={versionMutationAllowed}
         />)
