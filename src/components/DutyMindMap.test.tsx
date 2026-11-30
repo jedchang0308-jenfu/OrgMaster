@@ -47,7 +47,19 @@ async function mount(projection: DutyMapProjection, initial: DutyMapViewState = 
 }
 function button(host: HTMLElement, text: string) { const found = [...host.querySelectorAll('button')].find(b => b.textContent === text || b.getAttribute('aria-label') === text); if (!found) throw Error('Button absent: ' + text); return found }
 function click(element: Element, init: MouseEventInit = {}) { act(() => element.dispatchEvent(new MouseEvent('click', { bubbles: true, ...init }))) }
-function select(host: HTMLElement, label: string, value: string) { const element = host.querySelector(`select[aria-label="${label}"]`) as HTMLSelectElement; act(() => { element.value = value; element.dispatchEvent(new Event('change', { bubbles: true })) }) }
+function select(host: HTMLElement, label: string, value: string) {
+  const native = host.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)
+  if (native) {
+    act(() => { native.value = value; native.dispatchEvent(new Event('change', { bubbles: true })) })
+    return
+  }
+  const trigger = button(host, label)
+  if (trigger.getAttribute('aria-expanded') !== 'true') click(trigger)
+  const choices = host.querySelector('.duty-mind-map__choices')!
+  click(choices.querySelector('button[value=""]')!)
+  if (value) click(choices.querySelector(`button[value="${value}"]`)!)
+  click(trigger)
+}
 function reviewResult(p: DutyMapProjection, requestId: string): DutyMapReviewResult {
   const first = p.duties.find(d => d.title === '現場維修、保養與改造執行')!, second = p.duties.find(d => d.title === '產品操作、安裝與維護技術文件')!
   return { requestId, versionId: p.versionId, versionName: p.versionName, versionKind: p.versionKind, revision: p.revision, chapterCatalogVersion: p.chapterCatalogVersion, generatedAt: '2026-11-25T00:00:00Z', findings: [{ id: 'finding1', kind: 'handoff-gap', nodeRefs: [{ kind: 'duty', id: first.id }, { kind: 'duty', id: second.id }], chapterIds: ['03'], relationshipIds: [], summary: '修復經驗交接', observed: '已登錄兩端職掌', suggestion: '核對組裝指引', reason: '維修經驗需要技術文件承接' }] }
@@ -67,6 +79,23 @@ describe('DutyMindMap RD UI checks', () => {
     click(button(host, '供應商、採購與付款管理'))
     expect(host.querySelectorAll('[data-duty-map-node^="department:"]')).toHaveLength(1)
     expect(review).not.toHaveBeenCalled()
+  })
+  it('combines chapters across sections and clears only the chapter choices', async () => {
+    const p = fixture(), { host, current } = await mount(p)
+    const department = p.departments.find(d => d.name === '財務部')!
+    select(host, '篩選部門', department.id)
+    click(button(host, '四部十二章篩選'))
+    const first = button(host, '供應商、採購與付款管理')
+    const second = button(host, '會計、財務與稅務管理')
+    click(first); click(second)
+    expect(current().chapterIds).toEqual(['04', '11'])
+    expect(first.getAttribute('aria-pressed')).toBe('true')
+    expect(second.getAttribute('aria-pressed')).toBe('true')
+    click(first)
+    expect(current().chapterIds).toEqual(['11'])
+    click(button(host, '全部章節'))
+    expect(current().chapterIds).toEqual([])
+    expect(current().departmentIds).toEqual([department.id])
   })
   it('canvas selection, fold and detail actions remain separate', async () => {
     const { host } = await mount(fixture())
@@ -154,13 +183,13 @@ describe('DutyMindMap RD UI checks', () => {
     expect(labels()).toHaveLength(1)
     click([...host.querySelectorAll('label')].find(item => item.textContent === '辦法標記')!.querySelector('input')!)
     expect(labels()).toHaveLength(0)
-    expect(current()).toMatchObject({ methodId: 'common', showMethods: false })
+    expect(current()).toMatchObject({ methodIds: ['common'], showMethods: false })
     expect(host.querySelectorAll('.duty-mind-map__node--group')).toHaveLength(1)
     act(() => host.querySelector('.duty-mind-map__node--group .duty-mind-map__node-title')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
     click(button(host, 'MP-0001 · 共通辦法'))
     expect(open).toHaveBeenCalledWith('common')
     click(button(host, '清除篩選'))
-    expect(current()).toMatchObject({ methodId: null, showMethods: true })
+    expect(current()).toMatchObject({ methodIds: [], showMethods: true })
     expect(host.querySelectorAll('.duty-mind-map__node--group')).toHaveLength(33)
     expect(labels()).toHaveLength(1)
   })
@@ -169,14 +198,14 @@ describe('DutyMindMap RD UI checks', () => {
     const cycleTitle = '各部門共通資源與制度執行回饋改善循環'
     p.map!.flywheels.find(f => f.id === 'flywheel-administration')!.title = cycleTitle
     const original = structuredClone(p.map)
-    const { host, current } = await mount(p, { ...DEFAULT_DUTY_MAP_VIEW, flywheelId: 'flywheel-customer' })
+    const { host, current } = await mount(p, { ...DEFAULT_DUTY_MAP_VIEW, flywheelIds: ['flywheel-customer'] })
     const paths = () => [...host.querySelectorAll('[data-relationship-path]')].map(node => node.getAttribute('d'))
     const before = paths()
     const toggle = host.querySelector<HTMLInputElement>('input[aria-label="顯示飛輪文字"]')!
     expect(toggle.checked).toBe(true)
     expect(host.querySelectorAll('.duty-mind-map__delivery')).toHaveLength(4)
     click(toggle)
-    expect(current()).toMatchObject({ flywheelId: 'flywheel-customer', showFlywheelText: false })
+    expect(current()).toMatchObject({ flywheelIds: ['flywheel-customer'], showFlywheelText: false })
     expect(host.querySelectorAll('.duty-mind-map__delivery')).toHaveLength(0)
     expect(paths()).toEqual(before)
     select(host, '篩選成長飛輪', 'flywheel-administration')
@@ -209,7 +238,7 @@ describe('DutyMindMap RD UI checks', () => {
     const p = fixture(), finance = p.departments.find(d => d.name === '財務部')!, group = p.map!.groups.find(g => g.departmentId === finance.id)!
     let finish!: (result: DutyMapReviewResult) => void, requestId = ''
     const review = vi.spyOn(dutyMapClient, 'review').mockImplementation(input => { requestId = input.requestId; return new Promise(resolve => { finish = resolve }) })
-    const initial = { ...DEFAULT_DUTY_MAP_VIEW, departmentId: finance.id, expandedGroupIds: [group.id], showChapters: false }
+    const initial = { ...DEFAULT_DUTY_MAP_VIEW, departmentIds: [finance.id], expandedGroupIds: [group.id], showChapters: false }
     const { host, current } = await mount(p, initial)
     click(button(host, '請 AI 盤點')); expect(review).toHaveBeenCalledTimes(1)
     expect(host.querySelectorAll('[data-duty-map-node^="department:"]')).toHaveLength(1)
@@ -237,7 +266,7 @@ describe('DutyMindMap RD UI checks', () => {
   })
   it('preserves the original graph on failure and has no review action for ordinary readers', async () => {
     const p = fixture(); vi.spyOn(dutyMapClient, 'review').mockRejectedValue(new Error('private provider error'))
-    const initial = { ...DEFAULT_DUTY_MAP_VIEW, departmentId: p.departments[0].id }
+    const initial = { ...DEFAULT_DUTY_MAP_VIEW, departmentIds: [p.departments[0].id] }
     const { host, current } = await mount(p, initial)
     click(button(host, '請 AI 盤點')); await flush()
     expect(host.textContent).toContain('本次 AI 盤點未完成'); expect(host.textContent).not.toContain('private provider error'); expect(current()).toEqual(initial)
@@ -274,7 +303,7 @@ describe('DutyMindMap RD UI checks', () => {
       requestId = input.requestId; signal = nextSignal
       return new Promise(resolve => { finish = resolve })
     })
-    const initial = { ...DEFAULT_DUTY_MAP_VIEW, departmentId: finance.id, expandedGroupIds: [group.id] }
+    const initial = { ...DEFAULT_DUTY_MAP_VIEW, departmentIds: [finance.id], expandedGroupIds: [group.id] }
     const { host, current } = await mount(p, initial)
     vi.useFakeTimers()
     click(button(host, '請 AI 盤點'))
@@ -380,7 +409,7 @@ describe('DutyMindMap RD UI checks', () => {
   it('DEV071 gap: selecting a result after filtering reveals both original endpoints and closing restores the pre-result context', async () => {
     const p = fixture(), finance = p.departments.find(d => d.name === '財務部')!
     const first = p.duties.find(d => d.title === '現場維修、保養與改造執行')!, second = p.duties.find(d => d.title === '產品操作、安裝與維護技術文件')!
-    const initial: DutyMapViewState = { ...DEFAULT_DUTY_MAP_VIEW, departmentId: finance.id, chapterId: '11', flywheelId: 'flywheel-cost', level: 'details', showChapters: false, expandedGroupIds: [p.map!.groups[0].id], selectedNode: { kind: 'department', id: finance.id } }
+    const initial: DutyMapViewState = { ...DEFAULT_DUTY_MAP_VIEW, departmentIds: [finance.id], chapterIds: ['11'], flywheelIds: ['flywheel-cost'], level: 'details', showChapters: false, expandedGroupIds: [p.map!.groups[0].id], selectedNode: { kind: 'department', id: finance.id } }
     vi.spyOn(dutyMapClient, 'review').mockImplementation(async input => reviewResult(p, input.requestId))
     const { host, current } = await mount(p, initial); click(button(host, '請 AI 盤點')); await flush()
     select(host, '篩選部門', finance.id)
@@ -388,7 +417,7 @@ describe('DutyMindMap RD UI checks', () => {
     click(button(host, '交接待核對 · 修復經驗交接'))
     expect(host.querySelector(`[data-duty-map-node="duty:${first.id}"]`)).not.toBeNull()
     expect(host.querySelector(`[data-duty-map-node="duty:${second.id}"]`)).not.toBeNull()
-    expect(current().departmentId).toBeNull(); expect(current().chapterId).toBeNull()
+    expect(current().departmentIds).toEqual([]); expect(current().chapterIds).toEqual([])
     click(button(host, '關閉 AI 結果')); expect(current()).toEqual(initial)
   })
   it('DEV071 stability: fresh workspace context and inline callbacks retain the map DOM, read request and pending review', async () => {
@@ -483,7 +512,7 @@ describe('DutyMindMap RD UI checks', () => {
   })
   it('DEV071 revision: same-version changes reload the projection, cancel old AI and reject late results without clearing view filters', async () => {
     const p = fixture(), finance = p.departments.find(d => d.name === '財務部')!
-    const initial = { ...DEFAULT_DUTY_MAP_VIEW, departmentId: finance.id }
+    const initial = { ...DEFAULT_DUTY_MAP_VIEW, departmentIds: [finance.id] }
     let finish!: (result: DutyMapReviewResult) => void, oldRequestId = '', signal: AbortSignal | undefined
     const review = vi.spyOn(dutyMapClient, 'review').mockImplementation((input, received) => {
       oldRequestId = input.requestId; signal = received

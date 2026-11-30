@@ -63,7 +63,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   commit.mockClear(); selected.mockClear(); mainClick.mockClear(); mainKey.mockClear()
   const projection = fixture(), flywheel = projection.map!.flywheels.find(f => f.presentation === 'cross-department')!
-  const layout = buildDutyMapLayout(projection, { ...DEFAULT_DUTY_MAP_VIEW, flywheelId: flywheel.id })
+  const layout = buildDutyMapLayout(projection, { ...DEFAULT_DUTY_MAP_VIEW, flywheelIds: [flywheel.id] })
   props = { projection, layout, flywheel, editable: true, onCommit: commit, onSelect: selected, scale: .5, namespace: 'test-arrow' }
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function(this: HTMLElement) {
     const left = this.classList.contains('test-scene') ? 100 : 20, top = this.classList.contains('test-scene') ? 80 : 30
@@ -119,7 +119,7 @@ describe('DutyMapRelationshipLayer', () => {
   it('renders only the current flywheel, retaining all nine IDs, independent directed pairs and colors', () => {
     const ids: string[] = []
     for (const flywheel of props.projection.map!.flywheels) {
-      const layout = buildDutyMapLayout(props.projection, { ...DEFAULT_DUTY_MAP_VIEW, flywheelId: flywheel.id })
+      const layout = buildDutyMapLayout(props.projection, { ...DEFAULT_DUTY_MAP_VIEW, flywheelIds: [flywheel.id] })
       render({ flywheel, layout })
       const expected = flywheel.presentation === 'cross-department' ? layout.relationships.length : 0
       expect(host.querySelectorAll('.duty-mind-map__delivery')).toHaveLength(expected)
@@ -134,7 +134,7 @@ describe('DutyMapRelationshipLayer', () => {
     const r = props.projection.map!.relationships[0]
     props.projection.map!.relationships.push({ ...r, id: 'independent-same-pair' })
     const flywheel = props.projection.map!.flywheels.find(f => f.id === r.flywheelId)!
-    render({ flywheel, layout: buildDutyMapLayout(props.projection, { ...DEFAULT_DUTY_MAP_VIEW, flywheelId: flywheel.id }) })
+    render({ flywheel, layout: buildDutyMapLayout(props.projection, { ...DEFAULT_DUTY_MAP_VIEW, flywheelIds: [flywheel.id] }) })
     expect(host.querySelector('[data-relationship-path="independent-same-pair"]')).not.toBeNull()
     render({ flywheel: undefined })
     expect(host.querySelectorAll('[data-relationship-path]')).toHaveLength(0)
@@ -221,7 +221,7 @@ describe('DutyMapRelationshipLayer', () => {
     expect(geometry.basis!.from.y).toBe(from.y + from.height / 2 - offset.y)
     props.projection.map!.relationships.find(r => r.id === row.relationship.id)!.geometry = geometry
     expect(dutyMapDataSchema.safeParse(props.projection.map).success).toBe(true)
-    const rebuilt = buildDutyMapLayout(props.projection, { ...DEFAULT_DUTY_MAP_VIEW, flywheelId: props.flywheel!.id })
+    const rebuilt = buildDutyMapLayout(props.projection, { ...DEFAULT_DUTY_MAP_VIEW, flywheelIds: [props.flywheel!.id] })
     const next = rebuilt.relationships.find(r => r.relationship.id === row.relationship.id)!
     expect(next.controlPoints[0].x - rebuilt.coordinateOffset.x).toBeCloseTo(target.x - offset.x, 7)
     render({ layout: rebuilt })

@@ -32,19 +32,19 @@ export interface DutyMapProjection {
   methods: DutyMethodSummary[]
 }
 export interface DutyMapViewState {
-  departmentId: string | null
-  chapterId: string | null
-  methodId: string | null
-  flywheelId: string | null
+  departmentIds: string[]
+  chapterIds: string[]
+  methodIds: string[]
+  flywheelIds: string[]
   expandedGroupIds: string[]
   showChapters: boolean
   showMethods: boolean
   showFlywheelText: boolean
-  level: 'departments' | 'groups' | 'details'
+  level: 'departments' | 'groups' | 'details' | 'duties'
   selectedNode: DutyMapNodeRef | null
 }
 export const DEFAULT_DUTY_MAP_VIEW: DutyMapViewState = {
-  departmentId: null, chapterId: null, methodId: null, flywheelId: null,
+  departmentIds: [], chapterIds: [], methodIds: [], flywheelIds: [],
   expandedGroupIds: [], showChapters: true, showMethods: true, showFlywheelText: true, level: 'groups', selectedNode: null,
 }
 export type DutyMapFindingKind = 'duty-unmapped' | 'chapter-collaboration-only' | 'chapter-no-duty' | 'handoff-gap' | 'mapping-suggestion' | 'needs-confirmation'

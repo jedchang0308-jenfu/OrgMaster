@@ -66,17 +66,17 @@ describe('duty map filtering and layout', () => {
   })
   it('intersects departments and explicit primary/collaborative chapter links', () => {
     const p = fixture(), finance = p.departments.find(d => d.name === '財務部')!
-    const all = filterDutyMap(p, view({ chapterId: '04' }))
+    const all = filterDutyMap(p, view({ chapterIds: ['04'] }))
     expect(all.departments.map(d => d.name).sort()).toEqual(['生產部', '研發部', '管理部', '財務部'].sort())
-    const financeOnly = filterDutyMap(p, view({ departmentId: finance.id, chapterId: '04' }))
+    const financeOnly = filterDutyMap(p, view({ departmentIds: [finance.id], chapterIds: ['04'] }))
     expect(financeOnly.departments.map(d => d.name)).toEqual(['財務部'])
     expect(financeOnly.groups.flatMap(g => g.memberships).map(m => p.duties.find(d => d.id === m.dutyId)?.title)).toEqual(['付款排程與支付對象核實'])
-    expect(filterDutyMap(p, view({ departmentId: finance.id, chapterId: '03' })).departments).toHaveLength(0)
+    expect(filterDutyMap(p, view({ departmentIds: [finance.id], chapterIds: ['03'] })).departments).toHaveLength(0)
   })
   it('retains immediate flywheel neighbors, endpoint intersection, side and order and restores positions', () => {
     const p = fixture(), production = p.departments.find(d => d.name === '生產部')!
     const full = buildDutyMapLayout(p, view())
-    const filtered = buildDutyMapLayout(p, view({ departmentId: production.id, flywheelId: 'flywheel-knowledge' }))
+    const filtered = buildDutyMapLayout(p, view({ departmentIds: [production.id], flywheelIds: ['flywheel-knowledge'] }))
     expect(filtered.nodes.filter(n => n.ref.kind === 'department').map(n => n.title)).toEqual(['生產部', '研發部'])
     expect(filtered.relationships).toHaveLength(2)
     for (const node of filtered.nodes.filter(n => n.ref.kind === 'department')) expect(node.side).toBe(full.nodes.find(n => n.key === node.key)?.side)
@@ -87,7 +87,7 @@ describe('duty map filtering and layout', () => {
     }
     expect(new Set(filtered.relationships.map(r => r.relationship.id)).size).toBe(2)
     expect(buildDutyMapLayout(p, view())).toEqual(full)
-    expect(filterDutyMap(p, view({ departmentId: production.id, chapterId: '05', flywheelId: 'flywheel-knowledge' })).relationships).toHaveLength(0)
+    expect(filterDutyMap(p, view({ departmentIds: [production.id], chapterIds: ['05'], flywheelIds: ['flywheel-knowledge'] })).relationships).toHaveLength(0)
   })
   it('expands multiple groups independently and hiding tags retains expanded duty membership', () => {
     const p = fixture(), ids = p.map!.groups.slice(0, 2).map(g => g.id)
@@ -121,7 +121,7 @@ describe('duty map filtering and layout', () => {
   it('uses dynamic text metrics, tight subtree packing and side-edge connectors', () => {
     const p = fixture(), dept = p.departments[0], group = p.map!.groups.find(g => g.departmentId === dept.id)!
     const duty = p.duties.find(d => p.map!.memberships.some(m => m.groupId === group.id && m.dutyId === d.id))!
-    const v = view({ departmentId: dept.id, level: 'details', showChapters: false })
+    const v = view({ departmentIds: [dept.id], level: 'details', showChapters: false })
     dept.name = '部門名稱'.repeat(12); group.title = 'Group'; duty.title = 'Duty'
     const short = buildDutyMapLayout(p, v)
     group.title = '職掌標題'.repeat(20); duty.title = '細項內容'.repeat(30)
@@ -194,7 +194,7 @@ describe('duty map filtering and layout', () => {
     expect(layout.nodes.every(n => n.side === 'left')).toBe(true)
     expect(layout.width).toBe(layout.company.x + layout.company.width + 24)
     expect(layout.width).toBeLessThan(450)
-    const dept = p.departments[1], single = buildDutyMapLayout(p, view({ level: 'departments', departmentId: dept.id }))
+    const dept = p.departments[1], single = buildDutyMapLayout(p, view({ level: 'departments', departmentIds: [dept.id] }))
     expect(single.nodes[0].side).toBe('left')
     expect(single.height).toBeLessThan(layout.height)
     expectSceneInvariants(layout)
@@ -203,7 +203,7 @@ describe('duty map filtering and layout', () => {
     const p = fixture(), cycle = p.map!.flywheels.find(f => f.presentation === 'department-cycle')!
     cycle.title = '部門改善'.repeat(15); cycle.steps = Array.from({ length: 8 }, () => '共通改善流程與支援作業'.repeat(5))
     for (const level of ['departments', 'groups', 'details'] as const) for (const collapse of [false, true]) {
-      const v = view({ level, flywheelId: cycle.id })
+      const v = view({ level, flywheelIds: [cycle.id] })
       const layout = buildDutyMapLayout(p, v, { collapsedDepartmentIds: collapse ? [cycle.departmentId!] : [] })
       expect(layout.cycles).toHaveLength(1)
       const rect = layout.cycles[0], dept = layout.nodes.find(n => n.ref.id === cycle.departmentId)!
@@ -215,7 +215,7 @@ describe('duty map filtering and layout', () => {
       expect(rect).toMatchObject(getFlywheelLabelSize(cycle.title))
       expectSceneInvariants(layout)
     }
-    const filtered = buildDutyMapLayout(p, view({ departmentId: p.departments.find(d => d.id !== cycle.departmentId)!.id, flywheelId: cycle.id }))
+    const filtered = buildDutyMapLayout(p, view({ departmentIds: [p.departments.find(d => d.id !== cycle.departmentId)!.id], flywheelIds: [cycle.id] }))
     expect(filtered.cycles).toEqual([])
   })
   it('remaps stored geometry with filtered endpoints and normalizes negative curve/label bounds', () => {
@@ -228,7 +228,7 @@ describe('duty map filtering and layout', () => {
     relationship.geometry = geometry
     const before = structuredClone(p)
     for (const departmentId of [null, relationship.fromDepartmentId]) {
-      const layout = buildDutyMapLayout(p, view({ departmentId, flywheelId: relationship.flywheelId }))
+      const layout = buildDutyMapLayout(p, view({ departmentIds: departmentId ? [departmentId] : [], flywheelIds: [relationship.flywheelId] }))
       const r = layout.relationships.find(r => r.relationship.id === relationship.id)!
       const from = layout.nodes.find(n => n.ref.id === relationship.fromDepartmentId)!, to = layout.nodes.find(n => n.ref.id === relationship.toDepartmentId)!
       const deltaA = { x: from.x - originalFrom.x, y: from.y - originalFrom.y }, deltaB = { x: to.x - originalTo.x, y: to.y - originalTo.y }
@@ -249,7 +249,7 @@ describe('duty map filtering and layout', () => {
   it('keeps long deliveries intact while placing full wrapped labels clear of topics', () => {
     const p = fixture(), relationship = p.map!.relationships[0]
     relationship.delivery = '交接'.repeat(300)
-    const layout = buildDutyMapLayout(p, view({ level: 'departments', flywheelId: relationship.flywheelId }))
+    const layout = buildDutyMapLayout(p, view({ level: 'departments', flywheelIds: [relationship.flywheelId] }))
     const labels = layout.relationships.map(labelBounds)
     expect(relationship.delivery).toBe('交接'.repeat(300))
     expect(labelBounds(layout.relationships.find(r => r.relationship.id === relationship.id)!)).toMatchObject({ width: 240, height: 8 + 18 * Math.ceil(600 / 18) })
@@ -266,7 +266,7 @@ describe('duty map filtering and layout', () => {
     p.map!.chapterLinks = groups.map((group, i) => ({ id: 'chapter-' + i, target: { kind: 'group' as const, id: group.id }, chapterId: '01', kind: 'primary' as const, explanation: '' }))
     relationship.geometry = { controlPoints: [{ x: -400, y: 120 }, { x: -200, y: 180 }] }
     const options = { collapsedDepartmentIds: endpoints }, baseline = buildDutyMapLayout(p, view(), options)
-    const v = view({ chapterId: '01', flywheelId: relationship.flywheelId })
+    const v = view({ chapterIds: ['01'], flywheelIds: [relationship.flywheelId] })
     const layout = buildDutyMapLayout(p, v, options), rendered = layout.relationships.find(r => r.relationship.id === relationship.id)!
     expect(layout.nodes).toHaveLength(2)
     expect(layout.nodes.every(n => !n.expanded && n.childCount === 1)).toBe(true)
@@ -307,7 +307,7 @@ describe('duty map filtering and layout', () => {
       .toEqual(makeDutyMapRelationship(a, b, 0, { controlPoints: controls }))
   })
   it('round trips basis geometry without accumulating final normalization offsets', () => {
-    const p = fixture(), relationship = p.map!.relationships[0], v = view({ flywheelId: relationship.flywheelId })
+    const p = fixture(), relationship = p.map!.relationships[0], v = view({ flywheelIds: [relationship.flywheelId] })
     const initial = buildDutyMapLayout(p, v), row = initial.relationships.find(r => r.relationship.id === relationship.id)!
     const store = (point: { x: number; y: number }, layout: DutyMapLayout) => ({ x: point.x - layout.coordinateOffset.x, y: point.y - layout.coordinateOffset.y })
     const nodeCenter = (layout: DutyMapLayout, id: string) => { const node = layout.nodes.find(n => n.ref.kind === 'department' && n.ref.id === id)!; return { x: node.x + node.width / 2, y: node.y + node.height / 2 } }
@@ -350,7 +350,7 @@ describe('duty map filtering and layout', () => {
     }
     const before = structuredClone(p)
     for (const level of ['departments', 'groups', 'details'] as const) for (const departmentId of [null, endpoints[0]]) {
-      const layout = buildDutyMapLayout(p, view({ level, departmentId, chapterId: '01', flywheelId: relationship.flywheelId }), {
+      const layout = buildDutyMapLayout(p, view({ level, departmentIds: departmentId ? [departmentId] : [], chapterIds: ['01'], flywheelIds: [relationship.flywheelId] }), {
         collapsedDepartmentIds: level === 'details' ? endpoints : [], nodeHeights: new Map([['department:' + endpoints[0], 160]]),
       })
       const row = layout.relationships.find(r => r.relationship.id === relationship.id)!
@@ -364,10 +364,10 @@ describe('duty map filtering and layout', () => {
       expectSceneInvariants(layout)
     }
     expect(p).toEqual(before)
-    const v = view({ flywheelId: relationship.flywheelId })
+    const v = view({ flywheelIds: [relationship.flywheelId] })
     expect(buildDutyMapLayout(JSON.parse(JSON.stringify(p)), v)).toEqual(buildDutyMapLayout(p, v))
     p.map!.chapterLinks.pop()
-    expect(buildDutyMapLayout(p, view({ chapterId: '01', flywheelId: relationship.flywheelId })).relationships).toEqual([])
+    expect(buildDutyMapLayout(p, view({ chapterIds: ['01'], flywheelIds: [relationship.flywheelId] })).relationships).toEqual([])
   })
   it('validates optional finite basis while retaining legacy geometry and all direction IDs', () => {
     const p = fixture(), map = p.map!, relationship = map.relationships[0]
@@ -380,6 +380,17 @@ describe('duty map filtering and layout', () => {
     relationship.geometry.basis.to.y = Infinity
     expect(dutyMapDataSchema.safeParse(map).success).toBe(false)
   })
+  it('unions each category and intersects method and chapter matches on the same duty', () => {
+    const p = fixture(), map = p.map!, group = map.groups[0]
+    const members = map.memberships.filter(m => m.groupId === group.id).slice(0, 3)
+    expect(members).toHaveLength(3)
+    p.methods = ['A', 'B', 'C'].map(id => ({ id, code: id, title: id }))
+    map.methodLinks = members.map((m, i) => ({ id: 'm' + i, target: { kind: 'duty', id: m.dutyId }, methodId: p.methods[i].id }))
+    map.chapterLinks = members.map((m, i) => ({ id: 'c' + i, target: { kind: 'duty', id: m.dutyId }, chapterId: ['01','02','03'][i], kind: 'primary', explanation: '' }))
+    const visible = (methodIds: string[], chapterIds: string[]) => filterDutyMap(p, view({ methodIds, chapterIds })).groups.flatMap(g => g.memberships.map(m => m.dutyId))
+    expect(visible(['A','B'], ['02','03'])).toEqual([members[1].dutyId])
+    expect(visible(['A','B'], ['01','02'])).toEqual(members.slice(0,2).map(m => m.dutyId))
+  })
   it('filters by common and direct methods, intersects chapters and reclaims hidden label width', () => {
     const p = fixture(), map = p.map!, group = map.groups[0]
     const siblings = map.memberships.filter(item => item.groupId === group.id)
@@ -391,17 +402,19 @@ describe('duty map filtering and layout', () => {
       { id: 'private-link', target: { kind: 'duty', id: siblings[1].dutyId }, methodId: 'private' },
     ]
     const before = structuredClone(p)
-    const common = filterDutyMap(p, view({ methodId: 'common' }))
+    const combined = filterDutyMap(p, view({ methodIds: ['common', 'direct'] }))
+    expect(combined.groups.find(g => g.id === group.id)?.memberships).toHaveLength(siblings.length)
+    const common = filterDutyMap(p, view({ methodIds: ['common'] }))
     expect(common.groups.map(item => item.id)).toEqual([group.id])
     expect(common.groups[0].memberships).toHaveLength(siblings.length)
     expect(common.departments.map(item => item.id)).toEqual([group.departmentId])
-    expect(filterDutyMap(p, view({ methodId: 'direct' })).groups[0].memberships.map(item => item.dutyId)).toEqual([siblings[0].dutyId])
+    expect(filterDutyMap(p, view({ methodIds: ['direct'] })).groups[0].memberships.map(item => item.dutyId)).toEqual([siblings[0].dutyId])
     map.chapterLinks = [{ id: 'chapter-link', target: { kind: 'duty', id: siblings[1].dutyId }, chapterId: '03', kind: 'primary', explanation: '' }]
-    expect(filterDutyMap(p, view({ methodId: 'direct', chapterId: '03' })).groups).toEqual([])
-    expect(filterDutyMap(p, view({ methodId: 'common', chapterId: '03' })).groups[0].memberships.map(item => item.dutyId)).toEqual([siblings[1].dutyId])
+    expect(filterDutyMap(p, view({ methodIds: ['direct'], chapterIds: ['03'] })).groups).toEqual([])
+    expect(filterDutyMap(p, view({ methodIds: ['common'], chapterIds: ['03'] })).groups[0].memberships.map(item => item.dutyId)).toEqual([siblings[1].dutyId])
     p.map!.chapterLinks = before.map!.chapterLinks
-    const marked = buildDutyMapLayout(p, view({ methodId: 'common' }))
-    const hidden = buildDutyMapLayout(p, view({ methodId: 'common', showMethods: false }))
+    const marked = buildDutyMapLayout(p, view({ methodIds: ['common'] }))
+    const hidden = buildDutyMapLayout(p, view({ methodIds: ['common'], showMethods: false }))
     expect(hidden.nodes.map(item => item.key)).toEqual(marked.nodes.map(item => item.key))
     expect(hidden.nodes.find(item => item.key === 'group:' + group.id)!.width).toBeLessThan(marked.nodes.find(item => item.key === 'group:' + group.id)!.width)
     expect(p).toEqual(before)
@@ -415,7 +428,7 @@ describe('duty map filtering and layout', () => {
     const finding: DutyMapReviewFinding = { id: 'f1', kind: 'chapter-collaboration-only', nodeRefs: [], chapterIds: ['04'], relationshipIds: [], summary: '核對', observed: '已有交接', suggestion: '請核對', reason: '依提供資料' }
     const before = structuredClone(p.map)
     expect(dutyMapFindingRefs(p, finding).length).toBeGreaterThan(0)
-    expect(revealDutyMapFindings(p, [finding]).departmentId).toBeNull()
+    expect(revealDutyMapFindings(p, [finding]).departmentIds).toEqual([])
     expect(revealDutyMapFindings(p, [finding]).expandedGroupIds.length).toBeGreaterThan(0)
     p.map!.chapterLinks = p.map!.chapterLinks.filter(l => l.chapterId !== '04')
     expect(dutyMapFindingRefs(p, finding)).toEqual([])

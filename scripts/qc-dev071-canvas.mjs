@@ -1,3 +1,4 @@
+import { mapFilter } from './lib/dev071-map-filter.mjs'
 import assert from 'node:assert/strict'
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
@@ -16,13 +17,6 @@ const state={employees:[], departments:[], roles:[], positions:[], assignments:[
 async function check(name, run){ await run(); checks.push({name,result:'PASS'}); console.log('PASS',name) }
 async function count(locator,n){ await locator.first().waitFor(); assert.equal(await locator.count(),n) }
 const settle=()=>page.waitForTimeout(220)
-async function mapFilter(graph, name, value) {
- const filters=graph.locator('details.duty-mind-map__filters')
- const opened=await graph.evaluate(e=>e.classList.contains('is-compact'))&&!await filters.evaluate(e=>e.open)
- if(opened)await filters.locator('summary').click()
- await graph.getByLabel(name,{exact:true}).selectOption(value)
- if(opened&&await filters.evaluate(e=>e.open)&&await graph.evaluate(e=>e.classList.contains('is-compact')))await filters.locator('summary').click()
-}
 async function flywheelText(graph, checked) {
  const filters=graph.locator('details.duty-mind-map__filters')
  const opened=await graph.evaluate(e=>e.classList.contains('is-compact'))&&!await filters.evaluate(e=>e.open)
@@ -162,6 +156,42 @@ try {
  const graph=page.locator('.duty-mind-map'), viewport=graph.locator('.duty-mind-map__viewport')
  const resetView = async () => { const clear = graph.getByRole('button', { name: '清除篩選', exact: true }); if (await clear.isVisible()) await clear.click() }
  await graph.locator('.duty-mind-map__company').waitFor(); await settle()
+ await check('Multiple map filter choices keep flywheel colors and source groups', async () => {
+  const groups = graph.locator('.duty-mind-map__node--group'), duties = graph.locator('.duty-mind-map__node--duty')
+  const departments = graph.locator('.duty-mind-map__node--department')
+  const routeIds = key => new URL(page.url()).searchParams.getAll(key)
+  const version = await page.getByLabel('切換組織版本',{exact:true}).inputValue()
+  await mapFilter(graph, '篩選部門', [{label:'生產部'}, {label:'研發部'}])
+  assert.equal(await departments.count(), 2)
+  const ids = routeIds('dutyDepartment')
+  assert.equal(ids.length, 2)
+  await mapFilter(graph, '職掌顯示層級', ['duties'])
+  assert.equal(await groups.count(), 0)
+  const first = duties.first()
+  const dutyId = (await first.getAttribute('data-duty-map-node')).slice(5)
+  const getMembers = async () => (await (await context.request.get(base+'/api/orgmaster/duty-map?versionId='+version)).json()).map.memberships
+  const before = await getMembers()
+  const sourceGroup = before.find(m => m.dutyId === dutyId).groupId
+  const visibleIds = await duties.evaluateAll(nodes => nodes.map(n => n.dataset.dutyMapNode.slice(5)))
+  const target = before.find(m => m.groupId !== sourceGroup && visibleIds.includes(m.dutyId))
+  const second = graph.locator(`[data-duty-map-node="duty:${target.dutyId}"]`)
+  await graph.getByRole('button',{name:'全圖',exact:true}).click();await settle()
+  await first.dragTo(second, {targetPosition:{x:5,y:1}})
+  await mapFilter(graph, '職掌顯示層級', 'details')
+  assert.equal(await graph.locator(`[data-duty-map-node="duty:${dutyId}"]`).getAttribute('data-parent-key'),'group:'+target.groupId)
+  await viewport.focus();await page.keyboard.press('Control+z');await settle()
+  assert.equal(await graph.locator(`[data-duty-map-node="duty:${dutyId}"]`).getAttribute('data-parent-key'),'group:'+sourceGroup)
+  await mapFilter(graph, '職掌顯示層級', ['duties'])
+  const wheels = ['flywheel-customer','flywheel-knowledge','flywheel-administration']
+  await mapFilter(graph, '篩選部門', [])
+  await mapFilter(graph, '篩選成長飛輪', wheels)
+  const paths = graph.locator('[data-relationship-path]')
+  assert.equal(await paths.count(),6)
+  assert.deepEqual(new Set(await paths.evaluateAll(es=>es.map(e=>e.getAttribute('stroke')))),new Set(['#286eb5','#ac570e']))
+  assert.equal(await graph.locator('.duty-mind-map__cycle').count(),1)
+  assert.deepEqual(routeIds('dutyFlywheel'),wheels)
+  await resetView()
+ })
  await check('Native canvas fullscreen fills the screen and restores the workspace', async () => {
   const enter = graph.getByRole('button', {name:'畫布全螢幕', exact:true})
   const leave = graph.getByRole('button', {name:'離開全螢幕', exact:true})
@@ -198,8 +228,7 @@ try {
  await check('Fullscreen filters share the workspace view and recover from empty results', async () => {
   const filters = graph.locator('details.duty-mind-map__filters')
   const summary = filters.locator('summary')
-  const department = filters.getByLabel('篩選部門',{exact:true})
-  const flywheel = filters.getByLabel('篩選成長飛輪',{exact:true})
+  const selectedId = key => new URL(page.url()).searchParams.get(key)
   const departments = graph.locator('.duty-mind-map__node--department')
   for (const width of [1246, 1920]) {
    await page.setViewportSize({width,height:678}); await settle()
@@ -208,11 +237,11 @@ try {
    await graph.getByRole('button',{name:'離開全螢幕',exact:true}).waitFor()
    assert.equal(await filters.evaluate(e=>document.fullscreenElement.contains(e) && !e.open),true)
    await summary.click()
-   assert.equal(await flywheel.inputValue(),'flywheel-customer')
+   assert.equal(selectedId('dutyFlywheel'),'flywheel-customer')
    for (const name of ['篩選部門','職掌顯示層級','篩選管理辦法','顯示飛輪文字','章節標記','辦法標記']) assert(await filters.getByLabel(name,{exact:true}).isVisible())
-   await flywheel.selectOption(''); await department.selectOption({label:'財務部'})
+   await mapFilter(graph,'篩選成長飛輪',''); await mapFilter(graph,'篩選部門',{label:'財務部'})
    assert.equal(await departments.count(),1)
-   const finance = await department.inputValue()
+   const finance = selectedId('dutyDepartment')
    await filters.getByRole('button',{name:'四部十二章篩選'}).click()
    await filters.getByRole('button',{name:'產品研發與工程管理',exact:true}).click()
    await graph.getByRole('button',{name:'清除條件'}).waitFor()
@@ -220,14 +249,14 @@ try {
    await filters.getByRole('button',{name:'清除篩選'}).click()
    await departments.first().waitFor(); assert.equal(await departments.count(),6)
    await filters.getByRole('button',{name:'四部十二章篩選'}).click()
-   await department.selectOption(finance)
-   await flywheel.selectOption('flywheel-cost')
+   await mapFilter(graph,'篩選部門',finance)
+   await mapFilter(graph,'篩選成長飛輪','flywheel-cost')
    if (width===1246) await page.screenshot({path:join(evidence,'fullscreen-filters.png')})
    await summary.click()
    const route=page.url()
    await graph.getByRole('button',{name:'離開全螢幕'}).click(); await settle()
    assert.equal(page.url(),route)
-   assert.equal(await department.inputValue(),finance); assert.equal(await flywheel.inputValue(),'flywheel-cost')
+   assert.equal(selectedId('dutyDepartment'),finance); assert.equal(selectedId('dutyFlywheel'),'flywheel-cost')
    await graph.getByRole('button',{name:'清除篩選'}).click()
   }
   await page.setViewportSize({width:1242,height:667}); await settle()
@@ -457,6 +486,22 @@ try {
   const toolbar = map.locator('.duty-workspace-toolbar')
   const entry = toolbar.getByRole('button', { name: '草稿編輯', exact: true })
   await entry.waitFor()
+  await check('Reopening a filtered current map restores all selections', async () => {
+    const wheels = ['flywheel-customer', 'flywheel-knowledge']
+    await mapFilter(map, '篩選成長飛輪', wheels)
+    await mapFilter(map, '篩選部門', [{label: '生產部'}, {label: '研發部'}])
+    await mapFilter(map, '職掌顯示層級', ['duties'])
+    const filteredUrl = page.url()
+    await page.reload({waitUntil: 'networkidle'})
+    await map.locator('.duty-mind-map__company').waitFor()
+    assert.equal(page.url(), filteredUrl)
+    assert.equal(new URL(filteredUrl).searchParams.getAll('dutyDepartment').length, 2)
+    assert.deepEqual(new URL(filteredUrl).searchParams.getAll('dutyFlywheel'), wheels)
+    assert.equal(await map.locator('[data-relationship-path]').count(), 6)
+    assert.equal(await map.locator('.duty-mind-map__node--group').count(), 0)
+    assert(await map.locator('.duty-mind-map__node--duty').count() > 0)
+    await map.getByRole('button', { name: '清除篩選', exact: true }).click()
+  })
   await check('Current map keeps clear and draft actions separate at all toolbar widths',async()=>verifyToolbarLayout(map,true))
   assert.equal((await toolbar.boundingBox()).height, 36)
   const currentId = await page.getByLabel('切換組織版本', { exact: true }).inputValue()
@@ -545,7 +590,7 @@ try {
   await map.getByRole('button', { name: '全圖', exact: true }).click()
   await settle()
   await move(false)
-  assert.equal(await map.getByLabel('職掌顯示層級', { exact: true }).inputValue(), 'details')
+  assert.equal(new URL(page.url()).searchParams.get('dutyMapLevel'), 'details')
 
   await dutyTitle.dblclick()
   const titleInput = map.getByRole('textbox', { name: '編輯職掌名稱' })
