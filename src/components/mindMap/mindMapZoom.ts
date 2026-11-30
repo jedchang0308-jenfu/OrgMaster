@@ -18,8 +18,8 @@ export interface MindMapZoomIntent {
 export const MIN_ZOOM = 0.05;
 export const MAX_ZOOM = 4;
 export const ZOOM_PRECISION = 4;
-export const ZOOM_BUTTON_STEP = 0.01;
-export const ZOOM_WHEEL_STEP = 0.01;
+export const ZOOM_BUTTON_STEP = 0.03;
+export const ZOOM_WHEEL_STEP = 0.03;
 
 export const clampZoom = (value: number) =>
   Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number(value.toFixed(ZOOM_PRECISION))));

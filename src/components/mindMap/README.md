@@ -62,9 +62,9 @@ types from `useMindMapViewport` or `index`: `MindMapViewportOptions`,
   a different key does not move the camera. Reset takes precedence over anchors.
 - Raw scroll snapshots are intentionally dimension-dependent. Restoring after a
   resize clamps raw offsets; ordinary resize/reopen preserves world center.
-- Ctrl/Cmd+wheel zooms around the cursor at a 1% base step per 120 CSS pixels,
-  proportional for smaller trackpad deltas and capped at 3% per event. Line/page
-  delta units are normalized before scaling. Buttons and Ctrl/Cmd +/- use 1%.
+- Ctrl/Cmd+wheel zooms around the cursor at a 3% base step per 120 CSS pixels,
+  proportional for smaller trackpad deltas and capped at 9% per event. Line/page
+  delta units are normalized before scaling. Buttons and Ctrl/Cmd +/- use 3%.
   Native wheel listener is `passive: false`.
 - Normal wheel pans (pixel/line/page delta units supported); Shift+vertical wheel
   pans horizontally. Middle button uses ProJED's velocity pan until release.

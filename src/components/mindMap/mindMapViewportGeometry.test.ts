@@ -30,9 +30,9 @@ describe('ported mindmap geometry', () => {
     }
   })
   it('preserves fine wheel input, bounded acceleration, and scale limits', () => {
-    expect(getWheelZoomDelta(-1)).toBeCloseTo(.01 / 120)
-    expect(getWheelZoomDelta(120)).toBe(-.01)
-    expect(getWheelZoomDelta(-1200)).toBe(.03)
+    expect(getWheelZoomDelta(-1)).toBeCloseTo(.03 / 120)
+    expect(getWheelZoomDelta(120)).toBe(-.03)
+    expect(getWheelZoomDelta(-1200)).toBe(.09)
     expect(getWheelZoomDelta(0)).toBe(0)
     expect(getWheelZoomDelta(NaN)).toBe(0)
     expect(getWheelZoomDelta(Infinity)).toBe(0)
