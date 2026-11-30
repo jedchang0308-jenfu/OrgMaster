@@ -754,6 +754,13 @@
         "path": "db/migrations/073_dev070_fms_administrative_projection_current.sql",
         "sourceSha256": "fc9e25f992cb89d33407529310bec66517954d253afde9a37cb9d782c5f905d4",
         "appliedSha256": "a69451fc36c82d081dbbc4c171d5417cec41beb01e89d3fc8909372b47703e55"
+      },
+      {
+        "order": 72,
+        "version": "dev059-orgmaster-075",
+        "path": "db/migrations/075_dev059_administration_lifecycle_application_scope.sql",
+        "sourceSha256": "7de3ba31638c279f2da1d35fc1c14a13fa59b12dca4508cfcc6948bf93ef9756",
+        "appliedSha256": "07dbeaf5d3c857c8901d46e9b0123fb7348714ee7b6b66fe619a39f5d91e5b4a"
       }
     ]
   },

@@ -16,7 +16,7 @@ test('073 is an independently pinned owner forward after the reviewed DEV057 gen
  const bundle=buildFmsProjectionCurrentForward(input)
  assert.equal(bundle.entry.version,'dev070-orgmaster-073');assert.equal(bundle.predecessorVersion,'dev057-orgmaster-074')
  assert.equal(bundle.ledger,'orgmaster_core.schema_migrations');assert.equal(bundle.entry.owner,'orgmaster')
- assert.equal(profile.migrations.entries.length,71)
+ assert.deepEqual(profile.migrations.entries[70],FMS_PROJECTION_CURRENT)
  for(const delta of [{sourceRevision:'bad'},{sqlBytes:Buffer.concat([bytes,Buffer.from(' ')] )},{predecessorEntries:profile.migrations.entries.slice(0,70).slice(0,67)}])assert.throws(()=>buildFmsProjectionCurrentForward({...input,...delta}))
  const changed=structuredClone(profile.migrations.entries);changed[67].appliedSha256='0'.repeat(64)
  assert.throws(()=>buildFmsProjectionCurrentForward({...input,predecessorEntries:changed}))
@@ -24,7 +24,8 @@ test('073 is an independently pinned owner forward after the reviewed DEV057 gen
 
 test('normal current owner bundle contains 073 and only its distinct 70-to-71 recipe can append it',()=>{
  const n1c=JSON.parse(readFileSync('config/dev-010/n1c-orgmaster.json','utf8')),files=new Map(profile.migrations.entries.map(row=>[row.path,readFileSync(row.path)])),source='a'.repeat(40)
- const after=buildDev040MigrationBundle(profile,buildOrgmasterPackage(n1c),files,source,{releaseMode:FMS_PROJECTION_CURRENT_RELEASE_MODE}).bundle
+ const current=buildDev040MigrationBundle(profile,buildOrgmasterPackage(n1c),files,source).bundle
+ const after=createMigrationBundle({target:{ownerApplicationId:'orgmaster',ledger:profile.migrations.ledger,baselineCount:10},sourceRevision:source,entries:current.entries.slice(0,71)}).bundle
  const before=createMigrationBundle({target:{ownerApplicationId:'orgmaster',ledger:profile.migrations.ledger,baselineCount:10},sourceRevision:source,entries:after.entries.slice(0,70)}).bundle
  assertFmsProjectionCurrentEntries(after.entries);assertDev057UsersMigrationEntries(before.entries)
  assert.throws(()=>assertDev057UsersMigrationEntries(after.entries))

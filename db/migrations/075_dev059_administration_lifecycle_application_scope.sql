@@ -40,8 +40,10 @@ BEGIN
     WHERE p_grant_ids ? (grant_row->>'id')
   ), scopes AS (
     SELECT principal_id,employee_id,
-      CASE WHEN bool_and((role_code='application_system_admin' AND application_id IN
-        ('orgmaster','ai-pdm','financial-management-system')) IS TRUE)
+      CASE WHEN bool_and((role_code='application_system_admin' AND CASE application_id
+        WHEN 'ai-pdm' THEN orgmaster_core.pdm_session_publication_enabled_v1()
+        WHEN 'financial-management-system' THEN orgmaster_core.fms_session_publication_enabled_v1()
+        WHEN 'orgmaster' THEN true ELSE false END) IS TRUE)
         THEN jsonb_build_object('affectedApplicationIds',jsonb_agg(DISTINCT application_id ORDER BY application_id))
         ELSE '{}'::jsonb END AS scope
     FROM changes GROUP BY principal_id,employee_id
