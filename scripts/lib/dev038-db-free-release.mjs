@@ -74,6 +74,11 @@ export function assertDbFreeMaintenanceBinding(intent, bucket) {
     fail("DEV038_MAINTENANCE_BINDING_INVALID");
   return b;
 }
+/** Only this reviewed append requires the capacity/maintenance contract. The
+ * binding permits original-baseline preparation; it does not assert holding. */
+export function assertAppendMaintenanceAuthority(intent,profile,releaseMode){
+ if(releaseMode==='DEV038_GREASE_TRAP_QUALIFICATION_APPEND'&&!assertDbFreeMaintenanceBinding(intent,profile.artifact.releaseBucket))fail('DEV038_MAINTENANCE_BINDING_REQUIRED')
+}
 export const ownerServingBaseline = (intent) =>
   intent.dbFreeMaintenance?.holdingRevision ?? intent.previousRevision;
 export function assertDbFreeMaintenanceReceipt({ intent, profile, receipt }) {

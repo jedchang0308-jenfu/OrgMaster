@@ -257,7 +257,7 @@ UI／API 與既有 ProJED／治理導覽 targeted 31 項及另補 verified HTTP�
 
 ### 發布準備（本節不記錄正式執行）
 
-以既有 immutable release profile 固定 076 source／applied hashes；新增 `DEV038_GREASE_TRAP_QUALIFICATION_APPEND`，只接受完整已驗證 72-entry ledger → 73 的單筆 forward 或 73 replay，拒絕較舊／未知／改寫 prefix。正常 CLI 為 `npm run deploy:production -- --dev038-grease-trap-qualification-append`；需要先只套 schema 時追加既有 `--migration-only`，後續仍沿同 capsule 的既有 resume 契約，不增加任意 SQL／target override。完整正式動作仍須原 clean exact merged master、最新 required Production Source QC、immutable source/tool/capsule、live baseline 與 deadline gates，不能以本機 PASS 代替。
+以既有 immutable release profile 固定 076 source／applied hashes；新增 `DEV038_GREASE_TRAP_QUALIFICATION_APPEND`，只接受完整已驗證 72-entry ledger → 73 的單筆 forward 或 73 replay，拒絕較舊／未知／改寫 prefix。正常 CLI 為 `npm run deploy:production -- --dev038-grease-trap-qualification-append --db-free-maintenance-ref=URI#sha256=HASH`；需要先只套 schema 時追加既有 `--migration-only`，後續仍沿同 capsule 的既有 resume 契約，不增加任意 SQL／target override。完整正式動作仍須原 clean exact merged master、最新 required Production Source QC、immutable source/tool/capsule、live baseline 與 deadline gates，不能以本機 PASS 代替。
 
 環境 owner 先建立 `jenfu_grease_trap_runtime`，並在 consumer-owned `grease_trap_contract` 明確給 OrgMaster／Platform migrator USAGE 與失效函式 EXECUTE。此來源不執行正式 IAM、schema、traffic、provider 或業務 grant 寫入。076 初始資格表為空，部署與授予是分開動作；實際授予只從上述正常管理 UI 發起。
 
@@ -282,3 +282,5 @@ OrgMaster ownbucket 資格入口為 `node scripts/dev038-orgmaster-capacity-admi
 own admission 固定寫 `gs://jenfu-platform-prod-orgmaster-release/receipts/releases/<releaseId>/six-system-capacity-admission.json`；caller 不能輸入pool值、替換owner、另選own candidate source SHA或啟動benchmark。own candidate 必須分類此精確 official source，siblings 必須分類其實際 RELEASED source。Org 原compiler維持TypeScript7；metadata CLI專用dev alias固定CompilerAPI5.9.3，正式build明確用原7入口，alias不進app／migration-runner image。AST測試拒絕同一行Date加新Pool alias與direct net連線，接受業務Error/Map/Set或comments；原先 broad-new regex 的有效失敗已由AST實作修正，未手改PASS。
 
 實際 Org 68f3d70→b99141c：兩個 pool factory 同bytes、九個runtime變更未新增direct connection path，分類proof `b2196a0f2c95517d4c01db0277891003add1c91ba9546b96f64b1c8307a77bb0`；純只讀 provider lineage/image 與pool6 binding亦通過。共用pinned/AST回歸2/2及Org固定入口3/3通過。本機依已裝同版解析器測試，不更動使用者main node_modules；required CI使用標準locked dependency install驗完整來源。以上均不是實際benchmark或正式發布PASS，仍待Platform產生本次真資格。
+
+DEV038 append gate 補正：`--dev038-grease-trap-qualification-append`（包含 migration-only）與受控 authority/prepare 必須有閉合 `dbFreeMaintenance`，candidate 再次拒絕缺少 binding 的舊／手工 capsule。這只限定當次 append mode，歷史其他 modes 不變；有 binding 與有效 capacity 時，original baseline 可先 prepare/build/migrate，不要求提早進 holding。候選前才查真 holding/完整 native retirement。holding runner 若是已成功的較早 official source，沿既有 `readHistoricalToolBuildSource` 核對 merged PR/latest Source QC/ancestor/exact Docker COPY inputs，再以原 build source 驗完整 archive/provenance/scan proof；不把新的操作端 source SHA偽寫為舊工具build source、不重建相同工具。本機 targeted56/56通過，076 SQL與migration hashes未改。

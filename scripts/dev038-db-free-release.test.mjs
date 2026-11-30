@@ -8,6 +8,7 @@ import {
 } from "./lib/dev038-db-free-maintenance.mjs";
 import {
   assertDbFreeMaintenanceBinding,
+  assertAppendMaintenanceAuthority,
   assertDbFreeMaintenanceReceipt,
   verifyDbFreeMaintenance,
   listOwnerRevisions,
@@ -395,3 +396,17 @@ test("an unknown holding-shaped revision and mismatched native holding image can
     /HOLDING_NOT_DB_FREE/,
   );
 });
+
+test('manual append authority requires a typed binding while original-baseline preparation still verifies qualified capacity',async()=>{
+ const f=fixture(),mode='DEV038_GREASE_TRAP_QUALIFICATION_APPEND'
+ assert.throws(()=>assertAppendMaintenanceAuthority({...f.intent,dbFreeMaintenance:undefined},profile,mode),/BINDING_INVALID/)
+ const absent={...f.intent};delete absent.dbFreeMaintenance
+ assert.throws(()=>assertAppendMaintenanceAuthority(absent,profile,mode),/BINDING_REQUIRED/)
+ assert.doesNotThrow(()=>assertAppendMaintenanceAuthority(absent,profile,'ROUTINE_UNCHANGED_RUNTIME'))
+ assert.doesNotThrow(()=>assertAppendMaintenanceAuthority(f.intent,profile,mode))
+ let observed
+ const result=await verifyDbFreeMaintenance({...f,profile,allowOriginal:true,verifyCapacityAdmission:async args=>{observed=args;return {status:'PASS'}}})
+ assert.equal(result.status,'PREPARED_NOT_APPLIED');assert.equal(observed.allowOriginal,true);assert.equal(observed.intent.previousRevision,f.old)
+ await assert.rejects(verifyDbFreeMaintenance({...f,profile,allowOriginal:true,verifyCapacityAdmission:async()=>{throw new Error('expired qualification')}}),/expired qualification/)
+ await assert.rejects(verifyDbFreeMaintenance({...f,profile,verifyCapacityAdmission:async()=>({status:'PASS'})}),/HOLDING_NOT_ACTIVE/)
+})

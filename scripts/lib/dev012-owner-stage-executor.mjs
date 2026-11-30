@@ -1,4 +1,4 @@
-import { assertDbFreeMaintenanceBinding, ownerServingBaseline, verifyDbFreeMaintenance } from './dev038-db-free-release.mjs'
+import { assertDbFreeMaintenanceBinding, assertAppendMaintenanceAuthority, ownerServingBaseline, verifyDbFreeMaintenance } from './dev038-db-free-release.mjs'
 import {GREASE_TRAP_MODE,GREASE_TRAP_SLICE,assertGreaseTrapReleaseAuthority,ADMIN_SCOPE_MODE,ADMIN_SCOPE_SLICE,assertAdminScopeReleaseAuthority,FMS_PROJECTION_CURRENT_RELEASE_MODE,assertFmsProjectionCurrentReleaseAuthority} from './dev070-fms-projection-current-migration.mjs'
 import { DEV057_USERS_RELEASE_MODE, DEV057_USERS_ENTRY_COUNT, assertDev057UsersReleaseAuthority } from './dev057-projed-users-migration.mjs'
 import { DEV057_EXTERNAL_RELEASE_MODE, DEV057_EXTERNAL_ENTRY_COUNT, assertDev057ExternalReleaseAuthority } from './dev057-projed-external-migration.mjs'
@@ -113,7 +113,11 @@ function assertControlledEnvironmentAuthority({ intent, profile, values, runtime
   const usesNonDefaultValue = Object.entries(rules).some(([name, rule]) => controlledEnvironment[name] !== rule.defaultValue)
   if (!isDev013) {
     if (values.readiness?.devId === 'DEV-058') return assertDev058RolePolicyAuthority(values.readiness, values.authorization, intent)
-    if (values.readiness?.devId === 'DEV-038' && values.readiness.slice === GREASE_TRAP_SLICE) return assertGreaseTrapReleaseAuthority(values.readiness,values.authorization,intent)
+    if (values.readiness?.devId === 'DEV-038' && values.readiness.slice === GREASE_TRAP_SLICE) {
+      const authority=assertGreaseTrapReleaseAuthority(values.readiness,values.authorization,intent)
+      assertAppendMaintenanceAuthority(intent,profile,authority.releaseMode)
+      return authority
+    }
     if (values.readiness?.devId === 'DEV-059' && values.readiness.slice === ADMIN_SCOPE_SLICE) return assertAdminScopeReleaseAuthority(values.readiness,values.authorization,intent)
     if (values.readiness?.devId === 'DEV-059') return assertDev059FmsAuthorityReleaseAuthority(values.readiness, values.authorization, intent)
     if(values.readiness?.devId==='DEV-070'&&values.readiness?.slice==='070-FMS-PROJECTION-CURRENT')return assertFmsProjectionCurrentReleaseAuthority(values.readiness,values.authorization,intent)
@@ -787,6 +791,7 @@ export async function executeOwnerStage({ stage, capsuleRef, capsuleSha256, prof
     const deployment = await readDeployment(transport, paths, profile, intent, intentRef, capsuleSha256)
     const migration = await readNamedJson(transport, paths.migrate, profile)
     const prepare = await readStage(transport, paths, profile, intent, 'prepare')
+    assertAppendMaintenanceAuthority(intent,profile,prepare.value.facts.routine?.releaseMode)
     assertMigrationReceipt(migration.value, profile, intent, { allowForward: prepare.value.facts.routine?.migrationDisposition === 'FORWARD_APPLY', forwardPlan: prepare.value.facts.routine })
     const runtimeReceipt = await transport.readJson(intent.runtimeConfigRef, profile.artifact.releaseBucket, ['receipts'])
     const runtimeConfig = runtimeReceipt.value.runtimeConfig ?? runtimeReceipt.value
