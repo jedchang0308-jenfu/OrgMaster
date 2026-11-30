@@ -247,7 +247,7 @@ OrgMaster 管理員由治理導覽「油脂截留器使用資格」選取已存�
 
 Forward migration `076_dev038_grease_trap_qualification.sql`（正式 manifest order 73，version `dev038-orgmaster-076`）只擁有 OrgMaster 自有 schemas。`orgmaster_contract.read_grease_trap_grant_v1(principalId text,employeeId text)` 回傳 `principal_id text,employee_id text,assignment_version bigint,valid_until timestamptz`；無資格回傳零列。它與 `v_portal_app_visibility_v1` 的 `application_id='grease-trap'` 共用同一 explicit qualification 與 live typed identity projection、同一 assignment version，不繼承任何管理角色。截止取任用及已發布 identityLinks 的最早截止，consumer 必須用它約束 session 到期；到期時 contract 與 Portal 自動不再顯示。
 
-資格有效內容改變時，在同一 PG transaction 呼叫 consumer-owned `grease_trap_contract.invalidate_principal_sessions_v1(text)`；該契約取得與新建 session／命令相同的 per-Principal exclusive lock。未安裝或失效契約不可用則授予／變更 fail closed，不發布半套資格。qualification、workspace／governance artifact、batch、managed identity observation／admission、Principal lifecycle event／delivery 的來源 hooks 比較 effective snapshot。來源 hooks 在 COMMIT 前依最終交易狀態執行，避免同交易換 batch 的短暫狀態撤銷未變資格；rollback 同時還原來源、資格、收據、session 刪除與 fence。無差異、重複命令及未受影響 Principal 不撤銷；不透過 sibling core 寫入。session ordinary request 的上游授權查詢零次由 consumer 驗證。
+資格有效內容改變時，在同一 PG transaction 呼叫 consumer-owned `grease_trap_contract.invalidate_principal_sessions_v1(text)`；該契約取得與新建 session／命令相同的 per-Principal exclusive lock。未安裝或失效契約不可用則授予／變更 fail closed，不發布半套資格。qualification、workspace／governance artifact、batch、managed identity observation／admission、Principal lifecycle event／delivery 的來源 hooks 比較 effective snapshot。來源 hooks 每 statement 只向私有 xid8 queue 登記，每個原交易在 COMMIT 前只做一次最終狀態 reconcile；未改變的 snapshot 不鎖 fence row、不寫 fence。來源 hooks 依最終交易狀態執行，避免同交易換 batch 的短暫狀態撤銷未變資格；rollback 同時還原來源、資格、收據、session 刪除與 fence。無差異、重複命令及未受影響 Principal 不撤銷；不透過 sibling core 寫入。session ordinary request 的上游授權查詢零次由 consumer 驗證。
 
 ### 本機驗證及限制
 
@@ -260,3 +260,5 @@ UI／API 與既有 ProJED／治理導覽 targeted 31 項及另補 verified HTTP�
 以既有 immutable release profile 固定 076 source／applied hashes；新增 `DEV038_GREASE_TRAP_QUALIFICATION_APPEND`，只接受完整已驗證 72-entry ledger → 73 的單筆 forward 或 73 replay，拒絕較舊／未知／改寫 prefix。正常 CLI 為 `npm run deploy:production -- --dev038-grease-trap-qualification-append`；需要先只套 schema 時追加既有 `--migration-only`，後續仍沿同 capsule 的既有 resume 契約，不增加任意 SQL／target override。完整正式動作仍須原 clean exact merged master、最新 required Production Source QC、immutable source/tool/capsule、live baseline 與 deadline gates，不能以本機 PASS 代替。
 
 環境 owner 先建立 `jenfu_grease_trap_runtime`，並在 consumer-owned `grease_trap_contract` 明確給 OrgMaster／Platform migrator USAGE 與失效函式 EXECUTE。此來源不執行正式 IAM、schema、traffic、provider 或業務 grant 寫入。076 初始資格表為空，部署與授予是分開動作；實際授予只從上述正常管理 UI 發起。
+
+076 批次成本回歸：真實 verified-session v3 writer 沿每命令 32 筆上限，在同一交易八次發布共 256 artifacts（含各次 copy-forward），測得 257ms；私有測試 trigger 計數 final reconcile=1、無差異 fence writes=0。來源員工退役也沿 v3 writer／source CAS，改變一位只寫一個 fence，同交易 session 撤銷且 rollback 保留；現有 in-flight consumer lock 回歸通過。以上為可拋棄 PG18 的有界 RD 自查，不等同正式容量壓測。

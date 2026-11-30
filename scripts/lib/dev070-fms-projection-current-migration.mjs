@@ -82,7 +82,7 @@ export function buildFmsProjectionCurrentForward({predecessorEntries,sourceRevis
 }
 
 // Grease-Trap DEV-038: one explicit application qualification, default-off.
-export const GREASE_TRAP_ENTRY = Object.freeze({"order":73,"version":"dev038-orgmaster-076","path":"db/migrations/076_dev038_grease_trap_qualification.sql","sourceSha256":"883fbb77a505def01b51611e90d3b183723572a8197983b820c835241b6e7505","appliedSha256":"0c6b07af6df6e0e7102723c82d0cae5fb9b5b12636c04a7dc376780672e5a5b9"})
+export const GREASE_TRAP_ENTRY = Object.freeze({"order":73,"version":"dev038-orgmaster-076","path":"db/migrations/076_dev038_grease_trap_qualification.sql","sourceSha256":"e91fe06cc723028b69782f375df8b714151ec8aa6b3c58d0ed5ca7bcd56e2c97","appliedSha256":"811dbc6e2b61646f6eeb3fbc0edf8555b0aec6b3f0a8a9ff1af0f91436c04d38"})
 export const GREASE_TRAP_MODE = 'DEV038_GREASE_TRAP_QUALIFICATION_APPEND'
 export const GREASE_TRAP_SLICE = '038-GREASE-TRAP-QUALIFICATION'
 export const GREASE_TRAP_REMEDIATION = Object.freeze({kind:'GREASE_TRAP_QUALIFICATION',migrationEntries:Object.freeze([GREASE_TRAP_ENTRY]),consumerApplicationId:'grease-trap',contractVersion:'orgmaster.read-grease-trap-grant.v1'})

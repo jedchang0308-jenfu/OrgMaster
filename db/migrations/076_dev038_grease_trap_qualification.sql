@@ -60,6 +60,11 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
  WHERE grant_row.principal_id=p_principal_id AND grant_row.employee_id=p_employee_id;
 $$;
 
+-- One private marker per original transaction, regardless of statement/row count.
+-- The marker is deleted by its deferred callback and never persists after COMMIT.
+CREATE TABLE orgmaster_core.grease_trap_reconcile_queue_v1 (
+ transaction_id xid8 PRIMARY KEY
+);
 CREATE FUNCTION orgmaster_core.refresh_grease_trap_fences_v1() RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE target record; next_snapshot jsonb; previous_snapshot jsonb;
@@ -67,15 +72,20 @@ BEGIN
  FOR target IN SELECT principal_id FROM orgmaster_core.grease_trap_qualifications_v1 UNION SELECT principal_id FROM orgmaster_core.grease_trap_effective_fences_v1 ORDER BY principal_id LOOP
   SELECT jsonb_build_object('employeeId',grant_row.employee_id,'validUntil',grant_row.valid_until,'identities',grant_row.identities)
    INTO next_snapshot FROM orgmaster_core.v_grease_trap_effective_grants_v1 grant_row WHERE grant_row.principal_id=target.principal_id;
+  SELECT snapshot INTO previous_snapshot FROM orgmaster_core.grease_trap_effective_fences_v1 WHERE principal_id=target.principal_id;
+  -- Unchanged people incur no row lock and no fence write.
+  IF next_snapshot IS NOT DISTINCT FROM previous_snapshot THEN CONTINUE; END IF;
+  -- Same versioned consumer fence as invalidate_principal_sessions_v1. Recheck
+  -- after waiting: another committed publisher may already have reconciled it.
+  PERFORM pg_advisory_xact_lock(hashtextextended('grease-trap:principal:'||target.principal_id,0));
+  SELECT jsonb_build_object('employeeId',grant_row.employee_id,'validUntil',grant_row.valid_until,'identities',grant_row.identities)
+   INTO next_snapshot FROM orgmaster_core.v_grease_trap_effective_grants_v1 grant_row WHERE grant_row.principal_id=target.principal_id;
   SELECT snapshot INTO previous_snapshot FROM orgmaster_core.grease_trap_effective_fences_v1 WHERE principal_id=target.principal_id FOR UPDATE;
-  IF next_snapshot IS DISTINCT FROM previous_snapshot THEN
-   IF to_regprocedure('grease_trap_contract.invalidate_principal_sessions_v1(text)') IS NULL THEN
-    RAISE EXCEPTION 'GREASE_TRAP_REVOCATION_UNAVAILABLE';
-   END IF;
-   -- Consumer contract acquires the same exclusive lock used against session
-   -- issuance and in-flight commands; failure aborts the entire publication.
-   PERFORM grease_trap_contract.invalidate_principal_sessions_v1(target.principal_id);
+  IF next_snapshot IS NOT DISTINCT FROM previous_snapshot THEN CONTINUE; END IF;
+  IF to_regprocedure('grease_trap_contract.invalidate_principal_sessions_v1(text)') IS NULL THEN
+   RAISE EXCEPTION 'GREASE_TRAP_REVOCATION_UNAVAILABLE';
   END IF;
+  PERFORM grease_trap_contract.invalidate_principal_sessions_v1(target.principal_id);
   INSERT INTO orgmaster_core.grease_trap_effective_fences_v1(principal_id,snapshot) VALUES(target.principal_id,next_snapshot)
    ON CONFLICT(principal_id) DO UPDATE SET snapshot=EXCLUDED.snapshot;
  END LOOP;
@@ -83,21 +93,29 @@ END; $$;
 CREATE FUNCTION orgmaster_core.sync_grease_trap_fences_v1() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 BEGIN
- PERFORM orgmaster_core.refresh_grease_trap_fences_v1();
+ INSERT INTO orgmaster_core.grease_trap_reconcile_queue_v1(transaction_id) VALUES(pg_current_xact_id()) ON CONFLICT DO NOTHING;
  RETURN NULL;
 END; $$;
+CREATE FUNCTION orgmaster_core.reconcile_queued_grease_trap_fences_v1() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+ PERFORM orgmaster_core.refresh_grease_trap_fences_v1();
+ DELETE FROM orgmaster_core.grease_trap_reconcile_queue_v1 WHERE transaction_id=NEW.transaction_id;
+ RETURN NULL;
+END; $$;
+CREATE CONSTRAINT TRIGGER grease_trap_final_transaction_fence AFTER INSERT ON orgmaster_core.grease_trap_reconcile_queue_v1
+ DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION orgmaster_core.reconcile_queued_grease_trap_fences_v1();
 CREATE TRIGGER grease_trap_qualification_fence AFTER INSERT OR UPDATE OR DELETE ON orgmaster_core.grease_trap_qualifications_v1
  FOR EACH STATEMENT EXECUTE FUNCTION orgmaster_core.sync_grease_trap_fences_v1();
--- Source publication remains owned by the existing identity-fenced v3 writer.
--- Source hooks compare the final transaction state immediately before COMMIT,
--- so a batch replacement with unchanged effective access does not revoke.
--- They cover normal publication, workspace retirement, typed identity
--- changes and lifecycle transitions without granting another writer ABI.
+-- Source publication remains owned by the verified identity-fenced v3 writer.
+-- A batch of N source rows enqueues one final-state reconciliation, not N*M
+-- writes across M employees. Explicit SET CONSTRAINTS may flush an intermediate
+-- boundary; later source statements enqueue a new check for their final state.
 DO $hooks$ DECLARE relation text;
 BEGIN
  FOREACH relation IN ARRAY ARRAY['persistence_authority','persistence_batches','persistence_artifacts','managed_daily_identities','managed_identity_observations','managed_identity_admission_authority','managed_identity_lifecycle_outbox','principal_lifecycle_events_v2','principal_lifecycle_delivery_v2'] LOOP
   IF to_regclass('orgmaster_core.'||relation) IS NOT NULL THEN
-   EXECUTE format('CREATE CONSTRAINT TRIGGER grease_trap_identity_fence AFTER INSERT OR UPDATE OR DELETE ON orgmaster_core.%I DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION orgmaster_core.sync_grease_trap_fences_v1()',relation);
+   EXECUTE format('CREATE TRIGGER grease_trap_identity_fence AFTER INSERT OR UPDATE OR DELETE ON orgmaster_core.%I FOR EACH STATEMENT EXECUTE FUNCTION orgmaster_core.sync_grease_trap_fences_v1()',relation);
   END IF;
  END LOOP;
 END; $hooks$;
@@ -185,8 +203,8 @@ $$;
 CREATE OR REPLACE VIEW orgmaster_contract.v_portal_app_visibility_v1 WITH(security_barrier=true) AS
  SELECT * FROM orgmaster_contract.read_portal_app_visibility_administration_v1();
 
-REVOKE ALL ON orgmaster_core.grease_trap_qualifications_v1,orgmaster_core.grease_trap_commands_v1,orgmaster_core.grease_trap_effective_fences_v1,orgmaster_core.v_grease_trap_effective_grants_v1 FROM PUBLIC,jenfu_orgmaster_runtime,jenfu_platform_runtime;
-REVOKE ALL ON FUNCTION orgmaster_core.refresh_grease_trap_fences_v1(),orgmaster_core.sync_grease_trap_fences_v1(),orgmaster_core.grease_trap_qualification_directory_v1(),orgmaster_core.manage_grease_trap_qualification_v1(jsonb,jsonb),orgmaster_contract.read_grease_trap_grant_v1(text,text),orgmaster_contract.read_portal_app_visibility_before_grease_trap_v1(),orgmaster_contract.read_portal_app_visibility_administration_v1() FROM PUBLIC;
+REVOKE ALL ON orgmaster_core.grease_trap_qualifications_v1,orgmaster_core.grease_trap_commands_v1,orgmaster_core.grease_trap_effective_fences_v1,orgmaster_core.grease_trap_reconcile_queue_v1,orgmaster_core.v_grease_trap_effective_grants_v1 FROM PUBLIC,jenfu_orgmaster_runtime,jenfu_platform_runtime;
+REVOKE ALL ON FUNCTION orgmaster_core.refresh_grease_trap_fences_v1(),orgmaster_core.sync_grease_trap_fences_v1(),orgmaster_core.reconcile_queued_grease_trap_fences_v1(),orgmaster_core.grease_trap_qualification_directory_v1(),orgmaster_core.manage_grease_trap_qualification_v1(jsonb,jsonb),orgmaster_contract.read_grease_trap_grant_v1(text,text),orgmaster_contract.read_portal_app_visibility_before_grease_trap_v1(),orgmaster_contract.read_portal_app_visibility_administration_v1() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION orgmaster_core.manage_grease_trap_qualification_v1(jsonb,jsonb) TO jenfu_orgmaster_runtime;
 GRANT EXECUTE ON FUNCTION orgmaster_contract.read_portal_app_visibility_administration_v1() TO jenfu_platform_runtime;
 GRANT USAGE ON SCHEMA orgmaster_contract TO jenfu_grease_trap_runtime;
