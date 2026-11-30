@@ -236,3 +236,27 @@ Calendar machine bearer amendment: 069 also exports the narrow point reader `org
 
 
 A failed full resume after the sealed 60→64→65 schema append keeps its truthful `PRE_ACTIVATION_ABORTED / FORWARD_APPLIED` terminal. The existing ordinary `--reuse-aborted-app-artifact` path may reuse that application image only after checking the original prepare/build/deployment/migrate chain, reviewed complete bundle and source identity, exact owner/project/database/ledger65, original completion timeline and recovered runtime baseline. The paired association retains the RELEASED runtime60 baseline separately from the applied schema65 fact; it never promotes migration-only evidence to RELEASED. A new full release uses the already-sealed, exact two-caller target with all other environment, Secret and provider settings unchanged, and verifies the real pre-caller revision as the serving baseline. Its ordinary migrate receipt is `UNCHANGED_VERIFIED` with zero migration/import executions and references the completed schema65 proof; it does not dispatch 069 again. The original capsule, terminal and schema receipts remain immutable, expired completed facts are evaluated on their original timeline, and ordinary releases without this complete association retain their existing rejection rules. No new CLI mode, receipt type or SQL route is introduced.
+
+
+<a id="grease-trap-dev038"></a>
+## Grease-Trap DEV-038：單一應用使用資格（2026-11-30 source candidate）
+
+本節屬油脂截留器計算系統 Grease-Trap 的 DEV-038 接入工作；不是 OrgMaster 歷史 DEV-038 流程工作台。新舊油脂截留器資料獨立，不搬移 Firebase 舊資料。
+
+OrgMaster 管理員由治理導覽「油脂截留器使用資格」選取已存在的明確 Principal／Employee 登入身分，填寫原因與可選截止後「授予並發布」；同一入口可撤銷。單一資格涵蓋新版全部共享案件操作，包含永久刪除。管理員與既有員工預設均沒有此應用使用權。API 為 GET／POST `/api/orgmaster/grease-trap-qualifications/v1`，沿既有 verified request identity、本機 identity guard、資料庫 `assert_administration_session_v1` 與 OrgMaster exact-Principal administrator gate；客端不能指定 actor。POST 命令含 immutable commandId、target Principal／Employee、expectedRevision、active／retired、validFrom／validUntil 及原因。CAS、相同內容重送、異內容 commandId 衝突與 audit receipt 同交易處理。回應未知時 UI 保留原命令，先 GET 讀回，再由同一按鈕重送原命令；不新增另一個任用入口。
+
+Forward migration `076_dev038_grease_trap_qualification.sql`（正式 manifest order 73，version `dev038-orgmaster-076`）只擁有 OrgMaster 自有 schemas。`orgmaster_contract.read_grease_trap_grant_v1(principalId text,employeeId text)` 回傳 `principal_id text,employee_id text,assignment_version bigint,valid_until timestamptz`；無資格回傳零列。它與 `v_portal_app_visibility_v1` 的 `application_id='grease-trap'` 共用同一 explicit qualification 與 live typed identity projection、同一 assignment version，不繼承任何管理角色。截止取任用及已發布 identityLinks 的最早截止，consumer 必須用它約束 session 到期；到期時 contract 與 Portal 自動不再顯示。
+
+資格有效內容改變時，在同一 PG transaction 呼叫 consumer-owned `grease_trap_contract.invalidate_principal_sessions_v1(text)`；該契約取得與新建 session／命令相同的 per-Principal exclusive lock。未安裝或失效契約不可用則授予／變更 fail closed，不發布半套資格。qualification、workspace／governance artifact、batch、managed identity observation／admission、Principal lifecycle event／delivery 的來源 hooks 比較 effective snapshot。來源 hooks 在 COMMIT 前依最終交易狀態執行，避免同交易換 batch 的短暫狀態撤銷未變資格；rollback 同時還原來源、資格、收據、session 刪除與 fence。無差異、重複命令及未受影響 Principal 不撤銷；不透過 sibling core 寫入。session ordinary request 的上游授權查詢零次由 consumer 驗證。
+
+### 本機驗證及限制
+
+`node scripts/test-dev038-grease-trap-postgres.mjs` 使用既有 disposable PG18 fixture、實際 Platform lifecycle adapter、實際 Grease-Trap 001／002 候選及各 runtime／migrator 角色。可用 `ORGMASTER_DEV038_PLATFORM_ROOT`／`ORGMASTER_DEV038_GREASE_ROOT` 指定來源；測試只建立並清理一次性 cluster。8 項已通過：預設無資格及實際 ACL、正常具名授予及 Portal 同版本、無差異／重送／改期限、撤銷／rollback／不影響另一人、到期、來源員工退休同交易撤權、最終 source 無差異不撤、consumer shared lock 完成後 publisher exclusive 撤銷。fixture 最初誤用 capacity=0、batch inactive 及 admin source 修改受既有 continuity 拒絕均已修正；首個 producer ACL 失敗為 consumer contract 缺 USAGE，由 Platform owner bootstrap 補足，不在 OrgMaster 擴張 sibling schema 權限。以上為合成資料 RD 自查，不是正式使用者驗收。
+
+UI／API 與既有 ProJED／治理導覽 targeted 31 項及另補 verified HTTP／CSRF 案例通過；型別與前後端 build 通過。release 相關 current source 世代改為 73，歷史 64／65／70／71／72 仍各自以原 recipe 驗證。
+
+### 發布準備（本節不記錄正式執行）
+
+以既有 immutable release profile 固定 076 source／applied hashes；新增 `DEV038_GREASE_TRAP_QUALIFICATION_APPEND`，只接受完整已驗證 72-entry ledger → 73 的單筆 forward 或 73 replay，拒絕較舊／未知／改寫 prefix。正常 CLI 為 `npm run deploy:production -- --dev038-grease-trap-qualification-append`；需要先只套 schema 時追加既有 `--migration-only`，後續仍沿同 capsule 的既有 resume 契約，不增加任意 SQL／target override。完整正式動作仍須原 clean exact merged master、最新 required Production Source QC、immutable source/tool/capsule、live baseline 與 deadline gates，不能以本機 PASS 代替。
+
+環境 owner 先建立 `jenfu_grease_trap_runtime`，並在 consumer-owned `grease_trap_contract` 明確給 OrgMaster／Platform migrator USAGE 與失效函式 EXECUTE。此來源不執行正式 IAM、schema、traffic、provider 或業務 grant 寫入。076 初始資格表為空，部署與授予是分開動作；實際授予只從上述正常管理 UI 發起。

@@ -123,6 +123,7 @@ export function createOrgmasterServer(options: OrgmasterServerOptions = {}) {
     createOrgmasterAuthMiddleware(() => runtime, devIdentityEnabled),
     createProjedExternalMiddleware(runtime.projedExternal, runtime.projedExternalCallerVerifier),
     createProjedExternalMiddleware(runtime.projedUsers, undefined, 'users'),
+    createProjedExternalMiddleware(runtime.greaseTrapQualifications, undefined, 'grease-trap'),
     createUsersMiddleware(runtime.users),
     ...(employeeNumberManagementEnabled ? [createOrgmasterManagedIdentityMiddleware(root, devIdentityEnabled, managedIdentityService)] : []),
     createWorkbenchPreferenceMiddleware(root),

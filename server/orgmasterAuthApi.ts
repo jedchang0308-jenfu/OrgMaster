@@ -1,3 +1,4 @@
+import { createGreaseTrapQualificationService } from './orgmasterGreaseTrap'
 import { createProjedExternalService, type ProjedExternalService } from './orgmasterProjedExternal'
 import { createProjedUsersService } from './orgmasterProjedUsers'
 import { createUsersService } from './orgmasterUsers'
@@ -87,6 +88,7 @@ export type OrgmasterAuthRuntime = {
   managedLoginCallerVerifier?: ManagedLoginCallerVerifier
   projedExternal?: ProjedExternalService
   projedUsers?: ReturnType<typeof createProjedUsersService>
+  greaseTrapQualifications?: ReturnType<typeof createGreaseTrapQualificationService>
   users?: ReturnType<typeof createUsersService>
   projedExternalCallerVerifier?: ManagedLoginCallerVerifier
   projedPrincipalOwner?: ProjedPrincipalService
@@ -422,6 +424,7 @@ export function createOrgmasterAuthRuntime(environment: NodeJS.ProcessEnv = proc
       configResult: { configured: false, missing: [], reason: 'Local principal sandbox runtime is active.' },
       localSandbox: createOrgmasterLocalPrincipalSandbox({ environment }),
       projedUsers: createProjedUsersService(requireOrgmasterLocalSandboxDatabase),
+      greaseTrapQualifications: createGreaseTrapQualificationService(requireOrgmasterLocalSandboxDatabase),
       users: createUsersService(requireOrgmasterLocalSandboxDatabase),
     }
   }
@@ -479,6 +482,7 @@ export function createOrgmasterAuthRuntime(environment: NodeJS.ProcessEnv = proc
     managedLoginCallerVerifier,
     projedExternal: createProjedExternalService(database, localAdministration?.verify),
     projedUsers: createProjedUsersService(database, localAdministration?.verify),
+    greaseTrapQualifications: createGreaseTrapQualificationService(database, localAdministration?.verify),
     users: createUsersService(database, localAdministration?.verify),
     projedExternalCallerVerifier: environment.ORGMASTER_PROJED_CALLER_EMAIL?.trim() && environment.ORGMASTER_PROJED_CALLER_SUBJECT?.trim()
       ? createGoogleManagedLoginCallerVerifier({ audience: configResult.config.publicBaseUrl.origin, expectedEmail: environment.ORGMASTER_PROJED_CALLER_EMAIL, expectedSubject: environment.ORGMASTER_PROJED_CALLER_SUBJECT }) : undefined,

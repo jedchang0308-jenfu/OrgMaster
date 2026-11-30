@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import {ADMIN_SCOPE_REMEDIATION,ADMIN_SCOPE_SLICE,FMS_PROJECTION_CURRENT_REMEDIATION} from './lib/dev070-fms-projection-current-migration.mjs'
+import {GREASE_TRAP_REMEDIATION,GREASE_TRAP_SLICE,ADMIN_SCOPE_REMEDIATION,ADMIN_SCOPE_SLICE,FMS_PROJECTION_CURRENT_REMEDIATION} from './lib/dev070-fms-projection-current-migration.mjs'
 import { DEV057_USERS_REMEDIATION } from './lib/dev057-projed-users-migration.mjs'
 import { planDev057CallerEnvironment } from './lib/dev057-projed-caller-profile.mjs'
 import { DEV057_EXTERNAL_REMEDIATION, assertDev057SchemaPredecessorRef } from './lib/dev057-projed-external-migration.mjs'
@@ -56,6 +56,7 @@ export function parseDeployProductionArgs(argv) {
   options.dev070AdministrationAppend = false
   options.dev070FmsProjectionCurrentAppend = false
   options.dev059AdminScopeAppend = false
+  options.dev038GreaseTrapAppend = false
   options.toolRotationRef = null
   options.migrationOnly = false
   options.resumeCapsuleRef = null
@@ -85,6 +86,7 @@ export function parseDeployProductionArgs(argv) {
     else if (arg === '--dev057-projed-principal-append' && !options.dev057ProjedPrincipalAppend) options.dev057ProjedPrincipalAppend = true
     else if (arg === '--dev058-role-policy-append' && !options.dev058RolePolicyAppend) options.dev058RolePolicyAppend = true
     else if (arg === '--dev059-fms-authority-append' && !options.dev059FmsAuthorityAppend) options.dev059FmsAuthorityAppend = true
+    else if (arg === '--dev038-grease-trap-qualification-append' && !options.dev038GreaseTrapAppend) options.dev038GreaseTrapAppend = true
     else if (arg === '--dev059-administration-scope-append' && !options.dev059AdminScopeAppend) options.dev059AdminScopeAppend = true
     else if(arg==='--dev070-fms-projection-current-append'&&!options.dev070FmsProjectionCurrentAppend)options.dev070FmsProjectionCurrentAppend=true
     else if(arg==='--dev070-administration-append'&&!options.dev070AdministrationAppend)options.dev070AdministrationAppend=true
@@ -165,6 +167,7 @@ export function parseDeployProductionArgs(argv) {
   const dev059Mode = Number(options.dev059FmsAuthorityAppend)
   const dev060Mode = Number(options.dev060FmsCatalogActivationAppend)
   const dev070Mode=Number(options.dev070AdministrationAppend)+Number(options.dev070FmsProjectionCurrentAppend)
+  if (options.dev038GreaseTrapAppend && (controlled || dev014Mode || dev057Mode || dev058Mode || dev059Mode || dev060Mode || dev070Mode || options.dev059AdminScopeAppend || options.smokeRotationRef || options.infraReceiptRef || options.infraReuseRef || options.principalOnlyRecoveryRef || options.reuseAbortedAppArtifact)) throw new Error('DEV038_CONTROLLED_TRANSITION_INPUT_INVALID')
   if (options.dev059AdminScopeAppend && (controlled || dev014Mode || dev057Mode || dev058Mode || dev059Mode || dev060Mode || dev070Mode || options.smokeRotationRef || options.infraReceiptRef || options.infraReuseRef || options.principalOnlyRecoveryRef || options.reuseAbortedAppArtifact)) throw new Error('DEV059_CONTROLLED_TRANSITION_INPUT_INVALID')
   if(dev070Mode>1)throw new Error('DEV070_CONTROLLED_TRANSITION_INPUT_INVALID')
   if(dev070Mode&&(controlled||dev014Mode||dev057Mode||dev058Mode||dev059Mode||dev060Mode||options.smokeRotationRef||options.infraReceiptRef||options.infraReuseRef||options.principalOnlyRecoveryRef||options.reuseAbortedAppArtifact))throw new Error('DEV070_CONTROLLED_TRANSITION_INPUT_INVALID')
@@ -447,7 +450,7 @@ async function main() {
     ? {devId:'DEV-014',slice:'014-PRINCIPAL-LIFECYCLE-ENABLE',enablement:lifecycleEnablement}
     : dev014PrincipalLifecycleV2Remediation ? { devId: 'DEV-014', slice: '014-PRINCIPAL-LIFECYCLE-V2', remediation: dev014PrincipalLifecycleV2Remediation, ...(appliedAbortInfraBaseline ? {appliedAbortInfraBaseline} : {}) } : {}
   const dev058Authority = options.dev058RolePolicyAppend ? { devId: 'DEV-058', slice: '058-ROLE-POLICY', remediation: DEV058_ROLE_POLICY_REMEDIATION } : {}
-  const dev059Authority = options.dev059AdminScopeAppend ? { devId:'DEV-059', slice:ADMIN_SCOPE_SLICE, remediation:ADMIN_SCOPE_REMEDIATION } : options.dev059FmsAuthorityAppend ? { devId: 'DEV-059', slice: '059-FMS-AUTHORITY', remediation: DEV059_FMS_AUTHORITY_REMEDIATION } : {}
+  const dev059Authority = options.dev038GreaseTrapAppend ? {devId:'DEV-038',slice:GREASE_TRAP_SLICE,remediation:GREASE_TRAP_REMEDIATION} : options.dev059AdminScopeAppend ? { devId:'DEV-059', slice:ADMIN_SCOPE_SLICE, remediation:ADMIN_SCOPE_REMEDIATION } : options.dev059FmsAuthorityAppend ? { devId: 'DEV-059', slice: '059-FMS-AUTHORITY', remediation: DEV059_FMS_AUTHORITY_REMEDIATION } : {}
   const dev057ProjedAuthority = options.dev057ProjedUsersAppend ? {devId:'DEV-057',slice:'057-PROJED-USERS',remediation:DEV057_USERS_REMEDIATION} : options.dev057ProjedExternalAppend ? { devId: 'DEV-057', slice: '057-PROJED-EXTERNAL', remediation: DEV057_EXTERNAL_REMEDIATION,
     ...(options.schemaPredecessorRef ? { schemaPredecessorRef: options.schemaPredecessorRef } : {}) } : options.dev057ProjedPrincipalAppend ? { devId: 'DEV-057', slice: '057-PROJED-PRINCIPAL', remediation: DEV057_PROJED_REMEDIATION } : {}
   const dev070Authority=options.dev070FmsProjectionCurrentAppend?{devId:'DEV-070',slice:'070-FMS-PROJECTION-CURRENT',remediation:FMS_PROJECTION_CURRENT_REMEDIATION}:options.dev070AdministrationAppend?{devId:'DEV-070',slice:'070-ADMINISTRATION',remediation:DEV070_ADMINISTRATION_REMEDIATION}:{}
@@ -490,6 +493,6 @@ async function main() {
   }
   const executionMode = options.migrationOnly ? 'migration_only' : 'full_release'
   if (!options.prepareOnly) command('gh', ownerWorkflowDispatchArgs(profile, releaseCapsuleRef, executionMode))
-  process.stdout.write(`${JSON.stringify({ status: options.prepareOnly ? 'PREPARED' : 'DISPATCHED', executionMode, releaseId, sourceRevision: git.sourceRevision, releaseCapsuleRef, databaseAction: verification.migrationDisposition, controlledTransition: (options.dev059AdminScopeAppend ? ADMIN_SCOPE_REMEDIATION : null) ?? (options.dev057ProjedUsersAppend ? DEV057_USERS_REMEDIATION : null) ?? (options.dev057ProjedExternalAppend ? DEV057_EXTERNAL_REMEDIATION : null) ?? (options.dev057ProjedPrincipalAppend ? DEV057_PROJED_REMEDIATION : null) ?? (options.dev058RolePolicyAppend ? DEV058_ROLE_POLICY_REMEDIATION : null) ?? (options.dev059FmsAuthorityAppend ? DEV059_FMS_AUTHORITY_REMEDIATION : null) ?? (options.dev060FmsCatalogActivationAppend ? DEV060_FMS_CATALOG_ACTIVATION_REMEDIATION : null) ?? (options.dev070FmsProjectionCurrentAppend?FMS_PROJECTION_CURRENT_REMEDIATION:null) ?? (options.dev070AdministrationAppend?DEV070_ADMINISTRATION_REMEDIATION:null) ?? transition ?? dev014PrincipalLifecycleV2Remediation ?? dev014Activation ?? dev014Remediation ?? dev014ApplicationRegistrationRemediation ?? dev014ActivationContractRemediation ?? dev014ProjectionContractRemediation ?? dev014ManagedPrincipalProjectionRemediation ?? dev014LoginFixtureCorrection ?? dev057WriterFenceRemediation ?? dev057PrincipalContractRemediation ?? dev057CutoverSourceRemediation ?? dev057PrincipalGrantsV3Remediation ?? dev057PrincipalGrantsV4Remediation ?? dev057EmployeeNumberCommandReceiptV2Remediation })}\n`)
+  process.stdout.write(`${JSON.stringify({ status: options.prepareOnly ? 'PREPARED' : 'DISPATCHED', executionMode, releaseId, sourceRevision: git.sourceRevision, releaseCapsuleRef, databaseAction: verification.migrationDisposition, controlledTransition: (options.dev038GreaseTrapAppend ? GREASE_TRAP_REMEDIATION : null) ?? (options.dev059AdminScopeAppend ? ADMIN_SCOPE_REMEDIATION : null) ?? (options.dev057ProjedUsersAppend ? DEV057_USERS_REMEDIATION : null) ?? (options.dev057ProjedExternalAppend ? DEV057_EXTERNAL_REMEDIATION : null) ?? (options.dev057ProjedPrincipalAppend ? DEV057_PROJED_REMEDIATION : null) ?? (options.dev058RolePolicyAppend ? DEV058_ROLE_POLICY_REMEDIATION : null) ?? (options.dev059FmsAuthorityAppend ? DEV059_FMS_AUTHORITY_REMEDIATION : null) ?? (options.dev060FmsCatalogActivationAppend ? DEV060_FMS_CATALOG_ACTIVATION_REMEDIATION : null) ?? (options.dev070FmsProjectionCurrentAppend?FMS_PROJECTION_CURRENT_REMEDIATION:null) ?? (options.dev070AdministrationAppend?DEV070_ADMINISTRATION_REMEDIATION:null) ?? transition ?? dev014PrincipalLifecycleV2Remediation ?? dev014Activation ?? dev014Remediation ?? dev014ApplicationRegistrationRemediation ?? dev014ActivationContractRemediation ?? dev014ProjectionContractRemediation ?? dev014ManagedPrincipalProjectionRemediation ?? dev014LoginFixtureCorrection ?? dev057WriterFenceRemediation ?? dev057PrincipalContractRemediation ?? dev057CutoverSourceRemediation ?? dev057PrincipalGrantsV3Remediation ?? dev057PrincipalGrantsV4Remediation ?? dev057EmployeeNumberCommandReceiptV2Remediation })}\n`)
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) main().catch((error) => { process.stderr.write(`${error.code ?? error.message}\n`); process.exitCode = 1 })

@@ -80,3 +80,24 @@ export function buildFmsProjectionCurrentForward({predecessorEntries,sourceRevis
   ledger:'orgmaster_core.schema_migrations',entry}
  return Object.freeze({...body,manifestSha256:sha256(canonicalize(body))})
 }
+
+// Grease-Trap DEV-038: one explicit application qualification, default-off.
+export const GREASE_TRAP_ENTRY = Object.freeze({"order":73,"version":"dev038-orgmaster-076","path":"db/migrations/076_dev038_grease_trap_qualification.sql","sourceSha256":"883fbb77a505def01b51611e90d3b183723572a8197983b820c835241b6e7505","appliedSha256":"0c6b07af6df6e0e7102723c82d0cae5fb9b5b12636c04a7dc376780672e5a5b9"})
+export const GREASE_TRAP_MODE = 'DEV038_GREASE_TRAP_QUALIFICATION_APPEND'
+export const GREASE_TRAP_SLICE = '038-GREASE-TRAP-QUALIFICATION'
+export const GREASE_TRAP_REMEDIATION = Object.freeze({kind:'GREASE_TRAP_QUALIFICATION',migrationEntries:Object.freeze([GREASE_TRAP_ENTRY]),consumerApplicationId:'grease-trap',contractVersion:'orgmaster.read-grease-trap-grant.v1'})
+export function assertGreaseTrapEntries(entries){
+ if(entries?.length!==GREASE_TRAP_ENTRY.order)throw new Error('MIGRATION_SET_DRIFT')
+ assertAdminScopeEntries(entries.slice(0,-1))
+ const {order,version,path,sourceSha256,appliedSha256}=entries.at(-1)
+ if(canonicalize({order,version,path,sourceSha256,appliedSha256})!==canonicalize(GREASE_TRAP_ENTRY))throw new Error('GREASE_TRAP_MIGRATION_SET_INVALID')
+ return entries
+}
+export function assertGreaseTrapAppend(before,after){
+ assertAdminScopeEntries(before?.entries);assertGreaseTrapEntries(after?.entries)
+ const inputs=({sourceRevision,manifestSha256,entries,...rest})=>rest
+ if(before.baselineCount!==10||canonicalize(inputs(before))!==canonicalize(inputs(after))||canonicalize(before.entries)!==canonicalize(after.entries.slice(0,-1)))throw new Error('GREASE_TRAP_APPEND_INVALID')
+ const {sourceRevision,manifestSha256,...body}=after
+ return {migrationDisposition:'FORWARD_APPLY',pendingMigrationCount:1,migrationInputsSha256:sha256(canonicalize(body))}
+}
+export function assertGreaseTrapReleaseAuthority(readiness,authorization,intent=null){return assertSingleForwardAuthority(readiness,authorization,intent,'DEV-038',GREASE_TRAP_SLICE,GREASE_TRAP_REMEDIATION,GREASE_TRAP_MODE)}
