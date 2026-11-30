@@ -83,7 +83,8 @@ async function installPointReader({ admin, handle }) {
   for (const migration of ['056_dev057_ai_pdm_session_authority.sql', '057_dev057_pdm_session_publication.sql',
     '058_dev059_fms_authority_session_boundary.sql', '059_dev059_fms_revocation_platform_caller.sql',
     '060_dev059_fms_publication_impact.sql', '061_dev059_fms_publication_receipts.sql', '062_dev059_fms_reviewer_snapshot.sql',
-    '063_dev059_fms_publication_control.sql','064_dev059_fms_session_publication_epoch.sql']) {
+    '063_dev059_fms_publication_control.sql','064_dev059_fms_session_publication_epoch.sql',
+    '075_dev059_administration_lifecycle_application_scope.sql']) {
     await admin.query(await readFile(new URL('../db/migrations/' + migration, import.meta.url), 'utf8'))
   }
   console.log(JSON.stringify({ scope: 'LOCAL_SYNTHETIC_ONLY', pid: handle.process.pid, port: handle.port }))
@@ -290,6 +291,12 @@ await withAdministrationPostgresFixture(async fixture => {
   assert.equal(receipt.result, 'applied')
   assert.equal(receipt.grantIds.length, 1)
   const [grantId] = receipt.grantIds
+  const scopeFor = async eventId => (await admin.query(`SELECT
+    snapshot_text::jsonb->'principals'->0->'affectedApplicationIds' AS apps,
+    EXISTS(SELECT 1 FROM orgmaster_core.fms_lifecycle_targets t WHERE t.event_id=e.event_id
+      AND t.principal_id=$2) AS blocks_fms FROM orgmaster_core.principal_lifecycle_events_v2 e WHERE e.event_id=$1`,
+    [eventId, principalId])).rows[0]
+  assert.deepEqual(await scopeFor(receipt.outboxIds[0]), { apps: [applicationId], blocks_fms: true })
   await drainAdministrationFixtureEvents(fixture, dispatch)
   assert.equal((await fms.query(reviewerSnapshotSql)).rowCount, 0, 'cannot seed while terminal delivery is outstanding')
   await assert.rejects(control(1, false, disableHash), /FMS_PUBLICATION_CONTROL_PENDING_DELIVERY/)
