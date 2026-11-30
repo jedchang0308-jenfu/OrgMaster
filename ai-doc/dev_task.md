@@ -69,6 +69,8 @@
 
 ## DEV-057：所有使用者與子系統資格清單（2026-11-25）
 
+- 本次架構對齊的後續見[所有使用者清單逾時修正讀回](specs/DEV-057-user-directory-readback-task.md)。先核對 072 是否在現役版本及原畫面結果。
+
 - 本機候選補齊：正常 sandbox 登入後的新 API 接 verified request-scoped DB，無 scope 拒絕；組織文件唯讀不再誤擋 ProJED 帳號管理。34 項服務／Auth、12 項治理容器自查通過；獨立候選已走真登入、清單與畫面停用／恢復，僅三筆合成帳號，正式與既有1010未改。候選的登入與 OrgMaster runtime 保留供人類確認；確認結束後由本任務清理。
 
 - 狀態：依人類確認改為「所有使用者」，分類全部／OrgMaster／AI-PDM／JF-FMS／ProJED，身分只分員工／非員工。同 Principal 合併、相同 Email 不誤合併；保留未首登 ProJED 帳號、外部協作資格、原停用／恢復及其他 App 角色管理入口，不讀私人內容、不改註冊或准入政策。已於 #283 正式發布；實際清單因 PDM 舊全域 view 逾時，072 改用既有最佳化 v5()，同資料等價與原 14 項隔離回歸通過；正式修正版待發布。
@@ -169,6 +171,10 @@
 <a id="dev-059-fms-principal-assignment"></a>
 
 ## DEV-059：FMS-specific versioned typed Principal／effective assignment／protected grant／candidate catalog import producer
+
+<a id="fms-revocation-coverage"></a>
+
+- 本次架構對齊的相依工作見[各改權入口的 FMS 撤銷回執](specs/DEV-059-fms-revocation-coverage-task.md)。先核對實際入口及現役收據，隨 FMS P1 整鏈協同補驗。
 
 - 狀態：`Development Complete / RD Self-check Passed / Production Not Run`；FMS-specific producer、正式 migration profile 接入及隔離 owner-contract 驗證完成，正式發布另行處理。
 - 來源：`JF-FMS/DEV-068`。範圍是 versioned typed Principal、effective assignment、protected grant 與 candidate catalog import producer；沿 B 方案由 FMS 定義角色與能力、OrgMaster 集中任用，不改既有權責。
