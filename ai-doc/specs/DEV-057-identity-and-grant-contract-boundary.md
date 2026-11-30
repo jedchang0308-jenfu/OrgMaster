@@ -239,7 +239,7 @@ A failed full resume after the sealed 60→64→65 schema append keeps its truth
 
 
 <a id="grease-trap-dev038"></a>
-## Grease-Trap DEV-038：單一應用使用資格（2026-11-30 source candidate）
+## Grease-Trap DEV-038：單一應用使用資格（2026-12-01 正式發布）
 
 本節屬油脂截留器計算系統 Grease-Trap 的 DEV-038 接入工作；不是 OrgMaster 歷史 DEV-038 流程工作台。新舊油脂截留器資料獨立，不搬移 Firebase 舊資料。
 
@@ -284,3 +284,21 @@ own admission 固定寫 `gs://jenfu-platform-prod-orgmaster-release/receipts/rel
 實際 Org 68f3d70→b99141c：兩個 pool factory 同bytes、九個runtime變更未新增direct connection path，分類proof `b2196a0f2c95517d4c01db0277891003add1c91ba9546b96f64b1c8307a77bb0`；純只讀 provider lineage/image 與pool6 binding亦通過。共用pinned/AST回歸2/2及Org固定入口3/3通過。本機依已裝同版解析器測試，不更動使用者main node_modules；required CI使用標準locked dependency install驗完整來源。以上均不是實際benchmark或正式發布PASS，仍待Platform產生本次真資格。
 
 DEV038 append gate 補正：`--dev038-grease-trap-qualification-append`（包含 migration-only）與受控 authority/prepare 必須有閉合 `dbFreeMaintenance`，candidate 再次拒絕缺少 binding 的舊／手工 capsule。這只限定當次 append mode，歷史其他 modes 不變；有 binding 與有效 capacity 時，original baseline 可先 prepare/build/migrate，不要求提早進 holding。候選前才查真 holding/完整 native retirement。holding runner 若是已成功的較早 official source，沿既有 `readHistoricalToolBuildSource` 核對 merged PR/latest Source QC/ancestor/exact Docker COPY inputs，再以原 build source 驗完整 archive/provenance/scan proof；不把新的操作端 source SHA偽寫為舊工具build source、不重建相同工具。本機 targeted56/56通過，076 SQL與migration hashes未改。
+
+
+### 2026-12-01 正式 owner 發布與 provider 收尾
+
+本段記錄原接入切片的正式結果；ops-only 維護工具修正不追認為另一份已發布 app，也不改已套用076。人員資格仍須管理員由正常 UI 明示授予，本次未執行任何實際人員授予命令。
+
+- 正式 source `8a35e55cb91fb31e183d5a5dcbf229ea916c2e20`，normal Linux Cloud Build `d9506a92-f691-4f98-bd43-b31e1642098f`，image `asia-east1-docker.pkg.dev/jenfu-platform-prod/orgmaster-release/orgmaster@sha256:b3385472240237691699ffef9011b7d59d32072dee0f462ab52e1a9d285294ce`，active revision `orgmaster-prod-50789d4af12d`，100%流量且candidate tag已移除。Windows預建17dc僅保留歷史證據；正常Linux封存與Windows僅gzip OS header byte9（10→3）不同，原始tar與產品來源相同；原strict recipe依法另建，不偽報跨archive exact-input reuse。
+- [migration-only workflow 46490822078 attempt2](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/46490822078/attempts/2) PASS。native `orgmaster-prod-migration-runner-44p5w` 2026-11-30T19:17:05.218710Z → 2026-11-30T19:17:13.627854Z，succeeded1／failed0；ledger73、applied1、replayed72，jenfu_dev／jenfu_stg兩項denied。正式076收據 `gs://jenfu-platform-prod-orgmaster-release/receipts/releases/ORGMASTER-DEV038-20261201-SERVICES/2114cbd98cf49fec5d3a2cd8adfb85a7962f7e10d77569c6b7db71d30e099a15/migrate.json#sha256=109bd33a42554c24926a2cde18fb04991a12d3a1bc2b52f16cbd4fc0309f8bef`；SQL source／applied hashes與已審查候選不變。
+- [full workflow 46494989215](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/46494989215) 全部normal stages成功，沿同一已封capsule續行，不重跑076。正式intent `gs://jenfu-platform-prod-orgmaster-release/receipts/releases/ORGMASTER-DEV038-20261201-SERVICES/release-intent.json#sha256=2114cbd98cf49fec5d3a2cd8adfb85a7962f7e10d77569c6b7db71d30e099a15`；terminal `gs://jenfu-platform-prod-orgmaster-release/receipts/releases/ORGMASTER-DEV038-20261201-SERVICES/2114cbd98cf49fec5d3a2cd8adfb85a7962f7e10d77569c6b7db71d30e099a15/terminal.json#sha256=17540543f69f26d260d42a49822ef28b37b426f8663b415c2b6c223ea7930cb1`。2026-11-30T19:33:55.857Z native／control／terminal讀回為FINALIZED／RELEASED，canonical SSO303鏈、session重載／DB read200、未登入及撤銷401均PASS。這是既有release smoke，不宣稱人類已驗收資格管理UI或已獲授應用。
+- 短窗先fresh六服務38需求＋30保留＝68，沿原exclusive70，不改門檻。真正holding `orgmaster-prod-dev038-hold-0c5eb6a4cf27` 使用immutable06d3 runner、builtins-only server、無VPC／DB／Secret配置；舊DB revisions完整Retired後才fullcandidate。hold觀察 `gs://jenfu-platform-prod-orgmaster-release/receipts/releases/ORGMASTER-DEV038-20261201-SERVICES/db-free-maintenance-hold.json#sha256=9f0c242f2101bc04a9ee163248c448a82da7f6a6f3f9a5cb0a05e2486fda902c`。原f262 image及原template95076、snapshot74fb和具名restore資產保留；本次發布未觸發回復，不能把合成restore回歸寫成正式restore演練。
+
+第一個native prepare失敗為DENIED，該DataAccess audit沒有給出逐permission拒絕明細；依caller次序及現有IAM缺項診斷為fresh metadata reader不足，未把推論寫成精確403稽核。最小補正後same run／same capsule attempt2 prepare及後續已成功，未新增impersonation、SQL登入、連線、Secret或業務存取。當次實際IAM如下（只新增conditioned bindings，CAS保留其他policy）：
+
+- `projects/jenfu-platform-prod/roles/orgmasterDev038RunCapacityMetadata`：`run.executions.list`, `run.revisions.list`, `run.services.get`, `run.services.list`；條件 `request.time < timestamp("2026-11-30T22:40:57.563Z")`。
+- `projects/jenfu-platform-prod/roles/orgmasterDev038SqlCapacityMetadata`：`cloudsql.instances.get`；條件 `resource.name == "projects/jenfu-platform-prod/instances/jenfu-platform-prod-pg" && resource.type == "sqladmin.googleapis.com/Instance" && request.time < timestamp("2026-11-30T22:40:57.563Z")`。
+- 兩角色的成員均只限 `orgmaster-prod-deployer@jenfu-platform-prod.iam.gserviceaccount.com` 與 `orgmaster-prod-verifier@jenfu-platform-prod.iam.gserviceaccount.com`。到期與原capsule deadline一致，未替runtime／migrator加權限。
+
+Holding初次provider400精確指出256Mi不支援預設unthrottled CPU；只加 `resources.cpuIdle=true` 的validateOnly已200，再經主流程review採同exact carrier修正，實際native讀回true。carrier binding `gs://jenfu-platform-prod-orgmaster-release/receipts/releases/ORGMASTER-DEV038-20261201-SERVICES/db-free-holding-carrier-binding.json#sha256=d5dac04b0864a24a50ed45be7969153c02b3d9d5cd058cfac00cb49e34078a97`。另一項native觀察是未引用的holding本身Ready=SUCCEEDED／Active=False(Retired)，service.latestReady仍是原app；已先fresh V2 exact-template／DB-free驗證，再fresh-etag trafficPatch，沒有偽造latestReady。來源修正將相同CPU要求及native-ready驗證寫回正常hold／restore入口，錯誤image仍在切流前拒絕；source／DB／pool／candidate權限不變。

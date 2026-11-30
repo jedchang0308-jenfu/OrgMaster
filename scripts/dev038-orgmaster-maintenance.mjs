@@ -213,11 +213,30 @@ export async function executeOrgmasterMaintenance({
       prefix: "receipts",
     });
   }
-  async function waitRevision(revision) {
+  async function waitRevision(revision, validateRevision) {
     for (let attempt = 0; attempt < 180; attempt++) {
       const current = await service();
-      if (ready(current) && short(current.latestReadyRevision) === revision)
-        return current;
+      // A ready, unreferenced revision can be Retired while latestReady still
+      // names the serving application. Verify the exact native template first.
+      if (ready(current)) {
+        let native;
+        try {
+          native = await transport.request(
+            `https://run.googleapis.com/v2/${SERVICE}/revisions/${revision}`,
+          );
+        } catch (error) {
+          if (error.code !== "MISSING") throw error;
+        }
+        if (native && short(native.name) !== revision)
+          fail("DEV038_MAINTENANCE_REVISION_READBACK_MISMATCH");
+        const condition = native?.conditions?.find(row => row.type === "Ready");
+        if (condition?.state === "CONDITION_FAILED")
+          fail("DEV038_MAINTENANCE_PROVIDER_FAILED");
+        if (condition?.state === "CONDITION_SUCCEEDED") {
+          validateRevision(native);
+          return current;
+        }
+      }
       if (current.terminalCondition?.state === "CONDITION_FAILED")
         fail("DEV038_MAINTENANCE_PROVIDER_FAILED");
       await sleep(2000);
@@ -474,7 +493,9 @@ export async function executeOrgmasterMaintenance({
         "template",
       );
     }
-    current = await waitRevision(receipt.holdingRevision);
+    current = await waitRevision(receipt.holdingRevision, native =>
+      assertHoldingRevision({ descriptor: d, revision: native, image: receipt.holdingImageDigest }),
+    );
     const revision = await transport.request(
       `https://run.googleapis.com/v2/${SERVICE}/revisions/${receipt.holdingRevision}`,
     );
@@ -570,7 +591,9 @@ export async function executeOrgmasterMaintenance({
   });
   let restoreProof;
   if (short(current.latestCreatedRevision) === restore) {
-    current = await waitRevision(restore);
+    current = await waitRevision(restore, native =>
+      assertRestoredRevision({ descriptor: d, baseline: receipt.baseline, revision: native }),
+    );
     restoreProof = assertRestoredRevision({
       descriptor: d,
       baseline: receipt.baseline,
@@ -596,7 +619,9 @@ export async function executeOrgmasterMaintenance({
       }),
       "template",
     );
-  current = await waitRevision(restore);
+  current = await waitRevision(restore, native =>
+      assertRestoredRevision({ descriptor: d, baseline: receipt.baseline, revision: native }),
+    );
   assertRestoredRevision({
     descriptor: d,
     baseline: receipt.baseline,

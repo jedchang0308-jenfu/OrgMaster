@@ -14,10 +14,11 @@ test('holding replaces the entire template with builtins-only command and no DB 
   const b = baseline(), template = buildHoldingTemplate({ descriptor, image, revision: hold })
   const patch = buildHoldingPatch({ descriptor, baseline: b, current: service, image, revision: hold })
   assert.deepEqual(patch.template, template)
+  assert.equal(template.containers[0].resources.cpuIdle, true)
   assert.equal(JSON.stringify(template).includes('secretKeyRef'), false)
   const revision = { ...template, name: `${service.name}/revisions/${hold}`, conditions: [{ type: 'Ready', state: 'CONDITION_SUCCEEDED' }] }
   assert.equal(assertHoldingRevision({ descriptor, revision, image }).poolMax, 0)
-  for (const mutation of [r => { r.vpcAccess = {} }, r => { r.volumes = [{}] }, r => { r.containers.push({}) }, r => { r.containers[0].env.push({ name: 'DB', value: 'x' }) }, r => { r.containers[0].volumeMounts = [{}] }]) {
+  for (const mutation of [r => { delete r.containers[0].resources.cpuIdle }, r => { r.containers[0].resources.cpuIdle = false }, r => { r.vpcAccess = {} }, r => { r.volumes = [{}] }, r => { r.containers.push({}) }, r => { r.containers[0].env.push({ name: 'DB', value: 'x' }) }, r => { r.containers[0].volumeMounts = [{}] }]) {
     const changed = structuredClone(revision); mutation(changed)
     assert.throws(() => assertHoldingRevision({ descriptor, revision: changed, image }), /NOT_DB_FREE/)
   }

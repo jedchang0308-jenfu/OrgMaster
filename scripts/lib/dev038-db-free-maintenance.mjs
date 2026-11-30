@@ -47,7 +47,7 @@ export function buildHoldingTemplate({ descriptor: d, image, revision }) {
   return { revision, serviceAccount: d.runtimeServiceAccount, scaling: { minInstanceCount: 0, maxInstanceCount: 1 }, timeout: '10s', maxInstanceRequestConcurrency: 20,
     containers: [{ name: 'holding', image, command: ['node'], args: ['scripts/dev038-platform-holding-server.mjs'],
       env: [{ name: 'DEV038_HOLDING_OWNER', value: d.applicationId }], ports: [{ name: 'http1', containerPort: 8080 }],
-      resources: { limits: { cpu: '1', memory: '256Mi' } }, startupProbe: { httpGet: { path: '/healthz', port: 8080 } } }] }
+      resources: { limits: { cpu: '1', memory: '256Mi' }, cpuIdle: true }, startupProbe: { httpGet: { path: '/healthz', port: 8080 } } }] }
 }
 export function buildHoldingPatch({ descriptor: d, baseline: b, current, image, revision }) {
   baseline(d, b); settled(d, current)
@@ -65,7 +65,7 @@ export function assertHoldingRevision({ descriptor: d, revision, image }) {
     || hash(revision.containers[0].args) !== hash(expected.containers[0].args) || (revision.containers[0].volumeMounts?.length ?? 0)
     || revision.scaling?.maxInstanceCount !== 1 || revision.maxInstanceRequestConcurrency !== 20 || revision.timeout !== '10s'
     || revision.containers[0].name !== 'holding' || hash(revision.containers[0].ports) !== hash(expected.containers[0].ports)
-    || hash(revision.containers[0].resources?.limits) !== hash(expected.containers[0].resources.limits)
+    || hash(revision.containers[0].resources?.limits) !== hash(expected.containers[0].resources.limits) || revision.containers[0].resources?.cpuIdle !== true
     || hash(revision.containers[0].startupProbe?.httpGet) !== hash(expected.containers[0].startupProbe.httpGet)) fail('DEV038_MAINTENANCE_HOLDING_NOT_DB_FREE')
   const proof = { revision: id, image, poolMax: 0, dbFree: true, templateSha256: hash(expected) }
   holdingProofs.add(proof)

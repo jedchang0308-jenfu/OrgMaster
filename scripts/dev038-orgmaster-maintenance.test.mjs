@@ -46,6 +46,9 @@ function fixture({
   restoreCreated = false,
   restored = false,
   failReceiptOnce = false,
+  unreferencedHolding = false,
+  unreferencedRestore = false,
+  invalidHolding = false,
 } = {}) {
   const baseline = captureMaintenanceBaseline({
     descriptor,
@@ -84,6 +87,7 @@ function fixture({
     ],
     trafficStatuses: [{ revision: hold, percent: 100 }],
   };
+  if (unreferencedHolding) current = { ...current, latestReadyRevision: `${name}/revisions/${old}`, traffic: original.traffic, trafficStatuses: original.trafficStatuses };
   const restore = hold.replace("-hold-", "-restore-");
   if (restoreCreated || restored)
     current = {
@@ -92,6 +96,7 @@ function fixture({
       latestReadyRevision: `${name}/revisions/${restore}`,
       latestCreatedRevision: `${name}/revisions/${restore}`,
     };
+  if (unreferencedRestore) current.latestReadyRevision = `${name}/revisions/${hold}`;
   if (restored) current.trafficStatuses = [{ revision: restore, percent: 100 }];
   const transport = {
     async readJson() {
@@ -131,6 +136,7 @@ function fixture({
             : template),
           name: `${name}/revisions/${restored ? restore : hold}`,
           conditions: [{ type: "Ready", state: "CONDITION_SUCCEEDED" }],
+          ...(!restored && invalidHolding ? { containers: [{ ...template.containers[0], image: "unreviewed" }] } : {}),
         };
       }
       if (url.includes("serving.knative.dev"))
@@ -272,3 +278,15 @@ test('same-source holding keeps the original full build proof and does not inven
  const result=await verifyOrgmasterHoldingRunnerBuild({root:'fixture',profile:{},sourceRevision:current,build:{sourceRevision:current},imageDigest:image,transport:{},readHistoricalSource:async()=>assert.fail('same source requires no association'),verifyBuild:async args=>{verified++;assert.equal(args.sourceRevision,current)}})
  assert.equal(verified,1);assert.equal(result.artifactSourceProof,null)
 })
+
+
+test('ready unreferenced holding switches after exact native verification despite latestReady naming the original app',async()=>{
+ const f=fixture({unreferencedHolding:true});await executeOrgmasterMaintenance({input:input('hold'),...f,sleep:async()=>{}});
+ assert.equal(f.patches.length,1);assert.match(f.patches[0].url,/updateMask=traffic/);assert.equal(f.patches[0].body.etag,'held-fresh-etag');assert.equal(f.patches[0].body.traffic[0].revision,hold);assert.equal(f.outputs[0].value.retired.status,'PASS');
+});
+test('unreferenced holding with an unreviewed native image cannot change traffic or seal success',async()=>{
+ const f=fixture({unreferencedHolding:true,invalidHolding:true});await assert.rejects(executeOrgmasterMaintenance({input:input('hold'),...f,sleep:async()=>{}}),/HOLDING_NOT_DB_FREE/);assert.equal(f.patches.length,0);assert.equal(f.outputs.length,0);
+});
+test('a ready unreferenced restore uses its verified original template before changing traffic',async()=>{
+ const f=fixture({restoreCreated:true,unreferencedRestore:true});await executeOrgmasterMaintenance({input:input('restore'),...f,sleep:async()=>{}});assert.equal(f.patches.length,1);assert.match(f.patches[0].url,/updateMask=traffic/);assert.equal(f.patches[0].body.traffic[0].revision,hold.replace('-hold-','-restore-'));assert.equal(f.outputs[0].value.status,'PASS');
+});
