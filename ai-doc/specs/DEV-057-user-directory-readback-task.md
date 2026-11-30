@@ -1,6 +1,13 @@
 # OrgMaster / DEV-057｜所有使用者清單逾時修正讀回
 
-**P2 · 架構定案 · 現役管理畫面與篩選結果待核對。** OrgMaster 負責管理入口及清單查詢；ProJED 發布最小帳號資料，各系統仍負責自己的授權。
+**P2 · 本次架構對齊已結案（2026-11-30）。** OrgMaster 負責管理入口及清單查詢。ProJED 發布最小帳號資料，各系統負責自己的授權。
+
+## 結案紀錄
+
+- **驗收**　072 隔離資料的輸出等價檢查及 14 項既有允許／拒絕、隔離與恢復案例通過。正式「所有使用者」畫面讀回全部 10 筆、AI-PDM 7 筆、ProJED 8 筆，均呈現資料且無來源錯誤。ProJED 篩選重新載入約 614 ms。[正式管理畫面讀回](#2026-11-30-正式管理畫面讀回) · [OrgMaster 驗收紀錄](https://github.com/jedchang0308-jenfu/OrgMaster/pull/290)
+- **正式發布**　管理畫面讀回的正式版本 `db0a59c`（`ORGMASTER-REL-20261130013848734-DB0A59C`）終態為 `FINALIZED / RELEASED`，承接 100% 流量，沿用含 072～074 的 71 筆遷移收據。後續 075 發布至 `68f3d70d`，新套用 075 並重播既有 71 筆，讀回 72 筆。072～074 的檔案在這次發布間一致。[原 71 筆收據關聯](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/33071534/ai-doc/reports/pm/DEV-015-single-action-login-production-acceptance-2026-11-25.md) · [075 正式 workflow](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/46363495602) · [OrgMaster / DEV-059 終態收據](DEV-059-fms-revocation-coverage-task.md#結案紀錄)
+
+後續清單查詢、來源或篩選行為有變動時，沿正式管理入口補驗受影響的篩選。
 
 ## 架構定案
 

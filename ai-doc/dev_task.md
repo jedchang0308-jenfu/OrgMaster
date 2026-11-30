@@ -69,7 +69,7 @@
 
 ## DEV-057：所有使用者與子系統資格清單（2026-11-25）
 
-- 本次架構對齊的後續見[所有使用者清單逾時修正讀回](specs/DEV-057-user-directory-readback-task.md)。先核對 072 是否在現役版本及原畫面結果。
+- **2026-11-30 已結案。** [OrgMaster / DEV-057 所有使用者清單逾時修正讀回](specs/DEV-057-user-directory-readback-task.md#結案紀錄)已核對正式 072～074 收據及管理畫面。全部、AI-PDM、ProJED 分別讀回 10、7、8 筆，均無來源錯誤。
 
 - 本機候選補齊：正常 sandbox 登入後的新 API 接 verified request-scoped DB，無 scope 拒絕；組織文件唯讀不再誤擋 ProJED 帳號管理。34 項服務／Auth、12 項治理容器自查通過；獨立候選已走真登入、清單與畫面停用／恢復，僅三筆合成帳號，正式與既有1010未改。候選的登入與 OrgMaster runtime 保留供人類確認；確認結束後由本任務清理。
 
