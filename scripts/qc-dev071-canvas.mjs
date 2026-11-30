@@ -169,7 +169,7 @@ try {
    await enter.click(); await leave.waitFor()
    const geometry = await viewport.evaluate(element => {
     const rect = element.getBoundingClientRect()
-    return {native:document.fullscreenElement === element.closest('.duty-mind-map__reading'),
+    return {native:document.fullscreenElement === element.closest('.duty-mind-map'),
      left:rect.left, top:rect.top, width:rect.width, height:rect.height, screenWidth:innerWidth, screenHeight:innerHeight}
    })
    assert(geometry.native); assert.equal(geometry.left,0); assert.equal(geometry.top,0)
@@ -191,6 +191,43 @@ try {
    assert.equal(await graph.getByLabel('縮放比例').textContent(),'103%')
   }
   await graph.getByRole('button',{name:'100%',exact:true}).click(); await group.locator('.duty-mind-map__fold').click()
+ })
+ await check('Fullscreen filters share the workspace view and recover from empty results', async () => {
+  const filters = graph.locator('details.duty-mind-map__filters')
+  const summary = filters.locator('summary')
+  const department = filters.getByLabel('篩選部門',{exact:true})
+  const flywheel = filters.getByLabel('篩選成長飛輪',{exact:true})
+  const departments = graph.locator('.duty-mind-map__node--department')
+  for (const width of [1246, 1920]) {
+   await page.setViewportSize({width,height:678}); await settle()
+   await mapFilter(graph,'篩選成長飛輪','flywheel-customer')
+   await graph.getByRole('button',{name:'畫布全螢幕',exact:true}).click()
+   await graph.getByRole('button',{name:'離開全螢幕',exact:true}).waitFor()
+   assert.equal(await filters.evaluate(e=>document.fullscreenElement.contains(e) && !e.open),true)
+   await summary.click()
+   assert.equal(await flywheel.inputValue(),'flywheel-customer')
+   for (const name of ['篩選部門','職掌顯示層級','篩選管理辦法','顯示飛輪文字','章節標記','辦法標記']) assert(await filters.getByLabel(name,{exact:true}).isVisible())
+   await flywheel.selectOption(''); await department.selectOption({label:'財務部'})
+   assert.equal(await departments.count(),1)
+   const finance = await department.inputValue()
+   await filters.getByRole('button',{name:'四部十二章篩選'}).click()
+   await filters.getByRole('button',{name:'產品研發與工程管理',exact:true}).click()
+   await graph.getByRole('button',{name:'清除條件'}).waitFor()
+   assert.equal(await graph.evaluate(e=>e===document.fullscreenElement),true)
+   await filters.getByRole('button',{name:'清除篩選'}).click()
+   await departments.first().waitFor(); assert.equal(await departments.count(),6)
+   await filters.getByRole('button',{name:'四部十二章篩選'}).click()
+   await department.selectOption(finance)
+   await flywheel.selectOption('flywheel-cost')
+   if (width===1246) await page.screenshot({path:join(evidence,'fullscreen-filters.png')})
+   await summary.click()
+   const route=page.url()
+   await graph.getByRole('button',{name:'離開全螢幕'}).click(); await settle()
+   assert.equal(page.url(),route)
+   assert.equal(await department.inputValue(),finance); assert.equal(await flywheel.inputValue(),'flywheel-cost')
+   await graph.getByRole('button',{name:'清除篩選'}).click()
+  }
+  await page.setViewportSize({width:1242,height:667}); await settle()
  })
  await check('Draft toolbar actions stay accessible without wrapping at desktop widths',async()=>verifyToolbarLayout(graph,false))
  await check('Six departments and compact overview with 33 groups',async()=>{await count(graph.locator('.duty-mind-map__node--department'),6);await count(graph.locator('.duty-mind-map__node--group'),33)})

@@ -105,8 +105,11 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
   const [expandedCycleId, setExpandedCycleId] = useState<string | null>(null)
   const [viewReset, setViewReset] = useState(0)
   const rootElement = useRef<HTMLElement>(null)
-  const readingArea = useRef<HTMLDivElement>(null)
   const [isFullscreen, setIsFullscreen] = useState(false)
+  const compactFilters = compact || isFullscreen
+  const filtersRef = useRef<HTMLDetailsElement>(null)
+  const fullscreenToggle = useRef<HTMLButtonElement>(null)
+  const wasFullscreen = useRef(false)
   const inlineFilterWidth = useRef(0)
   const reviewController = useRef<AbortController | null>(null)
   const generation = useRef(0), requestLock = useRef(false)
@@ -155,13 +158,20 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
     anchorPoint: companyCenter ?? undefined,
   })
   const viewport = canvas.viewportRef
+  useLayoutEffect(() => {
+    if (isFullscreen !== wasFullscreen.current) fullscreenToggle.current?.focus({ preventScroll: true })
+    wasFullscreen.current = isFullscreen
+  }, [isFullscreen])
   useEffect(() => {
-    const syncFullscreen = () => setIsFullscreen(!!readingArea.current && document.fullscreenElement === readingArea.current)
+    const syncFullscreen = () => {
+      setIsFullscreen(!!rootElement.current && document.fullscreenElement === rootElement.current)
+      setFiltersOpen(false)
+    }
     document.addEventListener('fullscreenchange', syncFullscreen)
     return () => document.removeEventListener('fullscreenchange', syncFullscreen)
   }, [])
   async function toggleFullscreen() {
-    const area = readingArea.current
+    const area = rootElement.current
     if (!area) return false
     try {
       if (document.fullscreenElement === area) await document.exitFullscreen()
@@ -173,11 +183,19 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
     }
   }
   async function openMethod(methodId: string) {
-    if (readingArea.current && document.fullscreenElement === readingArea.current) {
+    if (rootElement.current && document.fullscreenElement === rootElement.current) {
       if (!await toggleFullscreen()) return
     }
     onOpenMethod(methodId)
   }
+  useEffect(() => {
+    if (!isFullscreen || !filtersOpen) return
+    const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Node && !filtersRef.current?.contains(event.target)) setFiltersOpen(false)
+    }
+    document.addEventListener('pointerdown', dismiss, true)
+    return () => document.removeEventListener('pointerdown', dismiss, true)
+  }, [isFullscreen, filtersOpen])
   const searchResults = useMemo(() => {
     if (!projection?.map || !query.trim()) return []
     const q = query.trim().toLocaleLowerCase()
@@ -713,9 +731,9 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
     const toolbar = root?.querySelector<HTMLElement>('.duty-workspace-toolbar')
     const tabs = toolbar?.querySelector<HTMLElement>('.duty-workspace-tabs')
     const tools = toolbar?.querySelector<HTMLElement>('.duty-mind-map__tools')
-    if (!root || !toolbar || !tabs) return
+    if (!root || !toolbar || !tabs || isFullscreen) return
     const measure = () => {
-      if (!root.clientWidth) return
+      if (!root.clientWidth || document.fullscreenElement === root) return
       // Remember the unshrunk inline width while the same controls live in the
       // compact popover. Its wrapped width must not trigger a resize loop.
       if (!compact && tools?.offsetWidth) inlineFilterWidth.current = tools.offsetWidth
@@ -736,12 +754,21 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
     const observer = new ResizeObserver(measure)
     for (const element of [root, tabs, tools, ...toolbar.children]) if (element) observer.observe(element)
     return () => observer.disconnect()
-  }, [compact, Boolean(projection?.map), canResetView, selectedChapter, showHeaderActions, reviewing, Boolean(activeResult), Boolean(onOpenDraftWorkspace), Boolean(onEdit)])
+  }, [compact, isFullscreen, Boolean(projection?.map), canResetView, selectedChapter, showHeaderActions, reviewing, Boolean(activeResult), Boolean(onOpenDraftWorkspace), Boolean(onEdit)])
 
   const errorBanner = editError && <p role="alert" className="duty-mind-map__error">{editError}<button type="button" aria-label="關閉編輯提示" onClick={() => setEditError(null)}>×</button></p>
-  return <section ref={rootElement} className={`duty-mind-map${compact ? ' is-compact' : ''}`} aria-label="部門職掌與管理辦法心智圖">
+  const fullscreenButton = <button ref={fullscreenToggle} type="button" aria-label={isFullscreen ? '離開全螢幕' : '畫布全螢幕'} title={isFullscreen ? '離開全螢幕（Esc）' : '畫布全螢幕'} onClick={() => void toggleFullscreen()}>{isFullscreen ? <Shrink size={16} /> : <Expand size={16} />}</button>
+  const clearFiltersButton = projection?.map && canResetView && <button type="button" className="duty-mind-map__reset" aria-label="清除篩選" onClick={clear}>清除</button>
+  return <section ref={rootElement} className={`duty-mind-map${compactFilters ? ' is-compact' : ''}`} aria-label="部門職掌與管理辦法心智圖" onKeyDownCapture={event => {
+    if (!isFullscreen || event.key !== 'Escape' || event.defaultPrevented || (event.target as Element).closest('input,textarea,[contenteditable=true],[role=menu]')) return
+    event.preventDefault(); event.stopPropagation()
+    if (filtersOpen) {
+      setFiltersOpen(false)
+      filtersRef.current?.querySelector('summary')?.focus()
+    } else void toggleFullscreen()
+  }}>
     <DutyPlanningTabs view="map" onNavigate={onNavigate}>
-      {projection?.map && <details className="duty-mind-map__filters" open={!compact || filtersOpen} onToggle={event => { if (compact) setFiltersOpen(event.currentTarget.open) }}>
+      {projection?.map && <details ref={filtersRef} className="duty-mind-map__filters" open={!compactFilters || filtersOpen} onToggle={event => { if (compactFilters) setFiltersOpen(event.currentTarget.open) }}>
         <summary aria-label={activeFilterCount ? `關係圖篩選，已套用${activeFilterCount}項` : '關係圖篩選'}>篩選{activeFilterCount > 0 && <span className="duty-mind-map__filter-count" aria-hidden="true">{activeFilterCount}</span>}</summary>
         <div className="duty-mind-map__filter-content">
           <div className="duty-mind-map__tools" aria-label="關係圖篩選">
@@ -753,6 +780,7 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
             <label><input type="checkbox" checked={context.showMethods} onChange={e => change({ showMethods: e.target.checked })} />辦法標記</label>
             <label><input type="checkbox" aria-label="顯示飛輪文字" checked={context.showFlywheelText !== false} onChange={e => change({ showFlywheelText: e.target.checked })} />飛輪文字</label>
             <button type="button" className="duty-mind-map__chapter-toggle" aria-label="四部十二章篩選" aria-expanded={chapterFiltersOpen} aria-controls={`${namespace}-chapter-filters`} onClick={() => setChapterFiltersOpen(open => !open)}>章節{selectedChapter && <span> · {selectedChapter}</span>}</button>
+            {isFullscreen && clearFiltersButton}
             {showHeaderActions && <div className="duty-mind-map__review-actions">
               {projection.canReview && projection.map && !activeResult && <button type="button" className="duty-mind-map__review" disabled={reviewing || hasUnsavedChanges} title={hasUnsavedChanges ? '請先儲存目前版本再盤點' : undefined} onClick={runReview}>{reviewing ? 'AI 盤點中…' : '請 AI 盤點'}</button>}
               {(activeResult || reviewing) && <button type="button" onClick={closeReview}>{reviewing ? '取消盤點' : '關閉 AI 結果'}</button>}
@@ -764,20 +792,16 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
           })}</section>)}</nav>
         </div>
       </details>}
-      {projection?.map && canResetView && <button type="button" className="duty-mind-map__reset" aria-label="清除篩選" onClick={clear}>清除</button>}
-      {projection?.map && !onEdit && onOpenDraftWorkspace && <button type="button" className="duty-mind-map__edit-draft" onClick={onOpenDraftWorkspace}>草稿編輯</button>}
+      {isFullscreen ? fullscreenButton : clearFiltersButton}
+      {!isFullscreen && projection?.map && !onEdit && onOpenDraftWorkspace && <button type="button" className="duty-mind-map__edit-draft" onClick={onOpenDraftWorkspace}>草稿編輯</button>}
     </DutyPlanningTabs>
     {loadError ? <div role="alert" className="duty-mind-map__empty">職掌關係圖讀取失敗<button type="button" onClick={() => setRetry(n => n + 1)}>重新載入</button></div> : !projection ? <p role="status">正在載入職掌關係圖…</p> : !projection.map ? <div className="duty-mind-map__empty"><p>此版本尚未建立部門職掌對應</p>{onCreateDraft && <button type="button" disabled={creating} onClick={async () => { setCreating(true); setCreateError(null); try { await onCreateDraft() } catch (error) { setCreateError(error instanceof DutyMapSeedConflict ? error.message : '草稿尚未建立，請稍後重試') } finally { setCreating(false) } }}>{creating ? '建立中…' : '建立職掌規劃草稿'}</button>}{createError && <p role="alert">{createError}</p>}</div> : <>
-      {!isFullscreen && errorBanner}
+      {errorBanner}
       {reviewError && <p role="alert" className="duty-mind-map__error">本次 AI 盤點未完成</p>}
       {reviewing && <p role="status" className="duty-mind-map__status">正在盤點此版本的全公司職掌</p>}
       {activeResult && <section className="duty-mind-map__results" aria-label="本次 AI 盤點"><strong>AI 盤點 · 全公司 · {activeResult.versionKind === 'draft' ? '草稿' : '現行版'} · {activeResult.versionName}</strong>{activeResult.findings.length ? <><label>本次發現<select aria-label="篩選 AI 盤點結果" value={findingFilter} onChange={e => { setFindingFilter(e.target.value as DutyMapFindingKind | ''); setSelectedFinding(null) }}><option value="">全部發現</option>{Object.entries(findingNames).map(([kind, name]) => <option key={kind} value={kind}>{name}</option>)}</select></label><div className="duty-mind-map__findings">{findings.map(f => <button type="button" key={f.id} aria-pressed={f.id === selectedFinding} onClick={() => showFinding(f)}>{findingNames[f.kind]} · {f.summary}</button>)}</div>{!findings.length && <p>本次沒有此類發現</p>}</> : <p>本次 AI 未提出發現</p>}</section>}
-      {layout && !layout.nodes.length ? <div className="duty-mind-map__empty" role="status"><p>沒有符合{context.departmentId ? `「${projection.departments.find(d => d.id === context.departmentId)?.name ?? '所選部門'}」` : ''}{context.chapterId ? `與「${projection.chapters.find(c => c.chapterId === context.chapterId)?.displayName ?? '所選章節'}」` : ''}{selectedMethod ? `與「${dutyMapMethodLabel(selectedMethod)}」` : ''}的職掌</p><button type="button" onClick={clear}>清除條件</button></div> : layout && <div ref={readingArea} className="duty-mind-map__reading" onKeyDownCapture={event => {
-        if (!isFullscreen || event.key !== 'Escape' || event.defaultPrevented || (event.target as Element).closest('input,textarea,[contenteditable=true],[role=menu]')) return
-        event.preventDefault(); event.stopPropagation(); void toggleFullscreen()
-      }}>
+      {layout && !layout.nodes.length ? <div className="duty-mind-map__empty" role="status"><p>沒有符合{context.departmentId ? `「${projection.departments.find(d => d.id === context.departmentId)?.name ?? '所選部門'}」` : ''}{context.chapterId ? `與「${projection.chapters.find(c => c.chapterId === context.chapterId)?.displayName ?? '所選章節'}」` : ''}{selectedMethod ? `與「${dutyMapMethodLabel(selectedMethod)}」` : ''}的職掌</p><button type="button" onClick={clear}>清除條件</button></div> : layout && <div className="duty-mind-map__reading">
         <div className="duty-mind-map__canvas-column">
-          {isFullscreen && errorBanner}
           <div className="duty-mind-map__canvas-shell">
           <div ref={viewport} className={`duty-mind-map__viewport${canvas.isPanning ? ' is-panning' : ''}`} tabIndex={0} role="region" aria-label="職掌圖畫布，可捲動或拖曳平移" onPointerDown={startPointer} onPointerMove={movePointer} onPointerUp={e => endPointer(e)} onPointerCancel={e => endPointer(e,true)} onLostPointerCapture={e => endPointer(e,true)} onWheelCapture={() => cancelMarquee(true)} onAuxClick={e => { if (e.button === 1) e.preventDefault() }} onKeyDown={onCanvasKeyDown} onCopy={e => {if (!(e.target as Element).closest('input,textarea,[contenteditable=true]')) captureClipboard('copy',e)}} onCut={e => {if (!(e.target as Element).closest('input,textarea,[contenteditable=true]')) captureClipboard('cut',e)}} onPaste={e => {if (!(e.target as Element).closest('input,textarea,[contenteditable=true]') && onEdit) {e.preventDefault();pasteValue(e.clipboardData.getData('text/plain'))}}} onClick={e => { if (suppressMarqueeClick.current) { suppressMarqueeClick.current = false; e.preventDefault(); return } if (!(e.target as Element).closest('button,[data-duty-map-node],[data-duty-map-company]')) { selection.setSelection([]); setSelectionCount(0); setCanvasSelection(null); setDetailOpen(false); change({ selectedNode: null }) } }} onContextMenu={e => openMenu(e, 'company')}>
             <div ref={canvas.stageRef} className="duty-mind-map__stage" style={canvas.stageStyle}><div ref={canvas.sceneRef} role="tree" aria-label="部門職掌心智圖" className="duty-mind-map__scene" style={{ width: layout.width, height: layout.height, ...canvas.sceneStyle }}>
@@ -856,7 +880,7 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
             {onEdit && currentFlywheel?.presentation === 'cross-department' && <button type="button" aria-label="新增飛輪關聯線" title={relationshipSource === undefined ? '選擇起點及終點部門' : relationshipSource ? '選擇交付的終點部門；Escape 取消' : '選擇交付的起點部門；Escape 取消'} aria-pressed={relationshipSource !== undefined} onClick={() => setRelationshipSource(source => source === undefined ? null : undefined)}><GitBranchPlus size={16} /></button>}
             <button type="button" aria-label="搜尋職掌" title="搜尋職掌（Ctrl+F）" onClick={() => setSearchOpen(open => !open)}><Search size={16} /></button>
             {selected && <button type="button" aria-label="開啟職掌明細" title="職掌明細（Enter）" aria-pressed={detailOpen} onClick={() => setDetailOpen(open => !open)}><Info size={16} /></button>}
-            <button type="button" aria-label={isFullscreen ? '離開全螢幕' : '畫布全螢幕'} title={isFullscreen ? '離開全螢幕（Esc）' : '畫布全螢幕'} onClick={() => void toggleFullscreen()}>{isFullscreen ? <Shrink size={16} /> : <Expand size={16} />}</button>
+            {!isFullscreen && fullscreenButton}
           </div>
           {searchOpen && <div className="duty-mind-map__search" role="search" onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') { setSearchOpen(false); viewport.current?.focus() } }}>
             <Search size={15} aria-hidden="true" /><input ref={searchInput} aria-label="搜尋全部部門與職掌" placeholder="搜尋部門與職掌" value={query} onChange={e => { setQuery(e.target.value); setSearchIndex(-1) }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); revealSearch(searchIndex < 0 ? (e.shiftKey ? searchResults.length - 1 : 0) : searchIndex + (e.shiftKey ? -1 : 1)) } }} />
