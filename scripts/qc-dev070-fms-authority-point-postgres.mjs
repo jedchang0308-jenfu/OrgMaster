@@ -385,6 +385,9 @@ await withAdministrationPostgresFixture(async fixture => {
   assert.equal(phases.length,sent)
   await admin.query("SELECT orgmaster_core.transition_pdm_session_publication_v1(1,false,$1,clock_timestamp()+interval '1 minute')", ['e'.repeat(64)])
   console.log('PASS mixed administration batch freezes only the changed AI-PDM grant, preserves same-person FMS access, and emits no event on a no-op')
+  const checkSession = (session) => admin.query('SELECT orgmaster_core.assert_administration_session_v1($1,$2,false)',
+    [JSON.stringify(session.actor),session.principalId])
+  if (scopedPlatform) await checkSession(recipient)
   assert.equal((await coordinate(refreshed, grant)).grantIds[0], grantId)
   assert.equal(await commandCount(grant.commandId), 1)
 
@@ -451,6 +454,7 @@ await withAdministrationPostgresFixture(async fixture => {
     assert.deepEqual(launch.rows.map(row => [row.application_id,row.visibility_state]),expected ? [['orgmaster','visible']] : [])
   }
   await checkOrgmasterEntry(false)
+  await initializePrincipalForAdministrationFixture({database:platform,handle,principalId:managed.principalId})
   const orgGrant = await maintainer.command('grant_application_administrator',{
     target:{...grantOptions.target,principalId:managed.principalId,employeeId:managed.employeeId,applicationId:'orgmaster'},
     catalogBindings:{orgmaster:{catalogVersion:orgDefinition.definitionVersion,stableRoleId:orgDefinition.profileId,
@@ -461,11 +465,44 @@ await withAdministrationPostgresFixture(async fixture => {
   await drainAdministrationFixtureEvents(fixture,dispatch)
   await checkOrgmasterEntry(true)
   await checkOrgmasterEntry(false,['wrong-issuer',pair[1]])
+  const grantedSession = await createAdministrativeHumanFixture(fixture,{principalId:managed.principalId})
+  await checkSession(grantedSession)
+  const anotherSession = (issuedAt=null) => grantedSession.runtime.query(`INSERT INTO orgmaster_core.app_sessions
+    SELECT (jsonb_populate_record(NULL::orgmaster_core.app_sessions,to_jsonb(s)||jsonb_build_object(
+      'id',$2::uuid,'session_id_hash',$3::text,'issued_at',COALESCE($4::timestamptz,clock_timestamp()),
+      'revoked_at',NULL,'revoke_reason',NULL))).*
+    FROM orgmaster_core.app_sessions s WHERE id=$1`,[grantedSession.sessionId,randomUUID(),randomUUID().replaceAll('-','').repeat(2),issuedAt])
+  const grantTime = (await admin.query('SELECT created_at FROM orgmaster_core.principal_lifecycle_events_v2 WHERE event_id=$1',
+    [orgReceipt.outboxIds[0]])).rows[0].created_at
+  await assert.rejects(anotherSession(new Date(grantTime.getTime()-1000)),/IDENTITY_CONTEXT_REQUIRED/)
   const orgRevoke = await maintainer.command('revoke_application_administrator',{grantId:orgReceipt.grantIds[0]})
-  assert.equal((await coordinate(maintainer,orgRevoke)).result,'applied')
+  await grantedSession.runtime.query('BEGIN')
+  await anotherSession()
+  const revokeInFlight = coordinate(maintainer,orgRevoke)
+  try {
+    // Wait for the real revoke transaction to reach the concurrent login's
+    // per-Principal fence before committing the earlier admission.
+    const started = Date.now()
+    while (true) {
+      const {rows:[{blocked}]} = await admin.query('SELECT $1=ANY(pg_blocking_pids($2)) AS blocked',
+        [grantedSession.runtime.processID,maintainer.runtime.processID])
+      if (blocked) break
+      if (Date.now()-started>5000) throw new Error('Scoped revocation did not reach the active session fence')
+      await new Promise(done=>setTimeout(done,20))
+    }
+  } finally { await grantedSession.runtime.query('COMMIT') }
+  assert.equal((await revokeInFlight).result,'applied')
+  await assert.rejects(checkSession(grantedSession),/IDENTITY_CONTEXT_REQUIRED/)
+  assert.equal((await admin.query(`SELECT 1 FROM orgmaster_core.app_sessions
+    WHERE principal_id=$1 AND revoke_reason='administration_changed' AND revoked_at IS NOT NULL`,
+    [managed.principalId])).rowCount,2)
+  await assert.rejects(anotherSession(),/IDENTITY_CONTEXT_REQUIRED/)
+  await checkSession(maintainer)
   await drainAdministrationFixtureEvents(fixture,dispatch)
   await checkOrgmasterEntry(false)
-  console.log('PASS both Portal readers show a current OrgMaster app administrator after a normal grant and remove the entry after revocation')
+  await assert.rejects(anotherSession(),/IDENTITY_CONTEXT_REQUIRED/)
+  await grantedSession.runtime.end()
+  console.log('PASS both Portal readers follow normal grant/revoke; OrgMaster rejects the old session and a stale handoff, fences concurrent issuance and preserves the other actor')
   const managedGrant = await maintainer.command('grant_application_administrator', {
     ...grantOptions, target: { ...grantOptions.target, principalId: managed.principalId, employeeId: managed.employeeId },
   })

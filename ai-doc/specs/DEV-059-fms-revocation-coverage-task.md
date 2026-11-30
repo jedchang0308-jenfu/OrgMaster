@@ -33,3 +33,5 @@ Platform 026 消費者以同一事件及快照雜湊完成派送。應用級結�
 隔離 PostgreSQL 套用 075 與 Platform 026 後，Platform 先保存 AI-PDM 的應用級結果，OrgMaster 留有待處理事件。沿現役 `db0a59c` 同版的 Scheduler 及 HTTP 回應解析器重送，OrgMaster 以原 receipt ID 完成佇列。舊 revision 承流或切回時同樣使用這條路徑。每人結果由 DEV-014 唯讀診斷 Job 另行檢查，讀取新結果須使用本次封存的 migration-runner 工具映像；切回 runtime 時保留該映像及 Platform 026。隔離驗證入口是 `scripts/qc-dev070-fms-authority-point-postgres.mjs --scoped-platform`，`DEV070_PLATFORM_ROOT` 指向相容 Platform 候選。
 
 同人的 OrgMaster 管理權也須能從 Portal 進入。050 的授權命令已採用固定的 `role-orgmaster-admin` 定義，現役的 Portal 清單與 051 啟動查詢卻只認舊目錄。075 讓這兩條 OrgMaster 讀取契約共用授權端既有的目錄判定。隔離測試用正常命令授予、撤回同一人的管理權，兩條契約依序讀到零筆、一筆、零筆；同 subject 配錯 issuer 仍為零筆。Platform 沿原本的讀取權限查詢。[DEV-070 行政權限契約](DEV-070-platform-super-admin-authority-contract.md)
+
+凍結範圍含 OrgMaster 時，發布交易以原生 `app_sessions.revoked_at` 撤銷受影響 Principal 的現存 OrgMaster 會話。原版 HTTP 與 SQL 管理寫入端都會讀取這個欄位。相同 Principal 的登入與發布共用一列鎖，避免並行插入漏撤；新登入須待事件完成、具現行入口資格，且簽發時間晚於改權。SSO callback 沿用較早的交接簽發時間。隔離原例已驗過舊管理會話、正在提交的登入與未受影響的操作者，本次未觀察到舊會話成功執行管理操作。

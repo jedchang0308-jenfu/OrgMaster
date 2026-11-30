@@ -759,8 +759,8 @@
         "order": 72,
         "version": "dev059-orgmaster-075",
         "path": "db/migrations/075_dev059_administration_lifecycle_application_scope.sql",
-        "sourceSha256": "3125af92253b94707114a96ef0e9e01c7fc50fcc110554d565b65ff491e4fcbb",
-        "appliedSha256": "7383f2d0a9888a16db72e213fc3d77bf44e5a79770809bf35b0ec2ed79c028b0"
+        "sourceSha256": "8aaee34b6a0b54561520e79bca8132a5bdf190d3fb5ec5c7114552e8142dece4",
+        "appliedSha256": "a7e62441b2c8875c92022c3efe22278b086c9a75e507740406c2b25d4aaf3542"
       }
     ]
   },

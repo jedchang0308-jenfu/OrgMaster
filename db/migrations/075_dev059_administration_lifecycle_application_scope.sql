@@ -27,11 +27,44 @@ BEGIN
 END;
 $writer$;
 
+-- Serialize issuance and administrative publication for the same local
+-- Principal. Existing sessions are fenced by their native revoked_at field,
+-- including when the previous runtime revision is serving traffic.
+CREATE TABLE orgmaster_core.administration_session_fences_v1 (
+  principal_id text PRIMARY KEY,
+  last_event_id uuid REFERENCES orgmaster_core.principal_lifecycle_events_v2(event_id)
+);
+REVOKE ALL ON orgmaster_core.administration_session_fences_v1 FROM PUBLIC;
+
+CREATE FUNCTION orgmaster_core.admit_session_after_administration_v1() RETURNS trigger
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $admit$
+DECLARE last_event uuid;
+BEGIN
+  -- Both sides write this row. A concurrent repeatable-read issuer or
+  -- publisher must observe the other transaction or fail serialization.
+  INSERT INTO orgmaster_core.administration_session_fences_v1(principal_id) VALUES(NEW.principal_id)
+  ON CONFLICT(principal_id) DO UPDATE SET principal_id=EXCLUDED.principal_id
+  RETURNING last_event_id INTO last_event;
+  IF last_event IS NOT NULL AND (
+    NOT EXISTS (SELECT 1 FROM orgmaster_core.principal_lifecycle_events_v2 e
+      JOIN orgmaster_core.principal_lifecycle_delivery_v2 d USING(event_id)
+      WHERE e.event_id=last_event AND d.status='completed' AND NEW.issued_at>e.created_at)
+    OR NOT EXISTS (SELECT 1 FROM orgmaster_contract.v_orgmaster_session_principals_v2 account
+      WHERE account.principal_id=NEW.principal_id AND account.employee_id=NEW.employee_id
+        AND account.principal_issuer=NEW.identity_issuer AND account.principal_subject=NEW.identity_subject)
+  ) THEN RAISE EXCEPTION 'IDENTITY_CONTEXT_REQUIRED'; END IF;
+  RETURN NEW;
+END;
+$admit$;
+REVOKE ALL ON FUNCTION orgmaster_core.admit_session_after_administration_v1() FROM PUBLIC;
+CREATE TRIGGER admit_session_after_administration BEFORE INSERT ON orgmaster_core.app_sessions
+FOR EACH ROW EXECUTE FUNCTION orgmaster_core.admit_session_after_administration_v1();
+
 CREATE OR REPLACE FUNCTION orgmaster_core.enqueue_administration_invalidation_v1(
   p_event_id uuid,p_command_id uuid,p_source_revision text,p_actor_id text,p_actor_kind text,
   p_grants jsonb,p_grant_ids jsonb,p_intrinsic_facts jsonb
 ) RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $enqueue$
-DECLARE targets jsonb; payload text;
+DECLARE targets jsonb; payload text; local_principal text;
 BEGIN
   WITH changes AS (
     SELECT grant_row->>'principalId' AS principal_id,grant_row->>'employeeId' AS employee_id,
@@ -65,6 +98,16 @@ BEGIN
   VALUES(p_event_id,p_command_id::text||':administration',p_source_revision,p_actor_id,
     CASE WHEN p_actor_kind='principal' THEN p_actor_id END,'administration_changed',payload,encode(public.digest(payload,'sha256'),'hex'));
   INSERT INTO orgmaster_core.principal_lifecycle_delivery_v2(event_id) VALUES(p_event_id);
+  FOR local_principal IN SELECT DISTINCT target->>'principalId' FROM jsonb_array_elements(targets) target
+    WHERE (target->'affectedApplicationIds') ? 'orgmaster' ORDER BY 1
+  LOOP
+    INSERT INTO orgmaster_core.administration_session_fences_v1(principal_id,last_event_id)
+    VALUES(local_principal,p_event_id)
+    ON CONFLICT(principal_id) DO UPDATE SET last_event_id=EXCLUDED.last_event_id;
+    UPDATE orgmaster_core.app_sessions SET revoked_at=clock_timestamp(),
+      revoke_reason='administration_changed',updated_at=clock_timestamp()
+      WHERE app_id='orgmaster' AND principal_id=local_principal AND revoked_at IS NULL AND expires_at>clock_timestamp();
+  END LOOP;
 END;
 $enqueue$;
 
