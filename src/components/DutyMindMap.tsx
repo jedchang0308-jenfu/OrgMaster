@@ -809,7 +809,7 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
                   {!!marked.length && <button type="button" className="duty-mind-map__ai-mark" aria-label={`AI 盤點：${node.title}`} onClick={() => showFinding(marked[0], node.ref)}>AI {marked.length}</button>}
                 </>}</DutyMapSelectableNode>
               })}
-              <DutyMapRelationshipLayer layout={layout} projection={projection} flywheel={currentFlywheel} editable={!!onEdit} showLabels={context.showFlywheelText !== false} onCommit={applyEdit} onSave={onSave} viewportRef={viewport} sceneRef={canvas.sceneRef} scale={canvas.scale} namespace={namespace} onSelect={() => { selection.setSelection([]); setSelectionCount(0); setCanvasSelection(null); setDetailOpen(false); change({selectedNode:null}) }} />
+              <DutyMapRelationshipLayer layout={layout} projection={projection} flywheel={currentFlywheel} editable={!!onEdit} showLabels={context.showFlywheelText !== false} onCommit={applyEdit} onSave={onSave} viewportRef={viewport} sceneRef={canvas.sceneRef} scale={canvas.scale} namespace={namespace} onSelect={() => { setMenu(null); selection.setSelection([]); setSelectionCount(0); setCanvasSelection(null); setDetailOpen(false); change({selectedNode:null}) }} />
               {context.showFlywheelText !== false && currentFlywheel?.presentation === 'department-cycle' && (() => {
                 const dept = layout.nodes.find(n => n.ref.kind === 'department' && n.ref.id === currentFlywheel.departmentId)
                 const descendants = layout.nodes.filter(n => n.parentKey === dept?.key || layout.nodes.some(g => g.parentKey === dept?.key && n.parentKey === g.key))

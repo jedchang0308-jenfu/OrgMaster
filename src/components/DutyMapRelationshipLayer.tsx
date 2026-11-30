@@ -1,4 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { Pencil, RotateCcw, Trash2 } from 'lucide-react'
+import { DirectoryContextMenu } from './DirectoryContextMenu'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react'
 import type { DutyMapData, DutyMapPoint, DutyMapProjection } from '../dutyMap'
 import type { DutyMapEdit } from '../dutyMapEditing'
@@ -53,6 +56,8 @@ export function DutyMapRelationshipLayer(props: DutyMapRelationshipLayerProps) {
   const latest = useRef(props)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [hoveredId, setHoveredId] = useState<string | null>(null)
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
   const [editing, setEditing] = useState<{ id: string; draft: string } | null>(null)
   const editingRef = useRef(editing)
@@ -72,9 +77,20 @@ export function DutyMapRelationshipLayer(props: DutyMapRelationshipLayerProps) {
   const color = DUTY_MAP_COLORS[flywheel?.colorKey ?? 'blue']
 
   function select(id: string, focus = false) {
+    setMenu(null)
     setSelectedId(id)
     latest.current.onSelect?.()
     if (focus) labelRefs.current.get(id)?.focus({ preventScroll: true })
+  }
+
+  function openMenu(id: string, x: number, y: number) {
+    const rect = props.viewportRef.current?.getBoundingClientRect()
+    if (!canEdit || !rect) return
+    cancelDrag()
+    suppressClick.current = false
+    select(id)
+    setMenu({ id, x: Math.max(rect.left, Math.min(x, rect.right - 236)),
+      y: Math.max(rect.top, Math.min(y, rect.bottom - 126)) })
   }
 
   function release(session: Drag) {
@@ -226,10 +242,16 @@ export function DutyMapRelationshipLayer(props: DutyMapRelationshipLayerProps) {
     if (event.key === 'Escape') {
       event.preventDefault(); cancelDrag(); cancelLabelEdit(); setSelectedId(null); return
     }
-    if ((event.target as Element).closest('input,textarea,[data-relationship-command]')) return
+    if ((event.target as Element).closest('input,textarea')) return
     const id = (event.target as Element).closest('[data-relationship-id]')?.getAttribute('data-relationship-id') ?? selectedId
     const row = rows.find(row => row.relationship.id === id)
     if (!row) return
+    if (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') {
+      event.preventDefault()
+      const rect = (event.target as Element).getBoundingClientRect()
+      openMenu(row.relationship.id, rect.left + rect.width / 2, rect.top + rect.height / 2)
+      return
+    }
     if (event.key === ' ' || event.key === 'Enter' && selectedId !== id) { event.preventDefault(); select(id!, true); return }
     if (event.key === 'F2' || event.key === 'Enter') { event.preventDefault(); beginLabelEdit(row) }
     if (event.key === 'Delete' || event.key === 'Backspace') {
@@ -242,17 +264,17 @@ export function DutyMapRelationshipLayer(props: DutyMapRelationshipLayerProps) {
   useLayoutEffect(() => {
     const context = `${projection.versionId}\0${flywheel?.id ?? ''}`
     if (previousContext.current !== context || selectedId && !rows.some(r => r.relationship.id === selectedId)) {
-      cancelDrag(); cancelLabelEdit(); setSelectedId(null); setHoveredId(null)
+      cancelDrag(); cancelLabelEdit(); setSelectedId(null); setHoveredId(null); setMenu(null)
     } else if (dragRef.current) {
       if (!canEdit || !sameDragGeometry(dragRef.current.layout, layout, dragRef.current.relationshipId)) cancelDrag()
       else dragRef.current.layout = layout // A matching autosave readback keeps the active pointer origin.
     }
-    if (!canEdit) cancelLabelEdit()
+    if (!canEdit) { cancelLabelEdit(); setMenu(null) }
     previousContext.current = context
   }, [layout, projection.versionId, flywheel?.id, editable])
   useLayoutEffect(() => { if (editing) { inputRef.current?.focus(); inputRef.current?.select() } }, [editing?.id])
   useLayoutEffect(() => {
-    if (!showLabels) { cancelDrag(); cancelLabelEdit(); setSelectedId(null) }
+    if (!showLabels) { cancelDrag(); cancelLabelEdit(); setSelectedId(null); setMenu(null) }
   }, [showLabels])
   useEffect(() => {
     const request = pendingSave.current
@@ -276,7 +298,9 @@ export function DutyMapRelationshipLayer(props: DutyMapRelationshipLayerProps) {
     const blur = () => cancelDrag()
     const outside = (event: PointerEvent) => {
       if (dragRef.current) return
-      if (event.target instanceof Node && !layerRef.current?.contains(event.target)) { setSelectedId(null); cancelLabelEdit() }
+      if (event.target instanceof Node && !layerRef.current?.contains(event.target) && !menuRef.current?.contains(event.target)) {
+        setSelectedId(null); setMenu(null); cancelLabelEdit()
+      }
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
@@ -302,9 +326,21 @@ export function DutyMapRelationshipLayer(props: DutyMapRelationshipLayerProps) {
     } }
   })
   const selected = rendered.find(row => row.relationship.id === selectedId)
+  const menuHost = props.viewportRef.current?.parentElement
+  function closeMenu() {
+    setMenu(null)
+    if (selectedId) labelRefs.current.get(selectedId)?.focus({ preventScroll: true })
+  }
   const handleStyle = (p: DutyMapPoint): CSSProperties => ({ left: p.x, top: p.y, width: 24 * inverse, height: 24 * inverse, borderWidth: 2 * inverse, color })
   return <div ref={layerRef} className="duty-map-relationship-layer" data-duty-map-relationship-layer onKeyDown={keyDown}
-    onWheelCapture={event => { const label = (event.target as Element).closest<HTMLElement>('.duty-map-relationship-label.is-selected'); if (!event.ctrlKey && !event.metaKey && label && label.scrollHeight > label.clientHeight) event.stopPropagation() }}
+    onContextMenu={event => {
+      event.stopPropagation()
+      const target = event.target as Element
+      const id = target.closest('[data-relationship-id]')?.getAttribute('data-relationship-id')
+      if (!id || !canEdit || target.closest('input')) return
+      event.preventDefault()
+      openMenu(id, event.clientX, event.clientY)
+    }}
     onPointerDownCapture={() => { suppressClick.current = false }}
     onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}
     onClickCapture={event => { if (suppressClick.current) { suppressClick.current = false; event.preventDefault(); event.stopPropagation() } }}
@@ -331,12 +367,13 @@ export function DutyMapRelationshipLayer(props: DutyMapRelationshipLayerProps) {
       const r = row.relationship, selected = selectedId === r.id
       const summary = getDutyMapRelationshipLabel(r.delivery)
       return <div key={r.id} ref={node => { if (node) labelRefs.current.set(r.id, node); else labelRefs.current.delete(r.id) }}
-        className={`duty-mind-map__delivery duty-map-relationship-label${selected ? ' is-selected' : ''}`} data-relationship-id={r.id} data-duty-map-relationship={r.id} data-expanded={selected}
-        role="group" tabIndex={0} aria-label={`交付關係：${r.delivery}`} style={{ left: row.label.x, top: row.label.y, width: selected ? 224 : summary.width, color }}
+        className={`duty-mind-map__delivery duty-map-relationship-label${selected ? ' is-selected' : ''}`} data-relationship-id={r.id} data-duty-map-relationship={r.id}
+        role="group" tabIndex={0} aria-haspopup={canEdit ? 'menu' : undefined} aria-label={`交付關係：${r.delivery}`}
+        title={`${projection.departments.find(d => d.id === r.fromDepartmentId)?.name} → ${projection.departments.find(d => d.id === r.toDepartmentId)?.name}\n${r.delivery}`}
+        style={{ left: row.label.x, top: row.label.y, width: editing?.id === r.id ? 224 : summary.width, color }}
         onClick={() => select(r.id)} onDoubleClick={() => { if (!editingRef.current) beginLabelEdit(row) }}
         onPointerEnter={() => setHoveredId(r.id)} onPointerLeave={() => setHoveredId(null)}
         onPointerDown={event => { if (!(event.target as Element).closest('button,input')) startDrag(event, row, 'label') }}>
-        {selected && <span>{projection.departments.find(d => d.id === r.fromDepartmentId)?.name} → {projection.departments.find(d => d.id === r.toDepartmentId)?.name}</span>}
         {editing?.id === r.id ? <input ref={inputRef} aria-label="編輯交付說明" value={editing.draft} maxLength={3000}
           onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
           onChange={event => { const value = { id: r.id, draft: event.target.value }; editingRef.current = value; setEditing(value) }}
@@ -355,13 +392,22 @@ export function DutyMapRelationshipLayer(props: DutyMapRelationshipLayerProps) {
             if (event.nativeEvent.isComposing || event.keyCode === 229 || composing.current) return
             if (event.key === 'Enter') { event.preventDefault(); if (commitLabelEdit()) labelRefs.current.get(r.id)?.focus() }
             if (event.key === 'Escape') { event.preventDefault(); cancelLabelEdit(); labelRefs.current.get(r.id)?.focus() }
-          }} /> : <strong>{selected ? r.delivery : summary.text}</strong>}
-        {selected && canEdit && <div className="duty-map-relationship-commands">
-          <button type="button" data-relationship-command onClick={() => { cancelDrag(); cancelLabelEdit(); props.onCommit({ type: 'update-relationship', id: r.id, patch: { geometry: undefined } }) }}>重設曲線</button>
-          <button type="button" data-relationship-command onClick={() => { cancelDrag(); cancelLabelEdit(); props.onCommit({ type: 'delete-relationship', id: r.id }) }}>刪除關係</button>
-        </div>}
+          }} /> : <strong>{summary.text}</strong>}
       </div>
     })}
+    {menuHost && canEdit && selected && menu?.id === selected.relationship.id && createPortal(
+      <div ref={menuRef}>
+        <DirectoryContextMenu x={menu.x} y={menu.y} label="飛輪關係操作" onClose={closeMenu} items={[
+          { id: 'edit', label: '編輯交付說明', icon: <Pencil size={15} />, shortcut: 'F2', onSelect: () => beginLabelEdit(selected) },
+          { id: 'reset', label: '重設曲線', icon: <RotateCcw size={15} />, onSelect: () => {
+            closeMenu(); props.onCommit({ type: 'update-relationship', id: menu.id, patch: { geometry: undefined } })
+          } },
+          { id: 'delete', label: '刪除關係', icon: <Trash2 size={15} />, shortcut: 'Delete', danger: true, onSelect: () => {
+            setMenu(null); props.viewportRef.current?.focus({ preventScroll: true })
+            props.onCommit({ type: 'delete-relationship', id: menu.id })
+          } },
+        ]} />
+      </div>, menuHost)}
     {selected && canEdit && (['from', 'to', 'control-1', 'control-2'] as const).map(handle => {
       const p = handle === 'from' ? selected.start : handle === 'to' ? selected.end : selected.controlPoints[handle === 'control-1' ? 0 : 1]
       const label = { from: '調整關係起點或拖到另一部門', to: '調整關係終點或拖到另一部門', 'control-1': '調整關係起點方向', 'control-2': '調整關係終點方向' }[handle]

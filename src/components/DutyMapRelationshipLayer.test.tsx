@@ -51,7 +51,8 @@ function label() { return host.querySelector<HTMLDivElement>(`[data-duty-map-rel
 function handle(kind: string) { return host.querySelector<HTMLButtonElement>(`[data-relationship-handle="${kind}"]`)! }
 function path() { return host.querySelector<SVGPathElement>(`[data-relationship-path="${firstRow().relationship.id}"]`)! }
 function choose() { click(host.querySelector(`[data-relationship-hit="${firstRow().relationship.id}"]`)!); selected.mockClear() }
-function button(text: string) { const button = [...host.querySelectorAll('button')].find(node => node.textContent === text); if (!button) throw Error(text); return button }
+const rightClick = (element: Element) => act(() => element.dispatchEvent(new MouseEvent('contextmenu', { button: 2, bubbles: true, cancelable: true })))
+function menuItem(name: string) { return host.querySelector<HTMLButtonElement>(`[role="menuitem"][aria-label="${name}"]`)! }
 function changeInput(value: string) {
   const input = host.querySelector<HTMLInputElement>('input')!
   act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })) })
@@ -73,20 +74,29 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 describe('DutyMapRelationshipLayer', () => {
-  it('shows compact summaries by default and expands only the selected full delivery', () => {
+  it('keeps the selected label compact and offers actions in its context menu', () => {
     render()
     expect(label().querySelector('span')).toBeNull()
     expect(label().querySelector('strong')!.textContent).toBe('需求與使用回饋')
     expect(label().style.width).toBe('100px')
     key(label(), 'Enter')
-    expect(label().querySelector('strong')!.textContent).toBe(firstRow().relationship.delivery)
-    expect(label().querySelector('span')!.textContent).toContain('→')
+    expect(label().textContent).toBe('需求與使用回饋')
+    expect(label().style.width).toBe('100px')
+    expect(label().title).toContain(firstRow().relationship.delivery)
+    expect(host.querySelector('[role=menu]')).toBeNull()
     expect(host.querySelectorAll('.duty-map-relationship-label.is-selected')).toHaveLength(1)
     expect(host.querySelector('input')).toBeNull()
     const other = host.querySelectorAll('.duty-map-relationship-label')[1]
     click(other)
     expect(label().querySelector('span')).toBeNull()
-    expect(other.querySelector('span')).not.toBeNull()
+    expect(other.querySelector('span, button')).toBeNull()
+    rightClick(other)
+    expect(menuItem('編輯交付說明')).toBe(document.activeElement)
+    key(menuItem('編輯交付說明'), 'End')
+    expect(menuItem('刪除關係')).toBe(document.activeElement)
+    key(menuItem('刪除關係'), 'Escape')
+    expect(host.querySelector('[role=menu]')).toBeNull()
+    expect(document.activeElement).toBe(other)
     key(other, 'Escape')
     expect(host.querySelectorAll('.duty-map-relationship-label.is-selected')).toHaveLength(0)
     expect(commit).not.toHaveBeenCalled()
@@ -98,8 +108,9 @@ describe('DutyMapRelationshipLayer', () => {
     expect(path().getAttribute('stroke')).toBe(DUTY_MAP_COLORS.blue)
     choose()
     expect(host.querySelectorAll('.duty-mind-map__delivery')).toHaveLength(1)
-    expect(label().querySelector('strong')!.textContent).toBe(firstRow().relationship.delivery)
-    key(label(), 'F2')
+    expect(label().querySelector('strong')!.textContent).toBe('需求與使用回饋')
+    rightClick(host.querySelector('[data-relationship-hit]')!)
+    click(menuItem('編輯交付說明'))
     const input = changeInput('隱藏標籤時仍可編輯完整說明')
     key(input, 'Enter')
     expect(commit).toHaveBeenCalledExactlyOnceWith({ type: 'update-relationship', id: firstRow().relationship.id, patch: { delivery: '隱藏標籤時仍可編輯完整說明' } })
@@ -230,7 +241,8 @@ describe('DutyMapRelationshipLayer', () => {
     expect(edit.patch.geometry!.labelPosition!.x).toBeCloseTo(target.x - props.layout.coordinateOffset.x, 7)
     commit.mockClear()
     // A fresh pointerdown clears the post-drag click guard for a new user action.
-    const reset = button('重設曲線')
+    key(label(), 'F10', { shiftKey: true })
+    const reset = menuItem('重設曲線')
     pointer('pointerdown', reset, target); click(reset)
     expect(commit).toHaveBeenCalledExactlyOnceWith({ type: 'update-relationship', id: firstRow().relationship.id, patch: { geometry: undefined } })
   })
@@ -303,6 +315,8 @@ describe('DutyMapRelationshipLayer', () => {
   })
   it('keeps readonly relationships selectable without mutation and ignores non-finite pointer input', () => {
     render({ editable: false }); choose()
+    rightClick(label())
+    expect(host.querySelector('[role=menu]')).toBeNull()
     key(label(), 'F2'); key(label(), 'Delete')
     expect(host.querySelector('input')).toBeNull()
     expect(host.querySelectorAll('[data-relationship-handle]')).toHaveLength(0)

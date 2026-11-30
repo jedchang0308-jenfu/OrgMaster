@@ -9,11 +9,9 @@
 .duty-map-relationship-arms line { vector-effect: non-scaling-stroke; }
 .duty-mind-map__scene > :is(.duty-mind-map__node, .duty-mind-map__company, .duty-mind-map__cycle) { z-index: 2; }
 .duty-map-relationship-label { z-index: 1; cursor: pointer; touch-action: none; padding: 3px 7px; }
-.duty-map-relationship-label:not(.is-selected) strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
-.duty-map-relationship-label.is-selected { z-index: 3; max-height: 200px; overflow: auto; padding: 5px 8px; outline: 2px solid currentColor; outline-offset: 3px; }
+.duty-map-relationship-label strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
+.duty-map-relationship-label.is-selected { z-index: 3; outline: 2px solid currentColor; outline-offset: 1px; }
 .duty-map-relationship-label input { display: block; width: 100%; min-width: 0; font: inherit; color: inherit; background: #fff; border: 1px solid currentColor; border-radius: 3px; padding: 3px; user-select: text; }
-.duty-map-relationship-commands { display: flex; gap: 4px; margin-top: 5px; }
-.duty-mind-map .duty-map-relationship-commands button { flex: 1; padding: 2px 4px; font-size: 11px; }
 .duty-mind-map button.duty-map-relationship-handle { position: absolute; z-index: 4; transform: translate(-50%, -50%); padding: 0; border-style: solid; border-color: currentColor; border-radius: 50%; background: #fff; touch-action: none; cursor: grab; }
 .duty-mind-map button.duty-map-relationship-handle.is-control { border-radius: 3px; transform: translate(-50%, -50%) rotate(45deg); }
 .duty-mind-map button.duty-map-relationship-handle:active { cursor: grabbing; }
