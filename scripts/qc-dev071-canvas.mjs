@@ -57,12 +57,37 @@ async function verifyFlywheelLabels(graph) {
  await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.wheel(0,120);await settle()
  assert((await selected.evaluate(e=>e.scrollTop))>0,'full description scrolls');assert.deepEqual(await surface.evaluate(e=>({x:e.scrollLeft,y:e.scrollTop})),camera)
  await selected.evaluate(e=>{e.scrollTop=0})
- const position=()=>selected.evaluate(e=>({x:parseFloat(e.style.left),y:parseFloat(e.style.top)})),before=await position()
+ // Compare the actual label box and SVG in screen pixels, including zoom,
+ // scrolling and draft reload. Store world coordinates for history checks.
+ async function attachedPosition() {
+  const sample = await selected.evaluate(label => {
+   const path = label.closest('.duty-mind-map__scene').querySelector(`[data-relationship-path="${label.dataset.relationshipId}"]`)
+   const d = path.getAttribute('d')
+   const [ax, ay, bx, by, cx, cy, ex, ey] = d.match(/-?[\d.]+/g).map(Number)
+   const point = new DOMPoint((ax + 3 * bx + 3 * cx + ex) / 8, (ay + 3 * by + 3 * cy + ey) / 8).matrixTransform(path.getScreenCTM())
+   const rect = label.getBoundingClientRect()
+   return { x: parseFloat(label.style.left), y: parseFloat(label.style.top), d,
+    distance: Math.hypot(rect.x + rect.width / 2 - point.x, rect.y + rect.height / 2 - point.y) }
+  })
+  assert(sample.distance < 1, `label is ${sample.distance}px from its own path`)
+  return { x: sample.x, y: sample.y, d: sample.d }
+ }
+ const before=await attachedPosition()
  const pointerTarget=await page.evaluate(p=>document.elementFromPoint(p.x,p.y)?.outerHTML.slice(0,300),{x:box.x+box.width/2,y:box.y+12})
- await page.mouse.move(box.x+box.width/2,box.y+12);await page.mouse.down();await page.mouse.move(box.x+box.width/2+42,box.y+36,{steps:6});await page.mouse.up();await settle()
- const moved=await position();await writeFile(join(evidence,'label-drag-observation.json'),JSON.stringify({before,moved,pointerTarget},null,2));assert(Math.hypot(moved.x-before.x,moved.y-before.y)>10,'label remains draggable')
- await surface.focus();await page.keyboard.press('Control+z');await settle();assert.deepEqual(await position(),before)
- await page.keyboard.press('Control+y');await settle();assert.deepEqual(await position(),moved)
+ await page.mouse.move(box.x+box.width/2,box.y+12);await page.mouse.down();await page.mouse.move(box.x+box.width/2+42,box.y+36,{steps:6})
+ assert.notEqual((await attachedPosition()).d,before.d);await page.mouse.up();await settle()
+ const moved=await attachedPosition();await writeFile(join(evidence,'label-drag-observation.json'),JSON.stringify({before,moved,pointerTarget},null,2));assert(Math.hypot(moved.x-before.x,moved.y-before.y)>10,'label remains draggable')
+ await surface.focus();await page.keyboard.press('Control+z');await settle();assert.deepEqual(await attachedPosition(),before)
+ await page.keyboard.press('Control+y');await settle();assert.deepEqual(await attachedPosition(),moved)
+ await selected.click()
+ const handle = await graph.locator('[data-relationship-handle="control-1"]').boundingBox()
+ const x = handle.x + handle.width / 2, y = handle.y + handle.height / 2
+ await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x+38,y-22,{steps:6})
+ assert.notEqual((await attachedPosition()).d,moved.d);await page.mouse.up();await settle()
+ const bent = await attachedPosition()
+ assert(Math.hypot(bent.x-moved.x,bent.y-moved.y)>1,'moving a control moves the label')
+ await surface.focus();await page.keyboard.press('Control+z');await settle();assert.deepEqual(await attachedPosition(),moved)
+ await page.keyboard.press('Control+y');await settle();assert.deepEqual(await attachedPosition(),bent)
  const version=await page.getByLabel('切換組織版本',{exact:true}).inputValue(),started=Date.now()
  const complete=page.waitForResponse(r=>r.request().method()==='PUT'&&r.url().endsWith('/api/orgmaster/workspace/versions/'+encodeURIComponent(version))&&r.request().timing().startTime>=started&&r.status()===200)
  await page.keyboard.press('Control+s');const saved=(await(await complete).json()).document.state.dutyMap.relationships.find(r=>r.id===id)
@@ -71,6 +96,7 @@ async function verifyFlywheelLabels(graph) {
  assert.equal(await graph.locator('input[aria-label="顯示飛輪文字"]').isChecked(),false);assert.equal(await labels.count(),0);assert.equal(await paths.count(),4)
  const again=await page.evaluate(async({version,id})=>(await(await fetch('/api/orgmaster/duty-map?versionId='+version)).json()).map.relationships.find(r=>r.id===id),{version,id});assert.deepEqual(again,saved)
  await flywheelText(graph,true)
+ assert.deepEqual(await attachedPosition(),bent)
  for(const [flywheel,color,count] of [['flywheel-customer','#286eb5',4],['flywheel-knowledge','#ac570e',2],['flywheel-cost','#26804c',3]]) {
   await mapFilter(graph,'篩選成長飛輪',flywheel);await settle();assert.equal(await paths.count(),count)
   assert((await paths.evaluateAll(es=>es.map(e=>e.getAttribute('stroke')))).every(value=>value===color))

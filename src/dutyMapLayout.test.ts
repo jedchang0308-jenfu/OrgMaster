@@ -29,6 +29,13 @@ function expectInside(rect: DutyMapRect, bounds: DutyMapRect) {
   expect(rect.y + rect.height).toBeLessThanOrEqual(bounds.y + bounds.height + .01)
 }
 function expectSceneInvariants(layout: DutyMapLayout) {
+  for (const { d, label } of layout.relationships) {
+    const [a, b, c, e] = pathPoints(d)
+    for (const axis of ['x', 'y'] as const) {
+      const midpoint = (a[axis] + 3 * b[axis] + 3 * c[axis] + e[axis]) / 8
+      expect(Math.abs(label[axis] - midpoint)).toBeLessThan(.006) // SVG path rounds to 0.01.
+    }
+  }
   expectInside(layout.bounds, { x: 0, y: 0, width: layout.width, height: layout.height })
   const rects = [layout.company, ...layout.nodes, ...layout.cycles]
   rects.forEach(r => expectInside(r, layout.bounds))
@@ -230,8 +237,6 @@ describe('duty map filtering and layout', () => {
       expect(c1.y).toBeCloseTo(geometry.controlPoints[0].y + deltaA.y, 2)
       expect(c2.x).toBeCloseTo(geometry.controlPoints[1].x + deltaB.x, 2)
       expect(c2.y).toBeCloseTo(geometry.controlPoints[1].y + deltaB.y, 2)
-      expect(r.label.x).toBeCloseTo(geometry.labelPosition.x + (deltaA.x + deltaB.x) / 2, 6)
-      expect(r.label.y).toBeCloseTo(geometry.labelPosition.y + (deltaA.y + deltaB.y) / 2, 6)
       const start = intersectDutyMapRect(from, { x: geometry.startAnchor.x + deltaA.x, y: geometry.startAnchor.y + deltaA.y })
       const end = intersectDutyMapRect(to, { x: geometry.endAnchor.x + deltaB.x, y: geometry.endAnchor.y + deltaB.y })
       expect(r.start.x).toBeCloseTo(start.x, 6); expect(r.start.y).toBeCloseTo(start.y, 6)
@@ -293,7 +298,13 @@ describe('duty map filtering and layout', () => {
     expect(forward.label).not.toEqual(reverse.label)
     const onBoundary = (p: {x:number;y:number}, r: typeof a) => Math.abs(p.x - r.x) < .001 || Math.abs(p.x - r.x - r.width) < .001 || Math.abs(p.y - r.y) < .001 || Math.abs(p.y - r.y - r.height) < .001
     expect(onBoundary(forward.start, a)).toBe(true); expect(onBoundary(forward.end, b)).toBe(true)
-    expect(makeDutyMapRelationship(a, b, 0, { controlPoints: [{ x: 120, y: 90 }, { x: 150, y: 180 }], labelPosition: { x: 130, y: 140 } }).label).toEqual({ x: 130, y: 140 })
+    const waypoint = { x: 130, y: 140 }
+    const routed = makeDutyMapRelationship(a, b, 0, { labelPosition: waypoint })
+    expect(routed.label.x).toBeCloseTo(waypoint.x, 8)
+    expect(routed.label.y).toBeCloseTo(waypoint.y, 8)
+    const controls: [typeof waypoint, typeof waypoint] = [{ x: 120, y: 90 }, { x: 150, y: 180 }]
+    expect(makeDutyMapRelationship(a, b, 0, { controlPoints: controls, labelPosition: waypoint }))
+      .toEqual(makeDutyMapRelationship(a, b, 0, { controlPoints: controls }))
   })
   it('round trips basis geometry without accumulating final normalization offsets', () => {
     const p = fixture(), relationship = p.map!.relationships[0], v = view({ flywheelId: relationship.flywheelId })
@@ -301,8 +312,8 @@ describe('duty map filtering and layout', () => {
     const store = (point: { x: number; y: number }, layout: DutyMapLayout) => ({ x: point.x - layout.coordinateOffset.x, y: point.y - layout.coordinateOffset.y })
     const nodeCenter = (layout: DutyMapLayout, id: string) => { const node = layout.nodes.find(n => n.ref.kind === 'department' && n.ref.id === id)!; return { x: node.x + node.width / 2, y: node.y + node.height / 2 } }
     relationship.geometry = {
-      controlPoints: [store(row.controlPoints[0], initial), store(row.controlPoints[1], initial)],
-      startAnchor: store(row.start, initial), endAnchor: store(row.end, initial), labelPosition: { x: -1800, y: -1400 },
+      controlPoints: [{ x: -4500, y: -3500 }, store(row.controlPoints[1], initial)],
+      startAnchor: store(row.start, initial), endAnchor: store(row.end, initial),
       basis: { from: store(nodeCenter(initial, relationship.fromDepartmentId), initial), to: store(nodeCenter(initial, relationship.toDepartmentId), initial) },
     }
     const expected = structuredClone(relationship.geometry), before = buildDutyMapLayout(p, v)
@@ -315,7 +326,8 @@ describe('duty map filtering and layout', () => {
         basis: { from: store(nodeCenter(layout, relationship.fromDepartmentId), layout), to: store(nodeCenter(layout, relationship.toDepartmentId), layout) },
       }
       const actualPoints = [...relationship.geometry.controlPoints!, relationship.geometry.startAnchor!, relationship.geometry.endAnchor!, relationship.geometry.labelPosition!, relationship.geometry.basis!.from, relationship.geometry.basis!.to]
-      const expectedPoints = [...expected.controlPoints!, expected.startAnchor!, expected.endAnchor!, expected.labelPosition!, expected.basis!.from, expected.basis!.to]
+      const expectedLabel = before.relationships.find(r => r.relationship.id === relationship.id)!.label
+      const expectedPoints = [...expected.controlPoints!, expected.startAnchor!, expected.endAnchor!, store(expectedLabel, before), expected.basis!.from, expected.basis!.to]
       actualPoints.forEach((point, index) => {
         expect(point.x).toBeCloseTo(expectedPoints[index].x, 7)
         expect(point.y).toBeCloseTo(expectedPoints[index].y, 7)
@@ -349,9 +361,6 @@ describe('duty map filtering and layout', () => {
         expect(control.x - centers[index].x).toBeCloseTo(relationship.geometry.controlPoints![index].x - basis.x, 7)
         expect(control.y - centers[index].y).toBeCloseTo(relationship.geometry.controlPoints![index].y - basis.y, 7)
       }
-      const average = { x: (centers[0].x + centers[1].x) / 2, y: (centers[0].y + centers[1].y) / 2 }
-      expect(row.label.x - average.x).toBeCloseTo(450 - (120 + 800) / 2, 7)
-      expect(row.label.y - average.y).toBeCloseTo(-500 - (300 + 700) / 2, 7)
       expectSceneInvariants(layout)
     }
     expect(p).toEqual(before)

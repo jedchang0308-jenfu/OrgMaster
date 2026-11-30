@@ -194,6 +194,8 @@ describe('DutyMapRelationshipLayer', () => {
     pointer('pointermove', element, target)
     expect(commit).not.toHaveBeenCalled()
     expect(path().getAttribute('d')).not.toBe(row.d)
+    expect(parseFloat(label().style.left)).toBeCloseTo(row.label.x + 40 * 3 / 8, 4)
+    expect(parseFloat(label().style.top)).toBeCloseTo(row.label.y - 30 * 3 / 8, 4)
     expect(selected.mock.calls.length).toBe(notifications)
     pointer('pointerup', element, target)
     expect(commit).toHaveBeenCalledTimes(1)
@@ -213,11 +215,13 @@ describe('DutyMapRelationshipLayer', () => {
     render({ layout: rebuilt })
     expect(path().getAttribute('d')).toBe(next.d)
   })
-  it('drags labels independently and resets geometry in a single command', () => {
+  it('bends the curve with its label and resets geometry in a single command', () => {
     render(); choose()
     const start = firstRow().label, target = { x: start.x + 65, y: start.y + 35 }
     pointer('pointerdown', label(), start); pointer('pointermove', label(), target)
-    expect(label().style.left).toBe(`${target.x}px`)
+    expect(path().getAttribute('d')).not.toBe(firstRow().d)
+    expect(parseFloat(label().style.left)).toBeCloseTo(target.x, 4)
+    expect(parseFloat(label().style.top)).toBeCloseTo(target.y, 4)
     expect(commit).not.toHaveBeenCalled()
     pointer('pointerup', label(), target)
     expect(commit).toHaveBeenCalledTimes(1)
@@ -294,7 +298,8 @@ describe('DutyMapRelationshipLayer', () => {
     const edit = commit.mock.calls[0][0]
     if (edit.type !== 'update-relationship') throw Error('Wrong edit')
     expect(edit.id).toBe(row.relationship.id)
-    expect(edit.patch.geometry!.labelPosition).toEqual({ x: start.x + 42 - props.layout.coordinateOffset.x, y: start.y + 24 - props.layout.coordinateOffset.y })
+    expect(edit.patch.geometry!.labelPosition!.x).toBeCloseTo(start.x + 42 - props.layout.coordinateOffset.x, 7)
+    expect(edit.patch.geometry!.labelPosition!.y).toBeCloseTo(start.y + 24 - props.layout.coordinateOffset.y, 7)
   })
   it('keeps readonly relationships selectable without mutation and ignores non-finite pointer input', () => {
     render({ editable: false }); choose()

@@ -118,10 +118,11 @@ function cubicPath(a: DutyMapPoint, c1: DutyMapPoint, c2: DutyMapPoint, b: DutyM
 function cubicMiddle(a: DutyMapPoint, c1: DutyMapPoint, c2: DutyMapPoint, b: DutyMapPoint) {
   return { x: (a.x + 3 * c1.x + 3 * c2.x + b.x) / 8, y: (a.y + 3 * c1.y + 3 * c2.y + b.y) / 8 }
 }
-function cubicPoint(a: DutyMapPoint, c1: DutyMapPoint, c2: DutyMapPoint, b: DutyMapPoint, t: number) {
-  const s = 1 - t
-  return { x: s ** 3 * a.x + 3 * s ** 2 * t * c1.x + 3 * s * t ** 2 * c2.x + t ** 3 * b.x,
-    y: s ** 3 * a.y + 3 * s ** 2 * t * c1.y + 3 * s * t ** 2 * c2.y + t ** 3 * b.y }
+export function shiftDutyMapCurveMiddle(controls: [DutyMapPoint, DutyMapPoint], delta: DutyMapPoint): [DutyMapPoint, DutyMapPoint] {
+  // Each control contributes 3/8 at t = 0.5. Moving both by 4/3 of the
+  // pointer delta moves the label exactly that delta with both endpoints fixed.
+  const shift = (p: DutyMapPoint) => ({ x: p.x + delta.x * 4 / 3, y: p.y + delta.y * 4 / 3 })
+  return [shift(controls[0]), shift(controls[1])]
 }
 function branchPath(from: DutyMapRect, to: DutyMapRect, side: 'left' | 'right') {
   const right = side === 'right'
@@ -137,9 +138,17 @@ function relationshipCurve(from: DutyMapRect, to: DutyMapRect, lane = 0, geometr
   const normal = { x: -(b.y - a.y) / distance * offset, y: (b.x - a.x) / distance * offset }
   const c1 = geometry?.controlPoints?.[0] ?? { x: a.x + (b.x - a.x) / 3 + normal.x, y: a.y + (b.y - a.y) / 3 + normal.y }
   const c2 = geometry?.controlPoints?.[1] ?? { x: a.x + (b.x - a.x) * 2 / 3 + normal.x, y: a.y + (b.y - a.y) * 2 / 3 + normal.y }
-  const start = intersectDutyMapRect(from, geometry?.startAnchor ?? c1)
-  const end = intersectDutyMapRect(to, geometry?.endAnchor ?? c2)
-  return { c1, c2, label: geometry?.labelPosition ?? cubicMiddle(start, c1, c2, end), start, end }
+  // Auto-routed and older label-only records supply a waypoint. For edited
+  // curves the saved handles take precedence over any detached legacy label.
+  const waypoint = geometry?.controlPoints ? undefined : geometry?.labelPosition
+  const start = intersectDutyMapRect(from, geometry?.startAnchor ?? waypoint ?? c1)
+  const end = intersectDutyMapRect(to, geometry?.endAnchor ?? waypoint ?? c2)
+  const middle = cubicMiddle(start, c1, c2, end)
+  if (waypoint) {
+    const [first, second] = shiftDutyMapCurveMiddle([c1, c2], { x: waypoint.x - middle.x, y: waypoint.y - middle.y })
+    return { c1: first, c2: second, label: cubicMiddle(start, first, second, end), start, end }
+  }
+  return { c1, c2, label: middle, start, end }
 }
 
 export function makeDutyMapRelationship(from: DutyMapRect, to: DutyMapRect, lane = 0, geometry?: DutyMapData['relationships'][number]['geometry']) {
@@ -293,34 +302,10 @@ export function buildDutyMapLayout(projection: DutyMapProjection, view: DutyMapV
       const intervals = obstacles.map(o => ({ top: o.y - labelHeight / 2 - 10, bottom: o.y + o.height + labelHeight / 2 + 10 }))
       const y = [preferredY, ...intervals.flatMap(i => [i.top, i.bottom])].sort((a, b) => Math.abs(a - preferredY) - Math.abs(b - preferredY))
         .find(y => intervals.every(i => y <= i.top || y >= i.bottom))!
-      const dx = (x - (a.x + b.x) / 2) / .75, dy = (y - (a.y + b.y) / 2) / .75
-      geometry = { ...geometry, labelPosition: { x, y }, controlPoints: [
-        { x: a.x + (b.x - a.x) / 3 + dx, y: a.y + (b.y - a.y) / 3 + dy },
-        { x: a.x + (b.x - a.x) * 2 / 3 + dx, y: a.y + (b.y - a.y) * 2 / 3 + dy },
-      ] }
+      geometry = { ...geometry, labelPosition: { x, y } }
     }
     const curve = relationshipCurve(from, to, Math.floor(index / 2), geometry)
     const labelRect = (p: DutyMapPoint) => ({ x: p.x - labelWidth / 2, y: p.y - labelHeight / 2, width: labelWidth, height: labelHeight })
-    if (!geometry?.labelPosition) {
-      const obstacles = [hub, ...nodes, ...cycles, ...labelRects]
-      const free = (p: DutyMapPoint) => {
-        const r = labelRect(p)
-        return obstacles.every(o => r.x + r.width + 10 <= o.x || r.x >= o.x + o.width + 10 || r.y + r.height + 10 <= o.y || r.y >= o.y + o.height + 10)
-      }
-      // Prefer open points on the actual curve. Automatic label placement never
-      // rewrites control points or a manually saved label position.
-      const candidates = [.5, .35, .65, .2, .8].map(t => cubicPoint(curve.start, curve.c1, curve.c2, curve.end, t))
-      const nearby = candidates.find(free)
-      if (nearby) curve.label = nearby
-      else {
-        const x = curve.label.x, preferredY = curve.label.y
-        const intervals = obstacles.filter(o => o.x < x + labelWidth / 2 + 10 && o.x + o.width > x - labelWidth / 2 - 10)
-          .map(o => ({ top: o.y - labelHeight / 2 - 10, bottom: o.y + o.height + labelHeight / 2 + 10 }))
-        const y = [preferredY, ...intervals.flatMap(i => [i.top, i.bottom])].sort((a, b) => Math.abs(a - preferredY) - Math.abs(b - preferredY))
-          .find(y => free({ x, y }))!
-        curve.label = { x, y }
-      }
-    }
     labelRects.push(labelRect(curve.label))
     curves.push({ relationship, curve })
   }

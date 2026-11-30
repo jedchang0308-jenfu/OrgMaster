@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react'
 import type { DutyMapData, DutyMapPoint, DutyMapProjection } from '../dutyMap'
 import type { DutyMapEdit } from '../dutyMapEditing'
-import { DUTY_MAP_COLORS, getDutyMapRelationshipLabel, makeDutyMapRelationship } from '../dutyMapLayout'
+import { DUTY_MAP_COLORS, getDutyMapRelationshipLabel, makeDutyMapRelationship, shiftDutyMapCurveMiddle } from '../dutyMapLayout'
 import type { DutyMapLayout, DutyMapLayoutNode, DutyMapRect } from '../dutyMapLayout'
 import { createMindMapCoordinateMapper } from './mindMap/mindMapCoordinateSystem'
 import './DutyMapRelationshipLayer.css'
@@ -118,7 +118,7 @@ export function DutyMapRelationshipLayer(props: DutyMapRelationshipLayerProps) {
       startAnchor: geometry.startAnchor && store(geometry.startAnchor),
       endAnchor: geometry.endAnchor && store(geometry.endAnchor),
       controlPoints: geometry.controlPoints && [store(geometry.controlPoints[0]), store(geometry.controlPoints[1])] as Geometry['controlPoints'],
-      labelPosition: geometry.labelPosition && store(geometry.labelPosition),
+      labelPosition: store(makeDutyMapRelationship(session.from, session.to, 0, geometry).label),
       basis: { from: store(center(session.from)), to: store(center(session.to)) },
     }
   }
@@ -135,7 +135,7 @@ export function DutyMapRelationshipLayer(props: DutyMapRelationshipLayerProps) {
     suppressClick.current = false
     const initial: Preview = { id: row.relationship.id, from, to, geometry: {
       startAnchor: { ...row.start }, endAnchor: { ...row.end },
-      controlPoints: [{ ...row.controlPoints[0] }, { ...row.controlPoints[1] }], labelPosition: { ...row.label },
+      controlPoints: [{ ...row.controlPoints[0] }, { ...row.controlPoints[1] }],
     } }
     dragRef.current = {
       id: event.pointerId, relationshipId: row.relationship.id, handle, target: event.currentTarget, layout,
@@ -155,8 +155,9 @@ export function DutyMapRelationshipLayer(props: DutyMapRelationshipLayerProps) {
     const geometry: Geometry = { ...initial.geometry, controlPoints: [...initial.geometry.controlPoints!] }
     let from = initial.from, to = initial.to
     session.invalid = false
-    if (session.handle === 'label') geometry.labelPosition = point(plus(initial.geometry.labelPosition!, delta))
-    else if (session.handle === 'control-1' || session.handle === 'control-2') {
+    if (session.handle === 'label') {
+      geometry.controlPoints = shiftDutyMapCurveMiddle(initial.geometry.controlPoints!, delta)
+    } else if (session.handle === 'control-1' || session.handle === 'control-2') {
       const index = session.handle === 'control-1' ? 0 : 1
       geometry.controlPoints![index] = point(plus(initial.geometry.controlPoints![index], delta))
     } else {
@@ -168,7 +169,6 @@ export function DutyMapRelationshipLayer(props: DutyMapRelationshipLayerProps) {
         const shift = minus(center(target), center(previous))
         const index = session.handle === 'from' ? 0 : 1
         geometry.controlPoints![index] = point(plus(initial.geometry.controlPoints![index], shift))
-        geometry.labelPosition = point(plus(initial.geometry.labelPosition!, { x: shift.x / 2, y: shift.y / 2 }))
         if (session.handle === 'from') from = target
         else to = target
       }
