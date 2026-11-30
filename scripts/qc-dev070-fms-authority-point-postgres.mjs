@@ -86,6 +86,7 @@ async function installPointReader({ admin, handle }) {
     '058_dev059_fms_authority_session_boundary.sql', '059_dev059_fms_revocation_platform_caller.sql',
     '060_dev059_fms_publication_impact.sql', '061_dev059_fms_publication_receipts.sql', '062_dev059_fms_reviewer_snapshot.sql',
     '063_dev059_fms_publication_control.sql','064_dev059_fms_session_publication_epoch.sql',
+    '073_dev070_fms_administrative_projection_current.sql',
     '075_dev059_administration_lifecycle_application_scope.sql']) {
     await admin.query(await readFile(new URL('../db/migrations/' + migration, import.meta.url), 'utf8'))
   }
@@ -438,6 +439,33 @@ await withAdministrationPostgresFixture(async fixture => {
 
   expectedAffectedPrincipal = managed.principalId
   const maintainer = await createAdministrativeHumanFixture(fixture)
+  const orgDefinition = definitions.definitions.find(item => item.applicationId === 'orgmaster')
+  const identityPair = (await admin.query(`SELECT principal_issuer,principal_subject
+    FROM orgmaster_contract.v_active_principal_accounts_v1 WHERE principal_id=$1`,[managed.principalId])).rows[0]
+  const pair = [identityPair.principal_issuer,identityPair.principal_subject]
+  async function checkOrgmasterEntry(expected, identity = pair) {
+    const directory = await platform.query(`SELECT application_id,assignment_version,visibility_state
+      FROM orgmaster_contract.v_portal_app_visibility_v1 WHERE principal_issuer=$1 AND principal_subject=$2 AND application_id='orgmaster'`,identity)
+    const launch = await platform.query('SELECT * FROM orgmaster_contract.read_portal_orgmaster_visibility_v1($1,$2)',identity)
+    assert.deepEqual(directory.rows,launch.rows)
+    assert.deepEqual(launch.rows.map(row => [row.application_id,row.visibility_state]),expected ? [['orgmaster','visible']] : [])
+  }
+  await checkOrgmasterEntry(false)
+  const orgGrant = await maintainer.command('grant_application_administrator',{
+    target:{...grantOptions.target,principalId:managed.principalId,employeeId:managed.employeeId,applicationId:'orgmaster'},
+    catalogBindings:{orgmaster:{catalogVersion:orgDefinition.definitionVersion,stableRoleId:orgDefinition.profileId,
+      contentSha256:orgDefinition.definitionSha256,roleDefinitionHash:orgDefinition.definitionSha256}},
+  })
+  const orgReceipt = await coordinate(maintainer,orgGrant)
+  assert.equal(orgReceipt.result,'applied')
+  await drainAdministrationFixtureEvents(fixture,dispatch)
+  await checkOrgmasterEntry(true)
+  await checkOrgmasterEntry(false,['wrong-issuer',pair[1]])
+  const orgRevoke = await maintainer.command('revoke_application_administrator',{grantId:orgReceipt.grantIds[0]})
+  assert.equal((await coordinate(maintainer,orgRevoke)).result,'applied')
+  await drainAdministrationFixtureEvents(fixture,dispatch)
+  await checkOrgmasterEntry(false)
+  console.log('PASS both Portal readers show a current OrgMaster app administrator after a normal grant and remove the entry after revocation')
   const managedGrant = await maintainer.command('grant_application_administrator', {
     ...grantOptions, target: { ...grantOptions.target, principalId: managed.principalId, employeeId: managed.employeeId },
   })

@@ -35,8 +35,8 @@ function assertSingleForwardAuthority(readiness,authorization,intent,devId,slice
 }
 export const ADMIN_SCOPE_ENTRY = Object.freeze({
  order: 72, version: 'dev059-orgmaster-075', path: 'db/migrations/075_dev059_administration_lifecycle_application_scope.sql',
- sourceSha256: '7de3ba31638c279f2da1d35fc1c14a13fa59b12dca4508cfcc6948bf93ef9756',
- appliedSha256: '07dbeaf5d3c857c8901d46e9b0123fb7348714ee7b6b66fe619a39f5d91e5b4a',
+ sourceSha256: '3125af92253b94707114a96ef0e9e01c7fc50fcc110554d565b65ff491e4fcbb',
+ appliedSha256: '7383f2d0a9888a16db72e213fc3d77bf44e5a79770809bf35b0ec2ed79c028b0',
 })
 export const ADMIN_SCOPE_MODE = 'DEV059_ADMINISTRATION_LIFECYCLE_SCOPE_APPEND'
 export const ADMIN_SCOPE_SLICE = '059-ADMINISTRATION-LIFECYCLE-SCOPE'
