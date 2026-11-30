@@ -68,7 +68,7 @@ export function evaluateSixSystemShape({ bindings, resources, activeExecutions =
 async function listNative(transport, type, selector) {
   const items = [], tokens = new Set(); let token
   for (let page = 0; page < 200; page++) {
-    const api = type === 'revisions' ? 'serving.knative.dev' : 'run.googleapis.com'
+    const api = type === 'executions' ? 'run.googleapis.com' : 'serving.knative.dev'
     const url = new URL(`https://asia-east1-run.googleapis.com/apis/${api}/v1/namespaces/jenfu-platform-prod/${type}`)
     url.searchParams.set('limit', '100'); if (selector) url.searchParams.set('labelSelector', selector); if (token) url.searchParams.set('continue', token)
     const result = await transport.request(url.toString())
