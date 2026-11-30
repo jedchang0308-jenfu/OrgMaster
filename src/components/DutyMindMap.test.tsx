@@ -407,6 +407,11 @@ describe('DutyMindMap RD UI checks', () => {
     click(button(host, '供應商、採購與付款管理'))
     expect(host.querySelectorAll('.duty-mind-map__node--department')).toHaveLength(4)
     expect(filters.open).toBe(true)
+    act(() => { filters.open = false; filters.dispatchEvent(new Event('toggle')) })
+    const clear = button(host, '清除篩選')
+    expect(clear.parentElement?.classList.contains('duty-workspace-toolbar')).toBe(true)
+    click(clear)
+    expect(host.querySelectorAll('.duty-mind-map__node--department')).toHaveLength(6)
     width = 1200
     act(() => observers.forEach(notify => notify()))
     expect(host.querySelector('.duty-mind-map.is-compact')).toBeNull()

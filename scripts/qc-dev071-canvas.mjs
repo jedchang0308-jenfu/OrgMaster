@@ -16,6 +16,31 @@ const state={employees:[], departments:[], roles:[], positions:[], assignments:[
 async function check(name, run){ await run(); checks.push({name,result:'PASS'}); console.log('PASS',name) }
 async function count(locator,n){ await locator.first().waitFor(); assert.equal(await locator.count(),n) }
 const settle=()=>page.waitForTimeout(220)
+async function verifyToolbarLayout(graph, hasDraftEntry) {
+ const toolbar=graph.locator('.duty-workspace-toolbar'), filters=graph.locator('details.duty-mind-map__filters')
+ await graph.locator('.duty-mind-map__node--group .duty-mind-map__fold').first().click()
+ for(const width of hasDraftEntry?[1246,1024,768,390,320,1440,1920]:[1246,1440,1920]) {
+  await page.setViewportSize({width,height:678});await settle()
+  const row=await toolbar.boundingBox();assert.equal(row.height,36)
+  const controls=[toolbar.getByRole('button',{name:'清除篩選',exact:true})]
+  if(hasDraftEntry&&width>=1024)controls.push(toolbar.getByRole('button',{name:'草稿編輯',exact:true}))
+  if(hasDraftEntry&&width<1024)assert.equal(await toolbar.getByRole('button',{name:'草稿編輯',exact:true}).count(),0,'mobile remains read only')
+  for(const control of controls) {
+   const box=await control.boundingBox();assert(box&&box.x>=row.x&&box.x+box.width<=row.x+row.width+1&&box.y>=row.y&&box.y+box.height<=row.y+row.height,'toolbar action clipped at '+width)
+   assert(await control.evaluate(e=>{const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))&&e.scrollHeight<=e.clientHeight}),'toolbar action covered or wrapped at '+width)
+  }
+  if(await graph.evaluate(e=>e.classList.contains('is-compact'))) {
+   const summary=filters.locator('summary');if(!await filters.evaluate(e=>e.open))await summary.click()
+   const content=filters.locator('.duty-mind-map__filter-content'),panel=await content.boundingBox()
+   const bounds=await content.locator('.duty-mind-map__tools').boundingBox();assert(bounds.x>=panel.x&&bounds.x+bounds.width<=panel.x+panel.width+1)
+   assert(await graph.getByLabel('篩選部門',{exact:true}).isVisible())
+   if(width===1246)await page.screenshot({path:join(evidence,hasDraftEntry?'toolbar-current-1246-filters.png':'toolbar-draft-1246-filters.png')})
+   await summary.click()
+  }
+  if(width===1246||width===320||width===1920)await page.screenshot({path:join(evidence,'toolbar-'+(hasDraftEntry?'current-':'draft-')+width+'.png')})
+ }
+ await graph.getByRole('button',{name:'清除篩選',exact:true}).click();await page.setViewportSize({width:1242,height:667});await settle()
+}
 try {
  await cp(join(project,'dist'),join(root,'dist'),{recursive:true})
  await mkdir(join(root,'data'),{recursive:true})
@@ -34,6 +59,7 @@ try {
  const graph=page.locator('.duty-mind-map'), viewport=graph.locator('.duty-mind-map__viewport')
  const resetView = async () => { const clear = graph.getByRole('button', { name: '清除篩選', exact: true }); if (await clear.isVisible()) await clear.click() }
  await graph.locator('.duty-mind-map__company').waitFor(); await settle()
+ await check('Draft toolbar actions stay accessible without wrapping at desktop widths',async()=>verifyToolbarLayout(graph,false))
  await check('Six departments and compact overview with 33 groups',async()=>{await count(graph.locator('.duty-mind-map__node--department'),6);await count(graph.locator('.duty-mind-map__node--group'),33)})
  await page.screenshot({path:join(evidence,'initial-100-percent.png')})
  await graph.getByRole('button',{name:'全圖',exact:true}).click(); await settle()
@@ -257,6 +283,7 @@ try {
   const toolbar = map.locator('.duty-workspace-toolbar')
   const entry = toolbar.getByRole('button', { name: '草稿編輯', exact: true })
   await entry.waitFor()
+  await check('Current map keeps clear and draft actions separate at all toolbar widths',async()=>verifyToolbarLayout(map,true))
   assert.equal((await toolbar.boundingBox()).height, 36)
   const currentId = await page.getByLabel('切換組織版本', { exact: true }).inputValue()
   await entry.click()

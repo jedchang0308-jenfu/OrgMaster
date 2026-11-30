@@ -104,6 +104,7 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
   const [chapterFiltersOpen, setChapterFiltersOpen] = useState(false)
   const [viewReset, setViewReset] = useState(0)
   const rootElement = useRef<HTMLElement>(null)
+  const inlineFilterWidth = useRef(0)
   const reviewController = useRef<AbortController | null>(null)
   const generation = useRef(0), requestLock = useRef(false)
   const latest = useRef({ versionId, revision, context, onContextChange }); latest.current = { versionId, revision, context, onContextChange }
@@ -224,19 +225,6 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
     window.addEventListener('pointerdown', close)
     return () => window.removeEventListener('pointerdown', close)
   }, [menu])
-
-  useLayoutEffect(() => {
-    const element = rootElement.current
-    if (!element) return
-    const measure = () => { if (element.clientWidth > 0) setCompact(element.clientWidth < 1080) }
-    measure()
-    if (typeof ResizeObserver === 'undefined') {
-      window.addEventListener('resize', measure); return () => window.removeEventListener('resize', measure)
-    }
-    const observer = new ResizeObserver(measure)
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
 
   useEffect(() => {
     const controller = new AbortController(), current = ++generation.current
@@ -686,6 +674,36 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
   const canResetView = activeFilterCount > 0 || Boolean(context.methodId) || context.expandedGroupIds.length > 0 || collapsedDepartments.length > 0 || Boolean(context.selectedNode) || Boolean(canvasSelection) || selectionCount > 0 || relationshipSource !== undefined
   const selectedChapter = context.chapterId ? projection?.chapters.find(c => c.chapterId === context.chapterId)?.displayName : null
 
+  useLayoutEffect(() => {
+    const root = rootElement.current
+    const toolbar = root?.querySelector<HTMLElement>('.duty-workspace-toolbar')
+    const tabs = toolbar?.querySelector<HTMLElement>('.duty-workspace-tabs')
+    const tools = toolbar?.querySelector<HTMLElement>('.duty-mind-map__tools')
+    if (!root || !toolbar || !tabs) return
+    const measure = () => {
+      if (!root.clientWidth) return
+      // Remember the unshrunk inline width while the same controls live in the
+      // compact popover. Its wrapped width must not trigger a resize loop.
+      if (!compact && tools?.offsetWidth) inlineFilterWidth.current = tools.offsetWidth
+      const px = (value: string) => parseFloat(value) || 0
+      const style = getComputedStyle(toolbar), tabStyle = getComputedStyle(tabs)
+      const tabWidth = [...tabs.children].reduce((sum, child) => sum + (child as HTMLElement).offsetWidth, 0)
+        + Math.max(0, tabs.children.length - 1) * px(tabStyle.columnGap)
+      const actionsWidth = [...toolbar.children].filter(child => child !== tabs && !child.matches('details'))
+        .reduce((sum, child) => sum + (child as HTMLElement).offsetWidth, 0)
+      const needed = inlineFilterWidth.current ? inlineFilterWidth.current + tabWidth + actionsWidth
+        + px(style.paddingLeft) + px(style.paddingRight) + Math.max(0, toolbar.children.length - 1) * px(style.columnGap) : 1080
+      setCompact(root.clientWidth < Math.ceil(needed))
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure); return () => window.removeEventListener('resize', measure)
+    }
+    const observer = new ResizeObserver(measure)
+    for (const element of [root, tabs, tools, ...toolbar.children]) if (element) observer.observe(element)
+    return () => observer.disconnect()
+  }, [compact, Boolean(projection?.map), canResetView, selectedChapter, showHeaderActions, reviewing, Boolean(activeResult), Boolean(onOpenDraftWorkspace), Boolean(onEdit)])
+
   return <section ref={rootElement} className={`duty-mind-map${compact ? ' is-compact' : ''}`} aria-label="部門職掌與管理辦法心智圖">
     <DutyPlanningTabs view="map" onNavigate={onNavigate}>
       {projection?.map && <details className="duty-mind-map__filters" open={!compact || filtersOpen} onToggle={event => { if (compact) setFiltersOpen(event.currentTarget.open) }}>
@@ -699,7 +717,6 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
             <label><input type="checkbox" checked={context.showChapters} onChange={e => change({ showChapters: e.target.checked })} />章節標記</label>
             <label><input type="checkbox" checked={context.showMethods} onChange={e => change({ showMethods: e.target.checked })} />辦法標記</label>
             <button type="button" className="duty-mind-map__chapter-toggle" aria-label="四部十二章篩選" aria-expanded={chapterFiltersOpen} aria-controls={`${namespace}-chapter-filters`} onClick={() => setChapterFiltersOpen(open => !open)}>章節{selectedChapter && <span> · {selectedChapter}</span>}</button>
-            {canResetView && <button type="button" aria-label="清除篩選" onClick={clear}>清除</button>}
             {showHeaderActions && <div className="duty-mind-map__review-actions">
               {projection.canReview && projection.map && !activeResult && <button type="button" className="duty-mind-map__review" disabled={reviewing || hasUnsavedChanges} title={hasUnsavedChanges ? '請先儲存目前版本再盤點' : undefined} onClick={runReview}>{reviewing ? 'AI 盤點中…' : '請 AI 盤點'}</button>}
               {(activeResult || reviewing) && <button type="button" onClick={closeReview}>{reviewing ? '取消盤點' : '關閉 AI 結果'}</button>}
@@ -711,6 +728,7 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
           })}</section>)}</nav>
         </div>
       </details>}
+      {projection?.map && canResetView && <button type="button" className="duty-mind-map__reset" aria-label="清除篩選" onClick={clear}>清除</button>}
       {projection?.map && !onEdit && onOpenDraftWorkspace && <button type="button" className="duty-mind-map__edit-draft" onClick={onOpenDraftWorkspace}>草稿編輯</button>}
     </DutyPlanningTabs>
     {loadError ? <div role="alert" className="duty-mind-map__empty">職掌關係圖讀取失敗<button type="button" onClick={() => setRetry(n => n + 1)}>重新載入</button></div> : !projection ? <p role="status">正在載入職掌關係圖…</p> : !projection.map ? <div className="duty-mind-map__empty"><p>此版本尚未建立部門職掌對應</p>{onCreateDraft && <button type="button" disabled={creating} onClick={async () => { setCreating(true); setCreateError(null); try { await onCreateDraft() } catch (error) { setCreateError(error instanceof DutyMapSeedConflict ? error.message : '草稿尚未建立，請稍後重試') } finally { setCreating(false) } }}>{creating ? '建立中…' : '建立職掌規劃草稿'}</button>}{createError && <p role="alert">{createError}</p>}</div> : <>
