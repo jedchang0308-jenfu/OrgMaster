@@ -761,6 +761,13 @@
         "path": "db/migrations/075_dev059_administration_lifecycle_application_scope.sql",
         "sourceSha256": "8aaee34b6a0b54561520e79bca8132a5bdf190d3fb5ec5c7114552e8142dece4",
         "appliedSha256": "a7e62441b2c8875c92022c3efe22278b086c9a75e507740406c2b25d4aaf3542"
+      },
+      {
+        "order": 73,
+        "version": "dev038-orgmaster-076",
+        "path": "db/migrations/076_dev038_grease_trap_qualification.sql",
+        "sourceSha256": "e91fe06cc723028b69782f375df8b714151ec8aa6b3c58d0ed5ca7bcd56e2c97",
+        "appliedSha256": "811dbc6e2b61646f6eeb3fbc0edf8555b0aec6b3f0a8a9ff1af0f91436c04d38"
       }
     ]
   },

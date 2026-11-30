@@ -1,5 +1,7 @@
 # OrgMaster 開發任務
 
+- **2026-11-30 Grease-Trap DEV-038 owner candidate**：新增「油脂截留器使用資格」正常管理導覽與 exact-Principal 單一任用／撤銷 API、076 qualification／Portal 同版本投影及同交易 session 失效。既有員工與管理員不自動獲授；Firebase 舊案獨立保留。PG18 組合 9 項、UI/API targeted、型別及 build 已通；新增固定 72→73 release append 與 DB-free holding／退役／可續行 restore 的正常 owner 接線；批次來源每交易一次 reconcile、無差異零 fence writes。PR #293 required Source QC 已通，maintenance與品牌化ownbucket資格入口已實作；最終head CI／本次實際六服務容量資格仍在準備，尚未 merge／部署／正式授予。規格、驗證與發布準備見 [DEV-057 接入段落](specs/DEV-057-identity-and-grant-contract-boundary.md#grease-trap-dev038)。
+
 <a id="dev-072-local-orgmaster-test-data"></a>
 
 ## DEV-072：OrgMaster 專用 1010 正式來源衍生測試資料

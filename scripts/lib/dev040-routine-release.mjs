@@ -1,4 +1,5 @@
-import {ADMIN_SCOPE_MODE,ADMIN_SCOPE_SLICE,assertAdminScopeAppend,assertAdminScopeReleaseAuthority,FMS_PROJECTION_CURRENT_RELEASE_MODE,assertFmsProjectionCurrentAppend,assertFmsProjectionCurrentReleaseAuthority} from './dev070-fms-projection-current-migration.mjs'
+import { verifyDbFreeMaintenance } from './dev038-db-free-release.mjs'
+import {GREASE_TRAP_MODE,GREASE_TRAP_SLICE,assertGreaseTrapAppend,assertGreaseTrapReleaseAuthority,ADMIN_SCOPE_MODE,ADMIN_SCOPE_SLICE,assertAdminScopeAppend,assertAdminScopeReleaseAuthority,FMS_PROJECTION_CURRENT_RELEASE_MODE,assertFmsProjectionCurrentAppend,assertFmsProjectionCurrentReleaseAuthority} from './dev070-fms-projection-current-migration.mjs'
 import { DEV057_USERS_RELEASE_MODE, assertDev057UsersAppend, assertDev057UsersReleaseAuthority } from './dev057-projed-users-migration.mjs'
 import { dev057PreCallerRuntimeProfile, isDev057CallerEnvironmentAppend } from './dev057-projed-caller-profile.mjs'
 import { DEV057_EXTERNAL_RELEASE_MODE, assertDev057ExternalAppend, assertDev057ExternalReleaseAuthority, assertDev057SchemaPredecessorRef } from './dev057-projed-external-migration.mjs'
@@ -929,14 +930,14 @@ export function assertToolRotationReleaseCompatibility({ toolRotation, toolRotat
   if (!toolRotation && !toolRotationPredecessor) return
   const controlledSmokeRotation = controlledTransition?.releaseMode === DEV060_RELEASE_MODE && allowControlledSmokeRotation === true
   if (repair || runtimeChanged || (controlledTransition
-    && ((toolRotationPredecessor && !controlledSmokeRotation) || ![DEV058_RELEASE_MODE, DEV059_RELEASE_MODE, DEV060_RELEASE_MODE,DEV070_RELEASE_MODE, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE, DEV057_USERS_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE].includes(controlledTransition.releaseMode)))) fail('TOOL_ROTATION_ORDINARY_ONLY')
+    && ((toolRotationPredecessor && !controlledSmokeRotation) || ![DEV058_RELEASE_MODE, DEV059_RELEASE_MODE, DEV060_RELEASE_MODE,DEV070_RELEASE_MODE, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE, DEV057_USERS_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE].includes(controlledTransition.releaseMode)))) fail('TOOL_ROTATION_ORDINARY_ONLY')
 }
 
 // DEV-058/059/060/070 may append their exact schema after an already verified tool-image
 // rotation.  The infra receipt remains bound to that rotation source; all
 // other forward transitions stay bound to the current release source.
 export function resolveMigrationInfraReceiptSource({ controlledTransition, toolRotation, toolRotationPredecessor = null, intentSourceRevision }) {
-  if (![DEV058_RELEASE_MODE, DEV059_RELEASE_MODE, DEV060_RELEASE_MODE,DEV070_RELEASE_MODE, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE, DEV057_USERS_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE].includes(controlledTransition?.releaseMode)) return intentSourceRevision
+  if (![DEV058_RELEASE_MODE, DEV059_RELEASE_MODE, DEV060_RELEASE_MODE,DEV070_RELEASE_MODE, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE, DEV057_USERS_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE].includes(controlledTransition?.releaseMode)) return intentSourceRevision
   const rotation = toolRotation ?? toolRotationPredecessor?.continuationEvidence ?? null
   if (rotation == null) return intentSourceRevision
   if (rotation.evidenceScope !== 'OWNER_SEALED_TOOL_IMAGE_ROTATION' || rotation.ddlExecuted !== 0
@@ -947,7 +948,8 @@ export function resolveMigrationInfraReceiptSource({ controlledTransition, toolR
 
 export async function verifyRoutineRelease({ root, profile, transport, intent, values, service, buildMigrationBundle, executionMode = 'full_release', toolRotationRef = null, fingerprint = routineInfrastructureFingerprint, transitionFingerprint = controlledInfrastructureFingerprint, cutoverInfraTransition = assertDev057CutoverInfraTransition, principalSmokeInfraTransition = assertDev057PrincipalSmokeInfraTransition, readSourceFile = readReleaseSourceFile, readInfrastructureTree = readSmokeReuseInfrastructureTree, readLiveToolJob = true, readSchemaPredecessorSourceIdentity }) {
   const baseline = await readRoutineBaseline({ profile, transport, baselineIntentRef: intent.baselineIntentRef })
-  if (baseline.activeRevision !== intent.previousRevision || transport.effectiveRevision(service) !== intent.previousRevision) fail('ROUTINE_BASELINE_NOT_ACTIVE')
+  const maintenance=await verifyDbFreeMaintenance({intent,profile,transport,service,allowOriginal:true,verifyCapacityAdmission:transport.verifyDbFreeCapacityAdmission})
+  if (baseline.activeRevision !== intent.previousRevision || (!maintenance && transport.effectiveRevision(service) !== intent.previousRevision)) fail('ROUTINE_BASELINE_NOT_ACTIVE')
   transport.assertServiceSettled(service)
   transport.assertCanonicalEntrypoint(profile, service)
   if ([...(service.traffic ?? []), ...(service.trafficStatuses ?? [])].some((row) => row.tag)) fail('ROUTINE_BASELINE_TAGGED')
@@ -976,17 +978,18 @@ export async function verifyRoutineRelease({ root, profile, transport, intent, v
   }
   if ((values.readiness?.schemaPredecessorRef !== undefined || values.authorization?.schemaPredecessorRef !== undefined)
     && (!projedExternalAppend || executionMode !== 'migration_only')) fail('DEV057_SCHEMA_PREDECESSOR_MODE_INVALID')
+  const greaseTrapAppend = values.readiness?.devId === 'DEV-038' && values.readiness?.slice === GREASE_TRAP_SLICE
   const projedPrincipalAppend = values.readiness?.devId === 'DEV-057' && values.readiness?.slice === '057-PROJED-PRINCIPAL'
   const fmsCatalogActivationAppend = values.readiness?.devId === 'DEV-060'
   const administrationAppend=values.readiness?.devId==='DEV-070'&&!fmsProjectionAppend
   const fmsDeliveryRuntimeAppend = administrationAppend && isFmsDeliveryAppend(baseline.bundle.value.entries, profile)
     && matchesFmsDeliveryRuntimeAppend(profile, baselineRuntime, runtimeConfig)
   const runtimeChanged = !same(runtimeConfig, baselineRuntime) && !fmsDeliveryRuntimeAppend && !plannedCallerAppend && !recoveredCallerAppend
-  if ((fmsProjectionAppend || rolePolicyAppend || fmsAuthorityAppend || fmsCatalogActivationAppend || administrationAppend || projedPrincipalAppend || projedExternalAppend || projedUsersAppend) && runtimeChanged) fail(projedPrincipalAppend ? 'DEV057_PROJED_RUNTIME_CHANGED' : administrationAppend?'DEV070_RUNTIME_CHANGED':fmsCatalogActivationAppend ? 'DEV060_RUNTIME_CHANGED' : fmsAuthorityAppend ? 'DEV059_RUNTIME_CHANGED' : 'DEV058_RUNTIME_CHANGED')
+  if ((greaseTrapAppend || fmsProjectionAppend || rolePolicyAppend || fmsAuthorityAppend || fmsCatalogActivationAppend || administrationAppend || projedPrincipalAppend || projedExternalAppend || projedUsersAppend) && runtimeChanged) fail(projedPrincipalAppend ? 'DEV057_PROJED_RUNTIME_CHANGED' : administrationAppend?'DEV070_RUNTIME_CHANGED':fmsCatalogActivationAppend ? 'DEV060_RUNTIME_CHANGED' : fmsAuthorityAppend ? 'DEV059_RUNTIME_CHANGED' : 'DEV058_RUNTIME_CHANGED')
   const lifecycleGuard = values.readiness?.devId === 'DEV-014' && values.readiness?.slice === '014-PRINCIPAL-LIFECYCLE-V2'
   const lifecycleEnable = values.readiness?.devId === 'DEV-014' && values.readiness?.slice === '014-PRINCIPAL-LIFECYCLE-ENABLE'
   if (lifecycleGuard) assertDev014PrincipalLifecycleRuntimeGuard(profile, baselineRuntime, runtimeConfig)
-  const controlledTransition = fmsAuthorityAppend && values.readiness.slice === ADMIN_SCOPE_SLICE
+  const controlledTransition = greaseTrapAppend ? assertGreaseTrapReleaseAuthority(values.readiness,values.authorization,intent) : fmsAuthorityAppend && values.readiness.slice === ADMIN_SCOPE_SLICE
     ? assertAdminScopeReleaseAuthority(values.readiness,values.authorization,intent) : fmsProjectionAppend ? assertFmsProjectionCurrentReleaseAuthority(values.readiness,values.authorization,intent) : projedUsersAppend ? assertDev057UsersReleaseAuthority(values.readiness,values.authorization,intent) : projedExternalAppend
     ? assertDev057ExternalReleaseAuthority(values.readiness, values.authorization, intent)
     : projedPrincipalAppend
@@ -1062,7 +1065,7 @@ export async function verifyRoutineRelease({ root, profile, transport, intent, v
     repair: Boolean(baseline.repair), runtimeChanged, allowControlledSmokeRotation: controlledSmokeRotation })
   const infrastructureHash = lifecycleGuard
     ? (root, revision) => transitionFingerprint(root, revision, [], dev014PrincipalLifecycleInfrastructureInputs)
-    : [ADMIN_SCOPE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,DEV057_USERS_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE, DEV057_PROJED_RELEASE_MODE, DEV070_RELEASE_MODE, DEV058_RELEASE_MODE, DEV059_RELEASE_MODE, DEV060_RELEASE_MODE, 'DEV013_CONTROLLED_ENVIRONMENT', 'DEV014_PRODUCER_CONTRACT_REMEDIATION', 'DEV014_APPLICATION_REGISTRATION_REMEDIATION', 'DEV014_ACTIVATION_CONTRACT_REMEDIATION', 'DEV014_PROJECTION_CONTRACT_REMEDIATION', 'DEV014_MANAGED_PRINCIPAL_PROJECTION_REMEDIATION', 'DEV057_WRITER_FENCE_REMEDIATION', 'DEV057_PRINCIPAL_CONTRACT_REMEDIATION', 'DEV057_CUTOVER_SOURCE_REMEDIATION', 'DEV057_PRINCIPAL_GRANTS_V3_REMEDIATION', 'DEV057_PRINCIPAL_GRANTS_V4_REMEDIATION', 'DEV057_EMPLOYEE_NUMBER_COMMAND_RECEIPT_V2_REMEDIATION'].includes(controlledTransition?.releaseMode) ? transitionFingerprint : fingerprint
+    : [GREASE_TRAP_MODE,ADMIN_SCOPE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,DEV057_USERS_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE, DEV057_PROJED_RELEASE_MODE, DEV070_RELEASE_MODE, DEV058_RELEASE_MODE, DEV059_RELEASE_MODE, DEV060_RELEASE_MODE, 'DEV013_CONTROLLED_ENVIRONMENT', 'DEV014_PRODUCER_CONTRACT_REMEDIATION', 'DEV014_APPLICATION_REGISTRATION_REMEDIATION', 'DEV014_ACTIVATION_CONTRACT_REMEDIATION', 'DEV014_PROJECTION_CONTRACT_REMEDIATION', 'DEV014_MANAGED_PRINCIPAL_PROJECTION_REMEDIATION', 'DEV057_WRITER_FENCE_REMEDIATION', 'DEV057_PRINCIPAL_CONTRACT_REMEDIATION', 'DEV057_CUTOVER_SOURCE_REMEDIATION', 'DEV057_PRINCIPAL_GRANTS_V3_REMEDIATION', 'DEV057_PRINCIPAL_GRANTS_V4_REMEDIATION', 'DEV057_EMPLOYEE_NUMBER_COMMAND_RECEIPT_V2_REMEDIATION'].includes(controlledTransition?.releaseMode) ? transitionFingerprint : fingerprint
   const infrastructureSha256 = infrastructureHash(root, intent.sourceRevision)
   const infrastructureBaselineRevision = controlledTransition?.releaseMode === 'DEV014_LOGIN_FIXTURE_CORRECTION'
     ? values.infra?.sourceRevision
@@ -1117,7 +1120,9 @@ export async function verifyRoutineRelease({ root, profile, transport, intent, v
   } catch (error) {
     if (lifecycleEnable) throw error // enablement executes zero DDL, without append fallback
     if (!controlledTransition || error?.code !== 'ROUTINE_MIGRATION_CHANGED') throw error
-    migration = controlledTransition.releaseMode === ADMIN_SCOPE_MODE
+    migration = controlledTransition.releaseMode === GREASE_TRAP_MODE
+      ? assertGreaseTrapAppend(migrationBaseline,current.bundle)
+      : controlledTransition.releaseMode === ADMIN_SCOPE_MODE
       ? assertAdminScopeAppend(migrationBaseline,current.bundle)
       : controlledTransition.releaseMode === FMS_PROJECTION_CURRENT_RELEASE_MODE
       ? assertFmsProjectionCurrentAppend(migrationBaseline,current.bundle)

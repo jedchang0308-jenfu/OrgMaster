@@ -27,5 +27,5 @@ export default defineConfig({
     const value=runtime();return { service:value.managedLoginOwner,verifier:value.managedLoginCallerVerifier }
   }), orgmasterProjedPrincipalApiPlugin(() => {
     const value=runtime();return {service:value.projedPrincipalOwner,verifier:value.managedLoginCallerVerifier}
-  }), projedExternalApiPlugin('internal', runtime), orgmasterAuthApiPlugin(runtime), projedExternalApiPlugin('management', runtime), projedExternalApiPlugin('users', runtime), usersApiPlugin(runtime), orgmasterManagedIdentityApiPlugin(() => runtime().managedIdentity), workbenchPreferenceApiPlugin(), orgmasterAccountEnrollmentApiPlugin(), react(), orgmasterApiPlugin(), orgmasterGovernanceApiPlugin({ accountEnrollmentEnabled: true,runtime }), orgmasterManagementMethodApiPlugin()],
+  }), projedExternalApiPlugin('internal', runtime), orgmasterAuthApiPlugin(runtime), projedExternalApiPlugin('management', runtime), projedExternalApiPlugin('users', runtime), projedExternalApiPlugin('grease-trap', runtime), usersApiPlugin(runtime), orgmasterManagedIdentityApiPlugin(() => runtime().managedIdentity), workbenchPreferenceApiPlugin(), orgmasterAccountEnrollmentApiPlugin(), react(), orgmasterApiPlugin(), orgmasterGovernanceApiPlugin({ accountEnrollmentEnabled: true,runtime }), orgmasterManagementMethodApiPlugin()],
 })

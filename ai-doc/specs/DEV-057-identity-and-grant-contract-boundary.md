@@ -236,3 +236,49 @@ Calendar machine bearer amendment: 069 also exports the narrow point reader `org
 
 
 A failed full resume after the sealed 60→64→65 schema append keeps its truthful `PRE_ACTIVATION_ABORTED / FORWARD_APPLIED` terminal. The existing ordinary `--reuse-aborted-app-artifact` path may reuse that application image only after checking the original prepare/build/deployment/migrate chain, reviewed complete bundle and source identity, exact owner/project/database/ledger65, original completion timeline and recovered runtime baseline. The paired association retains the RELEASED runtime60 baseline separately from the applied schema65 fact; it never promotes migration-only evidence to RELEASED. A new full release uses the already-sealed, exact two-caller target with all other environment, Secret and provider settings unchanged, and verifies the real pre-caller revision as the serving baseline. Its ordinary migrate receipt is `UNCHANGED_VERIFIED` with zero migration/import executions and references the completed schema65 proof; it does not dispatch 069 again. The original capsule, terminal and schema receipts remain immutable, expired completed facts are evaluated on their original timeline, and ordinary releases without this complete association retain their existing rejection rules. No new CLI mode, receipt type or SQL route is introduced.
+
+
+<a id="grease-trap-dev038"></a>
+## Grease-Trap DEV-038：單一應用使用資格（2026-11-30 source candidate）
+
+本節屬油脂截留器計算系統 Grease-Trap 的 DEV-038 接入工作；不是 OrgMaster 歷史 DEV-038 流程工作台。新舊油脂截留器資料獨立，不搬移 Firebase 舊資料。
+
+OrgMaster 管理員由治理導覽「油脂截留器使用資格」選取已存在的明確 Principal／Employee 登入身分，填寫原因與可選截止後「授予並發布」；同一入口可撤銷。單一資格涵蓋新版全部共享案件操作，包含永久刪除。管理員與既有員工預設均沒有此應用使用權。API 為 GET／POST `/api/orgmaster/grease-trap-qualifications/v1`，沿既有 verified request identity、本機 identity guard、資料庫 `assert_administration_session_v1` 與 OrgMaster exact-Principal administrator gate；客端不能指定 actor。POST 命令含 immutable commandId、target Principal／Employee、expectedRevision、active／retired、validFrom／validUntil 及原因。CAS、相同內容重送、異內容 commandId 衝突與 audit receipt 同交易處理。回應未知時 UI 保留原命令，先 GET 讀回，再由同一按鈕重送原命令；不新增另一個任用入口。
+
+Forward migration `076_dev038_grease_trap_qualification.sql`（正式 manifest order 73，version `dev038-orgmaster-076`）只擁有 OrgMaster 自有 schemas。`orgmaster_contract.read_grease_trap_grant_v1(principalId text,employeeId text)` 回傳 `principal_id text,employee_id text,assignment_version bigint,valid_until timestamptz`；無資格回傳零列。它與 `v_portal_app_visibility_v1` 的 `application_id='grease-trap'` 共用同一 explicit qualification 與 live typed identity projection、同一 assignment version，不繼承任何管理角色。截止取任用及已發布 identityLinks 的最早截止，consumer 必須用它約束 session 到期；到期時 contract 與 Portal 自動不再顯示。
+
+資格有效內容改變時，在同一 PG transaction 呼叫 consumer-owned `grease_trap_contract.invalidate_principal_sessions_v1(text)`；該契約取得與新建 session／命令相同的 per-Principal exclusive lock。未安裝或失效契約不可用則授予／變更 fail closed，不發布半套資格。qualification、workspace／governance artifact、batch、managed identity observation／admission、Principal lifecycle event／delivery 的來源 hooks 比較 effective snapshot。來源 hooks 每 statement 只向私有 xid8 queue 登記，每個原交易在 COMMIT 前只做一次最終狀態 reconcile；未改變的 snapshot 不鎖 fence row、不寫 fence。來源 hooks 依最終交易狀態執行，避免同交易換 batch 的短暫狀態撤銷未變資格；rollback 同時還原來源、資格、收據、session 刪除與 fence。無差異、重複命令及未受影響 Principal 不撤銷；不透過 sibling core 寫入。session ordinary request 的上游授權查詢零次由 consumer 驗證。
+
+### 本機驗證及限制
+
+`node scripts/test-dev038-grease-trap-postgres.mjs` 使用既有 disposable PG18 fixture、實際 Platform lifecycle adapter、實際 Grease-Trap 001／002 候選及各 runtime／migrator 角色。可用 `ORGMASTER_DEV038_PLATFORM_ROOT`／`ORGMASTER_DEV038_GREASE_ROOT` 指定來源；測試只建立並清理一次性 cluster。8 項已通過：預設無資格及實際 ACL、正常具名授予及 Portal 同版本、無差異／重送／改期限、撤銷／rollback／不影響另一人、到期、來源員工退休同交易撤權、最終 source 無差異不撤、consumer shared lock 完成後 publisher exclusive 撤銷。fixture 最初誤用 capacity=0、batch inactive 及 admin source 修改受既有 continuity 拒絕均已修正；首個 producer ACL 失敗為 consumer contract 缺 USAGE，由 Platform owner bootstrap 補足，不在 OrgMaster 擴張 sibling schema 權限。以上為合成資料 RD 自查，不是正式使用者驗收。
+
+UI／API 與既有 ProJED／治理導覽 targeted 31 項及另補 verified HTTP／CSRF 案例通過；型別與前後端 build 通過。release 相關 current source 世代改為 73，歷史 64／65／70／71／72 仍各自以原 recipe 驗證。
+
+### 發布準備（本節不記錄正式執行）
+
+以既有 immutable release profile 固定 076 source／applied hashes；新增 `DEV038_GREASE_TRAP_QUALIFICATION_APPEND`，只接受完整已驗證 72-entry ledger → 73 的單筆 forward 或 73 replay，拒絕較舊／未知／改寫 prefix。正常 CLI 為 `npm run deploy:production -- --dev038-grease-trap-qualification-append`；需要先只套 schema 時追加既有 `--migration-only`，後續仍沿同 capsule 的既有 resume 契約，不增加任意 SQL／target override。完整正式動作仍須原 clean exact merged master、最新 required Production Source QC、immutable source/tool/capsule、live baseline 與 deadline gates，不能以本機 PASS 代替。
+
+環境 owner 先建立 `jenfu_grease_trap_runtime`，並在 consumer-owned `grease_trap_contract` 明確給 OrgMaster／Platform migrator USAGE 與失效函式 EXECUTE。此來源不執行正式 IAM、schema、traffic、provider 或業務 grant 寫入。076 初始資格表為空，部署與授予是分開動作；實際授予只從上述正常管理 UI 發起。
+
+076 批次成本回歸：真實 verified-session v3 writer 沿每命令 32 筆上限，在同一交易八次發布共 256 artifacts（含各次 copy-forward），測得 257ms；私有測試 trigger 計數 final reconcile=1、無差異 fence writes=0。來源員工退役也沿 v3 writer／source CAS，改變一位只寫一個 fence，同交易 session 撤銷且 rollback 保留；現有 in-flight consumer lock 回歸通過。以上為可拋棄 PG18 的有界 RD 自查，不等同正式容量壓測。
+
+### DB-free 短維護與正常 owner 發布接線（2026-12-01 source candidate）
+
+OrgMaster 固定入口 `node scripts/dev038-orgmaster-maintenance.mjs --input output/dev-038/inputs/<name>.json` 只有 `prepare`、`hold`、`restore` 三個動作；固定 orgmaster-prod、既有 runtime service account、pool6、原 run.app，不接受 project、service、runtime、Secret、IAM 或 SQL override。prepare 只讀原 RELEASED sealed terminal/candidate/runtime 及 provider native serving revision，完整比較實際運行 app/proxy 映像和 runtime，封存含 UID/etag/template/traffic 的自雜湊 baseline；來源須 clean exact official merged master、最新 required Source QC、原 owner runner build/archive/provenance proof。baseline 只含 Secret refs，不讀值。
+
+holding 使用同一已驗 immutable migration-runner image 裡獨立 native Node server；runtime template 只有該 container 及 owner 標記，沒有 DB driver import、連線設定、Secret、Cloud SQL proxy、volume 或 VPC。健康路徑回 200，其餘回 503／Retry-After，沒有登入/session 寫入。換 template／traffic 分別使用 fresh etag，移除所有舊標籤；全分頁 native revision inventory 必須證明原 DB revisions 與其他未知 revisions 已 `Active=False/Retired`，0% 本身不足。只有同次 freshly verified exact holding 可豁免，名稱像 holding 但無證明的 revision 不可豁免。
+
+normal intent 額外可含閉合的 `dbFreeMaintenance={receiptRef,holdingRevision,holdingImageDigest,serviceUid}`，與 Principal-only recovery 互斥。正常 CLI `--db-free-maintenance-ref=gs://jenfu-platform-prod-orgmaster-release/receipts/releases/<releaseId>/db-free-maintenance.json#sha256=<hash>` 從這個閉合路徑沿用同 releaseId，其餘普通發布仍自動產生 ID。`previousRevision` 持續指原 sealed RELEASED app baseline；可先對原服務完成 prepare/build/migration-only。候選建立、入口、驗證與啟用前，重新核對 holding、完整 native retirement 與六服務 capacity admission。原 migration-only 的 full resume 仍只續同 source/capsule/期限與完整三階段 sealed chain，不能重跑已完成 SQL。
+
+本次容量沿共用六服務 scoped source（serving/replacement 33 + operations5 = demand38，reserve30，total68，原 exclusive70 門檻），固定 Org pool6，不降低既有同仁池。owner ownbucket admission 鏡本綁 source/release，必須有隔離同規格 benchmark 的原始 provider/native/tool 證明，且每次 fresh 讀正式 PG 規格、服務映像／pool 綁定、revision 與 job execution；既有三服務 DEV012/FMS31 歷史 receipt 不能代替此次資格。isolated benchmark 與 admission 本身 `releaseAuthority=false`，不授予正式 runtime/schema 動作。
+
+候選失敗只回到已驗 holding、移除候選 tag 並等待 candidate native retirement，不重新啟動原 pool 與失敗候選重疊。restore 在全 holding/retired 邊界重建 snapshot 原 template 為具名 restore revision，完整驗原 app/proxy/config 後切 traffic，保留原 revisions；template 已建立、traffic 已切或 receipt 寫入結果未知時都以 provider readback 續行，不覆寫舊 receipt。
+
+本機 RD 自查包含正常 owner 完整 stage/capsule 與 rollback（never restart original pool）、閉合 proof、全分頁 inventory／未知 holding、native HTTP 及 partial restore 回歸。既有 contract 全集 612 PASS／1 historical SKIP／0 FAIL；新增 capacity callback 後 targeted 46/46、operator4/4。另以正式環境純只讀驗證目前 orgmaster-prod-c83413d02902 的 sealed runtime 與 native service/revision 完整相符，未改 traffic/schema/grant。正式時窗與 076 仍等待跨 owner 相依／實際 scoped benchmark 完成，由主流程協調後執行；未授予任何實際人員資格。
+
+OrgMaster ownbucket 資格入口為 `node scripts/dev038-orgmaster-capacity-admission.mjs --input output/dev-038/inputs/<name>.json`，只接受 `jenfu.dev038.orgmaster-capacity-admission-input.v1`：releaseId、shared immutable qualificationRef、Org sourceLockRef、三個 ownerBindings（profilePath/baselineIntentRef/唯讀 root）、三個 pinnedBindings（applicationId/evidencePath）。shared benchmark 由 Platform 的 native job stdout／CreateJob audit／官方 runner source+archive/provenance 驗後封存；Org 只讀該已封事實。三個 owner 的原 RELEASED control/terminal/native app image 必須相符；pool factories 依固定已驗 source bytes 與 TypeScript AST 的 direct SQL import/alias/new/call/net/tls 差異檢查。FMS/ProJED/Grease 僅重用固定 source/build/archive generation/evidence-byte hash tuple，fresh provider build與GCS metadata必須仍吻合。未通過的原始物件不能取得內部品牌，不可直接組出 QUALIFIED owner receipt。
+
+own admission 固定寫 `gs://jenfu-platform-prod-orgmaster-release/receipts/releases/<releaseId>/six-system-capacity-admission.json`；caller 不能輸入pool值、替換owner、另選own candidate source SHA或啟動benchmark。own candidate 必須分類此精確 official source，siblings 必須分類其實際 RELEASED source。Org 原compiler維持TypeScript7；metadata CLI專用dev alias固定CompilerAPI5.9.3，正式build明確用原7入口，alias不進app／migration-runner image。AST測試拒絕同一行Date加新Pool alias與direct net連線，接受業務Error/Map/Set或comments；原先 broad-new regex 的有效失敗已由AST實作修正，未手改PASS。
+
+實際 Org 68f3d70→b99141c：兩個 pool factory 同bytes、九個runtime變更未新增direct connection path，分類proof `b2196a0f2c95517d4c01db0277891003add1c91ba9546b96f64b1c8307a77bb0`；純只讀 provider lineage/image 與pool6 binding亦通過。共用pinned/AST回歸2/2及Org固定入口3/3通過。本機依已裝同版解析器測試，不更動使用者main node_modules；required CI使用標準locked dependency install驗完整來源。以上均不是實際benchmark或正式發布PASS，仍待Platform產生本次真資格。
