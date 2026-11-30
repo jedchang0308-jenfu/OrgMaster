@@ -325,7 +325,9 @@ export async function handleOrgmasterSsoRequest(request: IncomingMessage, respon
     const maxExpiry = Math.min(nowMs + ORGMASTER_SESSION_MAX_AGE_SECONDS * 1000, Date.parse(handoff.sourceSessionExpiresAt))
     if (!Number.isFinite(maxExpiry) || maxExpiry <= nowMs) throw new Error('handoff expired')
     const localToken = createOpaqueSessionToken()
-    await setup.sessions.create({ sessionIdHash: hashSessionToken(setup.config.sessionHashPepper, localToken), identityIssuer: handoff.identity.identityIssuer, identitySubject: handoff.identity.identitySubject, principalId: handoff.identity.principalId, employeeId: handoff.identity.employeeId, authEpoch: 0, sessionSchemaVersion: 2, epochKind: 'principal', principalAuthEpoch: handoff.authState.authEpoch, issuedAt: new Date(nowMs).toISOString(), authenticatedAt: handoff.authentication.authenticatedAt, expiresAt: new Date(maxExpiry).toISOString(), assuranceLevel: handoff.authentication.secondFactor === 'totp' ? 'aal2' : 'aal1' })
+    // Preserve the age of a callback that crossed an OrgMaster permission change.
+    const issuedAt = new Date(Math.min(nowMs, Date.parse(handoff.issuedAt))).toISOString()
+    await setup.sessions.create({ sessionIdHash: hashSessionToken(setup.config.sessionHashPepper, localToken), identityIssuer: handoff.identity.identityIssuer, identitySubject: handoff.identity.identitySubject, principalId: handoff.identity.principalId, employeeId: handoff.identity.employeeId, authEpoch: 0, sessionSchemaVersion: 2, epochKind: 'principal', principalAuthEpoch: handoff.authState.authEpoch, issuedAt, authenticatedAt: handoff.authentication.authenticatedAt, expiresAt: new Date(maxExpiry).toISOString(), assuranceLevel: handoff.authentication.secondFactor === 'totp' ? 'aal2' : 'aal1' })
     const location = new URL(tx.returnTo, setup.config.publicBaseUrl.origin).toString()
     response.statusCode = 303
     response.setHeader('Location', location)

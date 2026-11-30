@@ -127,6 +127,7 @@ function database(overrides = {}) {
           }),
         }
       }
+      if (statement.includes("p->'affectedApplicationIds' AS apps")) return { rows: overrides.frozenApps ?? [] }
       if (statement.includes('v_principal_lifecycle_events_v2')) {
         if (statement.includes('created_at >= $2::timestamptz')) return { rows: overrides.eventCandidates ?? [event()] }
         return { rows: overrides.eventRows ?? [event()] }
@@ -166,6 +167,20 @@ async function rejectsCode(promise, code) {
     return true
   })
 }
+
+test('scoped receipt matches the frozen administrative target without attributing a central epoch change', async () => {
+  const apps = ['ai-pdm']
+  const principalResult = { principalId: PRINCIPAL_ID, result: 'application_scoped', affectedApplicationIds: apps }
+  const fixture = { eventRows: [{...event(),reason_code:'administration_changed'}], frozenApps: [{apps}],
+    receiptRows: [receipt({principal_results:[principalResult]})] }
+  const read = changes => readLifecycleV2EventSnapshot(database({...fixture,...changes}), { employeeNumber:'JFS9014', operationId:OPERATION_ID })
+  const snapshot = await read({})
+  assert.deepEqual(snapshot.receipt.principalResults[0].affectedApplicationIds, apps)
+  assert.equal(Object.hasOwn(snapshot.receipt.principalResults[0],'authEpoch'),false)
+  await rejectsCode(read({frozenApps:[{apps:['orgmaster']}]}),'RECEIPT_MISMATCH')
+  await rejectsCode(read({eventRows:[event()]}),'RECEIPT_RESULT_INVALID')
+  await rejectsCode(read({receiptRows:[receipt({principal_results:[{...principalResult,authEpoch:5}]})]}),'RECEIPT_RESULT_INVALID')
+})
 
 test('event readback joins the immutable event, exact target, delivery, receipt, and epoch without leaking snapshots or provider pairs', async () => {
   const db = database({ epochs: epochMap() })

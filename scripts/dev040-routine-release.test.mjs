@@ -1,5 +1,5 @@
 import { DEV057_USERS_REMEDIATION, DEV057_USERS_RELEASE_MODE } from './lib/dev057-projed-users-migration.mjs'
-import {FMS_PROJECTION_CURRENT_RELEASE_MODE,FMS_PROJECTION_CURRENT_REMEDIATION} from './lib/dev070-fms-projection-current-migration.mjs'
+import {ADMIN_SCOPE_MODE,ADMIN_SCOPE_REMEDIATION,ADMIN_SCOPE_SLICE,FMS_PROJECTION_CURRENT_RELEASE_MODE,FMS_PROJECTION_CURRENT_REMEDIATION} from './lib/dev070-fms-projection-current-migration.mjs'
 import { DEV057_EXTERNAL_REMEDIATION, DEV057_EXTERNAL_RELEASE_MODE } from './lib/dev057-projed-external-migration.mjs'
 import { DEV057_PROJED_CALLER_PINS, dev057PreCallerRuntimeProfile, planDev057CallerEnvironment } from './lib/dev057-projed-caller-profile.mjs'
 import { assertRuntimeConfig } from './lib/dev012-owner-release-runtime.mjs'
@@ -3309,7 +3309,7 @@ test('new user-directory runtime cannot reuse the historical applied65 applicati
 })
 
 test('FMS projection current plans only its distinct 70-to-71 append with unchanged runtime',async()=>{
- const h=harness({baselineBundle:prefixBundle(oldBundle.bundle,70),currentBundle:newBundle})
+ const h=harness({baselineBundle:prefixBundle(oldBundle.bundle,70),currentBundle:{...newBundle,bundle:prefixBundle(newBundle.bundle,71)}})
  const common={devId:'DEV-070',slice:'070-FMS-PROJECTION-CURRENT',remediation:FMS_PROJECTION_CURRENT_REMEDIATION}
  h.input.values.authorization={...h.input.values.authorization,...common,schemaVersion:'orgmaster.routine-release-authorization.v1',authorizationBasis:'OPERATOR_INVOKED_DEPLOY_PRODUCTION'}
  h.input.values.readiness={...h.input.values.readiness,...common,schemaVersion:'orgmaster.routine-release-readiness.v1'}
@@ -3318,4 +3318,17 @@ test('FMS projection current plans only its distinct 70-to-71 append with unchan
  assert.equal(plan.releaseMode,FMS_PROJECTION_CURRENT_RELEASE_MODE);assert.equal(plan.pendingMigrationCount,1)
  h.input.values.readiness.remediation=DEV057_USERS_REMEDIATION
  await assert.rejects(verifyRoutineRelease(h.input),/FMS_PROJECTION_FORWARD_AUTHORITY_INVALID/)
+})
+
+test('DEV-059 administration scope admits only the sealed 71-to-72 forward',async()=>{
+ const h=harness({baselineBundle:prefixBundle(oldBundle.bundle,71),currentBundle:newBundle})
+ const common={devId:'DEV-059',slice:ADMIN_SCOPE_SLICE,remediation:ADMIN_SCOPE_REMEDIATION}
+ Object.assign(h.input.values.authorization,common,{schemaVersion:'orgmaster.routine-release-authorization.v1',authorizationBasis:'OPERATOR_INVOKED_DEPLOY_PRODUCTION'})
+ Object.assign(h.input.values.readiness,common,{schemaVersion:'orgmaster.routine-release-readiness.v1'})
+ attachForwardInfra(h)
+ const plan=await verifyRoutineRelease(h.input)
+ assert.equal(plan.releaseMode,ADMIN_SCOPE_MODE)
+ assert.equal(plan.pendingMigrationCount,1)
+ h.input.values.readiness.remediation=FMS_PROJECTION_CURRENT_REMEDIATION
+ await assert.rejects(verifyRoutineRelease(h.input),/AUTHORITY_INVALID/)
 })

@@ -173,6 +173,7 @@ describe('DEV-013 OrgMaster startup, health, direct start and callback', () => {
       expect(localCookie).toContain('HttpOnly')
       const cookie = localCookie.split(';')[0]
       const exchangeCount = vi.mocked(deps.fetch!).mock.calls.length
+      expect(value.sessions!.create).toHaveBeenLastCalledWith(expect.objectContaining({ issuedAt: proof.issuedAt }))
       const current = await fetch(`${base}/api/auth/me`, { headers: { cookie } })
       expect(current.status).toBe(200)
       expect(await current.json()).toMatchObject({ user: { principalId: `principal-${id}`, employeeId: `employee-${id}` } })
