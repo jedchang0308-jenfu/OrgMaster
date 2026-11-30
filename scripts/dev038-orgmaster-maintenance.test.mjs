@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   executeOrgmasterMaintenance,
+  verifyOrgmasterHoldingRunnerBuild,
   orgmasterMaintenanceDescriptor as descriptor,
 } from "./dev038-orgmaster-maintenance.mjs";
 import {
@@ -257,3 +258,17 @@ test("restore rebuilds original template before switching and uses a fresh etag 
   assert.equal(f.patches[1].body.etag, "next-1");
   assert.equal(f.outputs[0].value.status, "PASS");
 });
+
+test('holding reuses an older official runner only after exact source association and full original build proof',async()=>{
+ const current='a'.repeat(40),previous='b'.repeat(40),build={sourceRevision:previous,cloudBuild:{id:'original'}},profile={application:{repository:'owner/repo'}}
+ let associated=0,verified=0
+ const common={root:'fixture',profile,sourceRevision:current,build,imageDigest:image,transport:{},githubToken:'in-memory-fixture',readHistoricalSource:async args=>{associated++;assert.equal(args.sourceRevision,current);assert.equal(args.providerBuild,build.cloudBuild);return {sourceRevision:previous,sourceProof:{status:'HISTORICAL_MERGED_SOURCE_VERIFIED'}}},verifyBuild:async args=>{verified++;assert.equal(args.sourceRevision,previous);assert.equal(args.imageDigest,image);assert.equal(args.build,build)}}
+ const result=await verifyOrgmasterHoldingRunnerBuild(common);assert.equal(result.buildSourceRevision,previous);assert.equal(associated,1);assert.equal(verified,1)
+ await assert.rejects(verifyOrgmasterHoldingRunnerBuild({...common,readHistoricalSource:async()=>{throw new Error('TOOL_ARTIFACT_SOURCE_INVALID')}}),/ARTIFACT_SOURCE_INVALID/)
+ assert.equal(verified,1)
+})
+test('same-source holding keeps the original full build proof and does not invent a historical association',async()=>{
+ const current='a'.repeat(40);let verified=0
+ const result=await verifyOrgmasterHoldingRunnerBuild({root:'fixture',profile:{},sourceRevision:current,build:{sourceRevision:current},imageDigest:image,transport:{},readHistoricalSource:async()=>assert.fail('same source requires no association'),verifyBuild:async args=>{verified++;assert.equal(args.sourceRevision,current)}})
+ assert.equal(verified,1);assert.equal(result.artifactSourceProof,null)
+})

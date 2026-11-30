@@ -175,6 +175,7 @@ export function parseDeployProductionArgs(argv) {
   const dev060Mode = Number(options.dev060FmsCatalogActivationAppend)
   const dev070Mode=Number(options.dev070AdministrationAppend)+Number(options.dev070FmsProjectionCurrentAppend)
   if (options.dev038GreaseTrapAppend && (controlled || dev014Mode || dev057Mode || dev058Mode || dev059Mode || dev060Mode || dev070Mode || options.dev059AdminScopeAppend || options.smokeRotationRef || options.infraReceiptRef || options.infraReuseRef || options.principalOnlyRecoveryRef || options.reuseAbortedAppArtifact)) throw new Error('DEV038_CONTROLLED_TRANSITION_INPUT_INVALID')
+  if(options.dev038GreaseTrapAppend&&!options.dbFreeMaintenanceRef)throw new Error('DEV038_MAINTENANCE_BINDING_REQUIRED')
   if (options.dev059AdminScopeAppend && (controlled || dev014Mode || dev057Mode || dev058Mode || dev059Mode || dev060Mode || dev070Mode || options.smokeRotationRef || options.infraReceiptRef || options.infraReuseRef || options.principalOnlyRecoveryRef || options.reuseAbortedAppArtifact)) throw new Error('DEV059_CONTROLLED_TRANSITION_INPUT_INVALID')
   if(dev070Mode>1)throw new Error('DEV070_CONTROLLED_TRANSITION_INPUT_INVALID')
   if(dev070Mode&&(controlled||dev014Mode||dev057Mode||dev058Mode||dev059Mode||dev060Mode||options.smokeRotationRef||options.infraReceiptRef||options.infraReuseRef||options.principalOnlyRecoveryRef||options.reuseAbortedAppArtifact))throw new Error('DEV070_CONTROLLED_TRANSITION_INPUT_INVALID')

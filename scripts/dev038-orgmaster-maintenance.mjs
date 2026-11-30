@@ -18,6 +18,7 @@ import {
   latestSuccessfulProductionSourceQc,
 } from "./lib/dev012-official-source-review.mjs";
 import { assertToolBuildProof } from "./lib/dev040-tool-image-rotation.mjs";
+import {readHistoricalToolBuildSource} from "./dev040-tool-image-rotation.mjs";
 import {
   captureMaintenanceBaseline,
   buildHoldingPatch,
@@ -110,6 +111,23 @@ export async function verifyOrgmasterOfficialSource({
   return { profile, git };
 }
 
+/** Reuse the reviewed immutable tool only through the existing exact Docker
+ * COPY/input classifier and historical merged-source + latest QC proof. */
+export async function verifyOrgmasterHoldingRunnerBuild({root,profile,sourceRevision,build,imageDigest,transport,githubToken,fetchImpl=fetch,readHistoricalSource=readHistoricalToolBuildSource,verifyBuild=assertToolBuildProof}){
+ let buildSourceRevision=sourceRevision,artifactSourceProof=null
+ if(build.sourceRevision!==sourceRevision){
+  const readGithub=async endpoint=>{
+   const response=await fetchImpl(`https://api.github.com/repos/${profile.application.repository}/${endpoint}`,{headers:{accept:'application/vnd.github+json',authorization:`Bearer ${githubToken}`},signal:AbortSignal.timeout(20000)})
+   if(!response.ok)fail('DEV038_MAINTENANCE_HISTORICAL_SOURCE_UNAVAILABLE')
+   return response.json()
+  }
+  const association=await readHistoricalSource({root,profile,sourceRevision,providerBuild:build.cloudBuild,readGithub})
+  buildSourceRevision=association.sourceRevision;artifactSourceProof=association.sourceProof
+ }
+ await verifyBuild({root,profile,build,sourceRevision:buildSourceRevision,imageDigest,transport})
+ return {buildSourceRevision,artifactSourceProof}
+}
+
 export async function verifyOrgmasterHoldingSource({
   root,
   source,
@@ -127,14 +145,7 @@ export async function verifyOrgmasterHoldingSource({
   const build = (
     await transport.readJson(input.runnerProvenanceRef, BUCKET, ["receipts"])
   ).value;
-  await assertToolBuildProof({
-    root,
-    profile,
-    build,
-    sourceRevision: git.sourceRevision,
-    imageDigest: input.holdingImageDigest,
-    transport,
-  });
+  const runnerSource=await verifyOrgmasterHoldingRunnerBuild({root,profile,build,sourceRevision:git.sourceRevision,imageDigest:input.holdingImageDigest,transport,githubToken,fetchImpl});
   const ref = input.capacityAdmissionRef;
   if (
     !ref ||
@@ -148,6 +159,7 @@ export async function verifyOrgmasterHoldingSource({
   return {
     status: "OFFICIAL_MERGED_SOURCE_AND_RUNNER_VERIFIED",
     sourceRevision: git.sourceRevision,
+    ...runnerSource,
   };
 }
 
