@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { CanvasOverlayPortal } from './workspace/WorkspaceOverlayHosts'
 import { Pencil, RotateCcw, Trash2 } from 'lucide-react'
 import { DirectoryContextMenu } from './DirectoryContextMenu'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react'
@@ -394,7 +394,7 @@ export function DutyMapRelationshipLayer(props: DutyMapRelationshipLayerProps) {
           }} /> : <strong>{r.delivery}</strong>}
       </div>
     })}
-    {menuHost && canEdit && selected && menu?.id === selected.relationship.id && createPortal(
+    {menuHost && canEdit && selected && menu?.id === selected.relationship.id && <CanvasOverlayPortal anchor={menuHost}>
       <div ref={menuRef}>
         <DirectoryContextMenu x={menu.x} y={menu.y} label="飛輪關係操作" onClose={closeMenu} items={[
           { id: 'edit', label: '編輯交付說明', icon: <Pencil size={15} />, shortcut: 'F2', onSelect: () => beginLabelEdit(selected) },
@@ -406,7 +406,7 @@ export function DutyMapRelationshipLayer(props: DutyMapRelationshipLayerProps) {
             props.onCommit({ type: 'delete-relationship', id: menu.id })
           } },
         ]} />
-      </div>, menuHost)}
+      </div></CanvasOverlayPortal>}
     {selected && canEdit && (['from', 'to', 'control-1', 'control-2'] as const).map(handle => {
       const p = handle === 'from' ? selected.start : handle === 'to' ? selected.end : selected.controlPoints[handle === 'control-1' ? 0 : 1]
       const label = { from: '調整關係起點或拖到另一部門', to: '調整關係終點或拖到另一部門', 'control-1': '調整關係起點方向', 'control-2': '調整關係終點方向' }[handle]

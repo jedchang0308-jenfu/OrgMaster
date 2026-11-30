@@ -390,6 +390,20 @@ describe('DutyMindMap RD UI checks', () => {
     const supplied = await mount({ ...p, map: null }, { ...DEFAULT_DUTY_MAP_VIEW }, create)
     click(button(supplied.host, '建立職掌規劃草稿')); await flush(); expect(create).toHaveBeenCalledTimes(1)
   })
+
+  it('finds an existing duty by name before the version has a map', async () => {
+    const duty = { id: 'unplaced', title: '設備驗收交接', description: '交付試車紀錄' }
+    const { host, current } = await mount({ ...fixture(), duties: [duty], map: null })
+    const input = host.querySelector<HTMLInputElement>('input[type=search]')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '設備驗收')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    act(() => input.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    expect(current().selectedNode).toEqual({ kind: 'duty', id: duty.id })
+    expect(host.querySelector('[aria-label="選定職掌明細"]')?.textContent).toContain(duty.description)
+    expect(host.querySelector('[data-duty-map-node]')).toBeNull()
+  })
   it('DEV071 gap: selecting a marked duty switches to its finding and pairs actual mapping with the suggestion', async () => {
     const p = fixture(), duty = p.duties.find(d => d.title === '付款排程與支付對象核實')!
     p.map!.chapterLinks = p.map!.chapterLinks.filter(l => l.target.id !== duty.id || l.kind === 'primary')

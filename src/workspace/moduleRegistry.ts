@@ -3,6 +3,7 @@ import { DUTY_MAP_QUERY_KEYS, readDutyMapView, writeDutyMapView, sanitizeDutyMap
 import type { DutyPlanningStatusFilter } from '../dutyPlanningRoute'
 import type { OrgDirectoryState } from '../types'
 import { WORKBENCH_WIDTH_POLICIES } from './workbenchWidthPolicy'
+import { dutyMapNavigationContext } from './dutyNavigation'
 import type {
   ModuleSurfaceDescriptor,
   WorkspaceModuleContextMap,
@@ -172,7 +173,7 @@ const duties = moduleDescriptor({
   defaultContext: {
     dutyId: null,
     lane: null,
-    view: 'configuration',
+    view: 'map',
     query: '',
     statusFilters: [],
     focusPositionId: null,
@@ -186,8 +187,8 @@ const duties = moduleDescriptor({
     return {
       dutyId: cleanId(params.get('duty')),
       lane: lane && dutyLanes.has(lane as DutyConfigurationExactLane) ? lane as DutyConfigurationExactLane : null,
-      view: view === 'map' ? 'map' : view === 'audit' || view === 'distribution' ? 'audit' : 'configuration',
-      ...(view === 'map' ? { mapState: readDutyMapView(params) } : {}),
+      view: view === 'audit' || view === 'distribution' ? 'audit' : 'map',
+      ...(DUTY_MAP_QUERY_KEYS.some(key => params.has(key)) || view === 'map' ? { mapState: readDutyMapView(params) } : {}),
       query: cleanQuery(params.get('dutyQ')),
       statusFilters: dutyStatuses.filter((status) => statuses.includes(status)),
       focusPositionId: cleanId(params.get('dutyPosition')),
@@ -198,8 +199,8 @@ const duties = moduleDescriptor({
   writeRouteContext: (context, params) => {
     setOptional(params, 'duty', context.dutyId)
     setOptional(params, 'dutyLane', context.lane)
-    if (context.view !== 'configuration') params.set('dutyView', context.view)
-    if (context.view === 'map' && context.mapState) writeDutyMapView(context.mapState, params)
+    params.set('dutyView', context.view === 'configuration' ? 'map' : context.view)
+    if (context.mapState) writeDutyMapView(context.mapState, params)
     setOptional(params, 'dutyQ', context.query || null)
     for (const status of dutyStatuses) if (context.statusFilters.includes(status)) params.append('dutyStatus', status)
     setOptional(params, 'dutyPosition', context.focusPositionId)
@@ -208,6 +209,7 @@ const duties = moduleDescriptor({
     return null
   },
   sanitizeContext: (context, state) => {
+    if (context.view !== 'audit' && (context.view as string) !== 'distribution') context = dutyMapNavigationContext(state, context)
     const dutyId = state.duties.some((duty) => duty.id === context.dutyId) ? context.dutyId : null
     const source = state.dutyPositionRelations.find((relation) => relation.id === context.sourceRelationId)
     const sourceRelationId = source?.target.kind === 'pending-reassignment' && (!dutyId || source.dutyId === dutyId) ? source.id : null
@@ -215,7 +217,7 @@ const duties = moduleDescriptor({
     return {
       dutyId,
       lane: dutyId && context.lane && dutyLanes.has(context.lane) ? context.lane : null,
-      view: storedView === 'distribution' || storedView === 'audit' ? 'audit' : storedView === 'map' ? 'map' : 'configuration',
+      view: storedView === 'distribution' || storedView === 'audit' ? 'audit' : 'map',
       ...(context.mapState ? { mapState: sanitizeDutyMapView(context.mapState, state) } : {}),
       query: cleanQuery(context.query),
       statusFilters: dutyStatuses.filter((status) => context.statusFilters.includes(status) && dutyStatusSet.has(status)),

@@ -3,6 +3,8 @@ import { screenshotOrganizationState } from '../screenshotData'
 import { WORKSPACE_MODULE_ORDER } from './moduleRegistry'
 import { readLegacyWorkspaceIntent, readWorkspaceRoute, writeWorkspaceRoute } from './route'
 import type { WorkspaceRouteState } from './types'
+import { DEFAULT_DUTY_MAP_VIEW } from '../dutyMap'
+import { getWorkspaceModule } from './moduleRegistry'
 
 const state = {
   ...screenshotOrganizationState,
@@ -13,6 +15,46 @@ const state = {
 }
 
 describe('workspace route', () => {
+  it.each(['', '&dutyView=configuration', '&dutyView=map'])('normalizes the default and old configuration workspace URL to map: %s', suffix => {
+    const route = readWorkspaceRoute(new URL('/?panels=duties&duty=duty-1' + suffix, 'http://localhost'), state).route
+    expect(route.contexts.duties).toMatchObject({ view: 'map', dutyId: 'duty-1' })
+    expect(writeWorkspaceRoute(route)).toContain('dutyView=map')
+    expect(getWorkspaceModule('duties').defaultContext.view).toBe('map')
+  })
+
+  it('retains mapState through audit URL round trips and old configuration normalization', () => {
+    const context = { ...getWorkspaceModule('duties').defaultContext, mapState: { ...DEFAULT_DUTY_MAP_VIEW, departmentIds: [state.departments[0].id], showMethods: false, level: 'duties' as const } }
+    const route: WorkspaceRouteState = { openPanels: ['duties'], focusedPanel: 'duties', selection: null, openDetails: [], contexts: { duties: { ...context, view: 'audit' } } }
+    const parsed = readWorkspaceRoute(new URL(writeWorkspaceRoute(route), 'http://localhost'), state).route
+    expect(parsed.contexts.duties).toMatchObject({ view: 'audit', mapState: context.mapState })
+    const legacy = readLegacyWorkspaceIntent({ pathname: '/', search: `?mode=duty-config&duty=duty-1&dutyMapMethods=0&dutyDepartment=${state.departments[0].id}` }, state)
+    expect(legacy).toMatchObject({ context: { view: 'map', dutyId: 'duty-1', mapState: { showMethods: false, departmentIds: [state.departments[0].id] } } })
+  })
+
+  it('carries a legacy position-only entry to its department and preserves position context', () => {
+    const position = state.positions.find(position => position.status === 'active' && position.departmentId)!
+    for (const location of [
+      { pathname: '/', search: `?mode=duty-config&position=${position.id}` },
+      { pathname: '/duty-planning/matrix', search: `?position=${position.id}` },
+    ]) expect(readLegacyWorkspaceIntent(location, state)).toMatchObject({ moduleId: 'duties', context: { view: 'map', focusPositionId: position.id, dutyId: null, mapState: { departmentIds: [position.departmentId], selectedNode: { kind: 'department', id: position.departmentId } } } })
+    const explicit = readWorkspaceRoute(new URL(`/?panels=duties&dutyPosition=${position.id}`, 'http://localhost'), state)
+    expect(explicit.route.contexts.duties?.mapState?.departmentIds).toEqual([position.departmentId])
+    const normal = readWorkspaceRoute(new URL('/?panels=organization', 'http://localhost'), state)
+    expect(normal.route.contexts).toEqual({ organization: {} })
+  })
+
+  it('resolves pending relation links to their duty and discards invalid position context', () => {
+    const relation = { id: 'pending', dutyId: 'duty-1', relationType: 'execute' as const, isPrimaryExecutor: true, order: 0, target: { kind: 'pending-reassignment' as const, formerPositionId: 'removed', formerPositionTitle: 'removed', formerDepartmentId: null, formerDepartmentName: null } }
+    const linkedState = { ...state, dutyPositionRelations: [relation] }
+    expect(readLegacyWorkspaceIntent({ pathname: '/', search: '?mode=duty-config&sourceRelation=pending&position=missing' }, linkedState)).toMatchObject({ context: { dutyId: 'duty-1', view: 'map', sourceRelationId: 'pending', focusPositionId: null } })
+    expect(readLegacyWorkspaceIntent({ pathname: '/', search: '?mode=duty-config&duty=missing&position=missing' }, state)).toMatchObject({ context: { dutyId: null, view: 'map', focusPositionId: null } })
+  })
+
+  it.each(['/duty-planning', '/duty-planning/matrix', '/duty-planning/anomalies'])('keeps legacy audit links and their filters usable: %s', pathname => {
+    expect(readLegacyWorkspaceIntent({ pathname, search: '?q=繪&status=no-executor' }, state)).toMatchObject({ context: { view: 'audit', query: '繪', statusFilters: ['no-executor'] } })
+    expect(readLegacyWorkspaceIntent({ pathname, search: '?duty=duty-1' }, state)).toMatchObject({ context: { view: 'map', dutyId: 'duty-1' } })
+  })
+
   it('round-trips the exact ten-module semantic context and ignores unknown panels', () => {
     const route: WorkspaceRouteState = {
       openPanels: [...WORKSPACE_MODULE_ORDER],

@@ -69,7 +69,7 @@ beforeEach(() => {
     const left = this.classList.contains('test-scene') ? 100 : 20, top = this.classList.contains('test-scene') ? 80 : 30
     return { left, top, right: left + 800, bottom: top + 600, width: 800, height: 600, x: left, y: top, toJSON() {} }
   })
-  host = document.createElement('div'); document.body.append(host); root = createRoot(host)
+  host = document.createElement('div'); host.dataset.canvasOverlayHost = ''; document.body.append(host); root = createRoot(host)
 })
 afterEach(() => { act(() => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 

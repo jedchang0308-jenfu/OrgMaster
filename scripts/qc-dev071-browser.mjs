@@ -448,7 +448,7 @@ try {
       const toolbar = graph.locator('.duty-workspace-toolbar')
       assert.equal((await toolbar.boundingBox()).height, 36)
       const views = toolbar.getByRole('navigation', { name: '職掌檢視' }).getByRole('button')
-      assert.deepEqual(await views.allTextContents(), ['關係圖', '職掌配置', '責任盤點'])
+      assert.deepEqual(await views.allTextContents(), ['關係圖', '責任盤點'])
       const navRects = await views.evaluateAll(buttons => buttons.map(button => {
         const { top, left, right } = button.getBoundingClientRect()
         return { top, left, right }

@@ -1,5 +1,6 @@
 import { readDutyConfigurationLocation } from '../dutyConfigurationRoute'
 import { readDutyPlanningLocation } from '../dutyPlanningRoute'
+import { DUTY_MAP_QUERY_KEYS, readDutyMapView } from '../dutyMapRoute'
 import { readManagementMethodLocation } from '../managementMethods/route'
 import { readProcessPlanningLocation } from '../processPlanningRoute'
 import type { OrgDirectoryState } from '../types'
@@ -143,6 +144,7 @@ export function writeWorkspaceRoute(route: WorkspaceRouteState) {
 }
 
 export function readLegacyWorkspaceIntent(location: LocationLike, state: OrgDirectoryState): WorkspaceOpenIntent | null {
+  const params = new URLSearchParams(location.search)
   const dutyConfiguration = readDutyConfigurationLocation(location as Pick<Location, 'pathname' | 'search'>)
   if (dutyConfiguration.active) {
     return {
@@ -157,6 +159,7 @@ export function readLegacyWorkspaceIntent(location: LocationLike, state: OrgDire
         focusPositionId: dutyConfiguration.focusPositionId,
         sourceRelationId: dutyConfiguration.sourceRelationId,
         attentionOnly: dutyConfiguration.attentionOnly,
+        ...(DUTY_MAP_QUERY_KEYS.some(key => params.has(key)) ? { mapState: readDutyMapView(params) } : {}),
       }, state),
     }
   }
@@ -166,12 +169,17 @@ export function readLegacyWorkspaceIntent(location: LocationLike, state: OrgDire
     return {
       moduleId: 'duties',
       source: 'legacy-route',
-      context: {
+      context: getWorkspaceModule('duties').sanitizeContext({
         ...getWorkspaceModule('duties').defaultContext,
         view: dutyPlanning.view ?? 'audit',
         query: dutyPlanning.query,
         statusFilters: dutyPlanning.anomalyTypes,
-      },
+        dutyId: params.get('duty'),
+        focusPositionId: params.get('position'),
+        sourceRelationId: params.get('sourceRelation'),
+        ...(DUTY_MAP_QUERY_KEYS.some(key => params.has(key)) ? { mapState: readDutyMapView(params) } : {}),
+        ...((params.has('position') || params.has('duty') || params.has('sourceRelation')) ? { view: 'configuration' as const } : {}),
+      }, state),
     }
   }
 
