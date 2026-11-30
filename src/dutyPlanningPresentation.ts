@@ -318,14 +318,6 @@ export interface DutyAuditRow {
   anomalyTypes: DutyPlanningStatusFilter[]
 }
 
-export interface DutyDistributionRow {
-  positionId: string
-  positionTitle: string
-  departmentId: string | null
-  departmentTitle: string
-  counts: Record<DutyPlanningLane, number>
-}
-
 const PLANNING_LANES: DutyPlanningLane[] = ['primary-execute', 'collaborate', 'review', 'countersign']
 const PLANNING_ANOMALIES: DutyPlanningStatusFilter[] = ['no-executor', 'missing-primary-executor', 'pending-reassignment']
 
@@ -391,35 +383,4 @@ export function filterDutyAuditRows(rows: DutyAuditRow[], filters: { query?: str
     const matchesStatus = statuses.length === 0 || statuses.some((status) => row.anomalyTypes.includes(status))
     return matchesQuery && matchesStatus
   })
-}
-
-export function buildDutyDistributionRows(state: OrgDirectoryState): DutyDistributionRow[] {
-  const departmentById = new Map(state.departments.map((department) => [department.id, department]))
-  const activePositionIds = new Set(state.positions.filter((position) => position.status === 'active').map((position) => position.id))
-  const countsByPosition = new Map<string, Record<DutyPlanningLane, number>>()
-  for (const position of sortDutyMatrixPositions(state.positions, state.departments, state.members, state.organizationLevels)) {
-    if (!activePositionIds.has(position.id)) continue
-    countsByPosition.set(position.id, emptyLaneRecord(() => 0))
-  }
-  for (const relation of state.dutyPositionRelations) {
-    if (relation.target.kind !== 'position' || !activePositionIds.has(relation.target.positionId) || !state.duties.some((duty) => duty.id === relation.dutyId)) continue
-    const counts = countsByPosition.get(relation.target.positionId)
-    if (!counts) continue
-    counts[dutyColumnForRelation(relation)] += 1
-  }
-  return sortDutyMatrixPositions(state.positions, state.departments, state.members, state.organizationLevels)
-    .filter((position) => activePositionIds.has(position.id))
-    .map((position) => ({
-      positionId: position.id,
-      positionTitle: position.title,
-      departmentId: position.departmentId,
-      departmentTitle: departmentById.get(position.departmentId ?? '')?.name ?? '未設定部門',
-      counts: countsByPosition.get(position.id) ?? emptyLaneRecord(() => 0),
-    }))
-}
-
-export function filterDutyDistributionRows(rows: DutyDistributionRow[], query = '') {
-  const normalized = normalizedDutyQuery(query)
-  if (!normalized) return rows
-  return rows.filter((row) => `${row.positionTitle} ${row.departmentTitle}`.toLocaleLowerCase('zh-Hant').includes(normalized))
 }

@@ -104,7 +104,6 @@ interface DirectoryDockProps {
   onSelectDutyLane?: (lane: DutyConfigurationExactLane) => void
   onOpenDutyConfigurationDetail?: (dutyId: string) => void
   onCreateDuty?: () => void
-  onOpenDutyPlanning?: () => void
   workspaceEntityDragSource?: WorkspaceModuleId
   initialQuery?: string
   onQueryChange?: (query: string) => void
@@ -166,7 +165,6 @@ export function DirectoryDock({
   onSelectDutyLane,
   onOpenDutyConfigurationDetail,
   onCreateDuty,
-  onOpenDutyPlanning,
   workspaceEntityDragSource,
   initialQuery = '',
   onQueryChange,
@@ -864,7 +862,6 @@ export function DirectoryDock({
           onQueryChange={(query) => { setDutyQuery(query); onQueryChange?.(query) }}
           onCollapse={() => onActiveDirectoryChange(null)}
           onContextMenu={(event) => openContextMenuFromEvent('duties', undefined, event)}
-          headerAction={onOpenDutyPlanning ? <button type="button" className="directory-panel__workbench" onClick={onOpenDutyPlanning} aria-label="開啟責任規劃工作台" title="開啟責任規劃工作台">工作台</button> : undefined}
         >
           {dutyConfigurationError && <div className="duty-directory-error" role="alert">{dutyConfigurationError}</div>}
           {visibleDuties.map((duty) => (

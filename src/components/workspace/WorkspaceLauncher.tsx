@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, ChevronLeft, ChevronRight, LayoutGrid } from 'lucide-react'
+import { ChevronLeft, ChevronRight, LayoutGrid } from 'lucide-react'
 import { WORKSPACE_MODULE_ORDER, getWorkspaceModule } from '../../workspace/moduleRegistry'
 import type { WorkspaceModuleId } from '../../workspace/types'
 import { WORKSPACE_PANEL_DRAG_MIME } from './WorkspaceLayout'
@@ -59,7 +59,6 @@ export function WorkspaceLauncher({ openPanels, onOpenModule, closePendingModule
               onClick={() => onOpenModule(moduleId)}
             >
               <span>{descriptor.label}</span>
-              <span className="workspace-launcher__check" aria-hidden="true">{opened && <Check size={15} strokeWidth={2} />}</span>
             </button>
           )
         })}

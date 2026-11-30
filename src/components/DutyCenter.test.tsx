@@ -11,16 +11,15 @@ const state = {
   dutyPositionRelations: [],
 }
 
-function renderCenter(view: 'audit' | 'distribution' = 'audit') {
+function renderCenter() {
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
   act(() => root.render(<div data-module="duties"><DutyCenter
     state={state}
-    view={view}
+    view="audit"
     query=""
     anomalyTypes={[]}
-    onNavigateView={vi.fn()}
     onQueryChange={vi.fn()}
     onAnomalyTypesChange={vi.fn()}
     onClearFilters={vi.fn()}
@@ -40,14 +39,6 @@ describe('DutyCenter panel ownership', () => {
     expect(detail).not.toBeNull()
     expect(detail?.closest('[data-module]')?.getAttribute('data-module')).toBe('duties')
     expect(host.querySelectorAll('.duty-drawer--panel')).toHaveLength(1)
-    act(() => root.unmount())
-    host.remove()
-  })
-
-  it('does not leave a stale detail when the distribution view is rendered', () => {
-    const { host, root } = renderCenter('distribution')
-    expect(host.querySelector('.duty-drawer--panel')).toBeNull()
-    expect(host.querySelector('.duty-planning-distribution')).not.toBeNull()
     act(() => root.unmount())
     host.remove()
   })

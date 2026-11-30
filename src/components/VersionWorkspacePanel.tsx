@@ -14,6 +14,7 @@ interface VersionWorkspacePanelProps {
   onClose: () => void
   busy?: boolean
   mutationAllowed?: boolean
+  focusDraftName?: boolean
 }
 
 export function VersionWorkspacePanel({
@@ -28,6 +29,7 @@ export function VersionWorkspacePanel({
   onClose,
   busy = false,
   mutationAllowed = true,
+  focusDraftName = false,
 }: VersionWorkspacePanelProps) {
   const [draftName, setDraftName] = useState('')
   const [sourceVersionId, setSourceVersionId] = useState(activeVersionId ?? versions[0]?.id ?? '')
@@ -58,10 +60,10 @@ export function VersionWorkspacePanel({
               {activeVersions.map((version) => <option key={version.id} value={version.id}>{version.name}</option>)}
             </select>
           </label>
-          <div className="workspace-drawer__create-row">
-            <input value={draftName} onChange={(event) => setDraftName(event.target.value)} placeholder="例如：管理部整併方案" maxLength={60} aria-label="草稿名稱" />
-            <button type="button" className="button-primary" onClick={submitCreate} disabled={busy || !draftName.trim()}><CopyPlus size={15} />建立</button>
-          </div>
+          <form className="workspace-drawer__create-row" onSubmit={event => { event.preventDefault(); if (!busy) submitCreate() }}>
+            <input autoFocus={focusDraftName} value={draftName} onChange={(event) => setDraftName(event.target.value)} placeholder="例如：管理部整併方案" maxLength={60} aria-label="草稿名稱" />
+            <button type="submit" className="button-primary" disabled={busy || !draftName.trim()}><CopyPlus size={15} />建立</button>
+          </form>
         </section>}
 
         <div className="workspace-drawer__body">

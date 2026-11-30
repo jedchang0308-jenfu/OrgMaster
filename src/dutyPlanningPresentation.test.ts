@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildDutyAnomalyCategories, buildDutyAuditRows, buildDutyDistributionRows, buildDutyExpandedPositionSections, buildDutyMasterPositionSummaries, buildDutyMasterResponsibilityGroups, buildDutyMatrixRows, filterDutyAuditRows, filterDutyDistributionRows, getDutyPlanningViewportMode, resolveDutyMasterPositionId, sortDutyMatrixPositions } from './dutyPlanningPresentation'
+import { buildDutyAnomalyCategories, buildDutyAuditRows, buildDutyExpandedPositionSections, buildDutyMasterPositionSummaries, buildDutyMasterResponsibilityGroups, buildDutyMatrixRows, filterDutyAuditRows, getDutyPlanningViewportMode, resolveDutyMasterPositionId, sortDutyMatrixPositions } from './dutyPlanningPresentation'
 import type { OrgDirectoryState } from './types'
 
 const state: OrgDirectoryState = {
@@ -199,31 +199,6 @@ describe('duty planning presentation', () => {
     expect(rows.find((row) => row.dutyId === 'duty-pending')?.assignments.review[0].pending).toBe(true)
     expect(filterDutyAuditRows(rows, { anomalyTypes: ['missing-primary-executor', 'pending-reassignment'] }).map((row) => row.dutyId)).toEqual(['duty-pending', 'duty-execute'])
     expect(filterDutyAuditRows(rows, { query: '規劃', anomalyTypes: ['pending-reassignment'] })).toEqual([])
-  })
-
-  it('projects active position distribution into four exact responsibility counts', () => {
-    const distributionState: OrgDirectoryState = {
-      ...state,
-      departments: [{ id: 'dept-a', name: '生產部', parentId: null }],
-      positions: [
-        { ...state.positions[0], id: 'pos-a', title: '生產經理', departmentId: 'dept-a' },
-        { ...state.positions[0], id: 'pos-b', title: '空白職位', departmentId: 'dept-a' },
-        { ...state.positions[0], id: 'pos-inactive', title: '停用職位', departmentId: 'dept-a', status: 'inactive' },
-      ],
-      duties: [{ id: 'duty-a', title: '計畫', description: null }],
-      dutyPositionRelations: [
-        { id: 'rel-primary', dutyId: 'duty-a', relationType: 'execute', target: { kind: 'position', positionId: 'pos-a' }, isPrimaryExecutor: true, order: 0 },
-        { id: 'rel-collaborate', dutyId: 'duty-a', relationType: 'execute', target: { kind: 'position', positionId: 'pos-a' }, isPrimaryExecutor: false, order: 0 },
-        { id: 'rel-review', dutyId: 'duty-a', relationType: 'review', target: { kind: 'position', positionId: 'pos-a' }, isPrimaryExecutor: false, order: 0 },
-        { id: 'rel-pending', dutyId: 'duty-a', relationType: 'countersign', target: { kind: 'pending-reassignment', formerPositionId: 'old', formerPositionTitle: '舊職位', formerDepartmentId: null, formerDepartmentName: null }, isPrimaryExecutor: false, order: 0 },
-      ],
-    }
-    const rows = buildDutyDistributionRows(distributionState)
-    expect(rows.map((row) => row.positionId)).toEqual(['pos-a', 'pos-b'])
-    expect(rows[0].counts).toEqual({ 'primary-execute': 1, collaborate: 1, review: 1, countersign: 0 })
-    expect(rows[1].counts).toEqual({ 'primary-execute': 0, collaborate: 0, review: 0, countersign: 0 })
-    expect(filterDutyDistributionRows(rows, '生產')).toHaveLength(2)
-    expect(filterDutyDistributionRows(rows, '不存在')).toHaveLength(0)
   })
 
 })

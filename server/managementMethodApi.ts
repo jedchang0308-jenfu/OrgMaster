@@ -6,7 +6,7 @@ import { createInputSchema, collectMediaIds } from '../src/managementMethods/sch
 import type { ManagementMethodCreateInputV1 } from '../src/managementMethods/types'
 import { deriveMethodStatus } from '../src/managementMethods/status'
 import { capabilityFor, capabilitiesFor, actorFromRequest } from './managementMethodAuthorization'
-import { ManagementMethodStoreError, createManagementMethod, getManagementMethodPaths, readManagementMethodStore, restoreDraft, saveDraft, stopReadable, storeRevision, updateMethodMetadata, provideReadable, withStoreMutation } from './managementMethodStore'
+import { ManagementMethodStoreError, createManagementMethod, getManagementMethodPaths, initializeManagementMethodStore, readManagementMethodStore, restoreDraft, saveDraft, stopReadable, storeRevision, updateMethodMetadata, provideReadable, withStoreMutation } from './managementMethodStore'
 import { ManagementMethodMediaError, ingestManagementMethodMedia, readManagementMethodMedia, removeMediaFileIfExists } from './managementMethodMediaStore'
 import { ManagementMethodAiError, selectManagementMethodDraftGenerator } from './managementMethodAi'
 
@@ -23,7 +23,13 @@ export function mapManagementMethodError(error: unknown) { const code = error in
 
 async function handle(request: IncomingMessage, response: ServerResponse, root: string, devEnabled: boolean) {
   const url = new URL(request.url ?? '/', 'http://orgmaster.local'); const path = url.pathname.slice(MANAGEMENT_METHOD_API_PATH.length) || '/'; const actor = actorFromRequest(request, devEnabled); if (!actor) throw new ManagementMethodStoreError(devEnabled ? 'IDENTITY_CONTEXT_REQUIRED' : 'IDENTITY_PROVIDER_NOT_CONFIGURED')
-  const current = await readManagementMethodStore(root)
+  let current
+  try { current = await readManagementMethodStore(root) }
+  catch (error) {
+    if (!(error instanceof ManagementMethodStoreError) || error.code !== 'MANAGEMENT_METHOD_STORE_MISSING' || path !== '/' || request.method !== 'POST') throw error
+    if (!await capabilityFor(root, actor, 'create')) throw new ManagementMethodStoreError('FORBIDDEN')
+    current = await initializeManagementMethodStore(root, actor.principalId)
+  }
   if (path === '/session' && request.method === 'GET') { const capabilities = await capabilitiesFor(root, actor); sendJson(response, 200, { runtimeMode: actor.bootstrap ? 'local-development' : 'verified-session', actor: { principalId: actor.principalId, subjectHint: '••••' }, capabilities, draftGeneration: process.env.OPENAI_API_KEY && process.env.ORGMASTER_MANAGEMENT_METHOD_MODEL ? 'configured' : 'unavailable' }); return }
   if (path === '/' && request.method === 'GET') {
     const view = url.searchParams.get('view') === 'readable' ? 'readable' : 'draft'; const capability = view === 'readable' ? 'readReadable' : 'readDraft'; if (!await capabilityFor(root, actor, capability)) throw new ManagementMethodStoreError('FORBIDDEN')

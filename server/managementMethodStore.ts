@@ -52,7 +52,12 @@ function validateStore(store: unknown): asserts store is ManagementMethodStoreV1
 async function readRaw(root: string) {
   const path = getManagementMethodPaths(root).current
   try { const stored = await readPersistenceArtifact({ localPath: path, artifactKey: 'orgmaster-management-methods.v1.json', artifactKind: 'management-methods' }); const store = stored.payload; validateStore(store); return { raw: stored.raw, store, revision: stored.revision } }
-  catch (error) { if (error instanceof ManagementMethodStoreError) throw error; if ((error as { code?: string })?.code !== 'ENOENT') throw new ManagementMethodStoreError('MANAGEMENT_METHOD_STORE_INVALID'); throw new ManagementMethodStoreError('MANAGEMENT_METHOD_STORE_MISSING') }
+  catch (error) {
+    if (error instanceof ManagementMethodStoreError) throw error
+    const code = (error as { code?: string })?.code
+    if (code === 'PERSISTENCE_ARTIFACT_NOT_FOUND' || code === 'ENOENT') throw new ManagementMethodStoreError('MANAGEMENT_METHOD_STORE_MISSING')
+    throw new ManagementMethodStoreError('MANAGEMENT_METHOD_STORE_INVALID')
+  }
 }
 
 export async function ensureManagementMethodStore(root = process.cwd()) {
@@ -64,6 +69,28 @@ export async function ensureManagementMethodStore(root = process.cwd()) {
   await mkdir(resolve(root, 'data'), { recursive: true })
   if (!await fileExists(paths.current)) await writeVerifiedAtomicFile(paths.current, `${JSON.stringify(defaultStore(), null, 2)}\n`)
   return readRaw(root)
+}
+
+/** Create the first empty store only from an already-authorized method creation request. */
+export async function initializeManagementMethodStore(root: string, principalId: string) {
+  if (!principalId.trim()) throw new ManagementMethodStoreError('IDENTITY_CONTEXT_REQUIRED')
+  const paths = getManagementMethodPaths(root)
+  const store = defaultStore()
+  validateStore(store)
+  const raw = `${JSON.stringify(store, null, 2)}\n`
+  try {
+    const written = await writePersistenceArtifacts([{
+      artifactKey: 'orgmaster-management-methods.v1.json', artifactKind: 'management-methods',
+      localPath: paths.current, payload: store as unknown as Record<string, unknown>, raw, expectedRevision: null,
+    }], { updatedBy: principalId, reasonCode: 'management_method_store_initialize' })
+    return { raw: usesCloudSqlPersistence() ? canonicalJson(store) : raw, store,
+      revision: written.revisions['orgmaster-management-methods.v1.json'] }
+  } catch (error) {
+    if (error instanceof OrgmasterPersistenceError && error.code === 'PERSISTENCE_REVISION_CONFLICT') {
+      throw new ManagementMethodStoreError('STORE_REVISION_CONFLICT')
+    }
+    throw error
+  }
 }
 
 export async function readManagementMethodStore(root = process.cwd()) { try { return await readRaw(root) } catch (error) { if (error instanceof ManagementMethodStoreError && error.code === 'MANAGEMENT_METHOD_STORE_MISSING') return ensureManagementMethodStore(root); throw error } }

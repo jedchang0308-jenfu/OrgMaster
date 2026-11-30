@@ -1,5 +1,9 @@
 # OrgMaster 文件地圖
 
+- DEV-072 OrgMaster 專用 1010 測試資料：以唯讀正式匯出衍生組織樣本，加入 DEV-071 六部門職掌及辦法示例；原 shared-daily 保留。[任務入口](dev_task.md#dev-072-local-orgmaster-test-data) · [規格、來源與驗收](specs/DEV-072-local-production-derived-orgmaster-test-data.md)。
+
+- DEV-071 部門職掌與管理辦法心智圖。[任務入口](dev_task.md#dev-071-duty-chapter-mind-map) · [開發規格與驗收](specs/DEV-071-duty-chapter-mind-map.md)。
+
 - DEV-057 PDM 權限異動先撤銷再發布已正式部署並完成三方驗收：[任務入口／正式收據與證據分層](dev_task.md#pdm-session-revocation) · [契約及 056／057 migration、啟用收據、隔離與正式證據](specs/DEV-057-identity-and-grant-contract-boundary.md#dev-057-pdm-session-revocation-formal-evidence-2026-11-15)。
 
 

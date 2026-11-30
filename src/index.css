@@ -3941,8 +3941,6 @@ button.directory-detail__assignment-department-link:not(.is-static):focus-visibl
 .duty-planning-empty-cell, .duty-planning-empty, .duty-planning-table .muted { color: var(--muted); }
 .duty-planning-empty { padding: 24px 4px; font-size: 12px; }
 .duty-planning-count { font-variant-numeric: tabular-nums; text-align: center !important; }
-.duty-planning-distribution-table { min-width: 680px; }
-.duty-planning-distribution-table th[scope="row"] { min-width: 170px; }
 .duty-center--minimal .duty-drawer__footer { gap: 8px; }
 
 @media (max-width: 1023px) {
@@ -4536,8 +4534,6 @@ button.duty-card:focus-visible { outline: 2px solid rgba(63, 109, 246, .55); out
 .duty-planning-empty-cell, .duty-planning-empty, .duty-planning-table .muted { color: var(--muted); }
 .duty-planning-empty { padding: 24px 4px; font-size: 12px; }
 .duty-planning-count { font-variant-numeric: tabular-nums; text-align: center !important; }
-.duty-planning-distribution-table { min-width: 680px; }
-.duty-planning-distribution-table th[scope="row"] { min-width: 170px; }
 .duty-center--minimal .duty-drawer__footer { gap: 8px; }
 .directory-panel__workbench { min-height: 30px; border: 1px solid #d8e2f4; border-radius: 7px; padding: 0 9px; background: #f5f8ff; color: #3159d9; font-size: 11px; font-weight: 700; cursor: pointer; }
 .directory-panel__workbench:hover { background: #e9efff; }

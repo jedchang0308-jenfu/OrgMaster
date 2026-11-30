@@ -19,14 +19,15 @@ describe('WorkspaceLauncher', () => {
     await act(async () => root.unmount())
     host.remove()
   })
-  it('renders a persistent navigation list with checkmarks for opened modules', async () => {
+  it('renders opened modules without a checkmark', async () => {
     const host = document.createElement('div')
     const root = createRoot(host)
     await act(async () => root.render(<WorkspaceLauncher openPanels={['organization']} onOpenModule={() => undefined} />))
     expect(host.querySelector('aside.workspace-launcher')?.getAttribute('aria-label')).toBe('功能導覽')
     expect(host.querySelectorAll('.workspace-launcher__item')).toHaveLength(10)
     expect(host.querySelector('.workspace-launcher__item.is-opened')?.textContent).toContain('組織架構圖')
-    expect(host.querySelectorAll('.workspace-launcher__check svg')).toHaveLength(1)
+    expect(host.querySelectorAll('.workspace-launcher__check svg')).toHaveLength(0)
+    expect(host.querySelector('.workspace-launcher__item.is-opened')?.getAttribute('aria-pressed')).toBe('true')
     root.unmount()
   })
 

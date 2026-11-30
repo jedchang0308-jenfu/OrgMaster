@@ -1,7 +1,71 @@
 # OrgMaster 開發任務
 
+<a id="dev-072-local-orgmaster-test-data"></a>
+
+## DEV-072：OrgMaster 專用 1010 正式來源衍生測試資料
+
+- **目標**　建立獨立 OrgMaster 1010 profile，以唯讀正式環境 V7 匯出的組織結構取代該專用副本的合成業務資料，並加入 DEV-071 六部門職掌與管理辦法示例。原四系統共用 shared-daily profile 保留不動。
+- **狀態**　已完成 DEV-072 本機實作與 API 驗收。1010 的即時程式來源應以啟動程序與回讀為準，2026-11-27 的 profile 漂移及查證見開發規格。
+- **來源／範圍**　OrgMaster backup SHA-256 `5273c89214f77ae0d410812fc68778e246360f3ed87aa0510e8f45ac8697a078`；6 部門、14 位來源員工、30 職位、42 任用，另有 16 位無部門／職位／任用且明確標示為本機權限測試 fixture 的員工列；33 職掌大項、116 細項、0 職掌職位指派；4 份示例辦法與 1 份明確標示、未連結的來源測試文件。原 shared-daily 資料保留未改，正式 backup 認證與 Secret 未匯入。
+- **契約／入口**　[DEV-072 規格與驗收](specs/DEV-072-local-production-derived-orgmaster-test-data.md) · [受限匯入器](../scripts/dev072-test-data-import.mjs)。
+
 - 2026-11-25 Platform DEV-015 consumer source candidate：[SSO 拒絕／取消返回及原目的頁恢復](specs/DEV-013-orgmaster-sso-consumer.md#dev015-sso-error-return)。新增[DEV070 FMS 行政投影073 forward](specs/DEV-070-platform-super-admin-authority-contract.md#fms-行政投影-current-function-forward2026-11-25platform-dev-015-candidate)，修正常app-admin已ack卻因050 rename後舊OID而無Portal入口；24真PG＋71focused通過，current71（merge master 的DEV057073/074後）與歷史68／FMS69 generation分開；原620 native073 receipt保留。原登入／首敗證據保留，候選整鏈與CI待主控記錄，未正式發布。
 - 同日來源同步：以 merge `c78adb4` 納入 `origin/master@de4009cb`，保留原候選／失敗紀錄；受影響 SSO HTTP＋AuthApi 補驗 71/71 與型別 PASS，未變的 AuthGate 13 項沿用，詳上列契約。無 rebase／force push／provider／發布。
+
+<a id="dev-071-duty-chapter-mind-map"></a>
+
+## DEV-071：部門職掌與管理辦法心智圖
+
+- **2026-11-30 發布授權與本次整合**　使用者要求將畫布編輯、拖曳、管理辦法篩選與標記開關提交並合併至本機主分支及正式發布。沿既有 PR 與正式發布入口執行，發布結果以工作流及 provider 回讀為準。本次包含草稿入口、名稱／說明編輯、插入落點、公司中心穩定、實際換行高度與局部更新。155 節點的隔離 Edge 重測，24 字元輸入的程式執行時間中位數約 189→10ms，48 落點預覽約 331→37ms。既有 29 項畫布操作驗收通過，保留原始證據範圍。
+
+- **2026-11-26 畫布重構（本機完成）**　依使用者要求重用 ProJED `edd88b1` 心智圖程式：七份座標／縮放／平移／rAF／鍵盤／選取／框選核心直接移植或必要適配，另適配子樹剪貼、導航、實字高排版與關聯線互動。已整合單擊與獨立收合、游標定點縮放、中鍵／Space／工具平移、觸控、Ctrl／Shift 多選及框選、搜尋、快速輸入／F2、Tab／Enter、Alt 排序、批次拖曳、分支複製／剪下／Tab 文字貼上、原子刪除及原歷程復原保存。飛輪關聯可改文字、拖標籤／控制點／端點、改接、新增、刪除及重設；原有五色與有向 ID 保留。操作契約見 [§6.2.1](specs/DEV-071-duty-chapter-mind-map.md#621-2026-11-26-畫布互動重構)，來源雜湊與重用邊界見 `src/components/mindMap/README.md`。
+- **畫布重構證據**　`output/dev071/canvas/result.json` 的 27 組隔離無頭 Edge 情境在最終前端 `/assets/index-B9b_yf9L.js` 通過，頁面錯誤 0；4 次版本保存回覆均 200，保存以本次 PUT 回覆與精確讀回比對後重開，不以舊幾何存在作為成功。覆蓋 155 節點無重疊／全圖容納、多選與整批剪貼／復原、文字階層匯入、部門改側、關聯控制點與端點、取消、篩選與保存重開、窄版。剪貼情境使用瀏覽器 ClipboardEvent／DataTransfer，不改使用者系統剪貼簿。原辦法／AI 正常入口 12 組於本輪整合後通過，未變的閱讀／AI 路徑沿用有效證據。畫布元件 24、layout 18、關聯層 12 及初輪 clipboard／reducer 68（同一 focused command 合計 122）通過；補強既有職掌契約後，clipboard／reducer 77 項、scoped TypeScript 通過，原畫布核心 16 項重用。最終完整前後端 build、型別與 `git diff --check` 通過。均為 RD 本機自查，不宣稱正式環境／真實模型驗收。
+- **畫布重構矯正與交付**　修正 CJK 換行重疊、新節點選取／展開被舊資料清除、點選與收合混用、不同節點選取跳鏡頭。統一檢查原 Duty 與部門契約，121 字細項原子拒絕，120 字細項及 500 字大項可往返文件保存。
+- **2026-11-27 本機整合驗收**　36px 單列工具列保留關係圖、職掌配置與責任盤點。窄版篩選以浮層呈現，舊責任分布連結開啟責任盤點。用同一份前後端建置通過 153 項相關測試與 40 組隔離無頭 Edge 操作，包含 320px 窄版、職掌拖曳、復原與儲存重開。另通過 2 項 DEV-072 匯入規則測試。
+
+- **分類／目標**　OrgMaster 產品交付點。在既有職掌工作台，以單張可篩選心智圖查閱部門職掌、管理辦法對應、成長飛輪及主管按需發起的 AI 盤點。
+- **有效契約**　[開發規格](specs/DEV-071-duty-chapter-mind-map.md) 保存首版範圍、資料與權限、API、四個工作切片及 A01～A26。2026-11-26 使用者已選 A：沿用整份版本閱讀權限，部門選單只作畫面篩選；已同步定案 A05、A14，保留其餘 24 項文字、完整 26 項分母與六部門／33 大項／116 細項基準。
+- **現況**　開發實作與隔離環境驗收完成，權限決策及 A17 畫面證據缺口均已解除。本機整合包含 `origin/master@061052f` 的既有基底；前輪遠端審查紀錄見 [PR #288](https://github.com/jedchang0308-jenfu/OrgMaster/pull/288)。本機整合與遠端 CI、正式發布分別記錄。
+- **自查與 CI 證據**　`a6c5d00` 的 [Source QC](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/45657826197)及驗收補強後 `7c549b5` 的 [Source QC](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/45663081634)均成功，含 runtime／tool images、PG18 與來源 QC。本機整合套件 1741 PASS／9 skip、sandbox 64 PASS；兩項新增 opt-in PG 案例另以真實 v3 writer/fence 實跑 2/2，涵蓋發布前、department scope、撤權、偽造 admin grant、錯誤 epoch 及原 admin definition/hash 保留。UI 19 項包含具名採購跨版本、三種盤點結果、付款歸章及精確 60 秒逾時。最後的身分重驗 HTTP／API／Auth 66 項與投影資料 8 項、TypeScript 及前後端 build 通過；身分 repository、sandbox verifier 與模型仍使用隔離替身，來源與限制見 `output/dev071/identity-revalidation/rd-evidence.json`。
+- **證據重用**　最後產品程式 `fdf8b15` 的 [完整 Source QC](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/45665322500)已成功。本次 A 定案只改規格、任務與驗收程式，未改產品執行碼；原生走讀再次核對前後端產物 hash 相符，既有型別、build、PG writer 與身分撤權證據仍適用。本輪新增元件篩選 1 項與工作區授權 2 項亦通過，不將定向執行時未選取的其他案例計為失敗或通過。
+- **正常入口證據**　`output/dev071/browser/result.json` 與同目錄畫面記錄 12 組隔離 Edge 操作，包含功能導覽進入、UI 建草稿、6／33／116、四份示例辦法及五筆連結、共通／專項／其他細項的繼承差異、付款兩部門反查、規劃標記、完整模型輸入、無效引用、檢視還原、窄螢幕與唯讀零業務寫入。A17 再依次點選兩個原分支細項，確認選取與 AI 標記、兩端完整路徑及同一理由可讀，證據為 `a17EndpointChecks`、`a17-production-endpoint.png`、`a17-research-endpoint.png`。記錄前端檔案及 server bundle hash；屬 RD 合成資料自查。走讀先用正常 API 準備既有空工作區，不涵蓋併發 legacy 初始化。未用真實模型評估品質，未匯入正式資料或正式發布。
+- **已修正的失敗**　保留首輪兩個反查失敗、bootstrap drift 與走讀失敗紀錄於工具輸出及 `output/dev071/`。已修正回應版本核對、ordinary business action 與 frozen 15 項 admin／前端 V1 分離、無變更保存造成的 revision 漂移、改名後 seed 重試、窄畫面清除篩選後的空白視野。盤點送出前及釋出前另重驗原身分，拒絕等待期間登出、停用或 session／epoch 改變；投影明列必要欄位，避免舊資料夾帶人員／職位。source seed checker 與最後正常入口 12 組均通過。
+- **本輪驗收補強**　一般讀者可由財務切到研發再還原六部門，資料未改、無重新讀取與 AI 呼叫的元件案例通過。另以實際 `authorizeWorkspace` callback、已發布 global reader 任用與持久層替身驗證兩列：無盤點任用／僅 department scope 盤點任用者皆可讀 6／33／116、反查生產與研發兩部門，但 review 為 403、模型零呼叫；撤銷 global reader 後，圖形／反查／盤點皆在版本與辦法讀取前回 403。新增 2 項及其 TypeScript 檢查通過，非真 PostgreSQL 或正式身分驗證。
+- **後續範圍**　本輪依已確認的「先用示例」完成開發與流程驗收。真實公司辦法核對及真實模型建議品質留待試用，不把隔離流程驗收宣稱為正式環境或真實模型驗收；正式發布尚未授權。PR 審查、合併與正式發布狀態分開記錄。
+- **關聯契約**　DEV-020 組織版本、DEV-032 管理辦法、DEV-039 工作台、DEV-056／070 權限目錄與行政能力。ProJED 幾何與 Platform 章目為重用來源。首版不分配職位、人員或工作量。
+
+### DEV-071 驗收逐項核對
+
+本表記錄實際覆蓋，規格保留完整 26 項條件並依使用者 A 定案調整 A05、A14。證據入口為[原生走讀](../scripts/qc-dev071-browser.mjs)、[圖形元件](../src/components/DutyMindMap.test.tsx)、[排版](../src/dutyMapLayout.test.ts)、[資料與 seed](../src/dutyMap.test.ts)、[草稿](../src/dutyMapDraft.test.ts)、[API](../server/dutyMapApi.test.ts)、[模型服務](../server/dutyMapReviewService.test.ts)、[真實 HTTP](../server/dutyMapServer.test.ts)、[身分重驗 HTTP](../server/dutyMapIdentityRevalidation.test.ts)、[工作區授權整合](../server/dutyMapWorkspaceAuthorization.test.ts)、[反查面板](../src/components/managementMethods/ManagementMethodDutyDrawer.test.tsx)及[隔離 PG writer](../server/orgmasterBusinessPermission.postgres.test.ts)。下列通過結論限於所列合成資料、來源與測試層。
+
+| 案例 | 已核對的結果 | 剩餘範圍 |
+| --- | --- | --- |
+| A01 | 原生功能導覽進入；6 部門、33 大項、116 不重複細項與 12 章。 | 無。 |
+| A02 | UI 建同一規劃草稿、重開資料保留；現行版未改、零新增職位與人員指派；seed 重試與 CAS 拒絕均已測。 | 無。 |
+| A03 | 原生明細標記、另一項留白、完整模型輸入及待確認理由可核對；總覽不添規劃標記。 | 真實模型品質另驗。 |
+| A04 | 原生開公司閱讀版；未提供的新草稿不顯示；API 隱藏無權或停止閱讀文件。 | 無。 |
+| A05 | 零職位的跨部門反查已走讀；API 移除連結後兩端同步。依使用者 A 定案，持 global reader 的一般讀者可反查生產與研發兩端，另有部門 scope 盤點任用也不縮減版本閱讀範圍。 | 無。 |
+| A06 | 共通辦法反查只列一筆大項，專項只列一筆細項，路徑含部門。 | 無。 |
+| A07 | 原生核對專項＋上層共通兩組；切至同大項另一細項只保留共通，持久連結仍為 5 筆。 | 無。 |
+| A08 | 依第 22 題先以示例，三部門可沿發包、驗收、對帳付款查到原文或承接。 | 真實公司辦法未核對，留試用。 |
+| A09 | 四份示例、五筆連結，零職位與人員指派；重開仍保留。 | 無。 |
+| A10 | 零職位職掌可見；元件驗證多大項展開與隱藏章節不清除分支。 | 無。 |
+| A11 | 原生第 04 章呈現四部門；排版測試覆蓋交集、無結果與清除。 | 無。 |
+| A12 | 讀圖及篩選時模型呼叫為零；明確手動啟動才送出。 | 無。 |
+| A13 | 財務篩選下仍送 6／33／116 與 12 章，跨部門引用可定位。 | 無。 |
+| A14 | 普通主管盤點角色須登錄、全域任用及發布，PG 驗證撤權。實際 callback 另驗普通讀者／只有部門盤點任用者皆能讀整份版本但 review 拒絕、模型零呼叫；版本閱讀任用撤銷後三端點皆拒絕。元件可跨部門篩選及清除還原。HTTP 驗證等待期間登出、Principal 停用、epoch／session 改變均不回傳結果，缺少可信重驗函式則不呼叫模型。 | 無。 |
+| A15 | API 具名採購在現行版與草稿分屬管理／生產，模型輸入與 metadata 各自綁定；UI 切版取消與晚回隔離。 | 無。 |
+| A16 | 原生換讀者與重開無舊標記；API 比對文件及檔案不持久保存結果；無專用複製或截圖功能。 | 無。 |
+| A17 | 原生及元件定位維修、技術文件兩端；正常畫布各點一次後，確認該端原分支可見／已選取／有標記，理由欄同時可讀兩端完整路徑及同一發現、理由。兩張聚焦截圖及文字可視區判定保存在原生證據。 | 無。 |
+| A18 | 結果成功暫用全圖、關閉恢復篩選／展開；UI 精確 60 秒逾時與晚回保留原檢視。 | 無。 |
+| A19 | 元件以同次結果逐一查待歸章、僅協作與無對應章，顯示交接對象及全公司判讀範圍，不改原關聯。 | 無。 |
+| A20 | 付款第 11 章原關係與補第 04 章建議並列，待確認、無效引用及逾時均已測；原生核對無效模型為 502。 | 真實模型建議品質另驗。 |
+| A21 | 原生藍／橘／綠 4／2／3 條有向關係，紫／青綠各一分支內循環。 | 無。 |
+| A22 | 橘色往返方向與交付分開，排版測試確認標籤不重合，底層九筆交接保留。 | 無。 |
+| A23 | 排版測試保留側別、順序、壓縮空間及還原；原生清除後公司節點仍可見。 | 無。 |
+| A24 | 原生 320／390／768px 鍵盤操作、頁籤不截斷，元件預覽章名可讀，清除篩選後畫布可達。 | 無。 |
+| A25 | 改名沿 ID 定位與重試、版本隔離、讀取失敗／無資料及原權限拒絕均已測；真實隔離檔案驗證有權封存草稿可讀／反查／盤點而不改狀態與內容，缺權 403、不存在 404。投影白名單測試排除舊資料內的額外人員／職位欄位。 | 無。 |
+| A26 | 一般讀者及可編輯者的看圖狀態只改 context；原生觀察零職掌／歸章／飛輪業務寫入。 | 無。 |
 
 ## DEV-057：所有使用者與子系統資格清單（2026-11-25）
 

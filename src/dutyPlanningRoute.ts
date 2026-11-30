@@ -4,7 +4,7 @@ export const DUTY_ANOMALIES_PATH = `${DUTY_PLANNING_PATH}/anomalies`
 
 /** Legacy surface names remain exported so DEV-034 configuration aliases keep compiling. */
 export type DutyPlanningSurface = 'workbench' | 'matrix' | 'anomalies'
-export type DutyPlanningView = 'audit' | 'distribution'
+export type DutyPlanningView = 'audit'
 export type DutyPlanningStatusFilter = 'no-executor' | 'missing-primary-executor' | 'pending-reassignment'
 
 export interface DutyPlanningLocation {
@@ -19,7 +19,7 @@ const statusSet = new Set<DutyPlanningStatusFilter>(statusOrder)
 
 function viewForPath(pathname: string): DutyPlanningView | null {
   if (pathname === DUTY_ANOMALIES_PATH) return 'audit'
-  if (pathname === DUTY_MATRIX_PATH) return 'distribution'
+  if (pathname === DUTY_MATRIX_PATH) return 'audit'
   if (pathname === DUTY_PLANNING_PATH) return 'audit'
   return null
 }
@@ -33,14 +33,12 @@ export function readDutyPlanningLocation(location: Pick<Location, 'pathname' | '
   const pathView = viewForPath(location.pathname)
   if (!pathView) return { isDutyPlanningPage: false, view: null, query: '', anomalyTypes: [] }
   const params = new URLSearchParams(location.search)
-  const view = location.pathname === DUTY_PLANNING_PATH
-    ? params.get('view') === 'distribution' ? 'distribution' : 'audit'
-    : pathView
+  const view: DutyPlanningView = 'audit'
   return {
     isDutyPlanningPage: true,
     view,
     query: params.get('q')?.trim() ?? '',
-    anomalyTypes: view === 'audit' ? canonicalStatuses(params.getAll('status')) : [],
+    anomalyTypes: canonicalStatuses(params.getAll('status')),
   }
 }
 
@@ -52,7 +50,7 @@ export function buildDutyPlanningUrl(input: {
   surface?: DutyPlanningSurface
   focusPositionId?: string | null
 } = {}) {
-  const view = input.surface === 'matrix' ? 'distribution' : input.surface === 'anomalies' ? 'audit' : input.view ?? 'audit'
+  const view: DutyPlanningView = input.view ?? 'audit'
   const params = new URLSearchParams()
   params.set('view', view)
   const query = input.query?.trim()
