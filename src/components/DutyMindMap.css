@@ -82,9 +82,11 @@
 .duty-mind-map button.duty-mind-map__method { color: #275d89; background: #edf3fa; text-decoration: underline; text-underline-offset: 2px; }
 .duty-mind-map button.duty-mind-map__ai-mark { background: #fff3cc; color: #6a4800; border-color: #d6b75f; font-size: 11px; line-height: 19px; padding: 0 5px; width: auto; white-space: nowrap; }
 .duty-mind-map__node > .duty-mind-map__ai-mark { position: absolute; right: -6px; top: -14px; }
-.duty-mind-map__delivery { position: absolute; width: 224px; transform: translate(-50%, -50%); padding: 5px 8px; border-radius: 5px; background: #fffffff5; border: 1px solid currentColor; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.duty-mind-map__delivery { position: absolute; transform: translate(-50%, -50%); padding: 3px 7px; border-radius: 5px; background: #fffffff0; border: 1px solid currentColor; font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
 .duty-mind-map__delivery span, .duty-mind-map__delivery strong { display: block; }
-.duty-mind-map__cycle { position: absolute; width: 270px; padding: 8px; border-inline-start: 3px solid currentColor; background: var(--dm-paper); font-size: 13px; overflow-wrap: anywhere; }
+.duty-mind-map button.duty-mind-map__cycle { position: absolute; padding: 3px 7px; border: 1px solid currentColor; background: #fffffff0; font-size: 12px; line-height: 18px; text-align: start; }
+.duty-mind-map__cycle:not(.is-expanded) strong { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
+.duty-mind-map button.duty-mind-map__cycle.is-expanded { max-height: 200px; overflow: auto; padding: 8px; border-inline-start-width: 3px; }
 .duty-mind-map__detail { flex: 0 0 310px; max-width: 38%; padding: 14px; border-inline-start: 1px solid var(--dm-line); overflow: auto; overflow-wrap: anywhere; }
 .duty-mind-map__detail > section + section { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--dm-line); }
 .duty-mind-map__detail header { display: flex; align-items: flex-start; gap: 8px; justify-content: space-between; }

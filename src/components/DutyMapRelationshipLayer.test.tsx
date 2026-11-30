@@ -73,6 +73,37 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 describe('DutyMapRelationshipLayer', () => {
+  it('shows compact summaries by default and expands only the selected full delivery', () => {
+    render()
+    expect(label().querySelector('span')).toBeNull()
+    expect(label().querySelector('strong')!.textContent).toBe('需求與使用回饋')
+    expect(label().style.width).toBe('100px')
+    key(label(), 'Enter')
+    expect(label().querySelector('strong')!.textContent).toBe(firstRow().relationship.delivery)
+    expect(label().querySelector('span')!.textContent).toContain('→')
+    expect(host.querySelectorAll('.duty-map-relationship-label.is-selected')).toHaveLength(1)
+    expect(host.querySelector('input')).toBeNull()
+    const other = host.querySelectorAll('.duty-map-relationship-label')[1]
+    click(other)
+    expect(label().querySelector('span')).toBeNull()
+    expect(other.querySelector('span')).not.toBeNull()
+    key(other, 'Escape')
+    expect(host.querySelectorAll('.duty-map-relationship-label.is-selected')).toHaveLength(0)
+    expect(commit).not.toHaveBeenCalled()
+  })
+  it('hides passive labels while preserving colored selectable paths and editing a selected hidden label', () => {
+    render({ showLabels: false })
+    expect(host.querySelectorAll('.duty-mind-map__delivery')).toHaveLength(0)
+    expect(host.querySelectorAll('[data-relationship-path]')).toHaveLength(4)
+    expect(path().getAttribute('stroke')).toBe(DUTY_MAP_COLORS.blue)
+    choose()
+    expect(host.querySelectorAll('.duty-mind-map__delivery')).toHaveLength(1)
+    expect(label().querySelector('strong')!.textContent).toBe(firstRow().relationship.delivery)
+    key(label(), 'F2')
+    const input = changeInput('隱藏標籤時仍可編輯完整說明')
+    key(input, 'Enter')
+    expect(commit).toHaveBeenCalledExactlyOnceWith({ type: 'update-relationship', id: firstRow().relationship.id, patch: { delivery: '隱藏標籤時仍可編輯完整說明' } })
+  })
   it('renders only the current flywheel, retaining all nine IDs, independent directed pairs and colors', () => {
     const ids: string[] = []
     for (const flywheel of props.projection.map!.flywheels) {
@@ -241,7 +272,7 @@ describe('DutyMapRelationshipLayer', () => {
     pointer('pointerdown', handle('to'), row.end); pointer('pointermove', handle('to'), point); pointer('pointerup', handle('to'), point)
     expect(commit).not.toHaveBeenCalled()
     pointer('pointerdown', handle('from'), row.start); pointer('pointermove', handle('from'), { x: row.start.x + 50, y: row.start.y + 50 })
-    render({ layout: { ...props.layout } })
+    render({ layout: { ...props.layout, width: props.layout.width + 100 } })
     pointer('pointerup', window, point)
     expect(commit).not.toHaveBeenCalled()
     const element = handle('control-1'), release = vi.fn()
@@ -251,6 +282,19 @@ describe('DutyMapRelationshipLayer', () => {
     expect(release).toHaveBeenCalledWith(1)
     pointer('pointerup', window, point)
     expect(commit).not.toHaveBeenCalled()
+  })
+  it('keeps a label drag through an equivalent autosave layout refresh', () => {
+    render(); choose()
+    const row = firstRow(), start = row.label
+    pointer('pointerdown', label(), start)
+    render({ layout: structuredClone(props.layout) })
+    pointer('pointermove', window, { x: start.x + 42, y: start.y + 24 })
+    pointer('pointerup', window, { x: start.x + 42, y: start.y + 24 })
+    expect(commit).toHaveBeenCalledOnce()
+    const edit = commit.mock.calls[0][0]
+    if (edit.type !== 'update-relationship') throw Error('Wrong edit')
+    expect(edit.id).toBe(row.relationship.id)
+    expect(edit.patch.geometry!.labelPosition).toEqual({ x: start.x + 42 - props.layout.coordinateOffset.x, y: start.y + 24 - props.layout.coordinateOffset.y })
   })
   it('keeps readonly relationships selectable without mutation and ignores non-finite pointer input', () => {
     render({ editable: false }); choose()

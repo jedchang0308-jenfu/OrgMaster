@@ -19,6 +19,24 @@ export function getDutyMapMethods(projection: DutyMapProjection, target: DutyMap
 }
 export const dutyMapMethodLabel = (method: DutyMethodSummary) => (method.code ? `${method.code} · ` : '') + method.title
 
+const deliveryShortLabels: Record<string, string> = {
+  '客戶需求、工況與使用回饋': '需求與使用回饋',
+  '改良／新品方案與驗證要求': '改良方案與驗證',
+  '試作、現場驗證與使用回饋': '試作與驗證回饋',
+  '驗證成果與產品應用方案': '驗證成果與應用',
+  '組裝經驗、異常與採用回饋': '組裝與異常回饋',
+  '核定組裝圖示與檢查依據': '組裝圖示與檢查',
+  '成本分析與改善重點': '成本分析與改善',
+  '實作成本與改善結果': '成本與改善成果',
+}
+/** Display-only summary; the editable full delivery text stays unchanged. */
+export function getDutyMapRelationshipLabel(delivery: string) {
+  const normalized = delivery.trim().replace(/\s+/g, ' ')
+  const chars = [...(deliveryShortLabels[normalized] ?? normalized)]
+  const text = chars.length > 12 ? chars.slice(0, 11).join('') + '…' : chars.join('')
+  return { text, width: Math.ceil(Math.max(36, textWidth(text, 12) + 16)), height: 26 }
+}
+
 export function filterDutyMap(projection: DutyMapProjection, view: DutyMapViewState) {
   const map = projection.map
   const selectedRelationships = map?.relationships.filter(r => r.flywheelId === view.flywheelId) ?? []
@@ -99,6 +117,11 @@ function cubicPath(a: DutyMapPoint, c1: DutyMapPoint, c2: DutyMapPoint, b: DutyM
 }
 function cubicMiddle(a: DutyMapPoint, c1: DutyMapPoint, c2: DutyMapPoint, b: DutyMapPoint) {
   return { x: (a.x + 3 * c1.x + 3 * c2.x + b.x) / 8, y: (a.y + 3 * c1.y + 3 * c2.y + b.y) / 8 }
+}
+function cubicPoint(a: DutyMapPoint, c1: DutyMapPoint, c2: DutyMapPoint, b: DutyMapPoint, t: number) {
+  const s = 1 - t
+  return { x: s ** 3 * a.x + 3 * s ** 2 * t * c1.x + 3 * s * t ** 2 * c2.x + t ** 3 * b.x,
+    y: s ** 3 * a.y + 3 * s ** 2 * t * c1.y + 3 * s * t ** 2 * c2.y + t ** 3 * b.y }
 }
 function branchPath(from: DutyMapRect, to: DutyMapRect, side: 'left' | 'right') {
   const right = side === 'right'
@@ -208,10 +231,7 @@ export function buildDutyMapLayout(projection: DutyMapProjection, view: DutyMapV
     const result = tree({ kind: 'department', id: dept.id }, dept.name, side, 'company', children, groups.length, expanded && groups.length > 0)
     const cycle = map?.flywheels.find(f => f.id === view.flywheelId && f.presentation === 'department-cycle' && f.departmentId === dept.id)
     if (cycle) {
-      // Match the 270px cycle card (8px padding, 3px side border), including
-      // the closing step rendered by DutyMindMap. Round 13px * 1.55 up to 21px.
-      const width = 270, body = [...cycle.steps, ...cycle.steps.slice(0, 1)].join(' → ')
-      const height = 16 + (textLines(cycle.title, width - 20, 13) + textLines(body, width - 20, 13)) * 21
+      const { width, height } = getDutyMapRelationshipLabel(cycle.title)
       result.cycle = { departmentId: dept.id, x: 0, y: 0, width, height }
       result.height += CHILD_GAP + height
     }
@@ -263,20 +283,45 @@ export function buildDutyMapLayout(projection: DutyMapProjection, view: DutyMapV
         labelPosition: geometry.labelPosition && moved(geometry.labelPosition, { x: (deltaA.x + deltaB.x) / 2, y: (deltaA.y + deltaB.y) / 2 }),
       }
     }
-    const labelHeight = 12 + 18 * (textLines(from.title + ' → ' + to.title, 206, 12) + textLines(relationship.delivery, 206, 12))
+    const { width: labelWidth, height: labelHeight } = getDutyMapRelationshipLabel(relationship.delivery)
     if (!geometry?.labelPosition && !geometry?.controlPoints) {
+      // Retain the original automatic route through the central free space,
+      // using only a compact label's footprint. A same-side reverse curve must
+      // not hide behind the department's topic branches or orphan its label.
       const a = center(from), b = center(to), x = center(hub).x, preferredY = (a.y + b.y) / 2
-      // Search free vertical intervals, including outside the tree if necessary. Never
-      // clamp an unsuccessful search back into occupied space or clip a long label.
-      const obstacles = [hub, ...nodes, ...cycles, ...labelRects].filter(o => o.x < x + 122 && o.x + o.width > x - 122)
-      const intervals = obstacles.map(o => ({ top: o.y - labelHeight / 2 - 12, bottom: o.y + o.height + labelHeight / 2 + 12 }))
-      const candidates = [preferredY, ...intervals.flatMap(i => [i.top, i.bottom])].sort((a, b) => Math.abs(a - preferredY) - Math.abs(b - preferredY))
-      const y = candidates.find(y => intervals.every(i => y <= i.top || y >= i.bottom))!
-      const label = { x, y }, dx = (x - (a.x + b.x) / 2) / .75, dy = (y - (a.y + b.y) / 2) / .75
-      geometry = { ...geometry, labelPosition: label, controlPoints: [{ x: a.x + (b.x - a.x) / 3 + dx, y: a.y + (b.y - a.y) / 3 + dy }, { x: a.x + (b.x - a.x) * 2 / 3 + dx, y: a.y + (b.y - a.y) * 2 / 3 + dy }] }
+      const obstacles = [hub, ...nodes, ...cycles, ...labelRects].filter(o => o.x < x + labelWidth / 2 + 10 && o.x + o.width > x - labelWidth / 2 - 10)
+      const intervals = obstacles.map(o => ({ top: o.y - labelHeight / 2 - 10, bottom: o.y + o.height + labelHeight / 2 + 10 }))
+      const y = [preferredY, ...intervals.flatMap(i => [i.top, i.bottom])].sort((a, b) => Math.abs(a - preferredY) - Math.abs(b - preferredY))
+        .find(y => intervals.every(i => y <= i.top || y >= i.bottom))!
+      const dx = (x - (a.x + b.x) / 2) / .75, dy = (y - (a.y + b.y) / 2) / .75
+      geometry = { ...geometry, labelPosition: { x, y }, controlPoints: [
+        { x: a.x + (b.x - a.x) / 3 + dx, y: a.y + (b.y - a.y) / 3 + dy },
+        { x: a.x + (b.x - a.x) * 2 / 3 + dx, y: a.y + (b.y - a.y) * 2 / 3 + dy },
+      ] }
     }
     const curve = relationshipCurve(from, to, Math.floor(index / 2), geometry)
-    labelRects.push({ x: curve.label.x - 112, y: curve.label.y - labelHeight / 2, width: 224, height: labelHeight })
+    const labelRect = (p: DutyMapPoint) => ({ x: p.x - labelWidth / 2, y: p.y - labelHeight / 2, width: labelWidth, height: labelHeight })
+    if (!geometry?.labelPosition) {
+      const obstacles = [hub, ...nodes, ...cycles, ...labelRects]
+      const free = (p: DutyMapPoint) => {
+        const r = labelRect(p)
+        return obstacles.every(o => r.x + r.width + 10 <= o.x || r.x >= o.x + o.width + 10 || r.y + r.height + 10 <= o.y || r.y >= o.y + o.height + 10)
+      }
+      // Prefer open points on the actual curve. Automatic label placement never
+      // rewrites control points or a manually saved label position.
+      const candidates = [.5, .35, .65, .2, .8].map(t => cubicPoint(curve.start, curve.c1, curve.c2, curve.end, t))
+      const nearby = candidates.find(free)
+      if (nearby) curve.label = nearby
+      else {
+        const x = curve.label.x, preferredY = curve.label.y
+        const intervals = obstacles.filter(o => o.x < x + labelWidth / 2 + 10 && o.x + o.width > x - labelWidth / 2 - 10)
+          .map(o => ({ top: o.y - labelHeight / 2 - 10, bottom: o.y + o.height + labelHeight / 2 + 10 }))
+        const y = [preferredY, ...intervals.flatMap(i => [i.top, i.bottom])].sort((a, b) => Math.abs(a - preferredY) - Math.abs(b - preferredY))
+          .find(y => free({ x, y }))!
+        curve.label = { x, y }
+      }
+    }
+    labelRects.push(labelRect(curve.label))
     curves.push({ relationship, curve })
   }
   const rawBounds = unionRects([hub, ...nodes, ...cycles, ...labelRects, ...curves.map(c => curveBounds(c.curve))])

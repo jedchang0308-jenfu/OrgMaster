@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react'
 import type { DutyMapData, DutyMapPoint, DutyMapProjection } from '../dutyMap'
 import type { DutyMapEdit } from '../dutyMapEditing'
-import { DUTY_MAP_COLORS, makeDutyMapRelationship } from '../dutyMapLayout'
+import { DUTY_MAP_COLORS, getDutyMapRelationshipLabel, makeDutyMapRelationship } from '../dutyMapLayout'
 import type { DutyMapLayout, DutyMapLayoutNode, DutyMapRect } from '../dutyMapLayout'
 import { createMindMapCoordinateMapper } from './mindMap/mindMapCoordinateSystem'
 import './DutyMapRelationshipLayer.css'
@@ -30,6 +30,7 @@ export interface DutyMapRelationshipLayerProps {
   projection: DutyMapProjection
   flywheel: DutyMapData['flywheels'][number] | undefined
   editable: boolean
+  showLabels?: boolean
   onCommit: (edit: DutyMapEdit) => boolean
   onSelect?: () => void
   onSave?: () => void
@@ -46,9 +47,9 @@ const minus = (a: DutyMapPoint, b: DutyMapPoint) => ({ x: a.x - b.x, y: a.y - b.
 const finite = (value: number, fallback = 0) => Number.isFinite(value) ? Math.max(-1e6, Math.min(1e6, value)) : fallback
 const point = (value: DutyMapPoint): DutyMapPoint => ({ x: finite(value.x), y: finite(value.y) })
 
-/** One relationship edit per completed drag. Escape, pointercancel and stale layout commit nothing. */
+/** One edit per completed drag. Escape, pointercancel and changed geometry commit nothing. */
 export function DutyMapRelationshipLayer(props: DutyMapRelationshipLayerProps) {
-  const { layout, projection, flywheel, editable, namespace, scale } = props
+  const { layout, projection, flywheel, editable, namespace, scale, showLabels = true } = props
   const latest = useRef(props)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [hoveredId, setHoveredId] = useState<string | null>(null)
@@ -84,6 +85,13 @@ export function DutyMapRelationshipLayer(props: DutyMapRelationshipLayerProps) {
     dragRef.current = null
     if (session) release(session)
     if (render) setPreview(null)
+  }
+  function sameDragGeometry(previous: DutyMapLayout, next: DutyMapLayout, id: string) {
+    const snapshot = (value: DutyMapLayout) => ({ width: value.width, height: value.height, offset: value.coordinateOffset,
+      departments: value.nodes.filter(n => n.ref.kind === 'department').map(n => [n.key, n.x, n.y, n.width, n.height]),
+      relationship: value.relationships.find(row => row.relationship.id === id),
+    })
+    return JSON.stringify(snapshot(previous)) === JSON.stringify(snapshot(next))
   }
   function liveMapper() {
     const { sceneRef, viewportRef, layout, scale } = latest.current
@@ -222,6 +230,7 @@ export function DutyMapRelationshipLayer(props: DutyMapRelationshipLayerProps) {
     const id = (event.target as Element).closest('[data-relationship-id]')?.getAttribute('data-relationship-id') ?? selectedId
     const row = rows.find(row => row.relationship.id === id)
     if (!row) return
+    if (event.key === ' ' || event.key === 'Enter' && selectedId !== id) { event.preventDefault(); select(id!, true); return }
     if (event.key === 'F2' || event.key === 'Enter') { event.preventDefault(); beginLabelEdit(row) }
     if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault()
@@ -234,11 +243,17 @@ export function DutyMapRelationshipLayer(props: DutyMapRelationshipLayerProps) {
     const context = `${projection.versionId}\0${flywheel?.id ?? ''}`
     if (previousContext.current !== context || selectedId && !rows.some(r => r.relationship.id === selectedId)) {
       cancelDrag(); cancelLabelEdit(); setSelectedId(null); setHoveredId(null)
-    } else if (dragRef.current && (dragRef.current.layout !== layout || !canEdit)) cancelDrag()
+    } else if (dragRef.current) {
+      if (!canEdit || !sameDragGeometry(dragRef.current.layout, layout, dragRef.current.relationshipId)) cancelDrag()
+      else dragRef.current.layout = layout // A matching autosave readback keeps the active pointer origin.
+    }
     if (!canEdit) cancelLabelEdit()
     previousContext.current = context
   }, [layout, projection.versionId, flywheel?.id, editable])
   useLayoutEffect(() => { if (editing) { inputRef.current?.focus(); inputRef.current?.select() } }, [editing?.id])
+  useLayoutEffect(() => {
+    if (!showLabels) { cancelDrag(); cancelLabelEdit(); setSelectedId(null) }
+  }, [showLabels])
   useEffect(() => {
     const request = pendingSave.current
     if (!request) return
@@ -289,6 +304,7 @@ export function DutyMapRelationshipLayer(props: DutyMapRelationshipLayerProps) {
   const selected = rendered.find(row => row.relationship.id === selectedId)
   const handleStyle = (p: DutyMapPoint): CSSProperties => ({ left: p.x, top: p.y, width: 24 * inverse, height: 24 * inverse, borderWidth: 2 * inverse, color })
   return <div ref={layerRef} className="duty-map-relationship-layer" data-duty-map-relationship-layer onKeyDown={keyDown}
+    onWheelCapture={event => { const label = (event.target as Element).closest<HTMLElement>('.duty-map-relationship-label.is-selected'); if (!event.ctrlKey && !event.metaKey && label && label.scrollHeight > label.clientHeight) event.stopPropagation() }}
     onPointerDownCapture={() => { suppressClick.current = false }}
     onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}
     onClickCapture={event => { if (suppressClick.current) { suppressClick.current = false; event.preventDefault(); event.stopPropagation() } }}
@@ -311,15 +327,16 @@ export function DutyMapRelationshipLayer(props: DutyMapRelationshipLayerProps) {
         <line x1={selected.end.x} y1={selected.end.y} x2={selected.controlPoints[1].x} y2={selected.controlPoints[1].y} />
       </g>}
     </svg>
-    {rendered.map(row => {
+    {rendered.filter(row => showLabels || row.relationship.id === selectedId).map(row => {
       const r = row.relationship, selected = selectedId === r.id
+      const summary = getDutyMapRelationshipLabel(r.delivery)
       return <div key={r.id} ref={node => { if (node) labelRefs.current.set(r.id, node); else labelRefs.current.delete(r.id) }}
-        className={`duty-mind-map__delivery duty-map-relationship-label${selected ? ' is-selected' : ''}`} data-relationship-id={r.id} data-duty-map-relationship={r.id}
-        role="group" tabIndex={0} aria-label={`交付關係：${r.delivery}`} style={{ left: row.label.x, top: row.label.y, color }}
+        className={`duty-mind-map__delivery duty-map-relationship-label${selected ? ' is-selected' : ''}`} data-relationship-id={r.id} data-duty-map-relationship={r.id} data-expanded={selected}
+        role="group" tabIndex={0} aria-label={`交付關係：${r.delivery}`} style={{ left: row.label.x, top: row.label.y, width: selected ? 224 : summary.width, color }}
         onClick={() => select(r.id)} onDoubleClick={() => { if (!editingRef.current) beginLabelEdit(row) }}
         onPointerEnter={() => setHoveredId(r.id)} onPointerLeave={() => setHoveredId(null)}
         onPointerDown={event => { if (!(event.target as Element).closest('button,input')) startDrag(event, row, 'label') }}>
-        <span>{projection.departments.find(d => d.id === r.fromDepartmentId)?.name} → {projection.departments.find(d => d.id === r.toDepartmentId)?.name}</span>
+        {selected && <span>{projection.departments.find(d => d.id === r.fromDepartmentId)?.name} → {projection.departments.find(d => d.id === r.toDepartmentId)?.name}</span>}
         {editing?.id === r.id ? <input ref={inputRef} aria-label="編輯交付說明" value={editing.draft} maxLength={3000}
           onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
           onChange={event => { const value = { id: r.id, draft: event.target.value }; editingRef.current = value; setEditing(value) }}
@@ -338,7 +355,7 @@ export function DutyMapRelationshipLayer(props: DutyMapRelationshipLayerProps) {
             if (event.nativeEvent.isComposing || event.keyCode === 229 || composing.current) return
             if (event.key === 'Enter') { event.preventDefault(); if (commitLabelEdit()) labelRefs.current.get(r.id)?.focus() }
             if (event.key === 'Escape') { event.preventDefault(); cancelLabelEdit(); labelRefs.current.get(r.id)?.focus() }
-          }} /> : <strong>{r.delivery}</strong>}
+          }} /> : <strong>{selected ? r.delivery : summary.text}</strong>}
         {selected && canEdit && <div className="duty-map-relationship-commands">
           <button type="button" data-relationship-command onClick={() => { cancelDrag(); cancelLabelEdit(); props.onCommit({ type: 'update-relationship', id: r.id, patch: { geometry: undefined } }) }}>重設曲線</button>
           <button type="button" data-relationship-command onClick={() => { cancelDrag(); cancelLabelEdit(); props.onCommit({ type: 'delete-relationship', id: r.id }) }}>刪除關係</button>

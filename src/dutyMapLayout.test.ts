@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildDutyMapProjection, DEFAULT_DUTY_MAP_VIEW, dutyMapDataSchema } from './dutyMap'
 import { createDutyMapSeed } from './dutyMapSeed'
 import { screenshotOrganizationState } from './screenshotData'
-import { buildDutyMapLayout, dutyMapFindingRefs, filterDutyMap, getDutyMapMethods, intersectDutyMapRect, makeDutyMapRelationship, revealDutyMapFindings } from './dutyMapLayout'
+import { buildDutyMapLayout, dutyMapFindingRefs, filterDutyMap, getDutyMapMethods, getDutyMapRelationshipLabel, intersectDutyMapRect, makeDutyMapRelationship, revealDutyMapFindings } from './dutyMapLayout'
 import type { DutyMapLayout, DutyMapRect } from './dutyMapLayout'
 import type { DutyMapReviewFinding, DutyMapViewState } from './dutyMap'
 
@@ -14,6 +14,10 @@ function fixture() {
 }
 const view = (patch: Partial<DutyMapViewState> = {}): DutyMapViewState => ({ ...DEFAULT_DUTY_MAP_VIEW, expandedGroupIds: [], ...patch })
 const overlaps = (a: DutyMapRect, b: DutyMapRect) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y
+const labelBounds = (row: DutyMapLayout['relationships'][number]) => {
+  const { width, height } = getDutyMapRelationshipLabel(row.relationship.delivery)
+  return { x: row.label.x - width / 2, y: row.label.y - height / 2, width, height }
+}
 const pathPoints = (d: string) => {
   const values = d.match(/-?\d+(?:\.\d+)?/g)!.map(Number)
   return [0, 2, 4, 6].map(i => ({ x: values[i], y: values[i + 1] }))
@@ -72,8 +76,7 @@ describe('duty map filtering and layout', () => {
     expect(filtered.height).toBeLessThan(full.height)
     expect(filtered.relationships[0].label).not.toEqual(filtered.relationships[1].label)
     for (const relationship of filtered.relationships) {
-      const label = relationship.label, company = filtered.company
-      expect(Math.abs(label.y - company.y - company.height / 2)).toBeGreaterThan(company.height / 2 + 30)
+      expect(overlaps(labelBounds(relationship), filtered.company)).toBe(false)
     }
     expect(new Set(filtered.relationships.map(r => r.relationship.id)).size).toBe(2)
     expect(buildDutyMapLayout(p, view())).toEqual(full)
@@ -189,7 +192,7 @@ describe('duty map filtering and layout', () => {
     expect(single.height).toBeLessThan(layout.height)
     expectSceneInvariants(layout)
   })
-  it('places cycles below descendants and reserves their full height even when collapsed', () => {
+  it('places compact cycle labels below descendants without reserving the full explanation', () => {
     const p = fixture(), cycle = p.map!.flywheels.find(f => f.presentation === 'department-cycle')!
     cycle.title = '部門改善'.repeat(15); cycle.steps = Array.from({ length: 8 }, () => '共通改善流程與支援作業'.repeat(5))
     for (const level of ['departments', 'groups', 'details'] as const) for (const collapse of [false, true]) {
@@ -201,7 +204,8 @@ describe('duty map filtering and layout', () => {
       const descendants = layout.nodes.filter(n => n.key === dept.key || n.parentKey === dept.key || groupKeys.has(n.parentKey))
       expect(rect.departmentId).toBe(cycle.departmentId)
       expect(rect.y).toBeGreaterThanOrEqual(Math.max(...descendants.map(n => n.y + n.height)) + 12)
-      expect(rect.height).toBeGreaterThan(500)
+      expect(rect.height).toBe(26)
+      expect(rect.width).toBeLessThanOrEqual(160)
       expectSceneInvariants(layout)
     }
     const filtered = buildDutyMapLayout(p, view({ departmentId: p.departments.find(d => d.id !== cycle.departmentId)!.id, flywheelId: cycle.id }))
@@ -232,21 +236,18 @@ describe('duty map filtering and layout', () => {
       const end = intersectDutyMapRect(to, { x: geometry.endAnchor.x + deltaB.x, y: geometry.endAnchor.y + deltaB.y })
       expect(r.start.x).toBeCloseTo(start.x, 6); expect(r.start.y).toBeCloseTo(start.y, 6)
       expect(r.end.x).toBeCloseTo(end.x, 6); expect(r.end.y).toBeCloseTo(end.y, 6)
-      expectInside({ x: r.label.x - 112, y: r.label.y - 24, width: 224, height: 48 }, layout.bounds)
+      expectInside(labelBounds(r), layout.bounds)
       expectSceneInvariants(layout)
     }
     expect(p).toEqual(before)
   })
-  it('gives long automatic delivery labels separate readable lanes without clipping', () => {
+  it('keeps long deliveries intact while placing compact automatic labels clear of topics', () => {
     const p = fixture(), relationship = p.map!.relationships[0]
     relationship.delivery = '交接'.repeat(300)
     const layout = buildDutyMapLayout(p, view({ level: 'departments', flywheelId: relationship.flywheelId }))
-    // 600 CJK characters at 12px fit 17 per 206px line: 36 delivery lines,
-    // plus one endpoint-title line, at 18px line height and 12px padding/border.
-    const labels = layout.relationships.map(r => {
-      const height = r.relationship.delivery === relationship.delivery ? 678 : 48
-      return { x: r.label.x - 112, y: r.label.y - height / 2, width: 224, height }
-    })
+    const labels = layout.relationships.map(labelBounds)
+    expect(relationship.delivery).toBe('交接'.repeat(300))
+    expect(getDutyMapRelationshipLabel(relationship.delivery).text).toBe('交接交接交接交接交接交…')
     for (const [index, label] of labels.entries()) {
       expectInside(label, layout.bounds)
       for (const obstacle of [layout.company, ...layout.nodes, ...labels.filter((_, i) => i !== index)]) expect(overlaps(label, obstacle)).toBe(false)

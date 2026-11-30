@@ -1,7 +1,7 @@
 import { DEFAULT_DUTY_MAP_VIEW, DUTY_CHAPTERS, type DutyMapViewState } from './dutyMap'
 import type { OrgDirectoryState } from './types'
 
-export const DUTY_MAP_QUERY_KEYS = ['dutyDepartment', 'dutyChapter', 'dutyMethod', 'dutyFlywheel', 'dutyExpanded', 'dutyMapLevel', 'dutyMapChapters', 'dutyMapMethods', 'dutyMapNode']
+export const DUTY_MAP_QUERY_KEYS = ['dutyDepartment', 'dutyChapter', 'dutyMethod', 'dutyFlywheel', 'dutyExpanded', 'dutyMapLevel', 'dutyMapChapters', 'dutyMapMethods', 'dutyFlywheelText', 'dutyMapNode']
 
 export function readDutyMapView(params: URLSearchParams): DutyMapViewState {
   const selected = /^(department|group|duty):(.+)$/.exec(params.get('dutyMapNode') ?? '')
@@ -16,6 +16,7 @@ export function readDutyMapView(params: URLSearchParams): DutyMapViewState {
     level: level === 'details' || level === 'departments' ? level : 'groups',
     showChapters: params.get('dutyMapChapters') !== '0',
     showMethods: params.get('dutyMapMethods') !== '0',
+    showFlywheelText: params.get('dutyFlywheelText') !== '0',
     selectedNode: selected ? { kind: selected[1] as 'department' | 'group' | 'duty', id: selected[2] } : null,
   }
 }
@@ -29,6 +30,7 @@ export function writeDutyMapView(value: DutyMapViewState, params: URLSearchParam
   if (value.level !== 'groups') params.set('dutyMapLevel', value.level)
   if (!value.showChapters) params.set('dutyMapChapters', '0')
   if (!value.showMethods) params.set('dutyMapMethods', '0')
+  if (value.showFlywheelText === false) params.set('dutyFlywheelText', '0')
   if (value.selectedNode) params.set('dutyMapNode', value.selectedNode.kind + ':' + value.selectedNode.id)
 }
 
@@ -41,6 +43,7 @@ export function sanitizeDutyMapView(value: DutyMapViewState, state: OrgDirectory
   return {
     ...value,
     showMethods: value.showMethods !== false,
+    showFlywheelText: value.showFlywheelText !== false,
     departmentId: value.departmentId && departments.has(value.departmentId) ? value.departmentId : null,
     chapterId: DUTY_CHAPTERS.some(chapter => chapter.chapterId === value.chapterId) ? value.chapterId : null,
     methodId: value.methodId && state.dutyMap?.methodLinks.some(link => link.methodId === value.methodId) ? value.methodId : null,
