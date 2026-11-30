@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { assertDbFreeMaintenanceBinding, verifyDbFreeMaintenance } from './lib/dev038-db-free-release.mjs'
 import {GREASE_TRAP_REMEDIATION,GREASE_TRAP_SLICE,ADMIN_SCOPE_REMEDIATION,ADMIN_SCOPE_SLICE,FMS_PROJECTION_CURRENT_REMEDIATION} from './lib/dev070-fms-projection-current-migration.mjs'
 import { DEV057_USERS_REMEDIATION } from './lib/dev057-projed-users-migration.mjs'
 import { planDev057CallerEnvironment } from './lib/dev057-projed-caller-profile.mjs'
@@ -57,11 +58,16 @@ export function parseDeployProductionArgs(argv) {
   options.dev070FmsProjectionCurrentAppend = false
   options.dev059AdminScopeAppend = false
   options.dev038GreaseTrapAppend = false
+  options.dbFreeMaintenanceRef = null
   options.toolRotationRef = null
   options.migrationOnly = false
   options.resumeCapsuleRef = null
   for (const arg of argv) {
-    if (arg.startsWith('--tool-image-rotation-ref=') && options.toolRotationRef === null) {
+    if(arg.startsWith('--db-free-maintenance-ref=')&&options.dbFreeMaintenanceRef===null){
+      const match=/^(?<uri>gs:\/\/jenfu-platform-prod-orgmaster-release\/receipts\/releases\/[A-Z0-9][A-Z0-9-]{5,63}\/db-free-maintenance\.json)#sha256=(?<sha256>[a-f0-9]{64})$/u.exec(arg.slice('--db-free-maintenance-ref='.length))
+      if(!match)throw new Error('DEV038_MAINTENANCE_REF_INVALID')
+      options.dbFreeMaintenanceRef={...match.groups}
+    } else if (arg.startsWith('--tool-image-rotation-ref=') && options.toolRotationRef === null) {
       const match = /^gs:\/\/jenfu-platform-prod-orgmaster-release\/receipts\/tool-rotations\/[a-f0-9]{40}\/app-infra\.json#sha256=(?<sha256>[a-f0-9]{64})$/u.exec(arg.slice('--tool-image-rotation-ref='.length))
       if (!match) throw new Error('TOOL_ROTATION_REF_INVALID')
       options.toolRotationRef = { uri: arg.slice('--tool-image-rotation-ref='.length).split('#')[0], sha256: match.groups.sha256 }
@@ -156,6 +162,7 @@ export function parseDeployProductionArgs(argv) {
       options.infraOption = 'dev057'
     } else throw new Error('USAGE:npm run deploy:production [-- --check|--prepare-only] [--tool-image-rotation-ref=URI#sha256=HASH --smoke-rotation-ref=URI#sha256=HASH --reuse-aborted-app-artifact] [--dev014-principal-lifecycle-v2-remediation|--dev014-activate|--dev014-contract-remediation|--dev014-application-registration-remediation|--dev014-activation-contract-remediation|--dev014-projection-contract-remediation|--dev014-managed-principal-projection-remediation|--dev014-login-fixture-correction --dev014-infra-ref=URI#sha256=HASH] [--dev057-projed-users-append|--dev057-projed-external-append|--dev057-projed-principal-append|--dev057-writer-fence-remediation|--dev057-principal-contract-remediation|--dev057-cutover-source-remediation|--dev057-principal-grants-v3-remediation|--dev057-principal-grants-v4-remediation|--dev057-employee-number-command-receipt-v2-remediation --dev057-infra-ref=URI#sha256=HASH] [--dev058-role-policy-append --dev058-infra-ref=URI#sha256=HASH] [--dev059-fms-authority-append --dev059-infra-ref=URI#sha256=HASH] [--dev060-fms-catalog-activation-append --dev060-infra-ref=URI#sha256=HASH] [--dev013-handoff-mode=off|on --dev013-action=guard|activate|rollback --dev013-predecessor-ref=URI#sha256=HASH --dev013-infra-ref=URI#sha256=HASH]')
   }
+  if(options.dbFreeMaintenanceRef&&(options.principalOnlyRecoveryRef||options.handoffMode||options.action||options.dev014PrincipalLifecycleV2Remediation||options.infraReceiptRef||options.infraReuseRef))throw new Error('DEV038_MAINTENANCE_OPTIONS_INVALID')
   if (options.resumeCapsuleRef && Object.entries(options).some(([key, value]) =>
     !['check', 'resumeCapsuleRef'].includes(key) && value !== false && value !== null)) throw new Error('MIGRATION_CONTINUATION_OPTIONS_INVALID')
   if (options.migrationOnly && options.dev014PrincipalLifecycleV2Remediation) throw new Error('MIGRATION_ONLY_RUNTIME_ACTION_DENIED')
@@ -260,11 +267,13 @@ export async function resumeDeployProductionRelease({ options, git, profile, tra
   if (!options.resumeCapsuleRef || options.migrationOnly || options.prepareOnly) throw new Error('MIGRATION_CONTINUATION_OPTIONS_INVALID')
   await verifySource()
   transport.assertServiceSettled(service, 'MIGRATION_CONTINUATION_BASELINE_MISMATCH')
-  if (transport.effectiveRevision(service) !== previousRevision) throw new Error('MIGRATION_CONTINUATION_BASELINE_MISMATCH')
   const continuation = await verifyMigrationOnlyContinuation({ profile, transport, validateIntent: assertDev040ReleaseIntent,
     capsuleRef: options.resumeCapsuleRef.uri, capsuleSha256: options.resumeCapsuleRef.sha256,
     sourceRevision: git.sourceRevision, expectedSourceSha256: sourceIdentitySha256, buildMigrationBundle,
     baselineIntentRef, previousRevision })
+  const sealedIntent=(await transport.readJson(options.resumeCapsuleRef,profile.artifact.releaseBucket,['receipts'])).value
+  const maintenance=await verifyDbFreeMaintenance({intent:sealedIntent,profile,transport,service,verifyCapacityAdmission:transport.verifyDbFreeCapacityAdmission})
+  if (!maintenance && transport.effectiveRevision(service) !== previousRevision) throw new Error('MIGRATION_CONTINUATION_BASELINE_MISMATCH')
   if (!options.check) await dispatch(ownerWorkflowDispatchArgs(profile, continuation.releaseCapsuleRef, 'full_release'))
   return { ...continuation, status: options.check ? 'CONTINUATION_READY' : 'DISPATCHED', executionMode: 'full_release', releaseAuthority: false }
 }
@@ -290,9 +299,11 @@ async function main() {
   const baseline = await readRoutineBaseline({ profile, transport, baselineIntentRef })
   const previousRevision = baseline.activeRevision
   if (control.result === 'RELEASED' && (baseline.intent.sourceRevision !== control.sourceRevision || previousRevision !== control.candidateRevision)) throw new Error('ROUTINE_CONTROL_JOIN_INVALID')
+  const maintenancePreActivation=['PRE_ACTIVATION_ABORTED','ROLLED_BACK'].includes(control.result)&&JSON.parse(previousIntent.bytes).dbFreeMaintenance
+  if(maintenancePreActivation&&!options.dbFreeMaintenanceRef&&!options.resumeCapsuleRef)throw new Error('DEV038_MAINTENANCE_BINDING_REQUIRED')
   const principalPreActivation = control.result === 'PRE_ACTIVATION_ABORTED'
     && previousIntent && JSON.parse(previousIntent.bytes).principalOnlyRecovery
-  if (control.result !== 'RELEASED' && previousRevision !== (principalPreActivation
+  if (control.result !== 'RELEASED' && previousRevision !== (principalPreActivation||maintenancePreActivation
     ? JSON.parse(previousIntent.bytes).previousRevision : control.previousRevision)) throw new Error('ROUTINE_CONTROL_JOIN_INVALID')
   if ((baseline.repair || principalPreActivation || options.dev014PrincipalLifecycleV2Remediation) && !options.principalOnlyRecoveryRef) throw new Error('PRINCIPAL_ONLY_RECOVERY_REQUIRED')
   const service = await transport.getService(profile)
@@ -316,7 +327,7 @@ async function main() {
     return
   }
   const observedAt = new Date().toISOString()
-  const releaseId = `ORGMASTER-REL-${observedAt.replace(/[^0-9]/gu, '')}-${git.sourceRevision.slice(0, 7).toUpperCase()}`
+  const releaseId = options.dbFreeMaintenanceRef ? options.dbFreeMaintenanceRef.uri.split('/').at(-2) : `ORGMASTER-REL-${observedAt.replace(/[^0-9]/gu, '')}-${git.sourceRevision.slice(0, 7).toUpperCase()}`
   const deadlineAt = new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString()
   const sourceLock = buildSourceFreeze({ profile, releaseId, observedAt, git, sourceIdentityBytes: createGitSourceIdentity(root, git.sourceRevision),
     migrationBundle: await buildMigrationBundle(git.sourceRevision, {
@@ -474,7 +485,15 @@ async function main() {
     assertPrincipalOnlyRecoveryReadback({ intent: { sourceRevision: git.sourceRevision, previousRevision, principalOnlyRecovery },
       profile, proof: proof.value, service, revision: recoveryRevision })
   }
-  const input = { ...(principalOnlyRecovery ? { principalOnlyRecovery } : {}), baselineIntentRef, previousRevision, deadlineAt, sourceLockRef: ref('source-lock', sourceLock), runtimeConfigRef: ref('runtime-config', runtimeConfig), authorizationPolicyRef: ref('owner-authorization', authorization), readinessReceiptRef: ref('owner-readiness', readiness), foundationReceiptRef: baseline.intent.foundationReceiptRef, infraReceiptRef }
+  let dbFreeMaintenance=null
+  if(options.dbFreeMaintenanceRef){
+    const proof=(await transport.readJson(options.dbFreeMaintenanceRef,profile.artifact.releaseBucket,['receipts'])).value
+    dbFreeMaintenance={receiptRef:options.dbFreeMaintenanceRef,holdingRevision:proof.holdingRevision,holdingImageDigest:proof.holdingImageDigest,serviceUid:proof.serviceUid}
+    const preparedIntent={releaseId,ownerApplicationId:profile.application.id,sourceRevision:git.sourceRevision,previousRevision,baselineIntentRef,dbFreeMaintenance}
+    assertDbFreeMaintenanceBinding(preparedIntent,profile.artifact.releaseBucket)
+    await verifyDbFreeMaintenance({intent:preparedIntent,profile,transport,service,allowOriginal:true,verifyCapacityAdmission:transport.verifyDbFreeCapacityAdmission})
+  }
+  const input = { ...(dbFreeMaintenance?{dbFreeMaintenance}:{}), ...(principalOnlyRecovery ? { principalOnlyRecovery } : {}), baselineIntentRef, previousRevision, deadlineAt, sourceLockRef: ref('source-lock', sourceLock), runtimeConfigRef: ref('runtime-config', runtimeConfig), authorizationPolicyRef: ref('owner-authorization', authorization), readinessReceiptRef: ref('owner-readiness', readiness), foundationReceiptRef: baseline.intent.foundationReceiptRef, infraReceiptRef }
   const intent = buildReleaseIntent({ profile, releaseId, input, sourceLock, prerequisiteValues: values, validateIntent: assertDev040ReleaseIntent })
   const verification = await verifyDeployProductionRelease({ options, root, profile, transport, intent, values, service, buildMigrationBundle })
   if (options.check) {

@@ -262,3 +262,17 @@ UI／API 與既有 ProJED／治理導覽 targeted 31 項及另補 verified HTTP�
 環境 owner 先建立 `jenfu_grease_trap_runtime`，並在 consumer-owned `grease_trap_contract` 明確給 OrgMaster／Platform migrator USAGE 與失效函式 EXECUTE。此來源不執行正式 IAM、schema、traffic、provider 或業務 grant 寫入。076 初始資格表為空，部署與授予是分開動作；實際授予只從上述正常管理 UI 發起。
 
 076 批次成本回歸：真實 verified-session v3 writer 沿每命令 32 筆上限，在同一交易八次發布共 256 artifacts（含各次 copy-forward），測得 257ms；私有測試 trigger 計數 final reconcile=1、無差異 fence writes=0。來源員工退役也沿 v3 writer／source CAS，改變一位只寫一個 fence，同交易 session 撤銷且 rollback 保留；現有 in-flight consumer lock 回歸通過。以上為可拋棄 PG18 的有界 RD 自查，不等同正式容量壓測。
+
+### DB-free 短維護與正常 owner 發布接線（2026-12-01 source candidate）
+
+OrgMaster 固定入口 `node scripts/dev038-orgmaster-maintenance.mjs --input output/dev-038/inputs/<name>.json` 只有 `prepare`、`hold`、`restore` 三個動作；固定 orgmaster-prod、既有 runtime service account、pool6、原 run.app，不接受 project、service、runtime、Secret、IAM 或 SQL override。prepare 只讀原 RELEASED sealed terminal/candidate/runtime 及 provider native serving revision，完整比較實際運行 app/proxy 映像和 runtime，封存含 UID/etag/template/traffic 的自雜湊 baseline；來源須 clean exact official merged master、最新 required Source QC、原 owner runner build/archive/provenance proof。baseline 只含 Secret refs，不讀值。
+
+holding 使用同一已驗 immutable migration-runner image 裡獨立 native Node server；runtime template 只有該 container 及 owner 標記，沒有 DB driver import、連線設定、Secret、Cloud SQL proxy、volume 或 VPC。健康路徑回 200，其餘回 503／Retry-After，沒有登入/session 寫入。換 template／traffic 分別使用 fresh etag，移除所有舊標籤；全分頁 native revision inventory 必須證明原 DB revisions 與其他未知 revisions 已 `Active=False/Retired`，0% 本身不足。只有同次 freshly verified exact holding 可豁免，名稱像 holding 但無證明的 revision 不可豁免。
+
+normal intent 額外可含閉合的 `dbFreeMaintenance={receiptRef,holdingRevision,holdingImageDigest,serviceUid}`，與 Principal-only recovery 互斥。正常 CLI `--db-free-maintenance-ref=gs://jenfu-platform-prod-orgmaster-release/receipts/releases/<releaseId>/db-free-maintenance.json#sha256=<hash>` 從這個閉合路徑沿用同 releaseId，其餘普通發布仍自動產生 ID。`previousRevision` 持續指原 sealed RELEASED app baseline；可先對原服務完成 prepare/build/migration-only。候選建立、入口、驗證與啟用前，重新核對 holding、完整 native retirement 與六服務 capacity admission。原 migration-only 的 full resume 仍只續同 source/capsule/期限與完整三階段 sealed chain，不能重跑已完成 SQL。
+
+本次容量沿共用六服務 scoped source（serving/replacement 33 + operations5 = demand38，reserve30，total68，原 exclusive70 門檻），固定 Org pool6，不降低既有同仁池。owner ownbucket admission 鏡本綁 source/release，必須有隔離同規格 benchmark 的原始 provider/native/tool 證明，且每次 fresh 讀正式 PG 規格、服務映像／pool 綁定、revision 與 job execution；既有三服務 DEV012/FMS31 歷史 receipt 不能代替此次資格。isolated benchmark 與 admission 本身 `releaseAuthority=false`，不授予正式 runtime/schema 動作。
+
+候選失敗只回到已驗 holding、移除候選 tag 並等待 candidate native retirement，不重新啟動原 pool 與失敗候選重疊。restore 在全 holding/retired 邊界重建 snapshot 原 template 為具名 restore revision，完整驗原 app/proxy/config 後切 traffic，保留原 revisions；template 已建立、traffic 已切或 receipt 寫入結果未知時都以 provider readback 續行，不覆寫舊 receipt。
+
+本機 RD 自查包含正常 owner 完整 stage/capsule 與 rollback（never restart original pool）、閉合 proof、全分頁 inventory／未知 holding、native HTTP 及 partial restore 回歸。既有 contract 全集 612 PASS／1 historical SKIP／0 FAIL；新增 capacity callback 後 targeted 46/46、operator4/4。另以正式環境純只讀驗證目前 orgmaster-prod-c83413d02902 的 sealed runtime 與 native service/revision 完整相符，未改 traffic/schema/grant。正式時窗與 076 仍等待跨 owner 相依／實際 scoped benchmark 完成，由主流程協調後執行；未授予任何實際人員資格。

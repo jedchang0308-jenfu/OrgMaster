@@ -1,3 +1,4 @@
+import { verifyDbFreeMaintenance } from './dev038-db-free-release.mjs'
 import {GREASE_TRAP_MODE,GREASE_TRAP_SLICE,assertGreaseTrapAppend,assertGreaseTrapReleaseAuthority,ADMIN_SCOPE_MODE,ADMIN_SCOPE_SLICE,assertAdminScopeAppend,assertAdminScopeReleaseAuthority,FMS_PROJECTION_CURRENT_RELEASE_MODE,assertFmsProjectionCurrentAppend,assertFmsProjectionCurrentReleaseAuthority} from './dev070-fms-projection-current-migration.mjs'
 import { DEV057_USERS_RELEASE_MODE, assertDev057UsersAppend, assertDev057UsersReleaseAuthority } from './dev057-projed-users-migration.mjs'
 import { dev057PreCallerRuntimeProfile, isDev057CallerEnvironmentAppend } from './dev057-projed-caller-profile.mjs'
@@ -947,7 +948,8 @@ export function resolveMigrationInfraReceiptSource({ controlledTransition, toolR
 
 export async function verifyRoutineRelease({ root, profile, transport, intent, values, service, buildMigrationBundle, executionMode = 'full_release', toolRotationRef = null, fingerprint = routineInfrastructureFingerprint, transitionFingerprint = controlledInfrastructureFingerprint, cutoverInfraTransition = assertDev057CutoverInfraTransition, principalSmokeInfraTransition = assertDev057PrincipalSmokeInfraTransition, readSourceFile = readReleaseSourceFile, readInfrastructureTree = readSmokeReuseInfrastructureTree, readLiveToolJob = true, readSchemaPredecessorSourceIdentity }) {
   const baseline = await readRoutineBaseline({ profile, transport, baselineIntentRef: intent.baselineIntentRef })
-  if (baseline.activeRevision !== intent.previousRevision || transport.effectiveRevision(service) !== intent.previousRevision) fail('ROUTINE_BASELINE_NOT_ACTIVE')
+  const maintenance=await verifyDbFreeMaintenance({intent,profile,transport,service,allowOriginal:true,verifyCapacityAdmission:transport.verifyDbFreeCapacityAdmission})
+  if (baseline.activeRevision !== intent.previousRevision || (!maintenance && transport.effectiveRevision(service) !== intent.previousRevision)) fail('ROUTINE_BASELINE_NOT_ACTIVE')
   transport.assertServiceSettled(service)
   transport.assertCanonicalEntrypoint(profile, service)
   if ([...(service.traffic ?? []), ...(service.trafficStatuses ?? [])].some((row) => row.tag)) fail('ROUTINE_BASELINE_TAGGED')

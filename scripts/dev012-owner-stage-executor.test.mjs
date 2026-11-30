@@ -1,3 +1,5 @@
+import { captureMaintenanceBaseline, buildHoldingTemplate } from './lib/dev038-db-free-maintenance.mjs'
+import { dbFreeDescriptor } from './lib/dev038-db-free-release.mjs'
 import { DEV057_EXTERNAL_RELEASE_MODE, DEV057_EXTERNAL_REMEDIATION } from './lib/dev057-projed-external-migration.mjs'
 import { DEV057_PROJED_CALLER_PINS } from './lib/dev057-projed-caller-profile.mjs'
 import { DEV057_PROJED_MIGRATION_ENTRY_COUNT, DEV057_PROJED_RELEASE_MODE, DEV057_PROJED_REMEDIATION } from './lib/dev057-projed-principal-migration.mjs'
@@ -1325,4 +1327,51 @@ test('external migration-only capsule retains the planned caller target and resu
  assert.equal(jobs,1);assert.equal(h.objects.has(paths.candidate),true)
  const frozen=(await h.transport.readJson(runtimeRef)).value.runtimeConfig
  for(const [name,value]of Object.entries(DEV057_PROJED_CALLER_PINS))assert.equal(frozen.plainEnvironment[name],value)
+})
+
+async function recordedDbFreeMaintenanceInput(releaseId){
+ const h=recordedHarness(),{input,intentResult}=await authorizedRecordedInput(h,releaseId)
+ const intent=(await h.transport.readJson(intentResult.ref)).value,d=dbFreeDescriptor(h.profile)
+ const uid='12345678-1234-1234-1234-123456789abc',holding='jenfu-platform-prod-dev038-hold-abcdef123456'
+ Object.assign(h.service(),{uid});h.service().template.scaling={maxInstanceCount:1}
+ const baseline=captureMaintenanceBaseline({descriptor:d,service:h.service(),sourceRevision:intent.sourceRevision})
+ const image=`asia-east1-docker.pkg.dev/jenfu-platform-prod/platform-release/platform-migration-runner@sha256:${'b'.repeat(64)}`
+ const core={schemaVersion:'jenfu.dev038.db-free-maintenance-receipt.v1',ownerApplicationId:'platform',releaseId,sourceRevision:intent.sourceRevision,sourceLockRef:intent.sourceLockRef,baselineIntentRef:intent.baselineIntentRef,runnerProvenanceRef:intent.infraReceiptRef,capacityAdmissionRef:intent.readinessReceiptRef,holdingRevision:holding,holdingImageDigest:image,serviceUid:uid,baseline,status:'PREPARED',releaseAuthority:false}
+ const maintenance=await h.transport.putJson(`gs://${bucket}/receipts/releases/${releaseId}/db-free-maintenance.json`,{...core,receiptSha256:sha256(canonicalize(core))})
+ intent.dbFreeMaintenance={receiptRef:maintenance.ref,holdingRevision:holding,holdingImageDigest:image,serviceUid:uid}
+ const capsule=await h.transport.putJson(`gs://${bucket}/receipts/releases/${releaseId}/release-intent.json`,intent)
+ input.capsuleRef=capsule.ref.uri;input.capsuleSha256=capsule.ref.sha256
+ const template=buildHoldingTemplate({descriptor:d,image,revision:holding}),getRevision=h.transport.getRevision,setTraffic=h.transport.setTraffic,createCandidate=h.transport.createCandidate
+ let candidateCreated=false,capacityChecks=0;const activated=[]
+ h.transport.getRevision=async(p,id)=>id===holding?{...template,name:`${h.service().name}/revisions/${holding}`,conditions:[{type:'Ready',state:'CONDITION_SUCCEEDED'}]}:getRevision(p,id)
+ h.transport.createCandidate=async args=>{const result=await createCandidate(args);candidateCreated=true;return {...result,previousRevision:holding}}
+ h.transport.setTraffic=async args=>{activated.push(args.revision);return setTraffic(args)}
+ h.transport.verifyDbFreeCapacityAdmission=async()=>{capacityChecks++;return {status:'PASS',demand:38,total:68}}
+ h.transport.request=async()=>({items:[{metadata:{name:previousRevision},status:{conditions:[{type:'Active',status:'False',reason:'Retired'}]}},{metadata:{name:holding},spec:{containers:[{image}]},status:{conditions:[{type:'Active',status:'True'}]}},...(candidateCreated?[{metadata:{name:candidateRevision},status:{conditions:[{type:'Active',status:h.service().trafficStatuses.some(row=>row.revision===candidateRevision)?'True':'False',reason:h.service().trafficStatuses.some(row=>row.revision===candidateRevision)?'Serving':'Retired'}]}}]:[])]})
+ return {...h,input,intent,holding,activated,capacityChecks:()=>capacityChecks,async hold(){await h.transport.setTraffic({revision:holding});h.service().template=structuredClone(template)}}
+}
+test('DB-free owner preserves sealed application baseline through prepare/build/migrate and requires holding before candidate',async()=>{
+ const h=await recordedDbFreeMaintenanceInput('DBFREE-OWNER-FULL')
+ for(const stage of ['prepare','build','migrate'])await executeOwnerStage({...h.input,stage})
+ await assert.rejects(executeOwnerStage({...h.input,stage:'candidate'}),/HOLDING_NOT_ACTIVE/)
+ await h.hold()
+ let terminal
+ for(const stage of ['candidate','entrypoint','verify','decision','activate','canonical','finalize'])terminal=await executeOwnerStage({...h.input,stage})
+ assert.equal((await h.transport.readJson(terminal.ref)).value.facts.result,'RELEASED')
+ assert.equal(h.intent.previousRevision,previousRevision)
+ assert.ok(h.capacityChecks()>=4)
+ assert.deepEqual(h.activated,[h.holding,candidateRevision])
+})
+test('DB-free owner rollback returns to holding, removes tag and proves candidate retirement without restarting original pool',async()=>{
+ const h=await recordedDbFreeMaintenanceInput('DBFREE-OWNER-ROLLBACK')
+ for(const stage of ['prepare','build','migrate'])await executeOwnerStage({...h.input,stage})
+ await h.hold()
+ for(const stage of ['candidate','entrypoint','verify','decision','activate'])await executeOwnerStage({...h.input,stage})
+ const terminal=await executeOwnerStage({...h.input,stage:'rollback'})
+ const result=(await h.transport.readJson(terminal.ref)).value
+ assert.equal(result.facts.result,'ROLLED_BACK');assert.equal(result.facts.previousRevision,h.holding)
+ assert.equal(h.transport.effectiveRevision(h.service()),h.holding)
+ assert.equal(h.service().traffic.some(row=>row.tag),false)
+ assert.deepEqual(h.activated,[h.holding,candidateRevision,h.holding])
+ assert.equal(h.activated.includes(previousRevision),false)
 })

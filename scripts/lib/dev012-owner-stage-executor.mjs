@@ -1,3 +1,4 @@
+import { assertDbFreeMaintenanceBinding, ownerServingBaseline, verifyDbFreeMaintenance } from './dev038-db-free-release.mjs'
 import {GREASE_TRAP_MODE,GREASE_TRAP_SLICE,assertGreaseTrapReleaseAuthority,ADMIN_SCOPE_MODE,ADMIN_SCOPE_SLICE,assertAdminScopeReleaseAuthority,FMS_PROJECTION_CURRENT_RELEASE_MODE,assertFmsProjectionCurrentReleaseAuthority} from './dev070-fms-projection-current-migration.mjs'
 import { DEV057_USERS_RELEASE_MODE, DEV057_USERS_ENTRY_COUNT, assertDev057UsersReleaseAuthority } from './dev057-projed-users-migration.mjs'
 import { DEV057_EXTERNAL_RELEASE_MODE, DEV057_EXTERNAL_ENTRY_COUNT, assertDev057ExternalReleaseAuthority } from './dev057-projed-external-migration.mjs'
@@ -86,6 +87,7 @@ export function createGitSourceIdentity(root, sourceRevision) {
 function assertIntentBase(intent, profile, intentRef, intentSha256) {
   const exact = ['schemaVersion', 'ownerApplicationId', 'releaseId', 'sourceRevision', 'sourceSha256', 'sourceLockRef', 'authorizationPolicyRef', 'readinessReceiptRef', 'foundationReceiptRef', 'infraReceiptRef', 'runtimeConfigRef', 'migrationManifestSha256', 'previousRevision', 'deadlineAt'].sort()
   if (intent?.baselineIntentRef) { exact.push('baselineIntentRef'); exact.sort(); assertImmutableRef(intent.baselineIntentRef, profile.artifact.releaseBucket, ['receipts']) }
+  if (Object.hasOwn(intent ?? {}, 'dbFreeMaintenance')) { exact.push('dbFreeMaintenance'); exact.sort(); assertDbFreeMaintenanceBinding(intent, profile.artifact.releaseBucket) }
   if (Object.hasOwn(intent ?? {}, 'principalOnlyRecovery')) { exact.push('principalOnlyRecovery'); exact.sort(); assertPrincipalOnlyRecoveryBinding(intent, profile.artifact.releaseBucket) }
   if (!intent || JSON.stringify(Object.keys(intent).sort()) !== JSON.stringify(exact) || intent.schemaVersion !== profile.schemas.releaseIntent || intent.ownerApplicationId !== profile.application.id || !/^[A-Z0-9][A-Z0-9-]{5,63}$/u.test(intent.releaseId ?? '') || !H40.test(intent.sourceRevision ?? '') || !H64.test(intent.sourceSha256 ?? '') || !H64.test(intent.migrationManifestSha256 ?? '') || !intent.previousRevision || intent.previousRevision === 'latest' || !Number.isFinite(Date.parse(intent.deadlineAt)) || Date.parse(intent.deadlineAt) <= Date.now()) fail('RELEASE_INTENT_INVALID')
   if (intentRef.uri.split('/')[2] !== profile.artifact.releaseBucket || intentRef.sha256 !== intentSha256) fail('RELEASE_INTENT_REF_INVALID')
@@ -506,7 +508,7 @@ export function assertStaleControlSafeToSupersede({ current, profile, intent, ow
   if (Date.parse(current.leaseExpiresAt) >= Date.parse(now)
     || ownerRun?.id !== runId || ownerRun.status !== 'completed' || !ownerRun.conclusion
     || ownerRun.event !== 'workflow_dispatch' || ownerRun.headSha !== current.sourceRevision
-    || current.previousRevision !== principalOnlyRollbackRevision(intent) || activeRevision !== intent.previousRevision) fail('CONTROL_HEAD_TAKEOVER_UNSAFE')
+    || current.previousRevision !== principalOnlyRollbackRevision(intent) || activeRevision !== ownerServingBaseline(intent)) fail('CONTROL_HEAD_TAKEOVER_UNSAFE')
   const configuredTags = (service?.traffic ?? []).filter((row) => row?.tag)
   const observedTags = (service?.trafficStatuses ?? []).filter((row) => row?.tag)
   if (nextState === 'CANDIDATE_CREATED') {
@@ -656,7 +658,8 @@ export async function executeOwnerStage({ stage, capsuleRef, capsuleSha256, prof
     const derived = assertPreparePrerequisites({ intent, profile, values })
     const service = await transport.getService(profile)
     transport.assertServiceSettled(service, 'PREPARE_BASELINE_MISMATCH')
-    if (transport.effectiveRevision(service) !== intent.previousRevision) fail('PREPARE_BASELINE_MISMATCH')
+    const maintenance=await verifyDbFreeMaintenance({intent,profile,transport,service,allowOriginal:true,verifyCapacityAdmission:transport.verifyDbFreeCapacityAdmission})
+    if (!maintenance && transport.effectiveRevision(service) !== intent.previousRevision) fail('PREPARE_BASELINE_MISMATCH')
     const recovery = assertPrincipalOnlyRecoveryBinding(intent, profile.artifact.releaseBucket)
     if (recovery) {
       const [proof, revision] = await Promise.all([
@@ -691,7 +694,7 @@ export async function executeOwnerStage({ stage, capsuleRef, capsuleSha256, prof
       if (canonicalize(existing.value.facts.prerequisiteRefs) !== canonicalize(Object.fromEntries(Object.entries(names).map(([name, field]) => [name, intent[field]])))) fail('PREPARE_PREREQUISITE_INVALID')
       return existing
     }
-    return writeStage(transport, paths, profile, intent, 'prepare', null, { prerequisiteRefs: Object.fromEntries(Object.entries(names).map(([name, field]) => [name, intent[field]])), previousRevision: intent.previousRevision, ...(recovery ? { principalOnlyRecovery: recovery } : {}), runtimeServiceAccount: derived.runtimeConfig.runtimeServiceAccount, migrationRunnerDigest: derived.migrationRunnerDigest, routine, entrypointBaseline: transport.entrypointSnapshot(service), remainingHumanAction: 0 })
+    return writeStage(transport, paths, profile, intent, 'prepare', null, { prerequisiteRefs: Object.fromEntries(Object.entries(names).map(([name, field]) => [name, intent[field]])), previousRevision: intent.previousRevision, ...(recovery ? { principalOnlyRecovery: recovery } : {}), ...(maintenance?{dbFreeMaintenance:maintenance}:{}), runtimeServiceAccount: derived.runtimeConfig.runtimeServiceAccount, migrationRunnerDigest: derived.migrationRunnerDigest, routine, entrypointBaseline: transport.entrypointSnapshot(service), remainingHumanAction: 0 })
   }
 
   if (stage === 'build') {
@@ -787,8 +790,9 @@ export async function executeOwnerStage({ stage, capsuleRef, capsuleSha256, prof
     assertMigrationReceipt(migration.value, profile, intent, { allowForward: prepare.value.facts.routine?.migrationDisposition === 'FORWARD_APPLY', forwardPlan: prepare.value.facts.routine })
     const runtimeReceipt = await transport.readJson(intent.runtimeConfigRef, profile.artifact.releaseBucket, ['receipts'])
     const runtimeConfig = runtimeReceipt.value.runtimeConfig ?? runtimeReceipt.value
+    await verifyDbFreeMaintenance({intent,profile,transport,service:await transport.getService(profile),verifyCapacityAdmission:transport.verifyDbFreeCapacityAdmission})
     const candidate = await transport.createCandidate({ profile, artifactDigest: deployment.value.artifactDigest, runtimeConfig, fingerprint, deadlineAt: intent.deadlineAt, principalOnly: Boolean(intent.principalOnlyRecovery) })
-    if (candidate.previousRevision !== intent.previousRevision) fail('CANDIDATE_BASELINE_MISMATCH')
+    if (candidate.previousRevision !== ownerServingBaseline(intent)) fail('CANDIDATE_BASELINE_MISMATCH')
     const result = await writeStage(transport, paths, profile, intent, 'candidate', migration.ref, { deploymentCapsuleRef: deployment.ref, migrationReceiptRef: migration.ref, ...candidate })
     await writeControl({ transport, paths, profile, intent, fingerprint, candidate, state: 'CANDIDATE_CREATED', environment })
     return result
@@ -797,7 +801,8 @@ export async function executeOwnerStage({ stage, capsuleRef, capsuleSha256, prof
   if (stage === 'entrypoint') {
     if (!H64.test(profileSha256 ?? '')) fail('OWNER_PROFILE_SHA256_INVALID')
     const candidate = await readStage(transport, paths, profile, intent, 'candidate')
-    const entrypoint = await transport.configureEntrypoint({ profile, candidate: candidate.value.facts, previousRevision: intent.previousRevision, deadlineAt: intent.deadlineAt })
+    await verifyDbFreeMaintenance({intent,profile,transport,service:await transport.getService(profile),candidate:candidate.value.facts,verifyCapacityAdmission:transport.verifyDbFreeCapacityAdmission})
+    const entrypoint = await transport.configureEntrypoint({ profile, candidate: candidate.value.facts, previousRevision: ownerServingBaseline(intent), deadlineAt: intent.deadlineAt })
     const result = await writeStage(transport, paths, profile, intent, 'entrypoint', candidate.ref, { profileSha256, canonicalOrigin: profile.target.canonicalOrigin, ...entrypoint })
     await writeControl({ transport, paths, profile, intent, fingerprint, candidate: candidate.value.facts, state: 'ENTRYPOINT_CONFIGURED', environment })
     return result
@@ -810,8 +815,9 @@ export async function executeOwnerStage({ stage, capsuleRef, capsuleSha256, prof
     const service = await transport.getService(profile)
     transport.assertCanonicalEntrypoint(profile, service)
     if (intent.principalOnlyRecovery && (service.scaling?.scalingMode !== 'MANUAL' || ![0, '0'].includes(service.scaling?.manualInstanceCount))) fail('PRINCIPAL_ONLY_QUIESCENCE_LOST')
+    await verifyDbFreeMaintenance({intent,profile,transport,service,candidate:candidate.value.facts,verifyCapacityAdmission:transport.verifyDbFreeCapacityAdmission})
     const tag = service.trafficStatuses?.find((row) => row.tag === candidate.value.facts.tag)
-    if (tag?.revision !== candidate.value.facts.candidateRevision || Number(tag.percent ?? 0) !== 0 || !candidateTagUriMatches(service, candidate.value.facts, tag.uri) || transport.effectiveRevision(service) !== intent.previousRevision) fail('CANDIDATE_TAG_READBACK_MISMATCH')
+    if (tag?.revision !== candidate.value.facts.candidateRevision || Number(tag.percent ?? 0) !== 0 || !candidateTagUriMatches(service, candidate.value.facts, tag.uri) || transport.effectiveRevision(service) !== ownerServingBaseline(intent)) fail('CANDIDATE_TAG_READBACK_MISMATCH')
     const revision = await transport.getRevision(profile, candidate.value.facts.candidateRevision)
     const runtimeReceipt = await transport.readJson(intent.runtimeConfigRef, profile.artifact.releaseBucket, ['receipts'])
     const runtimeConfig = runtimeReceipt.value.runtimeConfig ?? runtimeReceipt.value
@@ -834,6 +840,7 @@ export async function executeOwnerStage({ stage, capsuleRef, capsuleSha256, prof
     const decision = await readStage(transport, paths, profile, intent, 'decision')
     if (decision.value.facts.decision !== 'GO') fail('MACHINE_DECISION_NO_GO')
     const candidate = await readStage(transport, paths, profile, intent, 'candidate')
+    await verifyDbFreeMaintenance({intent,profile,transport,service:await transport.getService(profile),candidate:candidate.value.facts,verifyCapacityAdmission:transport.verifyDbFreeCapacityAdmission})
     const service = intent.principalOnlyRecovery
       ? await transport.activatePrincipalOnly({ profile, oldRevision: intent.previousRevision,
         recovery: intent.principalOnlyRecovery, candidateRevision: candidate.value.facts.candidateRevision,
@@ -923,6 +930,17 @@ export async function executeOwnerStage({ stage, capsuleRef, capsuleSha256, prof
       allowedActiveRevisions: [intent.previousRevision, rollbackRevision], deadlineAt: intent.deadlineAt })
   }
   let maintenanceRecovery = null
+  if(intent.dbFreeMaintenance){
+    const current=await transport.getService(profile)
+    if(transport.effectiveRevision(current)===ownerServingBaseline(intent)){
+      let verified
+      for(let attempt=0;attempt<60;attempt++){
+        try {verified=await verifyDbFreeMaintenance({intent,profile,transport,service:await transport.getService(profile),verifyCapacityAdmission:transport.verifyDbFreeCapacityAdmission});break}
+        catch(error){if(error.code!=='DEV038_MAINTENANCE_OLD_REVISION_NOT_RETIRED'||attempt===59)throw error;await new Promise(resolve=>setTimeout(resolve,1000))}
+      }
+      maintenanceRecovery={revision:ownerServingBaseline(intent),status:verified.status,originalRevisionRestarted:false}
+    }else if(transport.effectiveRevision(current)!==intent.previousRevision)fail('DEV038_MAINTENANCE_RECOVERY_BASELINE_INVALID')
+  }
   // Before a sealed candidate exists, the safe abort stays MANUAL0 and keeps
   // the immutable prior RELEASED baseline for a new bounded forward attempt.
   // Do not label an unprovable/unknown migration outcome as a deployed baseline.

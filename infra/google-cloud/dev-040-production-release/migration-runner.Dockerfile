@@ -34,6 +34,8 @@ COPY scripts/dev014-production-managed-link-runner.mjs scripts/dev014-production
 COPY scripts/dev014-production-login-fixture-runner.mjs scripts/dev014-production-login-fixture-runner.mjs
 COPY scripts/dev014-production-login-authority-switch-runner.mjs scripts/dev014-production-login-authority-switch-runner.mjs
 
+COPY scripts/dev038-platform-holding-server.mjs scripts/dev038-platform-holding-server.mjs
+
 USER node
 ENV NODE_ENV=production
 ENTRYPOINT ["node", "scripts/dev040-production-migration-runner.mjs"]

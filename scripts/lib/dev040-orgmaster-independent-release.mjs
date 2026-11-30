@@ -1,3 +1,4 @@
+import { assertDbFreeMaintenanceBinding } from './dev038-db-free-release.mjs'
 import {GREASE_TRAP_ENTRY,GREASE_TRAP_MODE,assertGreaseTrapEntries,ADMIN_SCOPE_ENTRY,ADMIN_SCOPE_MODE,assertAdminScopeEntries,FMS_PROJECTION_CURRENT,FMS_PROJECTION_CURRENT_RELEASE_MODE} from './dev070-fms-projection-current-migration.mjs'
 import { DEV057_USERS_MIGRATIONS } from './dev057-projed-users-migration.mjs'
 import { DEV057_EXTERNAL_MIGRATION, DEV057_EXTERNAL_RELEASE_MODE, assertDev057ExternalMigrationEntries } from './dev057-projed-external-migration.mjs'
@@ -92,6 +93,7 @@ export function assertDev040ReleaseIntent(value, profile) {
     const ref = value.baselineIntentRef
     if (!ref.uri?.startsWith(`gs://${profile.artifact.releaseBucket}/receipts/`) || ref.uri.includes('..') || !H64.test(ref.sha256 ?? '') || Object.keys(ref).sort().join(',') !== 'sha256,uri') fail('RELEASE_INTENT_REF_INVALID', 'baselineIntentRef')
   }
+  if (Object.hasOwn(value ?? {}, 'dbFreeMaintenance')) { expected.push('dbFreeMaintenance'); expected.sort(); assertDbFreeMaintenanceBinding(value, profile.artifact.releaseBucket) }
   if (Object.hasOwn(value ?? {}, 'principalOnlyRecovery')) { expected.push('principalOnlyRecovery'); expected.sort(); assertPrincipalOnlyRecoveryBinding(value, profile.artifact.releaseBucket) }
   if (!value || JSON.stringify(Object.keys(value).sort()) !== JSON.stringify(expected) || value.schemaVersion !== profile.schemas.releaseIntent || value.ownerApplicationId !== 'orgmaster' || !/^[A-Z0-9][A-Z0-9-]{5,63}$/.test(value.releaseId ?? '') || !H40.test(value.sourceRevision ?? '') || !H64.test(value.sourceSha256 ?? '') || !H64.test(value.migrationManifestSha256 ?? '') || !value.previousRevision || value.previousRevision === 'latest' || !Number.isFinite(Date.parse(value.deadlineAt))) fail('RELEASE_INTENT_INVALID')
   for (const name of ['sourceLockRef', 'authorizationPolicyRef', 'readinessReceiptRef', 'foundationReceiptRef', 'infraReceiptRef', 'runtimeConfigRef']) if (!new RegExp(`^gs://${profile.artifact.releaseBucket}/receipts/[A-Za-z0-9._/-]+\\.json$`).test(value[name]?.uri ?? '') || !H64.test(value[name]?.sha256 ?? '') || JSON.stringify(Object.keys(value[name] ?? {}).sort()) !== JSON.stringify(['sha256', 'uri'])) fail('RELEASE_INTENT_REF_INVALID', name)
