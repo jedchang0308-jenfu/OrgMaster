@@ -95,7 +95,8 @@
 .duty-mind-map__delivery { position: absolute; transform: translate(-50%, -50%); padding: 3px 7px; border-radius: 5px; background: #fffffff0; border: 1px solid currentColor; font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
 .duty-mind-map__delivery span, .duty-mind-map__delivery strong { display: block; }
 .duty-mind-map button.duty-mind-map__cycle { position: absolute; padding: 3px 7px; border: 1px solid currentColor; background: #fffffff0; font-size: 12px; line-height: 18px; text-align: start; }
-.duty-mind-map__cycle:not(.is-expanded) strong { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
+.duty-mind-map__cycle strong { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+.duty-mind-map__cycle:not(.is-expanded) strong { font-weight: 500; }
 .duty-mind-map button.duty-mind-map__cycle.is-expanded { max-height: 200px; overflow: auto; padding: 8px; border-inline-start-width: 3px; }
 .duty-mind-map__detail { flex: 0 0 310px; max-width: 38%; padding: 14px; border-inline-start: 1px solid var(--dm-line); overflow: auto; overflow-wrap: anywhere; }
 .duty-mind-map__detail > section + section { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--dm-line); }

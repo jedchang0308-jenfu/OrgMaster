@@ -19,24 +19,6 @@ export function getDutyMapMethods(projection: DutyMapProjection, target: DutyMap
 }
 export const dutyMapMethodLabel = (method: DutyMethodSummary) => (method.code ? `${method.code} · ` : '') + method.title
 
-const deliveryShortLabels: Record<string, string> = {
-  '客戶需求、工況與使用回饋': '需求與使用回饋',
-  '改良／新品方案與驗證要求': '改良方案與驗證',
-  '試作、現場驗證與使用回饋': '試作與驗證回饋',
-  '驗證成果與產品應用方案': '驗證成果與應用',
-  '組裝經驗、異常與採用回饋': '組裝與異常回饋',
-  '核定組裝圖示與檢查依據': '組裝圖示與檢查',
-  '成本分析與改善重點': '成本分析與改善',
-  '實作成本與改善結果': '成本與改善成果',
-}
-/** Display-only summary; the editable full delivery text stays unchanged. */
-export function getDutyMapRelationshipLabel(delivery: string) {
-  const normalized = delivery.trim().replace(/\s+/g, ' ')
-  const chars = [...(deliveryShortLabels[normalized] ?? normalized)]
-  const text = chars.length > 12 ? chars.slice(0, 11).join('') + '…' : chars.join('')
-  return { text, width: Math.ceil(Math.max(36, textWidth(text, 12) + 16)), height: 26 }
-}
-
 export function filterDutyMap(projection: DutyMapProjection, view: DutyMapViewState) {
   const map = projection.map
   const selectedRelationships = map?.relationships.filter(r => r.flywheelId === view.flywheelId) ?? []
@@ -99,7 +81,7 @@ export interface DutyMapLayout {
   nodes: DutyMapLayoutNode[]
   branches: string[]
   cycles: Array<DutyMapRect & { departmentId: string }>
-  relationships: Array<{ relationship: DutyMapData['relationships'][number]; d: string; label: DutyMapPoint; start: DutyMapPoint; end: DutyMapPoint; controlPoints: [DutyMapPoint, DutyMapPoint] }>
+  relationships: Array<{ relationship: DutyMapData['relationships'][number]; d: string; labelWidth: number; label: DutyMapPoint; start: DutyMapPoint; end: DutyMapPoint; controlPoints: [DutyMapPoint, DutyMapPoint] }>
 }
 const center = (r: DutyMapRect): DutyMapPoint => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 })
 
@@ -177,6 +159,12 @@ function textLines(text: string, width: number, font: number) {
   }
   return lines
 }
+export function getFlywheelLabelSize(text: string) {
+  const longestLine = Math.max(...text.split(/\r\n?|\n/).map(line => textWidth(line, 12)))
+  const contentWidth = Math.max(20, Math.min(224, Math.ceil(longestLine)))
+  return { width: contentWidth + 16, height: 8 + 18 * textLines(text, contentWidth, 12) }
+}
+
 function nodeSize(projection: DutyMapProjection, view: DutyMapViewState, ref: DutyMapNodeRef, title: string) {
   const department = ref.kind === 'department'
   const tags = !department && view.showChapters ? dutyMapChapterLinks(projection, ref as DutyMapTarget, ref.kind === 'group')
@@ -240,7 +228,7 @@ export function buildDutyMapLayout(projection: DutyMapProjection, view: DutyMapV
     const result = tree({ kind: 'department', id: dept.id }, dept.name, side, 'company', children, groups.length, expanded && groups.length > 0)
     const cycle = map?.flywheels.find(f => f.id === view.flywheelId && f.presentation === 'department-cycle' && f.departmentId === dept.id)
     if (cycle) {
-      const { width, height } = getDutyMapRelationshipLabel(cycle.title)
+      const { width, height } = getFlywheelLabelSize(cycle.title)
       result.cycle = { departmentId: dept.id, x: 0, y: 0, width, height }
       result.height += CHILD_GAP + height
     }
@@ -271,7 +259,7 @@ export function buildDutyMapLayout(projection: DutyMapProjection, view: DutyMapV
   const baselineNodes = (view.departmentId || view.chapterId || view.methodId) && filtered.relationships.some(r => r.geometry && !r.geometry.basis)
     ? buildDutyMapLayout(projection, { ...view, departmentId: null, chapterId: null, methodId: null, flywheelId: null }, options).nodes : nodes
   const labelRects: DutyMapRect[] = []
-  const curves: Array<{ relationship: DutyMapData['relationships'][number]; curve: ReturnType<typeof relationshipCurve> }> = []
+  const curves: Array<{ relationship: DutyMapData['relationships'][number]; curve: ReturnType<typeof relationshipCurve>; labelWidth: number }> = []
   for (const [index, relationship] of filtered.relationships.entries()) {
     const from = nodes.find(n => n.key === 'department:' + relationship.fromDepartmentId), to = nodes.find(n => n.key === 'department:' + relationship.toDepartmentId)
     if (!from || !to) continue
@@ -292,10 +280,10 @@ export function buildDutyMapLayout(projection: DutyMapProjection, view: DutyMapV
         labelPosition: geometry.labelPosition && moved(geometry.labelPosition, { x: (deltaA.x + deltaB.x) / 2, y: (deltaA.y + deltaB.y) / 2 }),
       }
     }
-    const { width: labelWidth, height: labelHeight } = getDutyMapRelationshipLabel(relationship.delivery)
+    const { width: labelWidth, height: labelHeight } = getFlywheelLabelSize(relationship.delivery)
     if (!geometry?.labelPosition && !geometry?.controlPoints) {
       // Retain the original automatic route through the central free space,
-      // using only a compact label's footprint. A same-side reverse curve must
+      // allowing for the full wrapped text. A same-side reverse curve must
       // not hide behind the department's topic branches or orphan its label.
       const a = center(from), b = center(to), x = center(hub).x, preferredY = (a.y + b.y) / 2
       const obstacles = [hub, ...nodes, ...cycles, ...labelRects].filter(o => o.x < x + labelWidth / 2 + 10 && o.x + o.width > x - labelWidth / 2 - 10)
@@ -307,16 +295,16 @@ export function buildDutyMapLayout(projection: DutyMapProjection, view: DutyMapV
     const curve = relationshipCurve(from, to, Math.floor(index / 2), geometry)
     const labelRect = (p: DutyMapPoint) => ({ x: p.x - labelWidth / 2, y: p.y - labelHeight / 2, width: labelWidth, height: labelHeight })
     labelRects.push(labelRect(curve.label))
-    curves.push({ relationship, curve })
+    curves.push({ relationship, curve, labelWidth })
   }
   const rawBounds = unionRects([hub, ...nodes, ...cycles, ...labelRects, ...curves.map(c => curveBounds(c.curve))])
   const dx = SCENE_PADDING - rawBounds.x, dy = SCENE_PADDING - rawBounds.y
   for (const rect of [hub, ...nodes, ...cycles]) moveRect(rect, dx, dy)
-  const relationships = curves.map(({ relationship, curve }) => {
+  const relationships = curves.map(({ relationship, curve, labelWidth }) => {
     const move = (p: DutyMapPoint) => ({ x: p.x + dx, y: p.y + dy })
     const start = move(curve.start), end = move(curve.end)
     const controlPoints: [DutyMapPoint, DutyMapPoint] = [move(curve.c1), move(curve.c2)]
-    return { relationship, start, end, controlPoints, label: move(curve.label), d: cubicPath(start, ...controlPoints, end) }
+    return { relationship, start, end, controlPoints, labelWidth, label: move(curve.label), d: cubicPath(start, ...controlPoints, end) }
   })
   const byKey = new Map(nodes.map(n => [n.key, n]))
   const branches = nodes.map(node => branchPath(node.parentKey === 'company' ? hub : byKey.get(node.parentKey)!, node, node.side))

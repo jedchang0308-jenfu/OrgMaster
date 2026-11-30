@@ -54,8 +54,8 @@ function choose() { click(host.querySelector(`[data-relationship-hit="${firstRow
 const rightClick = (element: Element) => act(() => element.dispatchEvent(new MouseEvent('contextmenu', { button: 2, bubbles: true, cancelable: true })))
 function menuItem(name: string) { return host.querySelector<HTMLButtonElement>(`[role="menuitem"][aria-label="${name}"]`)! }
 function changeInput(value: string) {
-  const input = host.querySelector<HTMLInputElement>('input')!
-  act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })) })
+  const input = host.querySelector<HTMLTextAreaElement>('textarea')!
+  act(() => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })) })
   return input
 }
 
@@ -74,18 +74,18 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 describe('DutyMapRelationshipLayer', () => {
-  it('keeps the selected label compact and offers actions in its context menu', () => {
+  it('shows the original delivery before and after selection and offers actions in its context menu', () => {
     render()
     expect(label().querySelector('span')).toBeNull()
-    expect(label().querySelector('strong')!.textContent).toBe('需求與使用回饋')
-    expect(label().style.width).toBe('100px')
+    expect(label().querySelector('strong')!.textContent).toBe(firstRow().relationship.delivery)
+    const originalWidth = label().style.width
     key(label(), 'Enter')
-    expect(label().textContent).toBe('需求與使用回饋')
-    expect(label().style.width).toBe('100px')
+    expect(label().textContent).toBe(firstRow().relationship.delivery)
+    expect(label().style.width).toBe(originalWidth)
     expect(label().title).toContain(firstRow().relationship.delivery)
     expect(host.querySelector('[role=menu]')).toBeNull()
     expect(host.querySelectorAll('.duty-map-relationship-label.is-selected')).toHaveLength(1)
-    expect(host.querySelector('input')).toBeNull()
+    expect(host.querySelector('textarea')).toBeNull()
     const other = host.querySelectorAll('.duty-map-relationship-label')[1]
     click(other)
     expect(label().querySelector('span')).toBeNull()
@@ -108,9 +108,10 @@ describe('DutyMapRelationshipLayer', () => {
     expect(path().getAttribute('stroke')).toBe(DUTY_MAP_COLORS.blue)
     choose()
     expect(host.querySelectorAll('.duty-mind-map__delivery')).toHaveLength(1)
-    expect(label().querySelector('strong')!.textContent).toBe('需求與使用回饋')
+    expect(label().querySelector('strong')!.textContent).toBe(firstRow().relationship.delivery)
     rightClick(host.querySelector('[data-relationship-hit]')!)
     click(menuItem('編輯交付說明'))
+    expect(host.querySelector('textarea')!.value).toBe(firstRow().relationship.delivery)
     const input = changeInput('隱藏標籤時仍可編輯完整說明')
     key(input, 'Enter')
     expect(commit).toHaveBeenCalledExactlyOnceWith({ type: 'update-relationship', id: firstRow().relationship.id, patch: { delivery: '隱藏標籤時仍可編輯完整說明' } })
@@ -160,13 +161,13 @@ describe('DutyMapRelationshipLayer', () => {
     const input = changeInput('  新的交付成果  ')
     key(input, 'Enter')
     expect(commit).toHaveBeenCalledExactlyOnceWith({ type: 'update-relationship', id: firstRow().relationship.id, patch: { delivery: '新的交付成果' } })
-    expect(host.querySelector('input')).toBeNull()
+    expect(host.querySelector('textarea')).toBeNull()
     commit.mockClear()
     act(() => label().dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
-    changeInput('取消的交付'); key(host.querySelector('input')!, 'Escape')
-    expect(host.querySelector('input')).toBeNull()
+    changeInput('取消的交付'); key(host.querySelector('textarea')!, 'Escape')
+    expect(host.querySelector('textarea')).toBeNull()
     expect(commit).not.toHaveBeenCalled()
-    key(label(), 'Enter'); key(host.querySelector('input')!, 'Enter')
+    key(label(), 'Enter'); key(host.querySelector('textarea')!, 'Enter')
     expect(commit).not.toHaveBeenCalled()
     expect(mainKey).not.toHaveBeenCalled()
   })
@@ -179,7 +180,7 @@ describe('DutyMapRelationshipLayer', () => {
     key(label(), 'F2')
     const input = changeInput('先更新，後儲存')
     key(input, 'Enter', { isComposing: true })
-    expect(host.querySelector('input')).not.toBeNull()
+    expect(host.querySelector('textarea')).not.toBeNull()
     expect(commit).not.toHaveBeenCalled()
     key(input, 'z', { metaKey: true })
     expect(mainKey).toHaveBeenCalledOnce()
@@ -318,7 +319,7 @@ describe('DutyMapRelationshipLayer', () => {
     rightClick(label())
     expect(host.querySelector('[role=menu]')).toBeNull()
     key(label(), 'F2'); key(label(), 'Delete')
-    expect(host.querySelector('input')).toBeNull()
+    expect(host.querySelector('textarea')).toBeNull()
     expect(host.querySelectorAll('[data-relationship-handle]')).toHaveLength(0)
     expect(commit).not.toHaveBeenCalled()
     render({ editable: true })

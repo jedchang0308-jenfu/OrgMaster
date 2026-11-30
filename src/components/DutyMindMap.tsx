@@ -24,7 +24,7 @@ import { DEFAULT_DUTY_MAP_VIEW, dutyMapTargetKey } from '../dutyMap'
 import type { DutyMapFindingKind, DutyMapNodeRef, DutyMapProjection, DutyMapReviewFinding, DutyMapReviewResult, DutyMapTarget, DutyMapViewState } from '../dutyMap'
 import { dutyMapClient, validateDutyMapReview } from '../dutyMapClient'
 import { DutyMapSeedConflict } from '../dutyMapSeed'
-import { buildDutyMapLayout, DUTY_MAP_COLORS, dutyChapterShortName, dutyMapChapterLinks, dutyMapFindingRefs, dutyMapMethodLabel, getDutyMapMethods, getDutyMapRelationshipLabel, revealDutyMapFindings } from '../dutyMapLayout'
+import { buildDutyMapLayout, DUTY_MAP_COLORS, dutyChapterShortName, dutyMapChapterLinks, dutyMapFindingRefs, dutyMapMethodLabel, getDutyMapMethods, revealDutyMapFindings } from '../dutyMapLayout'
 import type { DutyMapLayoutNode } from '../dutyMapLayout'
 import './DutyMindMap.css'
 
@@ -865,10 +865,9 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
               })}
               <DutyMapRelationshipLayer layout={layout} projection={projection} flywheel={currentFlywheel} editable={!!onEdit} showLabels={context.showFlywheelText !== false} onCommit={applyEdit} onSave={onSave} viewportRef={viewport} sceneRef={canvas.sceneRef} scale={canvas.scale} namespace={namespace} onSelect={() => { setMenu(null); selection.setSelection([]); setSelectionCount(0); setCanvasSelection(null); setDetailOpen(false); change({selectedNode:null}) }} />
               {context.showFlywheelText !== false && currentFlywheel?.presentation === 'department-cycle' && (() => {
-                const dept = layout.nodes.find(n => n.ref.kind === 'department' && n.ref.id === currentFlywheel.departmentId)
-                const descendants = layout.nodes.filter(n => n.parentKey === dept?.key || layout.nodes.some(g => g.parentKey === dept?.key && n.parentKey === g.key))
-                const expanded = expandedCycleId === currentFlywheel.id, summary = getDutyMapRelationshipLabel(currentFlywheel.title)
-                return dept ? <button type="button" className={`duty-mind-map__cycle${expanded ? ' is-expanded' : ''}`} aria-label={currentFlywheel.title} aria-expanded={expanded} onClick={() => setExpandedCycleId(expanded ? null : currentFlywheel.id)} onKeyDown={event => { event.stopPropagation(); if (event.key === 'Escape') setExpandedCycleId(null) }} onWheelCapture={event => { if (!event.ctrlKey && !event.metaKey && event.currentTarget.scrollHeight > event.currentTarget.clientHeight) event.stopPropagation() }} style={{ left: layout.cycles.find(c => c.departmentId === dept.ref.id)?.x ?? dept.x, top: layout.cycles.find(c => c.departmentId === dept.ref.id)?.y ?? Math.max(dept.y + dept.height, ...descendants.map(n => n.y + n.height)) + 18, width: expanded ? 270 : summary.width, color: DUTY_MAP_COLORS[currentFlywheel.colorKey] }}><strong>{expanded ? currentFlywheel.title : summary.text}</strong>{expanded && <p>{currentFlywheel.steps.join(' → ')} → {currentFlywheel.steps[0]}</p>}</button> : null
+                const cycle = layout.cycles.find(c => c.departmentId === currentFlywheel.departmentId)
+                const expanded = expandedCycleId === currentFlywheel.id
+                return cycle ? <button type="button" className={`duty-mind-map__cycle${expanded ? ' is-expanded' : ''}`} aria-label={currentFlywheel.title} aria-expanded={expanded} onClick={() => setExpandedCycleId(expanded ? null : currentFlywheel.id)} onKeyDown={event => { event.stopPropagation(); if (event.key === 'Escape') setExpandedCycleId(null) }} onWheelCapture={event => { if (!event.ctrlKey && !event.metaKey && event.currentTarget.scrollHeight > event.currentTarget.clientHeight) event.stopPropagation() }} style={{ left: cycle.x, top: cycle.y, width: expanded ? 270 : cycle.width, color: DUTY_MAP_COLORS[currentFlywheel.colorKey] }}><strong>{currentFlywheel.title}</strong>{expanded && <p>{currentFlywheel.steps.join(' → ')} → {currentFlywheel.steps[0]}</p>}</button> : null
               })()}
             </div></div>
           </div>

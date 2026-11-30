@@ -164,8 +164,11 @@ describe('DutyMindMap RD UI checks', () => {
     expect(host.querySelectorAll('.duty-mind-map__node--group')).toHaveLength(33)
     expect(labels()).toHaveLength(1)
   })
-  it('toggles flywheel text without changing paths and uses expandable short labels for department cycles', async () => {
-    const p = fixture(), original = structuredClone(p.map)
+  it('toggles flywheel text without changing paths and shows the full cycle title with expandable steps', async () => {
+    const p = fixture()
+    const cycleTitle = '各部門共通資源與制度執行回饋改善循環'
+    p.map!.flywheels.find(f => f.id === 'flywheel-administration')!.title = cycleTitle
+    const original = structuredClone(p.map)
     const { host, current } = await mount(p, { ...DEFAULT_DUTY_MAP_VIEW, flywheelId: 'flywheel-customer' })
     const paths = () => [...host.querySelectorAll('[data-relationship-path]')].map(node => node.getAttribute('d'))
     const before = paths()
@@ -180,9 +183,11 @@ describe('DutyMindMap RD UI checks', () => {
     expect(host.querySelector('.duty-mind-map__cycle')).toBeNull()
     click(toggle)
     const cycle = host.querySelector<HTMLButtonElement>('.duty-mind-map__cycle')!
+    expect(cycle.querySelector('strong')!.textContent).toBe(cycleTitle)
     expect(cycle.getAttribute('aria-expanded')).toBe('false')
     expect(cycle.querySelector('p')).toBeNull()
     click(cycle)
+    expect(cycle.querySelector('strong')!.textContent).toBe(cycleTitle)
     expect(cycle.getAttribute('aria-expanded')).toBe('true')
     expect(cycle.querySelector('p')!.textContent).toContain('→')
     click(button(host, '清除篩選'))

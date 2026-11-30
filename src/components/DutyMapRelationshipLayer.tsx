@@ -5,7 +5,7 @@ import { DirectoryContextMenu } from './DirectoryContextMenu'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react'
 import type { DutyMapData, DutyMapPoint, DutyMapProjection } from '../dutyMap'
 import type { DutyMapEdit } from '../dutyMapEditing'
-import { DUTY_MAP_COLORS, getDutyMapRelationshipLabel, makeDutyMapRelationship, shiftDutyMapCurveMiddle } from '../dutyMapLayout'
+import { DUTY_MAP_COLORS, makeDutyMapRelationship, shiftDutyMapCurveMiddle } from '../dutyMapLayout'
 import type { DutyMapLayout, DutyMapLayoutNode, DutyMapRect } from '../dutyMapLayout'
 import { createMindMapCoordinateMapper } from './mindMap/mindMapCoordinateSystem'
 import './DutyMapRelationshipLayer.css'
@@ -66,7 +66,7 @@ export function DutyMapRelationshipLayer(props: DutyMapRelationshipLayerProps) {
   const [saveRequest, setSaveRequest] = useState(0)
   const dragRef = useRef<Drag | null>(null)
   const labelRefs = useRef(new Map<string, HTMLDivElement>())
-  const inputRef = useRef<HTMLInputElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
   const layerRef = useRef<HTMLDivElement>(null)
   const previousContext = useRef('')
   const suppressClick = useRef(false)
@@ -337,7 +337,7 @@ export function DutyMapRelationshipLayer(props: DutyMapRelationshipLayerProps) {
       event.stopPropagation()
       const target = event.target as Element
       const id = target.closest('[data-relationship-id]')?.getAttribute('data-relationship-id')
-      if (!id || !canEdit || target.closest('input')) return
+      if (!id || !canEdit || target.closest('textarea')) return
       event.preventDefault()
       openMenu(id, event.clientX, event.clientY)
     }}
@@ -365,16 +365,15 @@ export function DutyMapRelationshipLayer(props: DutyMapRelationshipLayerProps) {
     </svg>
     {rendered.filter(row => showLabels || row.relationship.id === selectedId).map(row => {
       const r = row.relationship, selected = selectedId === r.id
-      const summary = getDutyMapRelationshipLabel(r.delivery)
       return <div key={r.id} ref={node => { if (node) labelRefs.current.set(r.id, node); else labelRefs.current.delete(r.id) }}
         className={`duty-mind-map__delivery duty-map-relationship-label${selected ? ' is-selected' : ''}`} data-relationship-id={r.id} data-duty-map-relationship={r.id}
         role="group" tabIndex={0} aria-haspopup={canEdit ? 'menu' : undefined} aria-label={`交付關係：${r.delivery}`}
         title={`${projection.departments.find(d => d.id === r.fromDepartmentId)?.name} → ${projection.departments.find(d => d.id === r.toDepartmentId)?.name}\n${r.delivery}`}
-        style={{ left: row.label.x, top: row.label.y, width: editing?.id === r.id ? 224 : summary.width, color }}
+        style={{ left: row.label.x, top: row.label.y, width: row.labelWidth, color }}
         onClick={() => select(r.id)} onDoubleClick={() => { if (!editingRef.current) beginLabelEdit(row) }}
         onPointerEnter={() => setHoveredId(r.id)} onPointerLeave={() => setHoveredId(null)}
-        onPointerDown={event => { if (!(event.target as Element).closest('button,input')) startDrag(event, row, 'label') }}>
-        {editing?.id === r.id ? <input ref={inputRef} aria-label="編輯交付說明" value={editing.draft} maxLength={3000}
+        onPointerDown={event => { if (!(event.target as Element).closest('button,textarea')) startDrag(event, row, 'label') }}>
+        {editing?.id === r.id ? <textarea rows={1} ref={inputRef} aria-label="編輯交付說明" value={editing.draft} maxLength={3000}
           onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
           onChange={event => { const value = { id: r.id, draft: event.target.value }; editingRef.current = value; setEditing(value) }}
           onBlur={commitLabelEdit} onKeyDown={event => {
@@ -390,9 +389,9 @@ export function DutyMapRelationshipLayer(props: DutyMapRelationshipLayerProps) {
             }
             event.stopPropagation()
             if (event.nativeEvent.isComposing || event.keyCode === 229 || composing.current) return
-            if (event.key === 'Enter') { event.preventDefault(); if (commitLabelEdit()) labelRefs.current.get(r.id)?.focus() }
+            if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); if (commitLabelEdit()) labelRefs.current.get(r.id)?.focus() }
             if (event.key === 'Escape') { event.preventDefault(); cancelLabelEdit(); labelRefs.current.get(r.id)?.focus() }
-          }} /> : <strong>{summary.text}</strong>}
+          }} /> : <strong>{r.delivery}</strong>}
       </div>
     })}
     {menuHost && canEdit && selected && menu?.id === selected.relationship.id && createPortal(

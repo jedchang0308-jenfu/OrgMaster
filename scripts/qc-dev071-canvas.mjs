@@ -34,9 +34,9 @@ async function verifyFlywheelLabels(graph) {
  await mapFilter(graph,'篩選成長飛輪','flywheel-customer');await graph.getByRole('button',{name:'全圖',exact:true}).click();await settle()
  const labels=graph.locator('.duty-map-relationship-label'), paths=graph.locator('[data-relationship-path]'), surface=graph.locator('.duty-mind-map__viewport')
  assert.equal(await labels.count(),4);assert.equal(await labels.locator('span').count(),0)
- const rects=await labels.evaluateAll(es=>es.map(e=>({width:e.offsetWidth,height:e.offsetHeight,text:e.textContent})))
- assert(rects.every(r=>r.height===26&&r.width<=160));assert(rects.reduce((sum,r)=>sum+r.width*r.height,0)<224*48*4*.4)
- await page.screenshot({path:join(evidence,'flywheel-short-labels.png')})
+ const rects=await labels.evaluateAll(es=>es.map(e=>({height:e.offsetHeight,text:e.textContent,source:e.getAttribute('aria-label').slice('交付關係：'.length)})))
+ assert(rects.every(r=>r.text===r.source))
+ await page.screenshot({path:join(evidence,'flywheel-full-labels.png')})
  const label=labels.first(), id=await label.getAttribute('data-relationship-id'), original=await label.getAttribute('aria-label')
  await label.click();assert.equal(await label.innerText(),rects[0].text);assert.equal(await label.evaluate(e=>e.offsetHeight),rects[0].height)
  assert.equal(await labels.locator('span,button').count(),0)
@@ -55,12 +55,13 @@ async function verifyFlywheelLabels(graph) {
  const point=await hit.evaluate(e=>{const p=e.getPointAtLength(e.getTotalLength()*.5),m=e.getScreenCTM();return{x:m.a*p.x+m.c*p.y+m.e,y:m.b*p.x+m.d*p.y+m.f}})
  await page.mouse.click(point.x,point.y,{button:'right'});await settle();assert.equal(await labels.count(),1)
  await menu.getByRole('menuitem',{name:'編輯交付說明',exact:true}).click()
- const input=graph.getByRole('textbox',{name:'編輯交付說明',exact:true}),delivery=original.replace('交付關係：','')+'；驗收需記錄需求、環境與使用回饋。'.repeat(20)
+ const input=graph.getByRole('textbox',{name:'編輯交付說明',exact:true}),delivery=original.replace('交付關係：','')+ '\n' + '驗收需記錄需求、環境與使用回饋。'.repeat(5)
  assert.equal(await input.inputValue(),original.replace('交付關係：',''));await input.fill(delivery);await input.press('Enter');await settle()
  await flywheelText(graph,true)
  const selected=graph.locator(`[data-relationship-id="${id}"].duty-map-relationship-label`)
  const box=await selected.boundingBox()
- assert.equal(await selected.evaluate(e=>e.offsetHeight),26)
+ assert.equal(await selected.textContent(),delivery)
+ assert(await selected.evaluate(e=>e.offsetHeight>26 && e.scrollHeight===e.clientHeight && e.scrollWidth===e.clientWidth))
  // Compare the actual label box and SVG in screen pixels, including zoom,
  // scrolling and draft reload. Store world coordinates for history checks.
  async function attachedPosition() {
@@ -105,8 +106,10 @@ async function verifyFlywheelLabels(graph) {
  const again=await page.evaluate(async({version,id})=>(await(await fetch('/api/orgmaster/duty-map?versionId='+version)).json()).map.relationships.find(r=>r.id===id),{version,id});assert.deepEqual(again,saved)
  await flywheelText(graph,true)
  assert.deepEqual(await attachedPosition(),bent)
+ assert.equal(await selected.textContent(),delivery)
  for(const [flywheel,color,count] of [['flywheel-customer','#286eb5',4],['flywheel-knowledge','#ac570e',2],['flywheel-cost','#26804c',3]]) {
   await mapFilter(graph,'篩選成長飛輪',flywheel);await settle();assert.equal(await paths.count(),count)
+  assert(await labels.evaluateAll(es=>es.every(e=>e.getAttribute('aria-label')==='交付關係：'+e.textContent)))
   assert((await paths.evaluateAll(es=>es.map(e=>e.getAttribute('stroke')))).every(value=>value===color))
  }
  for(const flywheel of ['flywheel-administration','flywheel-general-management']) {
@@ -389,7 +392,7 @@ try {
   await viewport.focus();const r=await viewport.boundingBox(),x=r.x+45,y=r.y+45,before=await viewport.evaluate(e=>e.scrollLeft);await page.keyboard.down('Space');await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x+70,y+30,{steps:4});await page.mouse.up();await page.keyboard.up('Space');await settle();assert(Math.abs((await viewport.evaluate(e=>e.scrollLeft))-before)>30)
   await resetView()
  })
- await check('Compact flywheel labels, display preference, editing and drag survive save and reload',async()=>verifyFlywheelLabels(graph))
+ await check('Full flywheel text, display preference, editing and drag survive save and reload',async()=>verifyFlywheelLabels(graph))
  await check('Five flywheels keep directed paths or internal cycles',async()=>{for(const [id,n] of [['flywheel-customer',4],['flywheel-knowledge',2],['flywheel-cost',3]]){await mapFilter(graph,'篩選成長飛輪',id);await settle();assert.equal(await graph.locator('.duty-mind-map__delivery').count(),n)}for(const id of ['flywheel-administration','flywheel-general-management']){await mapFilter(graph,'篩選成長飛輪',id);await settle();assert.equal(await graph.locator('.duty-mind-map__cycle').count(),1)}})
  await check('Relationship label edits, cubic handles and Escape keep directed IDs stable',async()=>{
   await resetView();await mapFilter(graph,'篩選成長飛輪','flywheel-knowledge');await graph.getByRole('button',{name:'全圖',exact:true}).click();await settle()

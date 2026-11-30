@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildDutyMapProjection, DEFAULT_DUTY_MAP_VIEW, dutyMapDataSchema } from './dutyMap'
 import { createDutyMapSeed } from './dutyMapSeed'
 import { screenshotOrganizationState } from './screenshotData'
-import { buildDutyMapLayout, dutyMapFindingRefs, filterDutyMap, getDutyMapMethods, getDutyMapRelationshipLabel, intersectDutyMapRect, makeDutyMapRelationship, revealDutyMapFindings } from './dutyMapLayout'
+import { buildDutyMapLayout, dutyMapFindingRefs, filterDutyMap, getDutyMapMethods, getFlywheelLabelSize, intersectDutyMapRect, makeDutyMapRelationship, revealDutyMapFindings } from './dutyMapLayout'
 import type { DutyMapLayout, DutyMapRect } from './dutyMapLayout'
 import type { DutyMapReviewFinding, DutyMapViewState } from './dutyMap'
 
@@ -15,7 +15,7 @@ function fixture() {
 const view = (patch: Partial<DutyMapViewState> = {}): DutyMapViewState => ({ ...DEFAULT_DUTY_MAP_VIEW, expandedGroupIds: [], ...patch })
 const overlaps = (a: DutyMapRect, b: DutyMapRect) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y
 const labelBounds = (row: DutyMapLayout['relationships'][number]) => {
-  const { width, height } = getDutyMapRelationshipLabel(row.relationship.delivery)
+  const { width, height } = getFlywheelLabelSize(row.relationship.delivery)
   return { x: row.label.x - width / 2, y: row.label.y - height / 2, width, height }
 }
 const pathPoints = (d: string) => {
@@ -199,7 +199,7 @@ describe('duty map filtering and layout', () => {
     expect(single.height).toBeLessThan(layout.height)
     expectSceneInvariants(layout)
   })
-  it('places compact cycle labels below descendants without reserving the full explanation', () => {
+  it('places the complete wrapped cycle title below descendants', () => {
     const p = fixture(), cycle = p.map!.flywheels.find(f => f.presentation === 'department-cycle')!
     cycle.title = '部門改善'.repeat(15); cycle.steps = Array.from({ length: 8 }, () => '共通改善流程與支援作業'.repeat(5))
     for (const level of ['departments', 'groups', 'details'] as const) for (const collapse of [false, true]) {
@@ -211,8 +211,8 @@ describe('duty map filtering and layout', () => {
       const descendants = layout.nodes.filter(n => n.key === dept.key || n.parentKey === dept.key || groupKeys.has(n.parentKey))
       expect(rect.departmentId).toBe(cycle.departmentId)
       expect(rect.y).toBeGreaterThanOrEqual(Math.max(...descendants.map(n => n.y + n.height)) + 12)
-      expect(rect.height).toBe(26)
-      expect(rect.width).toBeLessThanOrEqual(160)
+      expect(rect.height).toBeGreaterThan(26)
+      expect(rect).toMatchObject(getFlywheelLabelSize(cycle.title))
       expectSceneInvariants(layout)
     }
     const filtered = buildDutyMapLayout(p, view({ departmentId: p.departments.find(d => d.id !== cycle.departmentId)!.id, flywheelId: cycle.id }))
@@ -246,13 +246,13 @@ describe('duty map filtering and layout', () => {
     }
     expect(p).toEqual(before)
   })
-  it('keeps long deliveries intact while placing compact automatic labels clear of topics', () => {
+  it('keeps long deliveries intact while placing full wrapped labels clear of topics', () => {
     const p = fixture(), relationship = p.map!.relationships[0]
     relationship.delivery = '交接'.repeat(300)
     const layout = buildDutyMapLayout(p, view({ level: 'departments', flywheelId: relationship.flywheelId }))
     const labels = layout.relationships.map(labelBounds)
     expect(relationship.delivery).toBe('交接'.repeat(300))
-    expect(getDutyMapRelationshipLabel(relationship.delivery).text).toBe('交接交接交接交接交接交…')
+    expect(labelBounds(layout.relationships.find(r => r.relationship.id === relationship.id)!)).toMatchObject({ width: 240, height: 8 + 18 * Math.ceil(600 / 18) })
     for (const [index, label] of labels.entries()) {
       expectInside(label, layout.bounds)
       for (const obstacle of [layout.company, ...layout.nodes, ...labels.filter((_, i) => i !== index)]) expect(overlaps(label, obstacle)).toBe(false)
