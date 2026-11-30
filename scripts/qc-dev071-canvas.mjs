@@ -159,6 +159,39 @@ try {
  const graph=page.locator('.duty-mind-map'), viewport=graph.locator('.duty-mind-map__viewport')
  const resetView = async () => { const clear = graph.getByRole('button', { name: '清除篩選', exact: true }); if (await clear.isVisible()) await clear.click() }
  await graph.locator('.duty-mind-map__company').waitFor(); await settle()
+ await check('Native canvas fullscreen fills the screen and restores the workspace', async () => {
+  const enter = graph.getByRole('button', {name:'畫布全螢幕', exact:true})
+  const leave = graph.getByRole('button', {name:'離開全螢幕', exact:true})
+  const group = graph.locator('.duty-mind-map__node--group').first()
+  await group.locator('.duty-mind-map__fold').click()
+  const initialBox = await viewport.boundingBox(), route = page.url()
+  for (const how of ['button', 'Escape', 'browser']) {
+   await enter.click(); await leave.waitFor()
+   const geometry = await viewport.evaluate(element => {
+    const rect = element.getBoundingClientRect()
+    return {native:document.fullscreenElement === element.closest('.duty-mind-map__reading'),
+     left:rect.left, top:rect.top, width:rect.width, height:rect.height, screenWidth:innerWidth, screenHeight:innerHeight}
+   })
+   assert(geometry.native); assert.equal(geometry.left,0); assert.equal(geometry.top,0)
+   assert.equal(geometry.width,geometry.screenWidth); assert.equal(geometry.height,geometry.screenHeight)
+   if (how === 'button') {
+    await graph.getByRole('button',{name:'放大關係圖',exact:true}).click()
+    await settle(); assert.equal(await graph.getByLabel('縮放比例').textContent(),'103%')
+    await page.screenshot({path:join(evidence,'canvas-fullscreen.png')})
+    await leave.click()
+   } else if (how === 'Escape') {
+    await viewport.focus(); await page.keyboard.press('Escape')
+   } else {
+    await page.evaluate(()=>document.exitFullscreen())
+   }
+   await enter.waitFor(); await settle()
+   assert.equal(await page.evaluate(()=>document.fullscreenElement === null),true)
+   assert.deepEqual(await viewport.boundingBox(),initialBox); assert.equal(page.url(),route)
+   assert.equal(await group.locator('.duty-mind-map__fold').getAttribute('aria-expanded'),'true')
+   assert.equal(await graph.getByLabel('縮放比例').textContent(),'103%')
+  }
+  await graph.getByRole('button',{name:'100%',exact:true}).click(); await group.locator('.duty-mind-map__fold').click()
+ })
  await check('Draft toolbar actions stay accessible without wrapping at desktop widths',async()=>verifyToolbarLayout(graph,false))
  await check('Six departments and compact overview with 33 groups',async()=>{await count(graph.locator('.duty-mind-map__node--department'),6);await count(graph.locator('.duty-mind-map__node--group'),33)})
  await page.screenshot({path:join(evidence,'initial-100-percent.png')})

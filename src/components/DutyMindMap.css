@@ -41,6 +41,7 @@
 .duty-mind-map__chapter-row { display: flex; align-items: baseline; gap: 4px; }
 .duty-mind-map__chapter-row > button:first-child { font-size: 12px; border: 0; text-align: start; padding: 4px 5px; margin: 1px 0; }
 .duty-mind-map__reading { display: flex; flex: 1; align-items: stretch; min-width: 0; min-height: 240px; }
+.duty-mind-map__reading:fullscreen { background: var(--dm-paper); }
 .duty-mind-map__canvas-column { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 240px; }
 .duty-mind-map__canvas-shell { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; isolation: isolate; }
 .duty-mind-map__zoom { position: absolute; right: 14px; bottom: 14px; z-index: 4; display: flex; align-items: center; gap: 2px; padding: 4px; border: 1px solid #dce3df; border-radius: 9px; background: #ffffffed; box-shadow: 0 3px 12px #243b3810; }
