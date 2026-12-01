@@ -1,0 +1,60 @@
+{
+  "schemaVersion": "jenfu.dev038.six-system-capacity-rehearsal.v1",
+  "contractSha256": "ba8dca8346acf55f54f35256c0590db917d224c8fc0db51e9a50884ae3ba7a41",
+  "target": {
+    "projectId": "jenfu-platform-nonprod",
+    "region": "asia-east1",
+    "instance": "jenfu-dev038-capacity-pg",
+    "connectionName": "jenfu-platform-nonprod:asia-east1:jenfu-dev038-capacity-pg",
+    "maintenanceDatabase": "postgres",
+    "productionDatabase": "jenfu_prod",
+    "iamLogin": "dev010-n1b-iac@jenfu-platform-nonprod.iam",
+    "network": "jenfu-platform-nonprod-vpc",
+    "subnet": "jenfu-platform-nonprod-qc",
+    "maxConnections": 100
+  },
+  "denominator": {
+    "serving": 33,
+    "candidate": 0,
+    "migration": 2,
+    "verifier": 2,
+    "operator": 1,
+    "reserve": 30,
+    "demand": 38,
+    "total": 68,
+    "releaseGate": 70,
+    "maxConcurrentCandidates": 1
+  },
+  "runProfile": {
+    "consecutiveRuns": 2,
+    "steadySeconds": 900,
+    "steadyActiveConnections": 16,
+    "spikeSeconds": 300,
+    "spikeActiveConnections": 37,
+    "queryIntervalMs": 1000,
+    "readPercent": 80,
+    "writePercent": 20,
+    "minimumRequestsPerRun": 10000
+  },
+  "thresholds": {
+    "connectionTimeouts": 0,
+    "queryErrors": 0,
+    "latencyP95Ms": 1500,
+    "latencyP99Ms": 3000,
+    "minimumProviderSamples": 30,
+    "dbCpuP95Pct": 70,
+    "dbCpuPeakPctExclusive": 85,
+    "memoryP95Pct": 75,
+    "memoryPeakPctExclusive": 85
+  },
+  "execution": {
+    "jobPrefix": "dev012-capacity-",
+    "imageRepository": "asia-east1-docker.pkg.dev/jenfu-platform-prod/platform-release/platform-migration-runner",
+    "runtimeServiceAccount": "dev010-n1b-iac@jenfu-platform-nonprod.iam.gserviceaccount.com",
+    "vpcEgress": "private-ranges-only",
+    "releaseBucket": "jenfu-platform-prod-platform-release",
+    "receiptPrefix": "receipts/dev-038/capacity",
+    "acknowledgement": "DEV-038-ISOLATED-SIX-SYSTEM-CAPACITY-APPROVED",
+    "cleanupRequired": true
+  }
+}

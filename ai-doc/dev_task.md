@@ -1,5 +1,7 @@
 # OrgMaster 開發任務
 
+- **2026-12-01 Grease-Trap DEV-038 owner 已發布**：076 正式 ledger73／applied1／replayed72、跨DB拒絕雙PASS；normal full workflow 46494989215 已 RELEASED，source `8a35e55`／image `b3385472`／revision `orgmaster-prod-50789d4af12d` 100%無tag。canonical SSO、重載、DB read及未登入／撤銷拒絕均PASS，原DB revisions全退役；未授予實際人員資格。metadata-only IAM reader與holding CPU／零流量Ready provider修正留原task紀錄；此後續ops-only來源不改已發布app或076。詳 [DEV-057 接入段落](specs/DEV-057-identity-and-grant-contract-boundary.md#grease-trap-dev038)。
+
 <a id="dev-072-local-orgmaster-test-data"></a>
 
 ## DEV-072：OrgMaster 專用 1010 正式來源衍生測試資料
@@ -76,6 +78,8 @@
 | A26 | 一般讀者及可編輯者的看圖狀態只改 context；原生觀察零職掌／歸章／飛輪業務寫入。 | 無。 |
 
 ## DEV-057：所有使用者與子系統資格清單（2026-11-25）
+
+- **2026-11-30 已結案。** [OrgMaster / DEV-057 所有使用者清單逾時修正讀回](specs/DEV-057-user-directory-readback-task.md#結案紀錄)已核對正式 072～074 收據及管理畫面。全部、AI-PDM、ProJED 分別讀回 10、7、8 筆，均無來源錯誤。
 
 - 本機候選補齊：正常 sandbox 登入後的新 API 接 verified request-scoped DB，無 scope 拒絕；組織文件唯讀不再誤擋 ProJED 帳號管理。34 項服務／Auth、12 項治理容器自查通過；獨立候選已走真登入、清單與畫面停用／恢復，僅三筆合成帳號，正式與既有1010未改。候選的登入與 OrgMaster runtime 保留供人類確認；確認結束後由本任務清理。
 
@@ -182,7 +186,13 @@
 
 ## DEV-059：FMS-specific versioned typed Principal／effective assignment／protected grant／candidate catalog import producer
 
-- 狀態：`Development Complete / RD Self-check Passed / Production Not Run`；FMS-specific producer、正式 migration profile 接入及隔離 owner-contract 驗證完成，正式發布另行處理。
+<a id="fms-revocation-coverage"></a>
+
+- **2026-11-30 已結案。** [OrgMaster / DEV-059 各改權入口的 FMS 撤銷回執](specs/DEV-059-fms-revocation-coverage-task.md#結案紀錄)已驗證準備回應遺失後讀回原回執、單次發布與終態補送。正式 075 已套用，遷移紀錄共 72 筆，`orgmaster-prod-c83413d02902` 承接 100% 流量。[整鏈驗收](https://github.com/jedchang0308-jenfu/Jenfu-Platform/pull/255#issuecomment-7269849120) · [正式發布收據](https://console.cloud.google.com/storage/browser/_details/jenfu-platform-prod-orgmaster-release/receipts/releases/ORGMASTER-REL-20261130060124707-68F3D70/ea50559863b8ce4ddc3b88a8758f98ae30a645ac6104cc509247ac3e22ec994e/terminal.json)
+
+### 早期接入與隔離驗證紀錄
+
+- FMS-specific producer、正式 migration profile 接入及隔離 owner-contract 驗證於此階段完成。
 - 來源：`JF-FMS/DEV-068`。範圍是 versioned typed Principal、effective assignment、protected grant 與 candidate catalog import producer；沿 B 方案由 FMS 定義角色與能力、OrgMaster 集中任用，不改既有權責。
 - 必要正向 AC：FMS 版本綁定的 typed Principal／effective assignment／protected grant 與 candidate catalog 可由 OrgMaster producer 以受保護、可讀回的契約提供給 FMS，並保留既有 OrgMaster／AI-PDM 及 v1／v2 bytes。
 - 必要反向 AC：版本、Principal、scope、期限、撤權、CAS、來源或 catalog candidate 不符時拒絕且不產生 grant／import 副作用；不得改寫既有 OrgMaster／AI-PDM 權責或未列入 FMS 接入的其他應用資料。
@@ -501,7 +511,7 @@ R33 task-owned PostgreSQL18.4 整鏈通過，驗證 AI-PDM actual075 static acti
 
 - ◐ DEV-060 [P1] [Local Principal Sandbox IN_PROGRESS；完整發布待驗] OrgMaster 地端 SSO 與應用內單一前端權限投影（狀態見 [DEV-060](#dev-060-frontend-permission-projection)）
 
-- ✅ DEV-059 [P1] [Development Complete / Production Not Run] FMS-specific typed Principal／effective assignment／protected grant／candidate catalog import producer（狀態見 [DEV-059](#dev-059-fms-principal-assignment)）
+- ✅ DEV-059 [P1] FMS-specific typed Principal／effective assignment／protected grant／candidate catalog import producer。架構對齊的[各改權入口 FMS 撤銷回執](#fms-revocation-coverage)已結案，075 已正式發布。
 
 - ◐ DEV-058 [P1] B方案動態角色與集中配人（狀態見QA）
   - [驗收、證據與待辦](qa/DEV-058-dynamic-role-assignment-validation-plan.md)；[規格](specs/DEV-058-federated-role-catalog-central-assignment.md)。

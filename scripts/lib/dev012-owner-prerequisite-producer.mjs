@@ -1,3 +1,4 @@
+import { assertDbFreeMaintenanceBinding } from './dev038-db-free-release.mjs'
 import { assertPrincipalOnlyRecoveryBinding } from './dev057-principal-only-release.mjs'
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
@@ -108,6 +109,7 @@ export function buildReleaseIntent({ profile, releaseId, input, sourceLock, prer
     deadlineAt: input.deadlineAt,
     baselineIntentRef: exactRef(input.baselineIntentRef, profile),
   }
+  if (Object.hasOwn(input, 'dbFreeMaintenance')) { intent.dbFreeMaintenance=structuredClone(input.dbFreeMaintenance);assertDbFreeMaintenanceBinding(intent,profile.artifact.releaseBucket) }
   if (Object.hasOwn(input, 'principalOnlyRecovery')) {
     intent.principalOnlyRecovery = structuredClone(input.principalOnlyRecovery)
     assertPrincipalOnlyRecoveryBinding(intent, profile.artifact.releaseBucket)

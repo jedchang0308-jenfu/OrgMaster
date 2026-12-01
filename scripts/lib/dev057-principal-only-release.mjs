@@ -51,7 +51,7 @@ function assertRecoveryBindingShape(binding, bucket, oldRevision) {
 }
 
 export function principalOnlyRollbackRevision(intent) {
-  return intent.principalOnlyRecovery?.revision ?? intent.previousRevision
+  return intent.dbFreeMaintenance?.holdingRevision ?? intent.principalOnlyRecovery?.revision ?? intent.previousRevision
 }
 
 /** Preserve the baseline revision and template while stopping its instances.

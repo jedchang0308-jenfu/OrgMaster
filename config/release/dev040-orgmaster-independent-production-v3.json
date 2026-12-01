@@ -754,6 +754,20 @@
         "path": "db/migrations/073_dev070_fms_administrative_projection_current.sql",
         "sourceSha256": "fc9e25f992cb89d33407529310bec66517954d253afde9a37cb9d782c5f905d4",
         "appliedSha256": "a69451fc36c82d081dbbc4c171d5417cec41beb01e89d3fc8909372b47703e55"
+      },
+      {
+        "order": 72,
+        "version": "dev059-orgmaster-075",
+        "path": "db/migrations/075_dev059_administration_lifecycle_application_scope.sql",
+        "sourceSha256": "8aaee34b6a0b54561520e79bca8132a5bdf190d3fb5ec5c7114552e8142dece4",
+        "appliedSha256": "a7e62441b2c8875c92022c3efe22278b086c9a75e507740406c2b25d4aaf3542"
+      },
+      {
+        "order": 73,
+        "version": "dev038-orgmaster-076",
+        "path": "db/migrations/076_dev038_grease_trap_qualification.sql",
+        "sourceSha256": "e91fe06cc723028b69782f375df8b714151ec8aa6b3c58d0ed5ca7bcd56e2c97",
+        "appliedSha256": "811dbc6e2b61646f6eeb3fbc0edf8555b0aec6b3f0a8a9ff1af0f91436c04d38"
       }
     ]
   },

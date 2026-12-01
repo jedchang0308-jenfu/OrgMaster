@@ -32,6 +32,7 @@ const governanceSections = new Set<WorkspaceModuleContextMap['governance']['sect
   'administrators',
   'external',
   'projed-users',
+  'grease-trap',
   'users',
   'identity',
   'catalog',

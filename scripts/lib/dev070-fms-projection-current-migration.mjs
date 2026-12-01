@@ -21,13 +21,48 @@ export function assertFmsProjectionCurrentAppend(before,after) {
  return {migrationDisposition:'FORWARD_APPLY',pendingMigrationCount:1,migrationInputsSha256:sha256(canonicalize(body))}
 }
 export function assertFmsProjectionCurrentReleaseAuthority(readiness,authorization,intent=null) {
+ return assertSingleForwardAuthority(readiness, authorization, intent, 'DEV-070', '070-FMS-PROJECTION-CURRENT',
+   FMS_PROJECTION_CURRENT_REMEDIATION, FMS_PROJECTION_CURRENT_RELEASE_MODE)
+}
+function assertSingleForwardAuthority(readiness,authorization,intent,devId,slice,remediation,releaseMode) {
  const toolRef=readiness?.toolRotationRef??null
  if(readiness?.schemaVersion!=='orgmaster.routine-release-readiness.v1'||authorization?.schemaVersion!=='orgmaster.routine-release-authorization.v1'||authorization.authorizationBasis!=='OPERATOR_INVOKED_DEPLOY_PRODUCTION'
-  ||[readiness,authorization].some(value=>value.ownerApplicationId!=='orgmaster'||value.devId!=='DEV-070'||value.slice!=='070-FMS-PROJECTION-CURRENT'||canonicalize(value.remediation)!==canonicalize(FMS_PROJECTION_CURRENT_REMEDIATION)||value.appArtifactReuse||value.schemaPredecessorRef!==undefined
+  ||[readiness,authorization].some(value=>value.ownerApplicationId!=='orgmaster'||value.devId!==devId||value.slice!==slice||canonicalize(value.remediation)!==canonicalize(remediation)||value.appArtifactReuse||value.schemaPredecessorRef!==undefined
    ||intent&&(value.sourceRevision!==intent.sourceRevision||value.releaseId!==intent.releaseId||!intent.baselineIntentRef||canonicalize(value.baselineIntentRef)!==canonicalize(intent.baselineIntentRef)))
   ||canonicalize(toolRef)!==canonicalize(authorization.toolRotationRef??null)
   ||toolRef&&(!intent||canonicalize(toolRef)!==canonicalize(intent.infraReceiptRef)||Object.keys(toolRef).sort().join(',')!=='sha256,uri'||!/^gs:\/\/jenfu-platform-prod-orgmaster-release\/receipts\/tool-rotations\/[a-f0-9]{40}\/app-infra\.json$/u.test(toolRef.uri??'')||!/^[a-f0-9]{64}$/u.test(toolRef.sha256??'')))throw new Error('FMS_PROJECTION_FORWARD_AUTHORITY_INVALID')
- return {releaseMode:FMS_PROJECTION_CURRENT_RELEASE_MODE,remediation:FMS_PROJECTION_CURRENT_REMEDIATION}
+ return {releaseMode,remediation}
+}
+export const ADMIN_SCOPE_ENTRY = Object.freeze({
+ order: 72, version: 'dev059-orgmaster-075', path: 'db/migrations/075_dev059_administration_lifecycle_application_scope.sql',
+ sourceSha256: '8aaee34b6a0b54561520e79bca8132a5bdf190d3fb5ec5c7114552e8142dece4',
+ appliedSha256: 'a7e62441b2c8875c92022c3efe22278b086c9a75e507740406c2b25d4aaf3542',
+})
+export const ADMIN_SCOPE_MODE = 'DEV059_ADMINISTRATION_LIFECYCLE_SCOPE_APPEND'
+export const ADMIN_SCOPE_SLICE = '059-ADMINISTRATION-LIFECYCLE-SCOPE'
+export const ADMIN_SCOPE_REMEDIATION = Object.freeze({
+ kind: 'ADMINISTRATION_LIFECYCLE_APPLICATION_SCOPE', migrationEntries: Object.freeze([ADMIN_SCOPE_ENTRY]),
+ contractVersion: 'orgmaster.principal-lifecycle.v2',
+})
+export function assertAdminScopeEntries(entries) {
+ if (entries?.length !== ADMIN_SCOPE_ENTRY.order) throw new Error('MIGRATION_SET_DRIFT')
+ assertFmsProjectionCurrentEntries(entries.slice(0,-1))
+ const {order,version,path,sourceSha256,appliedSha256} = entries.at(-1)
+ if (canonicalize({order,version,path,sourceSha256,appliedSha256}) !== canonicalize(ADMIN_SCOPE_ENTRY)) {
+   throw new Error('ADMIN_SCOPE_MIGRATION_SET_INVALID')
+ }
+ return entries
+}
+export function assertAdminScopeAppend(before,after) {
+ assertAdminScopeEntries(after?.entries)
+ const inputs = ({sourceRevision,manifestSha256,entries,...rest}) => rest
+ if (before?.baselineCount !== 10 || canonicalize(inputs(before)) !== canonicalize(inputs(after))
+   || canonicalize(before.entries) !== canonicalize(after.entries.slice(0,-1))) throw new Error('ADMIN_SCOPE_APPEND_INVALID')
+ const {sourceRevision,manifestSha256,...body} = after
+ return {migrationDisposition:'FORWARD_APPLY',pendingMigrationCount:1,migrationInputsSha256:sha256(canonicalize(body))}
+}
+export function assertAdminScopeReleaseAuthority(readiness,authorization,intent=null) {
+ return assertSingleForwardAuthority(readiness,authorization,intent,'DEV-059',ADMIN_SCOPE_SLICE,ADMIN_SCOPE_REMEDIATION,ADMIN_SCOPE_MODE)
 }
 export function buildFmsProjectionCurrentForward({predecessorEntries,sourceRevision,sqlBytes}) {
  assertDev057UsersMigrationEntries(predecessorEntries,predecessorEntries?.length===68)
@@ -45,3 +80,24 @@ export function buildFmsProjectionCurrentForward({predecessorEntries,sourceRevis
   ledger:'orgmaster_core.schema_migrations',entry}
  return Object.freeze({...body,manifestSha256:sha256(canonicalize(body))})
 }
+
+// Grease-Trap DEV-038: one explicit application qualification, default-off.
+export const GREASE_TRAP_ENTRY = Object.freeze({"order":73,"version":"dev038-orgmaster-076","path":"db/migrations/076_dev038_grease_trap_qualification.sql","sourceSha256":"e91fe06cc723028b69782f375df8b714151ec8aa6b3c58d0ed5ca7bcd56e2c97","appliedSha256":"811dbc6e2b61646f6eeb3fbc0edf8555b0aec6b3f0a8a9ff1af0f91436c04d38"})
+export const GREASE_TRAP_MODE = 'DEV038_GREASE_TRAP_QUALIFICATION_APPEND'
+export const GREASE_TRAP_SLICE = '038-GREASE-TRAP-QUALIFICATION'
+export const GREASE_TRAP_REMEDIATION = Object.freeze({kind:'GREASE_TRAP_QUALIFICATION',migrationEntries:Object.freeze([GREASE_TRAP_ENTRY]),consumerApplicationId:'grease-trap',contractVersion:'orgmaster.read-grease-trap-grant.v1'})
+export function assertGreaseTrapEntries(entries){
+ if(entries?.length!==GREASE_TRAP_ENTRY.order)throw new Error('MIGRATION_SET_DRIFT')
+ assertAdminScopeEntries(entries.slice(0,-1))
+ const {order,version,path,sourceSha256,appliedSha256}=entries.at(-1)
+ if(canonicalize({order,version,path,sourceSha256,appliedSha256})!==canonicalize(GREASE_TRAP_ENTRY))throw new Error('GREASE_TRAP_MIGRATION_SET_INVALID')
+ return entries
+}
+export function assertGreaseTrapAppend(before,after){
+ assertAdminScopeEntries(before?.entries);assertGreaseTrapEntries(after?.entries)
+ const inputs=({sourceRevision,manifestSha256,entries,...rest})=>rest
+ if(before.baselineCount!==10||canonicalize(inputs(before))!==canonicalize(inputs(after))||canonicalize(before.entries)!==canonicalize(after.entries.slice(0,-1)))throw new Error('GREASE_TRAP_APPEND_INVALID')
+ const {sourceRevision,manifestSha256,...body}=after
+ return {migrationDisposition:'FORWARD_APPLY',pendingMigrationCount:1,migrationInputsSha256:sha256(canonicalize(body))}
+}
+export function assertGreaseTrapReleaseAuthority(readiness,authorization,intent=null){return assertSingleForwardAuthority(readiness,authorization,intent,'DEV-038',GREASE_TRAP_SLICE,GREASE_TRAP_REMEDIATION,GREASE_TRAP_MODE)}

@@ -1,4 +1,5 @@
-import {FMS_PROJECTION_CURRENT,FMS_PROJECTION_CURRENT_RELEASE_MODE,assertFmsProjectionCurrentEntries} from './dev070-fms-projection-current-migration.mjs'
+import { assertDbFreeMaintenanceBinding } from './dev038-db-free-release.mjs'
+import {GREASE_TRAP_ENTRY,GREASE_TRAP_MODE,assertGreaseTrapEntries,ADMIN_SCOPE_ENTRY,ADMIN_SCOPE_MODE,assertAdminScopeEntries,FMS_PROJECTION_CURRENT,FMS_PROJECTION_CURRENT_RELEASE_MODE} from './dev070-fms-projection-current-migration.mjs'
 import { DEV057_USERS_MIGRATIONS } from './dev057-projed-users-migration.mjs'
 import { DEV057_EXTERNAL_MIGRATION, DEV057_EXTERNAL_RELEASE_MODE, assertDev057ExternalMigrationEntries } from './dev057-projed-external-migration.mjs'
 import { DEV014_LIFECYCLE_RUNTIME_TARGET } from './dev014-principal-lifecycle-release.mjs'
@@ -71,6 +72,8 @@ const PRODUCTION_MIGRATION_PATHS = [
   DEV057_EXTERNAL_MIGRATION.path,
   ...DEV057_USERS_MIGRATIONS.map(entry => entry.path),
   FMS_PROJECTION_CURRENT.path,
+  ADMIN_SCOPE_ENTRY.path,
+  GREASE_TRAP_ENTRY.path,
 ]
 
 function fail(code, detail = '') {
@@ -90,6 +93,7 @@ export function assertDev040ReleaseIntent(value, profile) {
     const ref = value.baselineIntentRef
     if (!ref.uri?.startsWith(`gs://${profile.artifact.releaseBucket}/receipts/`) || ref.uri.includes('..') || !H64.test(ref.sha256 ?? '') || Object.keys(ref).sort().join(',') !== 'sha256,uri') fail('RELEASE_INTENT_REF_INVALID', 'baselineIntentRef')
   }
+  if (Object.hasOwn(value ?? {}, 'dbFreeMaintenance')) { expected.push('dbFreeMaintenance'); expected.sort(); assertDbFreeMaintenanceBinding(value, profile.artifact.releaseBucket) }
   if (Object.hasOwn(value ?? {}, 'principalOnlyRecovery')) { expected.push('principalOnlyRecovery'); expected.sort(); assertPrincipalOnlyRecoveryBinding(value, profile.artifact.releaseBucket) }
   if (!value || JSON.stringify(Object.keys(value).sort()) !== JSON.stringify(expected) || value.schemaVersion !== profile.schemas.releaseIntent || value.ownerApplicationId !== 'orgmaster' || !/^[A-Z0-9][A-Z0-9-]{5,63}$/.test(value.releaseId ?? '') || !H40.test(value.sourceRevision ?? '') || !H64.test(value.sourceSha256 ?? '') || !H64.test(value.migrationManifestSha256 ?? '') || !value.previousRevision || value.previousRevision === 'latest' || !Number.isFinite(Date.parse(value.deadlineAt))) fail('RELEASE_INTENT_INVALID')
   for (const name of ['sourceLockRef', 'authorizationPolicyRef', 'readinessReceiptRef', 'foundationReceiptRef', 'infraReceiptRef', 'runtimeConfigRef']) if (!new RegExp(`^gs://${profile.artifact.releaseBucket}/receipts/[A-Za-z0-9._/-]+\\.json$`).test(value[name]?.uri ?? '') || !H64.test(value[name]?.sha256 ?? '') || JSON.stringify(Object.keys(value[name] ?? {}).sort()) !== JSON.stringify(['sha256', 'uri'])) fail('RELEASE_INTENT_REF_INVALID', name)
@@ -147,7 +151,7 @@ export function assertDev040V3Profile(profile, n1c) {
   if (immutablePrefixSha256 !== DEV057_MIGRATION_PREFIX_001_029_SHA256) fail('MIGRATION_PREFIX_001_029_DRIFT')
   const prefix30Sha256 = createHash('sha256').update(JSON.stringify(profile.migrations.entries.slice(0, 30).map(({ order: entryOrder, version, path, sourceSha256, appliedSha256 }) => [entryOrder, version, path, sourceSha256, appliedSha256]))).digest('hex')
   if (prefix30Sha256 !== 'd02cb50e2d77a7c1b3e72a8e82e44677af17beae4eb7e0e81fc1816ed8e8e062') fail('MIGRATION_PREFIX_001_030_DRIFT')
-  assertFmsProjectionCurrentEntries(profile.migrations.entries)
+  assertGreaseTrapEntries(profile.migrations.entries)
   if (Object.values(profile.sideEffects || {}).some((value) => value !== 'DISABLED')) fail('SIDE_EFFECT_ENABLED')
   if (profile.operations?.CONFIGURE_ENTRYPOINT !== 'run.projects.locations.services.patch?updateMask=ingress,defaultUriDisabled,invokerIamDisabled') fail('ENTRYPOINT_OPERATION_MISSING')
   if (JSON.stringify(profile.edge) !== JSON.stringify({ servingDependency: false, rollbackDependency: false, ordinaryReleaseMutations: 0, disposition: 'RETAINED_UNUSED_EDGE' })) fail('EDGE_BOUNDARY_DRIFT')
@@ -239,13 +243,13 @@ export function unwrapMigrationTransaction(bytes) {
 export function buildDev040MigrationBundle(profile, n1cPackage, files, sourceRevision, selection = {}) {
   if (!selection || typeof selection !== 'object' || Array.isArray(selection)
     || Object.keys(selection).some(key => !['releaseMode', 'expectedManifestSha256', 'executionMode'].includes(key))
-    || ![undefined, null, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE].includes(selection.releaseMode)
+    || ![undefined, null, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE].includes(selection.releaseMode)
     || ![undefined, 'full_release', 'migration_only'].includes(selection.executionMode)
     || (selection.expectedManifestSha256 != null && !H64.test(selection.expectedManifestSha256))) fail('MIGRATION_SELECTION_INVALID')
   if ([DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE].includes(selection.releaseMode) && selection.executionMode !== 'migration_only') fail('DEV057_PROJED_PRINCIPAL_MIGRATION_ONLY_REQUIRED')
   // Validate the entire current generation, including the deferred 069 SQL.
   // A selected release must never hide an unreviewed or corrupted suffix.
-  assertFmsProjectionCurrentEntries(profile.migrations.entries)
+  assertGreaseTrapEntries(profile.migrations.entries)
   verifyDev040MigrationBytes(profile, files)
   if (!Array.isArray(n1cPackage?.entries) || n1cPackage.entries.length !== profile.migrations.baselineCount) fail('MIGRATION_PACKAGE_INVALID')
   const entries = profile.migrations.entries.map((authority, index) => {
@@ -258,7 +262,7 @@ export function buildDev040MigrationBundle(profile, n1cPackage, files, sourceRev
     if (sourceSha256(sql) !== authority.appliedSha256) fail('MIGRATION_PACKAGE_INVALID', authority.path)
     return { order: authority.order, version: authority.version, name: authority.path.split('/').at(-1).replace(/^\d{3}_/u, '').replace(/\.sql$/u, ''), path: authority.path, sourceSha256: authority.sourceSha256, appliedSha256: authority.appliedSha256, sqlBase64: Buffer.from(sql, 'utf8').toString('base64') }
   })
-  assertFmsProjectionCurrentEntries(entries)
+  assertGreaseTrapEntries(entries)
   const selected = selection.releaseMode === DEV057_PROJED_RELEASE_MODE
     ? assertDev057ProjedMigrationEntries(entries.slice(0, DEV057_PROJED_MIGRATION_ENTRY_COUNT))
     : selection.releaseMode === DEV057_EXTERNAL_RELEASE_MODE ? assertDev057ExternalMigrationEntries(entries.slice(0,65)) : entries

@@ -15,7 +15,8 @@ const DELIVERY_STATUSES = new Set(['pending', 'processing', 'completed', 'blocke
 const DELIVERY_ERRORS = new Set([
   'DISPATCH_UNAVAILABLE', 'RECEIPT_CONTRACT_INVALID', 'COMPLETION_UNAVAILABLE', 'ATTEMPTS_EXHAUSTED',
 ])
-const RESULT_KINDS = new Set(['invalidated', 'no_issued_security_state'])
+const RESULT_KINDS = new Set(['invalidated', 'no_issued_security_state', 'application_scoped'])
+const ADMIN_APPLICATIONS = new Set(['ai-pdm', 'financial-management-system', 'orgmaster'])
 
 export const DEV014_LIFECYCLE_FIXTURES = Object.freeze({
   JFS9014: Object.freeze({ employeeId: '01a0c82b-11c6-77ab-887f-58df9d243e63' }),
@@ -307,7 +308,7 @@ async function selectEvent(database, selector) {
     eventId,
     operationId,
     sourceRevision,
-    reasonClass: ['runtime_artifact_write', 'governance_v3_write', 'management_methods_write'].includes(found.reason_code) ? found.reason_code : 'OTHER_SANITIZED',
+    reasonClass: ['runtime_artifact_write', 'governance_v3_write', 'management_methods_write', 'administration_changed'].includes(found.reason_code) ? found.reason_code : 'OTHER_SANITIZED',
     snapshotHash,
     createdAt: timestamp(found.created_at, 'EVENT_METADATA_INVALID'),
   }
@@ -360,6 +361,13 @@ function parsePrincipalResults(value, targetPrincipals) {
     const principalId = safeText(item.principalId, 'RECEIPT_RESULT_INVALID')
     if (!expected.has(principalId) || seen.has(principalId) || !RESULT_KINDS.has(item.result)) fail('RECEIPT_RESULT_INVALID')
     seen.add(principalId)
+    if (item.result === 'application_scoped') {
+      const apps = item.affectedApplicationIds
+      if (Object.keys(item).sort().join(',') !== 'affectedApplicationIds,principalId,result'
+        || !Array.isArray(apps) || !apps.length || apps.length > ADMIN_APPLICATIONS.size
+        || apps.some((app, index) => !ADMIN_APPLICATIONS.has(app) || (index > 0 && apps[index-1] >= app))) fail('RECEIPT_RESULT_INVALID')
+      return { principalId, result: item.result, affectedApplicationIds: apps }
+    }
     if (item.result === 'invalidated') {
       if (Object.keys(item).sort().join(',') !== 'authEpoch,principalId,result') fail('RECEIPT_RESULT_INVALID')
       return { principalId, result: item.result, authEpoch: safeNumber(item.authEpoch, 'RECEIPT_RESULT_INVALID', 1) }
@@ -425,6 +433,15 @@ export async function readLifecycleV2EventSnapshot(database, rawSelector) {
       if (delivery.status === 'completed' && delivery.receiptId !== receiptId) fail('RECEIPT_MISMATCH')
       const results = parsePrincipalResults(row.principal_results, targets.map(target => target.principalId))
       for (const result of results) {
+        if (result.result === 'application_scoped') {
+          if (event.reasonClass !== 'administration_changed') fail('RECEIPT_RESULT_INVALID')
+          const frozen = await database.query(`SELECT p->'affectedApplicationIds' AS apps
+            FROM orgmaster_contract.v_principal_lifecycle_events_v2 e
+            CROSS JOIN LATERAL jsonb_array_elements(e.snapshot_text::jsonb->'principals') p
+            WHERE e.event_id=$1 AND e.snapshot_hash=$2 AND p->>'principalId'=$3`,
+          [event.eventId,event.snapshotHash,result.principalId])
+          if (frozen.rows.length !== 1 || JSON.stringify(frozen.rows[0].apps) !== JSON.stringify(result.affectedApplicationIds)) fail('RECEIPT_MISMATCH')
+        }
         const epoch = epochStates.get(result.principalId)
         if (result.result === 'invalidated' && (!epoch?.statePresent || epoch.authEpoch < result.authEpoch)) fail('RECEIPT_EPOCH_MISMATCH')
       }
@@ -442,6 +459,7 @@ export async function readLifecycleV2EventSnapshot(database, rawSelector) {
           principalIdSha256: sha(result.principalId),
           result: result.result,
           ...(result.result === 'invalidated' ? { authEpoch: result.authEpoch } : {}),
+          ...(result.result === 'application_scoped' ? { affectedApplicationIds: result.affectedApplicationIds } : {}),
         })),
         completedAt: timestamp(row.completed_at, 'RECEIPT_INVALID'),
       }

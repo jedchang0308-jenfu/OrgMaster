@@ -12,8 +12,10 @@ import {
 } from './lib/dev070-administration-postgres-fixture.mjs'
 import { publishAfterOrgmasterPdmRevocation, reconcileOrgmasterPdmPublications } from './lib/orgmaster-pdm-publication.mts'
 import { executeOrgMasterAdmission, executeOrgMasterQuarantine } from './lib/dev049-production-admission.mjs'
+import { createServer } from 'vite'
 
 const platformRoot = resolve(process.env.DEV070_PLATFORM_ROOT ?? 'C:/VIBE CODING/Jenfu-Platform')
+const scopedPlatform = process.argv.includes('--scoped-platform')
 const {
   createAdministrationLifecycleFixtureDispatch,
   initializePrincipalForAdministrationFixture,
@@ -83,7 +85,9 @@ async function installPointReader({ admin, handle }) {
   for (const migration of ['056_dev057_ai_pdm_session_authority.sql', '057_dev057_pdm_session_publication.sql',
     '058_dev059_fms_authority_session_boundary.sql', '059_dev059_fms_revocation_platform_caller.sql',
     '060_dev059_fms_publication_impact.sql', '061_dev059_fms_publication_receipts.sql', '062_dev059_fms_reviewer_snapshot.sql',
-    '063_dev059_fms_publication_control.sql','064_dev059_fms_session_publication_epoch.sql']) {
+    '063_dev059_fms_publication_control.sql','064_dev059_fms_session_publication_epoch.sql',
+    '073_dev070_fms_administrative_projection_current.sql',
+    '075_dev059_administration_lifecycle_application_scope.sql']) {
     await admin.query(await readFile(new URL('../db/migrations/' + migration, import.meta.url), 'utf8'))
   }
   console.log(JSON.stringify({ scope: 'LOCAL_SYNTHETIC_ONLY', pid: handle.process.pid, port: handle.port }))
@@ -178,6 +182,13 @@ await withAdministrationPostgresFixture(async fixture => {
   const initialization = await prepareAdministrationInitializationFixture(fixture, { acceptedCatalogs: [businessCatalog] })
   assert.equal((await initialization.initialize()).result, 'applied')
   const dispatch = createAdministrationLifecycleFixtureDispatch({ database: platform, handle })
+  if (scopedPlatform) {
+    for (const migration of ['015_dev015_pdm_global_logout_delivery.sql','016_dev015_pdm_global_logout_barrier.sql',
+      '017_dev015_fms_central_revocation.sql','018_dev015_fms_central_revocation_control.sql',
+      '019_dev015_fms_session_revocation_epoch.sql','026_dev015_scoped_administration_lifecycle.sql']) {
+      await admin.query(await readFile(resolve(platformRoot,'db/migrations',migration),'utf8'))
+    }
+  }
   await drainAdministrationFixtureEvents(fixture, dispatch)
   await initializePrincipalForAdministrationFixture({ database: platform, handle, principalId })
   const typedPeer = await admin.query(`SELECT employee_id FROM orgmaster_contract.v_active_principal_accounts_v1
@@ -242,8 +253,8 @@ await withAdministrationPostgresFixture(async fixture => {
     },
   }
   const pdmClient = { async readback() { assert.fail('unexpected PDM readback') }, async dispatch() { assert.fail('unexpected PDM dispatch') } }
-  const coordinate = (actor, request, client = fmsClient) => publishAfterOrgmasterPdmRevocation({
-    actor: actor.principalId, commandKey: request.commandId, request, enabled: true, client: pdmClient,
+  const coordinate = (actor, request, client = fmsClient, pdm = pdmClient) => publishAfterOrgmasterPdmRevocation({
+    actor: actor.principalId, commandKey: request.commandId, request, enabled: true, client: pdm,
     fms: { enabled: true, client },
     async transaction(run) {
       await actor.runtime.query('BEGIN')
@@ -290,6 +301,12 @@ await withAdministrationPostgresFixture(async fixture => {
   assert.equal(receipt.result, 'applied')
   assert.equal(receipt.grantIds.length, 1)
   const [grantId] = receipt.grantIds
+  const scopeFor = async eventId => (await admin.query(`SELECT
+    snapshot_text::jsonb->'principals'->0->'affectedApplicationIds' AS apps,
+    EXISTS(SELECT 1 FROM orgmaster_core.fms_lifecycle_targets t WHERE t.event_id=e.event_id
+      AND t.principal_id=$2) AS blocks_fms FROM orgmaster_core.principal_lifecycle_events_v2 e WHERE e.event_id=$1`,
+    [eventId, principalId])).rows[0]
+  assert.deepEqual(await scopeFor(receipt.outboxIds[0]), { apps: [applicationId], blocks_fms: true })
   await drainAdministrationFixtureEvents(fixture, dispatch)
   assert.equal((await fms.query(reviewerSnapshotSql)).rowCount, 0, 'cannot seed while terminal delivery is outstanding')
   await assert.rejects(control(1, false, disableHash), /FMS_PUBLICATION_CONTROL_PENDING_DELIVERY/)
@@ -299,7 +316,78 @@ await withAdministrationPostgresFixture(async fixture => {
   assert.equal(reviewerBaseline.source_version, phases.at(-1).targetVersion)
   assert.deepEqual(reviewerBaseline.authority_timeline[0].intervals[0].authorities[0].assignments, [])
   await human.runtime.end()
+  const recipient = await createAdministrativeHumanFixture(fixture)
+  await admin.query("SELECT orgmaster_core.transition_pdm_session_publication_v1(0,true,$1,clock_timestamp()+interval '1 minute')", ['d'.repeat(64)])
+  const definitions = JSON.parse(await readFile(new URL('../contracts/orgmaster-administration/v2/administrative-definitions.json', import.meta.url)))
+  const pdmDefinition = definitions.definitions.find(item => item.applicationId === 'ai-pdm')
+  const batchOptions = {
+    target: { ...grantOptions.target, applicationId: null },
+    applications: ['ai-pdm', applicationId],
+    catalogBindings: { ...grantOptions.catalogBindings, 'ai-pdm': { catalogVersion: pdmDefinition.definitionVersion,
+      stableRoleId: pdmDefinition.profileId, contentSha256: pdmDefinition.definitionSha256, roleDefinitionHash: pdmDefinition.definitionSha256 } },
+  }
+  const batch = await recipient.command('grant_application_administrators_batch',batchOptions)
+  const sent = phases.length
+  const pdmReceipts = new Map()
+  const pdmRelay = {
+    async readback(command) { return pdmReceipts.get(command.eventId) ?? null },
+    async dispatch(command) {
+      if (!pdmReceipts.has(command.eventId)) pdmReceipts.set(command.eventId,{
+        contractVersion:'ai-pdm.session-revocation-receipt.v1', operationId:command.operationId,
+        eventId:command.eventId, phase:command.phase, digest:command.digest, receiptId:randomUUID(), appliedAt:new Date().toISOString(),
+      })
+      return pdmReceipts.get(command.eventId)
+    },
+  }
+  const batchReceipt = await coordinate(recipient,batch,fmsClient,pdmRelay)
+  assert.equal(batchReceipt.result,'applied')
+  assert.deepEqual(await scopeFor(batchReceipt.outboxIds[0]),{apps:['ai-pdm'],blocks_fms:false})
+  assert.equal((await fms.query(pointSql,[principalId,applicationId])).rowCount,1)
+  if (scopedPlatform) {
+    // The serving revision and its traffic rollback use this same dispatcher and wire parser.
+    // Leave a durable Platform receipt pending in OrgMaster, as after a lost response.
+    const eventId = batchReceipt.outboxIds[0]
+    const deliveryPrincipalId = 'principal-workload:orgmaster-managed-identity-lifecycle'
+    const pending = await admin.query(`SELECT e.snapshot_hash,d.status FROM orgmaster_core.principal_lifecycle_events_v2 e
+      JOIN orgmaster_core.principal_lifecycle_delivery_v2 d USING (event_id) WHERE event_id=$1`,[eventId])
+    assert.equal(pending.rows[0].status,'pending')
+    const durable = await dispatch({eventId,snapshotHash:pending.rows[0].snapshot_hash.trim(),deliveryPrincipalId})
+    const vite = await createServer({configFile:false,server:{middlewareMode:true,hmr:false},appType:'custom'})
+    try {
+      const {createAdministrationLifecycleDispatcher} = await vite.ssrLoadModule('/server/orgmasterAdministrationLifecycle.ts')
+      const {createOrgmasterPrincipalLifecycleClient} = await vite.ssrLoadModule('/server/orgmasterPrincipalLifecycleClient.ts')
+      const client = createOrgmasterPrincipalLifecycleClient({tokenProvider:async()=>'isolated-test',
+        async fetch(_url,init) {
+          const {eventId,snapshotHash} = JSON.parse(init.body)
+          return Response.json(await dispatch({eventId,snapshotHash,deliveryPrincipalId}))
+        }})
+      const scheduler = createAdministrationLifecycleDispatcher({database:delivery,dispatch:client.dispatch})
+      try { assert.deepEqual(await scheduler.runOnce(),{completed:1,pending:false}) }
+      finally { scheduler.close() }
+    } finally { await vite.close() }
+    const readback = await admin.query(`SELECT d.status,d.receipt_id,r.principal_results
+      FROM orgmaster_core.principal_lifecycle_delivery_v2 d JOIN platform_contract.v_principal_lifecycle_receipts_v2 r
+      ON r.event_id=d.event_id::text WHERE d.event_id=$1`,[eventId])
+    assert.deepEqual(readback.rows,[{status:'completed',receipt_id:durable.receiptId,
+      principal_results:[{principalId,result:'application_scoped',affectedApplicationIds:['ai-pdm']}]}])
+    console.log('PASS serving Scheduler and wire parser complete a pending scoped Platform receipt after response loss, using its original ID')
+  } else {
+    await drainAdministrationFixtureEvents(fixture,dispatch)
+  }
+  assert.deepEqual(await reconcileOrgmasterPdmPublications(delivery,pdmRelay,fmsClient),{selected:1,completed:1})
+  assert.equal(phases.length,sent)
+  await recipient.runtime.end()
   const refreshed = await createAdministrativeHumanFixture(fixture)
+  const noop = await refreshed.command('grant_application_administrators_batch',batchOptions)
+  const repeated = await coordinate(refreshed,noop)
+  assert.equal(repeated.result,'no_change')
+  assert.deepEqual(repeated.outboxIds,[])
+  assert.equal(phases.length,sent)
+  await admin.query("SELECT orgmaster_core.transition_pdm_session_publication_v1(1,false,$1,clock_timestamp()+interval '1 minute')", ['e'.repeat(64)])
+  console.log('PASS mixed administration batch freezes only the changed AI-PDM grant, preserves same-person FMS access, and emits no event on a no-op')
+  const checkSession = (session) => admin.query('SELECT orgmaster_core.assert_administration_session_v1($1,$2,false)',
+    [JSON.stringify(session.actor),session.principalId])
+  if (scopedPlatform) await checkSession(recipient)
   assert.equal((await coordinate(refreshed, grant)).grantIds[0], grantId)
   assert.equal(await commandCount(grant.commandId), 1)
 
@@ -311,7 +399,7 @@ await withAdministrationPostgresFixture(async fixture => {
     applicationId,
     principalId,
     operation,
-    revision: String(receipt.administrationVersion),
+    revision: String(batchReceipt.administrationVersion),
     validFrom,
     validUntil: null,
   })))
@@ -354,6 +442,67 @@ await withAdministrationPostgresFixture(async fixture => {
 
   expectedAffectedPrincipal = managed.principalId
   const maintainer = await createAdministrativeHumanFixture(fixture)
+  const orgDefinition = definitions.definitions.find(item => item.applicationId === 'orgmaster')
+  const identityPair = (await admin.query(`SELECT principal_issuer,principal_subject
+    FROM orgmaster_contract.v_active_principal_accounts_v1 WHERE principal_id=$1`,[managed.principalId])).rows[0]
+  const pair = [identityPair.principal_issuer,identityPair.principal_subject]
+  async function checkOrgmasterEntry(expected, identity = pair) {
+    const directory = await platform.query(`SELECT application_id,assignment_version,visibility_state
+      FROM orgmaster_contract.v_portal_app_visibility_v1 WHERE principal_issuer=$1 AND principal_subject=$2 AND application_id='orgmaster'`,identity)
+    const launch = await platform.query('SELECT * FROM orgmaster_contract.read_portal_orgmaster_visibility_v1($1,$2)',identity)
+    assert.deepEqual(directory.rows,launch.rows)
+    assert.deepEqual(launch.rows.map(row => [row.application_id,row.visibility_state]),expected ? [['orgmaster','visible']] : [])
+  }
+  await checkOrgmasterEntry(false)
+  await initializePrincipalForAdministrationFixture({database:platform,handle,principalId:managed.principalId})
+  const orgGrant = await maintainer.command('grant_application_administrator',{
+    target:{...grantOptions.target,principalId:managed.principalId,employeeId:managed.employeeId,applicationId:'orgmaster'},
+    catalogBindings:{orgmaster:{catalogVersion:orgDefinition.definitionVersion,stableRoleId:orgDefinition.profileId,
+      contentSha256:orgDefinition.definitionSha256,roleDefinitionHash:orgDefinition.definitionSha256}},
+  })
+  const orgReceipt = await coordinate(maintainer,orgGrant)
+  assert.equal(orgReceipt.result,'applied')
+  await drainAdministrationFixtureEvents(fixture,dispatch)
+  await checkOrgmasterEntry(true)
+  await checkOrgmasterEntry(false,['wrong-issuer',pair[1]])
+  const grantedSession = await createAdministrativeHumanFixture(fixture,{principalId:managed.principalId})
+  await checkSession(grantedSession)
+  const anotherSession = (issuedAt=null) => grantedSession.runtime.query(`INSERT INTO orgmaster_core.app_sessions
+    SELECT (jsonb_populate_record(NULL::orgmaster_core.app_sessions,to_jsonb(s)||jsonb_build_object(
+      'id',$2::uuid,'session_id_hash',$3::text,'issued_at',COALESCE($4::timestamptz,clock_timestamp()),
+      'revoked_at',NULL,'revoke_reason',NULL))).*
+    FROM orgmaster_core.app_sessions s WHERE id=$1`,[grantedSession.sessionId,randomUUID(),randomUUID().replaceAll('-','').repeat(2),issuedAt])
+  const grantTime = (await admin.query('SELECT created_at FROM orgmaster_core.principal_lifecycle_events_v2 WHERE event_id=$1',
+    [orgReceipt.outboxIds[0]])).rows[0].created_at
+  await assert.rejects(anotherSession(new Date(grantTime.getTime()-1000)),/IDENTITY_CONTEXT_REQUIRED/)
+  const orgRevoke = await maintainer.command('revoke_application_administrator',{grantId:orgReceipt.grantIds[0]})
+  await grantedSession.runtime.query('BEGIN')
+  await anotherSession()
+  const revokeInFlight = coordinate(maintainer,orgRevoke)
+  try {
+    // Wait for the real revoke transaction to reach the concurrent login's
+    // per-Principal fence before committing the earlier admission.
+    const started = Date.now()
+    while (true) {
+      const {rows:[{blocked}]} = await admin.query('SELECT $1=ANY(pg_blocking_pids($2)) AS blocked',
+        [grantedSession.runtime.processID,maintainer.runtime.processID])
+      if (blocked) break
+      if (Date.now()-started>5000) throw new Error('Scoped revocation did not reach the active session fence')
+      await new Promise(done=>setTimeout(done,20))
+    }
+  } finally { await grantedSession.runtime.query('COMMIT') }
+  assert.equal((await revokeInFlight).result,'applied')
+  await assert.rejects(checkSession(grantedSession),/IDENTITY_CONTEXT_REQUIRED/)
+  assert.equal((await admin.query(`SELECT 1 FROM orgmaster_core.app_sessions
+    WHERE principal_id=$1 AND revoke_reason='administration_changed' AND revoked_at IS NOT NULL`,
+    [managed.principalId])).rowCount,2)
+  await assert.rejects(anotherSession(),/IDENTITY_CONTEXT_REQUIRED/)
+  await checkSession(maintainer)
+  await drainAdministrationFixtureEvents(fixture,dispatch)
+  await checkOrgmasterEntry(false)
+  await assert.rejects(anotherSession(),/IDENTITY_CONTEXT_REQUIRED/)
+  await grantedSession.runtime.end()
+  console.log('PASS both Portal readers follow normal grant/revoke; OrgMaster rejects the old session and a stale handoff, fences concurrent issuance and preserves the other actor')
   const managedGrant = await maintainer.command('grant_application_administrator', {
     ...grantOptions, target: { ...grantOptions.target, principalId: managed.principalId, employeeId: managed.employeeId },
   })

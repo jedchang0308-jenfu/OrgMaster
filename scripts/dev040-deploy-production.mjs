@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import {FMS_PROJECTION_CURRENT_REMEDIATION} from './lib/dev070-fms-projection-current-migration.mjs'
+import { assertDbFreeMaintenanceBinding, verifyDbFreeMaintenance } from './lib/dev038-db-free-release.mjs'
+import {GREASE_TRAP_REMEDIATION,GREASE_TRAP_SLICE,ADMIN_SCOPE_REMEDIATION,ADMIN_SCOPE_SLICE,FMS_PROJECTION_CURRENT_REMEDIATION} from './lib/dev070-fms-projection-current-migration.mjs'
 import { DEV057_USERS_REMEDIATION } from './lib/dev057-projed-users-migration.mjs'
 import { planDev057CallerEnvironment } from './lib/dev057-projed-caller-profile.mjs'
 import { DEV057_EXTERNAL_REMEDIATION, assertDev057SchemaPredecessorRef } from './lib/dev057-projed-external-migration.mjs'
@@ -55,11 +56,18 @@ export function parseDeployProductionArgs(argv) {
   options.dev060FmsCatalogActivationAppend = false
   options.dev070AdministrationAppend = false
   options.dev070FmsProjectionCurrentAppend = false
+  options.dev059AdminScopeAppend = false
+  options.dev038GreaseTrapAppend = false
+  options.dbFreeMaintenanceRef = null
   options.toolRotationRef = null
   options.migrationOnly = false
   options.resumeCapsuleRef = null
   for (const arg of argv) {
-    if (arg.startsWith('--tool-image-rotation-ref=') && options.toolRotationRef === null) {
+    if(arg.startsWith('--db-free-maintenance-ref=')&&options.dbFreeMaintenanceRef===null){
+      const match=/^(?<uri>gs:\/\/jenfu-platform-prod-orgmaster-release\/receipts\/releases\/[A-Z0-9][A-Z0-9-]{5,63}\/db-free-maintenance\.json)#sha256=(?<sha256>[a-f0-9]{64})$/u.exec(arg.slice('--db-free-maintenance-ref='.length))
+      if(!match)throw new Error('DEV038_MAINTENANCE_REF_INVALID')
+      options.dbFreeMaintenanceRef={...match.groups}
+    } else if (arg.startsWith('--tool-image-rotation-ref=') && options.toolRotationRef === null) {
       const match = /^gs:\/\/jenfu-platform-prod-orgmaster-release\/receipts\/tool-rotations\/[a-f0-9]{40}\/app-infra\.json#sha256=(?<sha256>[a-f0-9]{64})$/u.exec(arg.slice('--tool-image-rotation-ref='.length))
       if (!match) throw new Error('TOOL_ROTATION_REF_INVALID')
       options.toolRotationRef = { uri: arg.slice('--tool-image-rotation-ref='.length).split('#')[0], sha256: match.groups.sha256 }
@@ -84,6 +92,8 @@ export function parseDeployProductionArgs(argv) {
     else if (arg === '--dev057-projed-principal-append' && !options.dev057ProjedPrincipalAppend) options.dev057ProjedPrincipalAppend = true
     else if (arg === '--dev058-role-policy-append' && !options.dev058RolePolicyAppend) options.dev058RolePolicyAppend = true
     else if (arg === '--dev059-fms-authority-append' && !options.dev059FmsAuthorityAppend) options.dev059FmsAuthorityAppend = true
+    else if (arg === '--dev038-grease-trap-qualification-append' && !options.dev038GreaseTrapAppend) options.dev038GreaseTrapAppend = true
+    else if (arg === '--dev059-administration-scope-append' && !options.dev059AdminScopeAppend) options.dev059AdminScopeAppend = true
     else if(arg==='--dev070-fms-projection-current-append'&&!options.dev070FmsProjectionCurrentAppend)options.dev070FmsProjectionCurrentAppend=true
     else if(arg==='--dev070-administration-append'&&!options.dev070AdministrationAppend)options.dev070AdministrationAppend=true
     else if (arg === '--dev060-fms-catalog-activation-append' && !options.dev060FmsCatalogActivationAppend) options.dev060FmsCatalogActivationAppend = true
@@ -152,6 +162,7 @@ export function parseDeployProductionArgs(argv) {
       options.infraOption = 'dev057'
     } else throw new Error('USAGE:npm run deploy:production [-- --check|--prepare-only] [--tool-image-rotation-ref=URI#sha256=HASH --smoke-rotation-ref=URI#sha256=HASH --reuse-aborted-app-artifact] [--dev014-principal-lifecycle-v2-remediation|--dev014-activate|--dev014-contract-remediation|--dev014-application-registration-remediation|--dev014-activation-contract-remediation|--dev014-projection-contract-remediation|--dev014-managed-principal-projection-remediation|--dev014-login-fixture-correction --dev014-infra-ref=URI#sha256=HASH] [--dev057-projed-users-append|--dev057-projed-external-append|--dev057-projed-principal-append|--dev057-writer-fence-remediation|--dev057-principal-contract-remediation|--dev057-cutover-source-remediation|--dev057-principal-grants-v3-remediation|--dev057-principal-grants-v4-remediation|--dev057-employee-number-command-receipt-v2-remediation --dev057-infra-ref=URI#sha256=HASH] [--dev058-role-policy-append --dev058-infra-ref=URI#sha256=HASH] [--dev059-fms-authority-append --dev059-infra-ref=URI#sha256=HASH] [--dev060-fms-catalog-activation-append --dev060-infra-ref=URI#sha256=HASH] [--dev013-handoff-mode=off|on --dev013-action=guard|activate|rollback --dev013-predecessor-ref=URI#sha256=HASH --dev013-infra-ref=URI#sha256=HASH]')
   }
+  if(options.dbFreeMaintenanceRef&&(options.principalOnlyRecoveryRef||options.handoffMode||options.action||options.dev014PrincipalLifecycleV2Remediation||options.infraReceiptRef||options.infraReuseRef))throw new Error('DEV038_MAINTENANCE_OPTIONS_INVALID')
   if (options.resumeCapsuleRef && Object.entries(options).some(([key, value]) =>
     !['check', 'resumeCapsuleRef'].includes(key) && value !== false && value !== null)) throw new Error('MIGRATION_CONTINUATION_OPTIONS_INVALID')
   if (options.migrationOnly && options.dev014PrincipalLifecycleV2Remediation) throw new Error('MIGRATION_ONLY_RUNTIME_ACTION_DENIED')
@@ -163,6 +174,9 @@ export function parseDeployProductionArgs(argv) {
   const dev059Mode = Number(options.dev059FmsAuthorityAppend)
   const dev060Mode = Number(options.dev060FmsCatalogActivationAppend)
   const dev070Mode=Number(options.dev070AdministrationAppend)+Number(options.dev070FmsProjectionCurrentAppend)
+  if (options.dev038GreaseTrapAppend && (controlled || dev014Mode || dev057Mode || dev058Mode || dev059Mode || dev060Mode || dev070Mode || options.dev059AdminScopeAppend || options.smokeRotationRef || options.infraReceiptRef || options.infraReuseRef || options.principalOnlyRecoveryRef || options.reuseAbortedAppArtifact)) throw new Error('DEV038_CONTROLLED_TRANSITION_INPUT_INVALID')
+  if(options.dev038GreaseTrapAppend&&!options.dbFreeMaintenanceRef)throw new Error('DEV038_MAINTENANCE_BINDING_REQUIRED')
+  if (options.dev059AdminScopeAppend && (controlled || dev014Mode || dev057Mode || dev058Mode || dev059Mode || dev060Mode || dev070Mode || options.smokeRotationRef || options.infraReceiptRef || options.infraReuseRef || options.principalOnlyRecoveryRef || options.reuseAbortedAppArtifact)) throw new Error('DEV059_CONTROLLED_TRANSITION_INPUT_INVALID')
   if(dev070Mode>1)throw new Error('DEV070_CONTROLLED_TRANSITION_INPUT_INVALID')
   if(dev070Mode&&(controlled||dev014Mode||dev057Mode||dev058Mode||dev059Mode||dev060Mode||options.smokeRotationRef||options.infraReceiptRef||options.infraReuseRef||options.principalOnlyRecoveryRef||options.reuseAbortedAppArtifact))throw new Error('DEV070_CONTROLLED_TRANSITION_INPUT_INVALID')
   const dev060SmokeRotationContinuation = dev060Mode === 1 && options.toolRotationRef !== null && options.smokeRotationRef !== null && options.infraOption === null
@@ -254,11 +268,13 @@ export async function resumeDeployProductionRelease({ options, git, profile, tra
   if (!options.resumeCapsuleRef || options.migrationOnly || options.prepareOnly) throw new Error('MIGRATION_CONTINUATION_OPTIONS_INVALID')
   await verifySource()
   transport.assertServiceSettled(service, 'MIGRATION_CONTINUATION_BASELINE_MISMATCH')
-  if (transport.effectiveRevision(service) !== previousRevision) throw new Error('MIGRATION_CONTINUATION_BASELINE_MISMATCH')
   const continuation = await verifyMigrationOnlyContinuation({ profile, transport, validateIntent: assertDev040ReleaseIntent,
     capsuleRef: options.resumeCapsuleRef.uri, capsuleSha256: options.resumeCapsuleRef.sha256,
     sourceRevision: git.sourceRevision, expectedSourceSha256: sourceIdentitySha256, buildMigrationBundle,
     baselineIntentRef, previousRevision })
+  const sealedIntent=(await transport.readJson(options.resumeCapsuleRef,profile.artifact.releaseBucket,['receipts'])).value
+  const maintenance=await verifyDbFreeMaintenance({intent:sealedIntent,profile,transport,service,verifyCapacityAdmission:transport.verifyDbFreeCapacityAdmission})
+  if (!maintenance && transport.effectiveRevision(service) !== previousRevision) throw new Error('MIGRATION_CONTINUATION_BASELINE_MISMATCH')
   if (!options.check) await dispatch(ownerWorkflowDispatchArgs(profile, continuation.releaseCapsuleRef, 'full_release'))
   return { ...continuation, status: options.check ? 'CONTINUATION_READY' : 'DISPATCHED', executionMode: 'full_release', releaseAuthority: false }
 }
@@ -284,9 +300,11 @@ async function main() {
   const baseline = await readRoutineBaseline({ profile, transport, baselineIntentRef })
   const previousRevision = baseline.activeRevision
   if (control.result === 'RELEASED' && (baseline.intent.sourceRevision !== control.sourceRevision || previousRevision !== control.candidateRevision)) throw new Error('ROUTINE_CONTROL_JOIN_INVALID')
+  const maintenancePreActivation=['PRE_ACTIVATION_ABORTED','ROLLED_BACK'].includes(control.result)&&JSON.parse(previousIntent.bytes).dbFreeMaintenance
+  if(maintenancePreActivation&&!options.dbFreeMaintenanceRef&&!options.resumeCapsuleRef)throw new Error('DEV038_MAINTENANCE_BINDING_REQUIRED')
   const principalPreActivation = control.result === 'PRE_ACTIVATION_ABORTED'
     && previousIntent && JSON.parse(previousIntent.bytes).principalOnlyRecovery
-  if (control.result !== 'RELEASED' && previousRevision !== (principalPreActivation
+  if (control.result !== 'RELEASED' && previousRevision !== (principalPreActivation||maintenancePreActivation
     ? JSON.parse(previousIntent.bytes).previousRevision : control.previousRevision)) throw new Error('ROUTINE_CONTROL_JOIN_INVALID')
   if ((baseline.repair || principalPreActivation || options.dev014PrincipalLifecycleV2Remediation) && !options.principalOnlyRecoveryRef) throw new Error('PRINCIPAL_ONLY_RECOVERY_REQUIRED')
   const service = await transport.getService(profile)
@@ -310,7 +328,7 @@ async function main() {
     return
   }
   const observedAt = new Date().toISOString()
-  const releaseId = `ORGMASTER-REL-${observedAt.replace(/[^0-9]/gu, '')}-${git.sourceRevision.slice(0, 7).toUpperCase()}`
+  const releaseId = options.dbFreeMaintenanceRef ? options.dbFreeMaintenanceRef.uri.split('/').at(-2) : `ORGMASTER-REL-${observedAt.replace(/[^0-9]/gu, '')}-${git.sourceRevision.slice(0, 7).toUpperCase()}`
   const deadlineAt = new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString()
   const sourceLock = buildSourceFreeze({ profile, releaseId, observedAt, git, sourceIdentityBytes: createGitSourceIdentity(root, git.sourceRevision),
     migrationBundle: await buildMigrationBundle(git.sourceRevision, {
@@ -444,7 +462,7 @@ async function main() {
     ? {devId:'DEV-014',slice:'014-PRINCIPAL-LIFECYCLE-ENABLE',enablement:lifecycleEnablement}
     : dev014PrincipalLifecycleV2Remediation ? { devId: 'DEV-014', slice: '014-PRINCIPAL-LIFECYCLE-V2', remediation: dev014PrincipalLifecycleV2Remediation, ...(appliedAbortInfraBaseline ? {appliedAbortInfraBaseline} : {}) } : {}
   const dev058Authority = options.dev058RolePolicyAppend ? { devId: 'DEV-058', slice: '058-ROLE-POLICY', remediation: DEV058_ROLE_POLICY_REMEDIATION } : {}
-  const dev059Authority = options.dev059FmsAuthorityAppend ? { devId: 'DEV-059', slice: '059-FMS-AUTHORITY', remediation: DEV059_FMS_AUTHORITY_REMEDIATION } : {}
+  const dev059Authority = options.dev038GreaseTrapAppend ? {devId:'DEV-038',slice:GREASE_TRAP_SLICE,remediation:GREASE_TRAP_REMEDIATION} : options.dev059AdminScopeAppend ? { devId:'DEV-059', slice:ADMIN_SCOPE_SLICE, remediation:ADMIN_SCOPE_REMEDIATION } : options.dev059FmsAuthorityAppend ? { devId: 'DEV-059', slice: '059-FMS-AUTHORITY', remediation: DEV059_FMS_AUTHORITY_REMEDIATION } : {}
   const dev057ProjedAuthority = options.dev057ProjedUsersAppend ? {devId:'DEV-057',slice:'057-PROJED-USERS',remediation:DEV057_USERS_REMEDIATION} : options.dev057ProjedExternalAppend ? { devId: 'DEV-057', slice: '057-PROJED-EXTERNAL', remediation: DEV057_EXTERNAL_REMEDIATION,
     ...(options.schemaPredecessorRef ? { schemaPredecessorRef: options.schemaPredecessorRef } : {}) } : options.dev057ProjedPrincipalAppend ? { devId: 'DEV-057', slice: '057-PROJED-PRINCIPAL', remediation: DEV057_PROJED_REMEDIATION } : {}
   const dev070Authority=options.dev070FmsProjectionCurrentAppend?{devId:'DEV-070',slice:'070-FMS-PROJECTION-CURRENT',remediation:FMS_PROJECTION_CURRENT_REMEDIATION}:options.dev070AdministrationAppend?{devId:'DEV-070',slice:'070-ADMINISTRATION',remediation:DEV070_ADMINISTRATION_REMEDIATION}:{}
@@ -468,7 +486,15 @@ async function main() {
     assertPrincipalOnlyRecoveryReadback({ intent: { sourceRevision: git.sourceRevision, previousRevision, principalOnlyRecovery },
       profile, proof: proof.value, service, revision: recoveryRevision })
   }
-  const input = { ...(principalOnlyRecovery ? { principalOnlyRecovery } : {}), baselineIntentRef, previousRevision, deadlineAt, sourceLockRef: ref('source-lock', sourceLock), runtimeConfigRef: ref('runtime-config', runtimeConfig), authorizationPolicyRef: ref('owner-authorization', authorization), readinessReceiptRef: ref('owner-readiness', readiness), foundationReceiptRef: baseline.intent.foundationReceiptRef, infraReceiptRef }
+  let dbFreeMaintenance=null
+  if(options.dbFreeMaintenanceRef){
+    const proof=(await transport.readJson(options.dbFreeMaintenanceRef,profile.artifact.releaseBucket,['receipts'])).value
+    dbFreeMaintenance={receiptRef:options.dbFreeMaintenanceRef,holdingRevision:proof.holdingRevision,holdingImageDigest:proof.holdingImageDigest,serviceUid:proof.serviceUid}
+    const preparedIntent={releaseId,ownerApplicationId:profile.application.id,sourceRevision:git.sourceRevision,previousRevision,baselineIntentRef,dbFreeMaintenance}
+    assertDbFreeMaintenanceBinding(preparedIntent,profile.artifact.releaseBucket)
+    await verifyDbFreeMaintenance({intent:preparedIntent,profile,transport,service,allowOriginal:true,verifyCapacityAdmission:transport.verifyDbFreeCapacityAdmission})
+  }
+  const input = { ...(dbFreeMaintenance?{dbFreeMaintenance}:{}), ...(principalOnlyRecovery ? { principalOnlyRecovery } : {}), baselineIntentRef, previousRevision, deadlineAt, sourceLockRef: ref('source-lock', sourceLock), runtimeConfigRef: ref('runtime-config', runtimeConfig), authorizationPolicyRef: ref('owner-authorization', authorization), readinessReceiptRef: ref('owner-readiness', readiness), foundationReceiptRef: baseline.intent.foundationReceiptRef, infraReceiptRef }
   const intent = buildReleaseIntent({ profile, releaseId, input, sourceLock, prerequisiteValues: values, validateIntent: assertDev040ReleaseIntent })
   const verification = await verifyDeployProductionRelease({ options, root, profile, transport, intent, values, service, buildMigrationBundle })
   if (options.check) {
@@ -487,6 +513,6 @@ async function main() {
   }
   const executionMode = options.migrationOnly ? 'migration_only' : 'full_release'
   if (!options.prepareOnly) command('gh', ownerWorkflowDispatchArgs(profile, releaseCapsuleRef, executionMode))
-  process.stdout.write(`${JSON.stringify({ status: options.prepareOnly ? 'PREPARED' : 'DISPATCHED', executionMode, releaseId, sourceRevision: git.sourceRevision, releaseCapsuleRef, databaseAction: verification.migrationDisposition, controlledTransition: (options.dev057ProjedUsersAppend ? DEV057_USERS_REMEDIATION : null) ?? (options.dev057ProjedExternalAppend ? DEV057_EXTERNAL_REMEDIATION : null) ?? (options.dev057ProjedPrincipalAppend ? DEV057_PROJED_REMEDIATION : null) ?? (options.dev058RolePolicyAppend ? DEV058_ROLE_POLICY_REMEDIATION : null) ?? (options.dev059FmsAuthorityAppend ? DEV059_FMS_AUTHORITY_REMEDIATION : null) ?? (options.dev060FmsCatalogActivationAppend ? DEV060_FMS_CATALOG_ACTIVATION_REMEDIATION : null) ?? (options.dev070FmsProjectionCurrentAppend?FMS_PROJECTION_CURRENT_REMEDIATION:null) ?? (options.dev070AdministrationAppend?DEV070_ADMINISTRATION_REMEDIATION:null) ?? transition ?? dev014PrincipalLifecycleV2Remediation ?? dev014Activation ?? dev014Remediation ?? dev014ApplicationRegistrationRemediation ?? dev014ActivationContractRemediation ?? dev014ProjectionContractRemediation ?? dev014ManagedPrincipalProjectionRemediation ?? dev014LoginFixtureCorrection ?? dev057WriterFenceRemediation ?? dev057PrincipalContractRemediation ?? dev057CutoverSourceRemediation ?? dev057PrincipalGrantsV3Remediation ?? dev057PrincipalGrantsV4Remediation ?? dev057EmployeeNumberCommandReceiptV2Remediation })}\n`)
+  process.stdout.write(`${JSON.stringify({ status: options.prepareOnly ? 'PREPARED' : 'DISPATCHED', executionMode, releaseId, sourceRevision: git.sourceRevision, releaseCapsuleRef, databaseAction: verification.migrationDisposition, controlledTransition: (options.dev038GreaseTrapAppend ? GREASE_TRAP_REMEDIATION : null) ?? (options.dev059AdminScopeAppend ? ADMIN_SCOPE_REMEDIATION : null) ?? (options.dev057ProjedUsersAppend ? DEV057_USERS_REMEDIATION : null) ?? (options.dev057ProjedExternalAppend ? DEV057_EXTERNAL_REMEDIATION : null) ?? (options.dev057ProjedPrincipalAppend ? DEV057_PROJED_REMEDIATION : null) ?? (options.dev058RolePolicyAppend ? DEV058_ROLE_POLICY_REMEDIATION : null) ?? (options.dev059FmsAuthorityAppend ? DEV059_FMS_AUTHORITY_REMEDIATION : null) ?? (options.dev060FmsCatalogActivationAppend ? DEV060_FMS_CATALOG_ACTIVATION_REMEDIATION : null) ?? (options.dev070FmsProjectionCurrentAppend?FMS_PROJECTION_CURRENT_REMEDIATION:null) ?? (options.dev070AdministrationAppend?DEV070_ADMINISTRATION_REMEDIATION:null) ?? transition ?? dev014PrincipalLifecycleV2Remediation ?? dev014Activation ?? dev014Remediation ?? dev014ApplicationRegistrationRemediation ?? dev014ActivationContractRemediation ?? dev014ProjectionContractRemediation ?? dev014ManagedPrincipalProjectionRemediation ?? dev014LoginFixtureCorrection ?? dev057WriterFenceRemediation ?? dev057PrincipalContractRemediation ?? dev057CutoverSourceRemediation ?? dev057PrincipalGrantsV3Remediation ?? dev057PrincipalGrantsV4Remediation ?? dev057EmployeeNumberCommandReceiptV2Remediation })}\n`)
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) main().catch((error) => { process.stderr.write(`${error.code ?? error.message}\n`); process.exitCode = 1 })

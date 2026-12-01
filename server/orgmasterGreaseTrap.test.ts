@@ -1,0 +1,162 @@
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import {
+  createProjedExternalMiddleware,
+  GREASE_TRAP_MANAGEMENT_PATH,
+} from './orgmasterProjedExternalApi'
+import { setVerifiedRequestIdentity } from './orgmasterRequestIdentity'
+import { describe, it, expect, vi } from 'vitest'
+import { createGreaseTrapQualificationService } from './orgmasterGreaseTrap'
+import { createOrgmasterAuthRuntime } from './orgmasterAuthApi'
+const actor = {
+  principalId: 'trusted-principal',
+  sessionId: 'trusted-session',
+  principalAuthEpoch: 4,
+  authenticatedAt: new Date().toISOString(),
+  assuranceLevel: 'aal1',
+} as never
+const command = {
+  contractVersion: 'orgmaster.grease-trap-command.v1',
+  commandId: '11111111-1111-4111-8111-111111111111',
+  principalId: 'target-principal',
+  employeeId: 'target-employee',
+  expectedRevision: '0',
+  status: 'active',
+  validFrom: '2026-01-01T00:00:00.000Z',
+  validUntil: null,
+  reason: '明示任用',
+}
+describe('grease-trap qualification verified session boundary', () => {
+  it('passes the trusted actor separately and rejects browser-supplied actor fields before SQL', async () => {
+    const query = vi
+      .fn()
+      .mockResolvedValue({ rows: [{ result: { users: [] } }] })
+    const service = createGreaseTrapQualificationService({ query })
+    await service.manage(actor, command)
+    expect(query.mock.calls[0][0]).toBe(
+      'SELECT orgmaster_core.manage_grease_trap_qualification_v1($1::jsonb,$2::jsonb) AS result',
+    )
+    expect(JSON.parse(query.mock.calls[0][1][0])).toMatchObject({
+      kind: 'principal',
+      principalId: 'trusted-principal',
+      sessionId: 'trusted-session',
+      principalAuthEpoch: 4,
+    })
+    expect(JSON.parse(query.mock.calls[0][1][1])).toEqual(command)
+    for (const invalid of [
+      { ...command, actor },
+      { ...command, expectedRevision: '-1' },
+      { ...command, status: 'administrator' },
+      { ...command, validUntil: '2025-01-01T00:00:00.000Z' },
+    ])
+      await expect(service.manage(actor, invalid)).rejects.toMatchObject({
+        status: 400,
+      })
+    expect(query).toHaveBeenCalledOnce()
+  })
+  it('runs the existing local identity guard and maps only named owner errors', async () => {
+    const query = vi
+        .fn()
+        .mockRejectedValue(new Error('GREASE_TRAP_ADMIN_REQUIRED')),
+      guard = vi.fn()
+    await expect(
+      createGreaseTrapQualificationService({ query }, guard).manage(actor),
+    ).rejects.toMatchObject({ status: 403, code: 'GREASE_TRAP_ADMIN_REQUIRED' })
+    expect(guard).toHaveBeenCalledOnce()
+    query.mockRejectedValue(new Error('private_database_message'))
+    await expect(
+      createGreaseTrapQualificationService({ query }).manage(actor),
+    ).rejects.toMatchObject({
+      status: 503,
+      code: 'GREASE_TRAP_QUALIFICATION_UNAVAILABLE',
+    })
+  })
+  it('installs the service in verified local scope and fails closed outside that scope', async () => {
+    const runtime = createOrgmasterAuthRuntime({
+      NODE_ENV: 'development',
+      JENFU_LOCAL_SANDBOX_ENABLED: '1',
+    })
+    try {
+      expect(runtime.greaseTrapQualifications).toBeDefined()
+      await expect(
+        runtime.greaseTrapQualifications!.manage(actor),
+      ).rejects.toMatchObject({ status: 503 })
+    } finally {
+      await runtime.localSandbox?.close()
+    }
+  })
+})
+
+it('binds the new HTTP route to verified server identity and same-origin writes', async () => {
+  const manage = vi
+    .fn()
+    .mockResolvedValue({
+      contractVersion: 'orgmaster.grease-trap-qualifications.v1',
+      users: [],
+    })
+  let authenticated = false
+  const middleware = createProjedExternalMiddleware(
+    { manage },
+    undefined,
+    'grease-trap',
+  )
+  const server = createServer((request, response) => {
+    if (authenticated)
+      setVerifiedRequestIdentity(request, {
+        id: 'session-from-server',
+        principalId: 'server-principal',
+        identityIssuer: 'verified-issuer',
+        identitySubject: 'verified-subject',
+        employeeId: 'employee',
+        principalAuthEpoch: 4,
+        assuranceLevel: 'aal1',
+        authenticatedAt: new Date().toISOString(),
+      } as never)
+    middleware(request, response, () => {
+      response.statusCode = 404
+      response.end()
+    })
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin =
+      'http://127.0.0.1:' + (server.address() as { port: number }).port,
+    url = origin + GREASE_TRAP_MANAGEMENT_PATH
+  try {
+    expect(
+      (await fetch(url, { headers: { 'x-principal-id': 'forged' } })).status,
+    ).toBe(401)
+    expect(manage).not.toHaveBeenCalled()
+    authenticated = true
+    expect(
+      (
+        await fetch(url, {
+          method: 'POST',
+          headers: {
+            Origin: 'https://forged.invalid',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(command),
+        })
+      ).status,
+    ).toBe(403)
+    expect(manage).not.toHaveBeenCalled()
+    const result = await fetch(url, {
+      method: 'POST',
+      headers: { Origin: origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify(command),
+    })
+    expect(result.status).toBe(200)
+    expect(result.headers.get('cache-control')).toBe('private, no-store')
+    expect(manage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        principalId: 'server-principal',
+        sessionId: 'session-from-server',
+      }),
+      command,
+    )
+  } finally {
+    server.closeAllConnections()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+})
