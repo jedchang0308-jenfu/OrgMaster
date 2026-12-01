@@ -768,6 +768,13 @@
         "path": "db/migrations/076_dev038_grease_trap_qualification.sql",
         "sourceSha256": "e91fe06cc723028b69782f375df8b714151ec8aa6b3c58d0ed5ca7bcd56e2c97",
         "appliedSha256": "811dbc6e2b61646f6eeb3fbc0edf8555b0aec6b3f0a8a9ff1af0f91436c04d38"
+      },
+      {
+        "order": 74,
+        "version": "dev070-orgmaster-077",
+        "path": "db/migrations/077_dev070_full_application_admin.sql",
+        "sourceSha256": "ddf860df5e2644982508d3e7cd39b88e42f0ac8b31709898e818a0d5505e75bf",
+        "appliedSha256": "24f0aa4274ad3a8ce9cda8f6250d526f3de67e4c3c174ccfdcd171f1b4af950a"
       }
     ]
   },

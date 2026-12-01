@@ -56,8 +56,8 @@ it.skipIf(process.env.DEV070_RUN_POSTGRES!=='1')('runs the management component 
    vi.stubGlobal('fetch',((path:RequestInfo|URL,init?:RequestInit)=>nativeFetch(new URL(String(path),origin),{...init,headers:{...init?.headers,authorization:'Fixture dev070',origin}})) as typeof fetch)
    ;(globalThis as Record<string,unknown>).IS_REACT_ACT_ENVIRONMENT=true
    await act(async()=>root.render(<GovernanceAdministrators employees={[{id:'employee-legacy',name:'張仕杰'}] as never}/>))
-   await until(()=>host.textContent!.includes('調整期限'))
-   await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='調整期限')!.click())
+   await until(()=>host.textContent!.includes('升級為全權管理員'))
+   await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='升級為全權管理員')!.click())
    const reason=host.querySelector<HTMLInputElement>('input:not([type="datetime-local"])')!
    await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(reason,'實際HTTP與SQL管理授權驗證');reason.dispatchEvent(new Event('input',{bubbles:true}))})
    await act(async()=>host.querySelector('form')!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})))
@@ -75,5 +75,5 @@ it.skipIf(process.env.DEV070_RUN_POSTGRES!=='1')('runs the management component 
    await act(async()=>root.unmount());host.remove();vi.unstubAllGlobals()
    await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()))
   }
- })
+ }, { includeFullAccess:true })
 },120000)

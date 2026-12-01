@@ -1,0 +1,113 @@
+{
+  "schemaVersion": "orgmaster.fms-authority-manifest.v5",
+  "contractVersion": "jenfu.orgmaster.fms-authority.v5",
+  "owner": "orgmaster",
+  "consumer": "jf-fms",
+  "applicationId": "financial-management-system",
+  "candidateView": "orgmaster_contract.v_fms_principal_candidates_v2",
+  "admissionView": "orgmaster_contract.v_fms_principal_admissions_v2",
+  "manifestHashAlgorithm": "sha256",
+  "manifestHashEncoding": "lowercase-hex",
+  "manifestHashScope": "whole-file-utf8-bytes",
+  "authorityColumns": [
+    "contract_version",
+    "manifest_hash",
+    "application_id",
+    "principal_id",
+    "employee_id",
+    "principal_binding_version",
+    "read_at",
+    "governance_revision",
+    "assignment_version",
+    "workspace_version_id",
+    "workspace_revision",
+    "catalog_version",
+    "catalog_content_sha256",
+    "catalog_artifact_sha256",
+    "assignments",
+    "protected_grants",
+    "full_access_grant"
+  ],
+  "assignmentKeys": [
+    "principalId",
+    "employeeId",
+    "assignmentId",
+    "stableRoleId",
+    "scope",
+    "validFrom",
+    "validUntil",
+    "revokedAt",
+    "catalogVersion",
+    "catalogSha256",
+    "assignmentVersion",
+    "sourceAssignmentId",
+    "authoringCatalogVersion",
+    "authoringCatalogSha256"
+  ],
+  "protectedGrantKeys": [
+    "grantId",
+    "applicationId",
+    "principalId",
+    "operation",
+    "revision",
+    "validFrom",
+    "validUntil"
+  ],
+  "protectedOperations": [
+    "catalog.read",
+    "catalog.edit",
+    "catalog.publish",
+    "catalog.import",
+    "catalog.activate",
+    "workflow.read",
+    "workflow.edit",
+    "workflow.publish",
+    "workflow.activate",
+    "workflow.reassign"
+  ],
+  "administrativeDefinition": {
+    "definitionVersion": "financial-management-system.administration.2026-11-08.v1",
+    "definitionSha256": "c7c3f66834213b986dd02b9eb6c785c1c4a9d27f7df1d41c8481bcfd116a392d",
+    "profileId": "fms-full-catalog-administration",
+    "operations": [
+      "catalog.read",
+      "catalog.edit",
+      "catalog.publish",
+      "catalog.import",
+      "catalog.activate"
+    ],
+    "businessCapabilities": []
+  },
+  "sourceRules": {
+    "governance": "active persistence batch -> active published assignment-governance-v3",
+    "principal": "one exact active human_personal or human_privileged Principal/Employee",
+    "businessAssignments": "unchanged v2 dynamic financial catalog assignments",
+    "administration": "The legacy definition grants catalog administration. An effective direct grant bound to fullAccessDefinition additionally supplies full_access_grant for all FMS capabilities.",
+    "separation": "Only FMS grants for the exact eligible Principal/Employee pair qualify. Platform administration and ordinary role labels cannot produce full_access_grant."
+  },
+  "state": "ACTIVE",
+  "authorityFunction": "orgmaster_contract.read_fms_authority_for_principal_v5(text,text)",
+  "fullAccessGrantKeys": [
+    "grantId",
+    "principalId",
+    "employeeId",
+    "applicationId",
+    "roleCode",
+    "subjectKind",
+    "basis",
+    "scopeKind",
+    "status",
+    "validFrom",
+    "validUntil",
+    "definitionVersion",
+    "definitionSha256",
+    "profileId"
+  ],
+  "fullAccessDefinition": {
+    "applicationId": "financial-management-system",
+    "definitionVersion": "financial-management-system.administration.2026-12-01.v2",
+    "definitionSha256": "698500503ea4ae83c8e4faad3822af38335f926c1d1b24bf537d655e064dbb07",
+    "profileId": "fms-full-catalog-administration"
+  },
+  "candidateAuthorityFunction": "orgmaster_contract.read_fms_candidate_authorities_v5(text)"
+}

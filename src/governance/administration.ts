@@ -1,3 +1,4 @@
+import { isEffectiveFullAccessGrant } from './administrativeDefinitions.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { ADMINISTRATION_BATCH_COMMAND_CONTRACT, ADMINISTRATION_COMMAND_CONTRACT, ADMINISTRATION_POLICY_CONTRACT, ADMINISTRATIVE_APPLICATION_IDS, ADMINISTRATIVE_ROLE_IDS } from './administrationContract.ts'
@@ -71,6 +72,11 @@ export function administrativeTargetEligible(policy: GovernancePolicyDataV3, sou
 export function hasAdministrativeGrant(policy: GovernancePolicyDataV3, principalId: string, employeeId: string, applicationId: AdministrativeApplicationId | null, at: string) {
   return administrationPolicy(policy).grants.some(grant => grant.principalId === principalId && grant.employeeId === employeeId && grant.applicationId === applicationId && administrativeGrantActive(grant, at))
 }
+export function hasFullOrgmasterAccess(policy: GovernancePolicyDataV3, principalId: string, employeeId: string, at: string) {
+  return policy.applications.some(app => app.id === 'orgmaster' && app.status === 'active')
+    && administrationPolicy(policy).grants.some(grant => isEffectiveFullAccessGrant(grant,'orgmaster',principalId,employeeId,at))
+}
+
 export function assertRecentAdministrativeAuthentication(actor: GovernanceActorContext, at: string) {
   const age = Date.parse(at) - Date.parse(actor.authenticatedAt ?? '')
   if (!actor.sessionId || !['aal1', 'aal2'].includes(actor.assuranceLevel ?? '') || !Number.isFinite(age) || age < 0 || age > 300_000) throw new AdministrationError('AUTH_RECENT_REQUIRED')
@@ -146,6 +152,7 @@ export function applyAdministrativeGrantCommand(policy: GovernancePolicyDataV3, 
       if (!binding || administrationHash(binding) !== administrationHash(command.catalogBindings[target.applicationId]) || binding.stableRoleId !== ADMINISTRATIVE_ROLE_IDS[target.applicationId]) throw new AdministrationError('CATALOG_BINDING_CONFLICT')
     }
     const existing = grants.find(grant => grant.principalId === target.principalId && grant.employeeId === target.employeeId && grant.applicationId === target.applicationId && grant.status === 'active' && grant.validFrom === target.validFrom && grant.validTo === target.validTo)
+    if (existing && command.operation !== 'replace_application_administrator' && administrationHash(existing.catalogBinding) !== administrationHash(binding)) throw new AdministrationError('CATALOG_BINDING_CONFLICT')
     if (existing && command.operation !== 'replace_application_administrator') return { administration: current, grantIds: [existing.id], noChange: true }
     if (old) old.status = 'revoked'
     grants.push({ id: newId, principalId: target.principalId, employeeId: target.employeeId, roleCode: root ? 'platform_super_admin' : 'application_system_admin', applicationId: target.applicationId, subjectKind: 'principal', basis: 'manual', scope: { kind: root ? 'platform' : 'global' }, status: 'active', validFrom: target.validFrom, validTo: target.validTo, createdBy, reason: command.reason, catalogBinding: binding })
@@ -171,6 +178,7 @@ export function applyAdministrativeGrantBatchCommand(policy: GovernancePolicyDat
       && grant.employeeId === command.target!.employeeId && grant.applicationId === applicationId && grant.status === 'active'
       && grant.validFrom <= command.target!.validFrom
       && (command.target!.validTo === null ? grant.validTo === null : grant.validTo === null || grant.validTo >= command.target!.validTo))
+    if (existing && administrationHash(existing.catalogBinding) !== administrationHash(binding)) throw new AdministrationError('CATALOG_BINDING_CONFLICT')
     if (existing) { grantIds.push(existing.id); continue }
     const id = newId()
     grantIds.push(id); changed = true
