@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "orgmaster.administrative-definitions.v3",
+  "definitions": [
+    {
+      "applicationId": "orgmaster",
+      "definitionVersion": "orgmaster.administration.2026-12-01.v2",
+      "definitionSha256": "7f0b21f1b38013c2464e0ce9979f5132169f4a27bd4658262c079508cbb64b29",
+      "profileId": "role-orgmaster-admin"
+    },
+    {
+      "applicationId": "ai-pdm",
+      "definitionVersion": "ai-pdm.administration.2026-12-01.v2",
+      "definitionSha256": "cb5faa69f9adf0055f0ee9fb2dd72840a94823d18a802ff8f6b8654355e630e4",
+      "profileId": "role-application-system-admin"
+    },
+    {
+      "applicationId": "financial-management-system",
+      "definitionVersion": "financial-management-system.administration.2026-12-01.v2",
+      "definitionSha256": "698500503ea4ae83c8e4faad3822af38335f926c1d1b24bf537d655e064dbb07",
+      "profileId": "fms-full-catalog-administration"
+    }
+  ]
+}

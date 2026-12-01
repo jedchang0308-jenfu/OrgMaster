@@ -8,7 +8,6 @@ import { createOrgmasterFmsRevocationClient } from '../../server/orgmasterFmsRev
 
 const app = 'financial-management-system'
 const company = 'jenfu-machinery'
-const epoch = '1:1'
 const orgOrigin = 'http://localhost:1000'
 const fmsOrigin = 'https://fms.example.invalid'
 const ownerIssuer = 'https://accounts.google.com'
@@ -17,18 +16,25 @@ const httpMode = request => new URL(request.url).pathname.endsWith('/readback') 
 
 /** Runs production transport and receipt parsing against two databases on the same disposable cluster. */
 export async function withNativeFmsRevocation({ fixture, ownerDatabase, platformDatabase, fmsRoot, platformRoot,
-  affected, unaffected }, exercise) {
+  catalog, affected, unaffected }, exercise) {
   assert.equal(fixture.handle.targetClass, 'task-owned-local')
   assert.equal(fixture.handle.host, '127.0.0.1')
   const moduleAt = (root, file) => import(pathToFileURL(resolve(root, file)).href)
   const [{ createFmsRevocationHandler, createFmsRevocationRelay }, { createFmsRevocationReceiver, createPostgresFmsRevocationStore },
-    { createFmsOwnerTerminalReader }, { createFmsRevocationCallerAuthenticator }, { seedFmsReviewerProjection }] = await Promise.all([
+    { createFmsOwnerTerminalReader }, { createFmsRevocationCallerAuthenticator }, reviewerModule] = await Promise.all([
     moduleAt(platformRoot, 'src/lib/auth/fms-session-revocation-service.ts'),
     moduleAt(fmsRoot, 'lib/server/integration/session-revocations.ts'),
     moduleAt(fmsRoot, 'lib/server/integration/owner-session-revocations.ts'),
     moduleAt(fmsRoot, 'lib/server/integration/session-revocation-caller.ts'),
     moduleAt(fmsRoot, 'lib/server/integration/reviewer-projection.ts'),
   ])
+  const reviewerProtocol = reviewerModule.FMS_REVIEWER_SNAPSHOT_V2_SIGNATURE ? 'v2' : 'v1'
+  const epoch = reviewerProtocol === 'v2' ? '1:2' : '1:1'
+  const readFixtureCatalog = async (version, contentHash) => {
+    assert.equal(version,catalog.catalogVersion)
+    assert.equal(contentHash,catalog.contentSha256)
+    return catalog
+  }
   const { rows: workloads } = await fixture.admin.query(`SELECT owner,provider_subject,
     db_session_user || '.gserviceaccount.com' AS email FROM orgmaster_core.workload_principal_bindings
     WHERE purpose IN ('managed-identity-lifecycle','principal-lifecycle-invalidation') ORDER BY owner`)
@@ -49,6 +55,10 @@ export async function withNativeFmsRevocation({ fixture, ownerDatabase, platform
     for (const file of ['002_dev065_command_ledger_foundation.sql', '025_dev068_session_authorization.sql',
       '026_dev068_reviewer_projection.sql'])
       await migrate(file)
+    if (reviewerProtocol === 'v2') {
+      await migrate('027_dev068_reviewer_capability_snapshot.sql')
+      await migrate('029_dev070_reviewer_full_access_snapshot.sql')
+    }
     for (const input of [affected, unaffected])
       await local.query(`INSERT INTO fms_core.principal_profile_links VALUES
         ($1,$2,$3,$3,$4,'human_personal','v1','active',now(),now())`, [app, company, input.principalId, input.employeeId])
@@ -61,7 +71,18 @@ export async function withNativeFmsRevocation({ fixture, ownerDatabase, platform
         catch (error) { await local.query('ROLLBACK'); throw error }
       },
     }
-    const baseline = await seedFmsReviewerProjection(provider, ownerDatabase, epoch)
+    const seed = (authorizationEpoch, protocol) => reviewerModule.seedFmsReviewerProjection(provider, ownerDatabase,
+      authorizationEpoch, Date.now, protocol === 'v2' ? (_client,version,hash) => readFixtureCatalog(version,hash) : undefined, protocol)
+    if (reviewerProtocol === 'v2') {
+      const previous = await seed('1:1','v1')
+      assert.equal(await seed('1:1','v2'),previous)
+    }
+    const baseline = await seed(epoch,reviewerProtocol)
+    if (reviewerProtocol === 'v2') {
+      const row = (await local.query('SELECT reviewer FROM fms_core.authorization_reviewer_subjects WHERE principal_id=$1',
+        [affected.principalId])).rows[0]
+      assert.ok(row.reviewer.intervals.some(interval => interval.subject.fullAccessGrant?.principalId === affected.principalId))
+    }
     const capture = async principal => (await local.query(
       'SELECT fms_core.capture_authorization_revision_v1($1) AS revision', [principal])).rows[0].revision
     const oldTokens = new Map()
@@ -93,7 +114,7 @@ export async function withNativeFmsRevocation({ fixture, ownerDatabase, platform
     assert.equal(await hasOldWrite(affected.principalId), true)
     const receive = createFmsRevocationReceiver({
       store: createPostgresFmsRevocationStore(provider),
-      readTerminalEvidence: createFmsOwnerTerminalReader(ownerDatabase, ownerDatabase),
+      readTerminalEvidence: createFmsOwnerTerminalReader(ownerDatabase, ownerDatabase, reviewerProtocol === 'v2' ? readFixtureCatalog : undefined, reviewerProtocol),
       authenticate: createFmsRevocationCallerAuthenticator({ audience: fmsOrigin, database: ownerDatabase,
         async verify(token, audience) {
           assert.equal(token, 'isolated-platform')
@@ -154,6 +175,10 @@ export async function withNativeFmsRevocation({ fixture, ownerDatabase, platform
       terminal_receipt_id: terminal.receipt.receiptId })
     assert.equal(await hasOldSession(affected.principalId), false)
     assert.equal(await hasOldWrite(affected.principalId), false)
+    if (reviewerProtocol === 'v2') {
+      assert.equal((await local.query('SELECT 1 FROM fms_core.authorization_reviewer_subjects WHERE principal_id=$1 AND reviewer IS NOT NULL',
+        [affected.principalId])).rowCount, 0)
+    }
     assert.notEqual(await capture(affected.principalId), null)
     assert.equal(await hasOldSession(unaffected.principalId), true)
     console.log('PASS OrgMaster → Platform → FMS native change: revoke and block writes before publication, recover one prepare receipt, verify one linked terminal, keep unrelated session')

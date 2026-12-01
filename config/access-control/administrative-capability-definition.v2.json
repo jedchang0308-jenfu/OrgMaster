@@ -1,0 +1,11 @@
+{
+  "schemaVersion": "jenfu.administrative-capability-definition.v2",
+  "applicationId": "orgmaster",
+  "definitionVersion": "orgmaster.administration.2026-12-01.v2",
+  "profileId": "role-orgmaster-admin",
+  "displayName": "管理員",
+  "minimumAssuranceLevel": "aal1",
+  "subjectKind": "principal",
+  "scopeKind": "global",
+  "allApplicationCapabilities": true
+}

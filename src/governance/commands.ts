@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { GovernanceCommand, GovernanceCommandV2, GovernanceCommandV3, GovernanceDocumentV1, GovernanceDocumentV2, GovernanceDocumentV3, GovernancePolicyDataV1, GovernancePolicyDataV2, GovernancePolicyDataV3, GovernanceRoleAssignmentV2, GovernanceRoleAssignmentV3 } from './types'
-import { genericV2AssignmentSurfaceIssue } from './assignmentSurface'
-import { aiPdmRoleSelectable } from './aiPdmRoleSchema'
+import { aiPdmRoleSelectable, genericV2AssignmentSurfaceIssue, isRetiredAssignmentRole } from './assignmentSurface'
 import { historicalAiPdmRoleSnapshotMatches, ORGMASTER_BUSINESS_PERMISSIONS } from './aiPdmCatalog'
 import { assertValidDocument, GovernanceValidationError, validatePolicyData, validatePolicyDataV2, validatePolicyDataV3 } from './validation'
 import { administrationPolicy, assertAdministrativeContinuity, hasAdministrativeGrant } from './administration'
@@ -94,6 +93,7 @@ function assertAssignmentLifecycleCommand(document: GovernanceDocumentV2 | Gover
   if((command.type==='UPSERT_ROLE_ASSIGNMENT'&&command.value.status==='active')||command.type==='UPSERT_ROLE_DELEGATION'){
     if(command.value.applicationId==='ai-pdm'){
       const catalog=catalogs.find(value=>value.applicationId==='ai-pdm'),role=catalog?.roles.find(value=>value.stableRoleId===command.value.roleId)
+      if (command.value.roleId === 'role-system-admin') throw new GovernanceValidationError([{ code: 'PRIVILEGED_ASSIGNMENT_SURFACE_REQUIRED', path: 'roleAssignments', message: '舊系統管理員已停止指派。' }])
       if(!role||!aiPdmRoleSelectable(role))throw new GovernanceValidationError([{code:'EXTERNAL_ROLE_UNASSIGNABLE',path:'roleAssignments',message:'只能新增使用中且可選的角色指派或代理。'}])
     }
   }
@@ -249,6 +249,11 @@ export function applyGovernanceCommandV3(
     const reducing=['REVOKE_ROLE_ASSIGNMENT','REMOVE_ROLE_ASSIGNMENT','REVOKE_ROLE_DELEGATION'].includes(command.type)
     const surfaceIssue = genericV2AssignmentSurfaceIssue(applicationId, { stableRoleId: roleId, code: assignment?.roleCodeSnapshot ?? catalogRole?.code ?? '' }, reducing&&catalogRole?{...catalogRole,status:'active'}:catalogRole)
     if (surfaceIssue) throw new GovernanceValidationError([{ code: surfaceIssue, path: delegation ? 'roleDelegations' : 'roleAssignments', message: surfaceIssue === 'PRIVILEGED_ASSIGNMENT_SURFACE_REQUIRED' ? '特權角色必須使用專用治理介面' : 'catalog role policy不完整或矛盾' }])
+  }
+
+  if (assignment && (command.type === 'UPSERT_ROLE_ASSIGNMENT' || command.type === 'RESTORE_ROLE_ASSIGNMENT')
+    && isRetiredAssignmentRole(assignment.applicationId, assignment.roleId)) {
+    throw new GovernanceValidationError([{ code: 'ADMINISTRATION_COMMAND_REQUIRED', path: 'roleAssignments', message: '此角色已停止指派，請從管理員設定指定人選。' }])
   }
 
   const before = canonicalJson(document.draft)

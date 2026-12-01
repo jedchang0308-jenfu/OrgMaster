@@ -7,7 +7,8 @@ import type { Connect, Plugin, PreviewServer, ViteDevServer } from 'vite'
 import { applyDraftCommand, publishGovernance, readGovernanceAudit, readGovernanceCommandResult, readGovernanceStore, setActivePolicy, validateAssignmentCandidate, GovernanceStoreError } from './orgmasterGovernanceStore'
 import { developmentPermissionForActor, resolveDevelopmentIdentity } from './orgmasterGovernanceIdentity'
 import { withGovernanceSessionReadDiagnostic } from './orgmasterGovernanceReadDiagnostic'
-import { evaluateVerifiedPrincipalPermission } from '../src/governance/evaluatePermission'
+import { evaluateVerifiedPrincipalPermission, hasEffectiveOrgmasterWorkspaceRole } from '../src/governance/evaluatePermission'
+import { hasPlatformAppointment, publishedAdministrationPolicy } from '../src/governance/administration'
 import { GovernanceValidationError } from '../src/governance/validation'
 import { ensureCommandShape } from '../src/governance/commands'
 import type { GovernanceActorContext, GovernanceCommandReceiptV2, GovernanceCommandV2, GovernanceDocumentV3, GovernanceExpectedCatalogV1, GovernanceIdentityLinkV1 } from '../src/governance/types'
@@ -63,6 +64,12 @@ function errorResponse(response: ServerResponse, error: unknown) { if (error ins
 
 function actorOrThrow(request: IncomingMessage, enabled: boolean, sessionRequired = false) { const actor = verifiedGovernanceActor(request) ?? resolveDevelopmentIdentity(request, enabled); if (!actor) throw new GovernanceStoreError(sessionRequired || enabled ? 'IDENTITY_CONTEXT_REQUIRED' : 'IDENTITY_PROVIDER_NOT_CONFIGURED'); return actor }
 function aiPdmActorOrThrow(request: IncomingMessage, enabled: boolean) { const actor = resolveDevelopmentIdentity(request, enabled) ?? verifiedGovernanceActor(request); if (!actor) throw new GovernanceStoreError(enabled ? 'IDENTITY_CONTEXT_REQUIRED' : 'IDENTITY_PROVIDER_NOT_CONFIGURED'); return actor }
+function independentlyAuthorizedFinancialRoute(path: string) {
+  const base = '/applications/financial-management-system'
+  return [`${base}/catalog/activation`, `${base}/catalog/activation/preview`, `${base}/catalog/activation/activate`, `${base}/catalog/releases/publish`,
+    `${base}/employees`, `${base}/role-assignments`, `${base}/role-assignments/preview`, `${base}/role-assignments/publish`].includes(path)
+    || new RegExp(`^${base}/(?:catalog/activation|role-assignments)/commands/[^/]+$`, 'u').test(path)
+}
 function canManage(document: any, actor: GovernanceActorContext) { return canPermission(document, actor, 'orgmaster.governance.manage') }
 async function displayRoleCatalogs(document: GovernanceDocumentV3, root: string) {
   try { return [await readActiveAiPdmRoleCatalog(root)] }
@@ -315,6 +322,15 @@ async function handle(request: IncomingMessage, response: ServerResponse, root: 
     }
     throw error
   }); const document = current.document
+  const at = new Date().toISOString()
+  const workspaceAccess = hasEffectiveOrgmasterWorkspaceRole(document, actor, at)
+  const policy = publishedAdministrationPolicy(document)
+  const administrationAccess = Boolean(policy && actor.employeeId && hasPlatformAppointment(policy, actor.principalId, actor.employeeId, at))
+  if (path !== '/session' && administrationAccess && !workspaceAccess && !independentlyAuthorizedFinancialRoute(path)) throw new GovernanceStoreError('GOVERNANCE_ADMIN_REQUIRED')
+  if (['/', '/audit', '/draft', '/versions', '/active-version', '/employee-recommendations', '/validate/assignment'].includes(path)
+    || path.startsWith('/versions/') || path.startsWith('/commands/') || path.startsWith('/identity-links/') || path.startsWith('/privileged-assignments')) {
+    if (policy?.administration?.initializedByCommandId && !workspaceAccess && actor.issuer !== LOCAL_IDENTITY_ISSUER) throw new GovernanceStoreError('GOVERNANCE_ADMIN_REQUIRED')
+  }
   if (path === '/employee-recommendations' && request.method === 'POST') {
     if (!canManage(document, actor)) throw new GovernanceStoreError('GOVERNANCE_ADMIN_REQUIRED')
     const body = await parseBody(request)
@@ -338,7 +354,7 @@ async function handle(request: IncomingMessage, response: ServerResponse, root: 
       contractVersion: 'orgmaster.frontend-permission-projection.v1', applicationId: 'orgmaster',
       principalId: actor.principalId, generatedAt: new Date().toISOString(), governanceRevision: current.revision,
       permissions: Object.fromEntries(ORGMASTER_PERMISSIONS.map(({ code }) => [code, canPermission(document, actor, code)])),
-      management: { crossAppOverride: hasCrossAppOverride(document, actor) }
+      management: { crossAppOverride: hasCrossAppOverride(document, actor), administrationAccess, workspaceAccess }
     }, current.revision)
     return
   }

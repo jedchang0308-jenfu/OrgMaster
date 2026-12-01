@@ -44,7 +44,7 @@ describe('explicit OrgMaster business permission registration', () => {
   })
   it('keeps frontend projection v1 compatible with exactly the original 15 keys', () => {
     const legacy = { contractVersion: 'orgmaster.frontend-permission-projection.v1', applicationId: 'orgmaster', principalId: actor.principalId,
-      generatedAt: at, governanceRevision: 'revision', management: { crossAppOverride: false },
+      generatedAt: at, governanceRevision: 'revision', management: { crossAppOverride: false, administrationAccess: false, workspaceAccess: true },
       permissions: Object.fromEntries(ORGMASTER_PERMISSIONS.map(value => [value.code, true])) }
     expect(isOrgMasterPermissionProjection(legacy, actor.principalId)).toBe(true)
     expect(isOrgMasterPermissionProjection({ ...legacy, permissions: { ...legacy.permissions, [permission.code]: true } }, actor.principalId)).toBe(false)

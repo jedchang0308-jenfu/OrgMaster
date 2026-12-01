@@ -62,3 +62,7 @@ db/migrations/074_dev057_materialize_active_principal_publication.sql text eol=l
 db/migrations/075_dev059_administration_lifecycle_application_scope.sql text eol=lf
 
 db/migrations/076_dev038_grease_trap_qualification.sql text eol=lf
+
+contracts/orgmaster-administration/v3/** text eol=lf
+contracts/orgmaster-fms-authority/v5/** text eol=lf
+db/migrations/077_dev070_full_application_admin.sql text eol=lf

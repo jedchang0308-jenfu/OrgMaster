@@ -23,8 +23,8 @@ it('routes restore/remove through managed draft CAS, audit, idempotent replay an
     return { response, body }
   }
   try {
-    const initial = await readGovernanceStore(root)
-    const role = initial.document.draft.applicationRoles.find(role => role.id === 'role-orgmaster-admin')!
+    const role = { id: 'role-research', applicationId: 'orgmaster', code: 'research', name: '研發人員', status: 'active', systemDefined: false }
+    expect((await request({ type: 'UPSERT_APPLICATION_ROLE', value: role, commandId: 'seed-role', reason: 'setup' })).response.status).toBe(200)
     const value = { id: 'restore-target', employeeId: 'employee-1', applicationId: 'orgmaster', roleId: role.id, roleCodeSnapshot: role.code, roleNameSnapshot: role.name, catalogVersion: null, scope: { kind: 'global' }, status: 'revoked', validFrom: '2026-01-01T00:00:00Z', validTo: null, effectState: 'orgmaster-enforced' }
     expect((await request({ type: 'UPSERT_ROLE_ASSIGNMENT', value, commandId: 'seed', reason: 'setup' })).response.status).toBe(200)
     const frozen = await readGovernanceStore(root)

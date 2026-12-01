@@ -1,5 +1,5 @@
 import { DEV057_USERS_REMEDIATION, DEV057_USERS_RELEASE_MODE } from './lib/dev057-projed-users-migration.mjs'
-import {GREASE_TRAP_MODE,GREASE_TRAP_REMEDIATION,GREASE_TRAP_SLICE,ADMIN_SCOPE_MODE,ADMIN_SCOPE_REMEDIATION,ADMIN_SCOPE_SLICE,FMS_PROJECTION_CURRENT_RELEASE_MODE,FMS_PROJECTION_CURRENT_REMEDIATION} from './lib/dev070-fms-projection-current-migration.mjs'
+import {FULL_ACCESS_MODE,FULL_ACCESS_SLICE,FULL_ACCESS_REMEDIATION,GREASE_TRAP_MODE,GREASE_TRAP_REMEDIATION,GREASE_TRAP_SLICE,ADMIN_SCOPE_MODE,ADMIN_SCOPE_REMEDIATION,ADMIN_SCOPE_SLICE,FMS_PROJECTION_CURRENT_RELEASE_MODE,FMS_PROJECTION_CURRENT_REMEDIATION} from './lib/dev070-fms-projection-current-migration.mjs'
 import { DEV057_EXTERNAL_REMEDIATION, DEV057_EXTERNAL_RELEASE_MODE } from './lib/dev057-projed-external-migration.mjs'
 import { DEV057_PROJED_CALLER_PINS, dev057PreCallerRuntimeProfile, planDev057CallerEnvironment } from './lib/dev057-projed-caller-profile.mjs'
 import { assertRuntimeConfig } from './lib/dev012-owner-release-runtime.mjs'
@@ -3334,7 +3334,7 @@ test('DEV-059 administration scope admits only the sealed 71-to-72 forward',asyn
 })
 
 test('Grease-Trap DEV-038 admits only the exact 72-to-73 owner forward and unchanged runtime',async()=>{
- const h=harness({baselineBundle:prefixBundle(oldBundle.bundle,72),currentBundle:newBundle})
+ const h=harness({baselineBundle:prefixBundle(oldBundle.bundle,72),currentBundle:{bundle:prefixBundle(newBundle.bundle,73)}})
  const common={devId:'DEV-038',slice:GREASE_TRAP_SLICE,remediation:GREASE_TRAP_REMEDIATION}
  Object.assign(h.input.values.authorization,common,{schemaVersion:'orgmaster.routine-release-authorization.v1',authorizationBasis:'OPERATOR_INVOKED_DEPLOY_PRODUCTION'})
  Object.assign(h.input.values.readiness,common,{schemaVersion:'orgmaster.routine-release-readiness.v1'})
@@ -3342,5 +3342,18 @@ test('Grease-Trap DEV-038 admits only the exact 72-to-73 owner forward and uncha
  const plan=await verifyRoutineRelease(h.input)
  assert.equal(plan.releaseMode,GREASE_TRAP_MODE);assert.equal(plan.pendingMigrationCount,1)
  h.input.values.readiness.remediation=ADMIN_SCOPE_REMEDIATION
+ await assert.rejects(verifyRoutineRelease(h.input),/AUTHORITY_INVALID/)
+})
+
+test('DEV-070 accepts the reviewed full application administrator append against its exact predecessor',async()=>{
+ const h=harness({baselineBundle:prefixBundle(oldBundle.bundle,73),currentBundle:newBundle})
+ const common={devId:'DEV-070',slice:FULL_ACCESS_SLICE,remediation:FULL_ACCESS_REMEDIATION}
+ Object.assign(h.input.values.authorization,common,{schemaVersion:'orgmaster.routine-release-authorization.v1',authorizationBasis:'OPERATOR_INVOKED_DEPLOY_PRODUCTION'})
+ Object.assign(h.input.values.readiness,common,{schemaVersion:'orgmaster.routine-release-readiness.v1'})
+ attachForwardInfra(h)
+ const plan=await verifyRoutineRelease(h.input)
+ assert.equal(plan.releaseMode,FULL_ACCESS_MODE)
+ assert.equal(plan.pendingMigrationCount,1)
+ h.input.values.readiness.remediation=GREASE_TRAP_REMEDIATION
  await assert.rejects(verifyRoutineRelease(h.input),/AUTHORITY_INVALID/)
 })

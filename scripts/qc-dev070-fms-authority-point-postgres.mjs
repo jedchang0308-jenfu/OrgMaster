@@ -87,7 +87,7 @@ async function installPointReader({ admin, handle }) {
     '060_dev059_fms_publication_impact.sql', '061_dev059_fms_publication_receipts.sql', '062_dev059_fms_reviewer_snapshot.sql',
     '063_dev059_fms_publication_control.sql','064_dev059_fms_session_publication_epoch.sql',
     '073_dev070_fms_administrative_projection_current.sql',
-    '075_dev059_administration_lifecycle_application_scope.sql']) {
+    '075_dev059_administration_lifecycle_application_scope.sql','077_dev070_full_application_admin.sql']) {
     await admin.query(await readFile(new URL('../db/migrations/' + migration, import.meta.url), 'utf8'))
   }
   console.log(JSON.stringify({ scope: 'LOCAL_SYNTHETIC_ONLY', pid: handle.process.pid, port: handle.port }))
@@ -414,11 +414,55 @@ await withAdministrationPostgresFixture(async fixture => {
   await compareReads(fms, 'principal-fms-authority-missing', 0)
   await compareReads(fms, principalId, 0, 'ai-pdm')
 
-  const revokeRequest = await refreshed.command('revoke_application_administrator', { grantId })
+  const fullReader = 'SELECT * FROM orgmaster_contract.read_fms_authority_for_principal_v5($1,$2)'
+  const fullManifest = JSON.parse(await readFile(new URL('../contracts/orgmaster-fms-authority/v5/contract-manifest.json', import.meta.url)))
+  const { definitionVersion, definitionSha256, profileId } = fullManifest.fullAccessDefinition
+  assert.equal((await fms.query(fullReader, [principalId, applicationId])).rows[0].full_access_grant, null)
+  const upgrade = await refreshed.command('replace_application_administrator', {
+    grantId, target: grantOptions.target,
+    catalogBindings: { [applicationId]: { catalogVersion: definitionVersion, contentSha256: definitionSha256,
+      stableRoleId: profileId, roleDefinitionHash: definitionSha256 } },
+  })
+  const upgradeReceipt = await coordinate(refreshed, upgrade)
+  assert.equal(upgradeReceipt.result, 'applied')
+  const upgradedId = upgradeReceipt.grantIds.find(id => id !== grantId)
+  assert.ok(upgradedId)
+  await drainAdministrationFixtureEvents(fixture, dispatch)
+  assert.equal((await reconcileOrgmasterPdmPublications(delivery, pdmClient, fmsClient)).completed, 1)
+  const broad = await fms.query('SELECT protected_grants FROM orgmaster_contract.v_fms_authority_v4 WHERE principal_id=$1', [principalId])
+  const compatible = await fms.query(pointSql, [principalId, applicationId])
+  assert.deepEqual(broad.rows, [{ protected_grants: compatible.rows[0].protected_grants }])
+  const full = await fms.query(fullReader, [principalId, applicationId])
+  assert.deepEqual(full.fields.map(field => field.name), fullManifest.authorityColumns)
+  assert.equal(full.rowCount, 1)
+  assert.equal(full.rows[0].manifest_hash, '807d64262521ae2275008f39940c8d12e4e48d798fd68041bddedca6add34aca')
+  assert.deepEqual(full.rows[0].assignments, [])
+  const candidates = await fms.query('SELECT * FROM orgmaster_contract.read_fms_candidate_authorities_v5($1) WHERE principal_id=$2', [applicationId, principalId])
+  assert.equal(candidates.rowCount, 1)
+  assert.deepEqual(candidates.rows[0].full_access_grant,full.rows[0].full_access_grant)
+  assert.equal(candidates.rows[0].manifest_hash,full.rows[0].manifest_hash)
+  assert.equal((await fms.query('SELECT * FROM orgmaster_contract.read_fms_candidate_authorities_v5($1)', ['ai-pdm'])).rowCount,0)
+  const reviewerV2 = (await fms.query('SELECT * FROM orgmaster_contract.read_fms_reviewer_snapshot_v2()')).rows[0]
+  assert.equal(reviewerV2.contract_version,'jenfu.orgmaster.fms-reviewer-snapshot.v2')
+  const reviewerAdmin = reviewerV2.authority_timeline.find(entry => entry.principal_id === principalId).intervals[0].authorities[0]
+  assert.deepEqual(reviewerAdmin.full_access_grant, full.rows[0].full_access_grant)
+  assert.deepEqual(reviewerAdmin.assignments, [])
+  const event = phases.at(-1)
+  const terminal = (await fms.query('SELECT * FROM orgmaster_contract.read_fms_session_publication_v2($1,$2)', [event.operationId,event.eventId])).rows[0]
+  assert.equal(terminal.contract_version,'jenfu.orgmaster.fms-session-publication.v2')
+  assert.equal(terminal.observed_version, event.targetVersion)
+  assert.deepEqual(terminal.authority_timeline[0].intervals[0].authorities[0].full_access_grant,reviewerAdmin.full_access_grant)
+  assert.equal(full.rows[0].full_access_grant.grantId, upgradedId)
+  assert.equal(full.rows[0].full_access_grant.definitionSha256, definitionSha256)
+  assert.equal(full.rows[0].full_access_grant.principalId, principalId)
+  assert.equal((await fms.query(fullReader, [sameEmployeePrincipal, applicationId])).rowCount, 0)
+  assert.equal((await fms.query(fullReader, [principalId, 'ai-pdm'])).rowCount, 0)
+  const fullSession = await createAdministrativeHumanFixture(fixture)
+  const revokeRequest = await fullSession.command('revoke_application_administrator', { grantId: upgradedId })
   const revokeAndReconcile = async client => {
-    const revoke = await coordinate(refreshed, revokeRequest, client)
+    const revoke = await coordinate(fullSession, revokeRequest, client)
     assert.equal(revoke.result, 'applied')
-    assert.deepEqual(revoke.grantIds, [grantId])
+    assert.deepEqual(revoke.grantIds, [upgradedId])
     assert.equal(await commandCount(revokeRequest.commandId), 1)
     await drainAdministrationFixtureEvents(fixture, dispatch)
     assert.deepEqual(await reconcileOrgmasterPdmPublications(delivery, pdmClient, client), { selected: 1, completed: 1 })
@@ -426,9 +470,10 @@ await withAdministrationPostgresFixture(async fixture => {
   if (process.env.DEV068_FMS_ROOT) {
     const { withNativeFmsRevocation } = await import('./lib/dev068-native-fms-revocation-fixture.mjs')
     await withNativeFmsRevocation({ fixture, ownerDatabase: fms, platformDatabase: platform,
-      fmsRoot: resolve(process.env.DEV068_FMS_ROOT), platformRoot,
+      fmsRoot: resolve(process.env.DEV068_FMS_ROOT), platformRoot, catalog: businessCatalog,
       affected: { principalId, employeeId }, unaffected: { principalId: sameEmployeePrincipal, employeeId } }, revokeAndReconcile)
   } else await revokeAndReconcile(fmsClient)
+  await fullSession.runtime.end()
   await refreshed.runtime.end()
   console.log('PASS the native OrgMaster administration writer requires the FMS prepare receipt, rejects direct writes, and exposes the committed terminal once')
   await compareReads(fms, principalId, 0)
@@ -441,6 +486,33 @@ await withAdministrationPostgresFixture(async fixture => {
   console.log('PASS FMS catalog grant and committed revocation; self-display ignores financial grants and rejects mismatched or withdrawn identity')
 
   expectedAffectedPrincipal = managed.principalId
+  const fullDefinitions = JSON.parse(await readFile(new URL('../contracts/orgmaster-administration/v3/administrative-definitions.json',import.meta.url)))
+  const pdmFull = fullDefinitions.definitions.find(item => item.applicationId === 'ai-pdm')
+  const pdmMaintainer = await createAdministrativeHumanFixture(fixture)
+  const changePdm = await pdmMaintainer.command('replace_application_administrator',{
+    grantId:batchReceipt.grantIds.find(id => id !== grantId),
+    target:{...grantOptions.target,applicationId:'ai-pdm'},
+    catalogBindings:{'ai-pdm':{catalogVersion:pdmFull.definitionVersion,stableRoleId:pdmFull.profileId,
+      contentSha256:pdmFull.definitionSha256,roleDefinitionHash:pdmFull.definitionSha256}},
+  })
+  const pdmUpgraded = await coordinate(pdmMaintainer,changePdm,fmsClient,pdmRelay)
+  assert.equal(pdmUpgraded.result,'applied')
+  await drainAdministrationFixtureEvents(fixture,dispatch)
+  await reconcileOrgmasterPdmPublications(delivery,pdmRelay,fmsClient)
+  await admin.query('BEGIN READ ONLY')
+  try {
+    await admin.query('SET LOCAL ROLE jenfu_ai_pdm_runtime')
+    const readPdm = async id => (await admin.query(
+      'SELECT grants FROM orgmaster_contract.read_ai_pdm_session_authority_v1($1,$2)',[id,employeeId])).rows[0]?.grants ?? []
+    const actual = (await readPdm(principalId)).filter(row => row.role_code === 'application_system_admin')
+    assert.equal(actual.length,1)
+    assert.equal(actual[0].principal_id,principalId)
+    assert.equal(actual[0].catalog_version,pdmFull.definitionVersion)
+    assert.equal(actual[0].role_definition_hash,pdmFull.definitionSha256)
+    assert.equal(actual[0].source_grant_id,actual[0].assignment_id)
+    assert.ok(pdmUpgraded.grantIds.includes(actual[0].source_grant_id))
+    assert.ok(!(await readPdm(sameEmployeePrincipal)).some(row => row.role_code === 'application_system_admin'))
+  } finally { await admin.query('ROLLBACK'); await pdmMaintainer.runtime.end() }
   const maintainer = await createAdministrativeHumanFixture(fixture)
   const orgDefinition = definitions.definitions.find(item => item.applicationId === 'orgmaster')
   const identityPair = (await admin.query(`SELECT principal_issuer,principal_subject

@@ -1,5 +1,5 @@
 import type { OrgDirectoryState } from '../types'
-import { aiPdmRoleSelectable } from './aiPdmRoleSchema'
+import { aiPdmRoleSelectable } from './assignmentSurface'
 import type { ExternalRoleCatalogRoleV1, GovernanceRoleAssignmentV2, GovernanceScopeV1 } from './types'
 
 export type EmployeeRecommendationRequest = {

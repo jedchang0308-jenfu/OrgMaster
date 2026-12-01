@@ -108,6 +108,10 @@
 
 ## DEV-070：平台超級管理員權威與首次初始化
 
+- 2026-12-01｜角色指派頁已在本機加入三系統固定的「管理員」首列，依現行發布版本的直接任用顯示人選，缺額只做就地提醒。各系統後端全權判定仍待實作與驗收。
+
+- 2026-12-01｜[各系統管理員全權規格](specs/DEV-070-platform-super-admin-authority-contract.md#app-admin-full-access)。三張表固定管理員首列，缺額示警；平台超級管理員可在三表全空時獨立進入任免頁並補派。舊版系統管理員可預覽並明示升級。隔離 PostgreSQL 已驗證行政任免、JF-FMS v5 授權及候選清單、核准人快照與撤權。各系統負責自身業務權限。
+
 - 2026-11-10 final：PR #258 已 protected merge 為 `master@7d2f7db36fe0491ab4c9a77a0a7aa38b793bee3c`，merge-head Source QC run `42829308854` 成功。本批差異僅修正地端 bootstrap／fresh migration 044，沒有 production app executable delta，因此正式 `orgmaster-prod-e7a22862cc3f` 維持服務、不重建或切換 revision。exact candidate authenticated cold start 與 producer→consumer disposable PostgreSQL 驗證已通過；既有真人 AAL1、中文姓名、app projection／UI 證據在輸入未漂移下重用，不再要求相同登入或重跑完整 A01–A08。本批不新增財務業務權限、IAM、Secret 或正式資料寫入。
 - 2026-11-09 current：受保護來源 `master@320a93c421a997e62641aa219bad6dd43324e1cc` 已發布至 `orgmaster-prod-e7a22862cc3f` 並承接 100% 流量。指定本人張仕杰／JFS0005 的正式 batch grant command 已回 HTTP 200；該未知副作用邊界已由 provider readback 確認，**不得重送**。此結果只證明命令已受理，不等於本人 session、各 app projection 或正常 UI 已驗收；後續讀回等待已合併的 [Platform PR #198](https://github.com/jedchang0308-jenfu/Jenfu-Platform/pull/198) same-tab Google redirect 正式發布與 fresh session。維持 AAL1、中文姓名，且本批次不新增 FMS 財務業務角色。
 - 2026-11-09 governance simplification implementation：Platform 仍是唯一人類核身及 smoke credential issuance authority；每次跨 owner 核發／續接只做一次 AAL1 password／Google 核身。OrgMaster 的 release evidence path 已把 exact candidate-smoke source transition 收斂為單一共享權威；當 tool COPY inputs 未變且唯一 infra delta 是封存的 managed-login Workflow blob transition 時，直接沿用既有 immutable migration-tool receipt，由 smoke-credential rotation 單獨更新 Workflow／numeric Secret binding，不再為同一事實重建或輪替 migration-runner image。未知／反向 blob、profile、其他 infra 或 tool input drift 仍拒絕。focused 68＋26、routine 124、smoke 39、independent 23 均 PASS；protected CI／provider apply／formal release 尚待。未新增 IAM、財務業務權限；中文姓名不變。詳 [DEV-070 §0](specs/DEV-070-platform-super-admin-authority-contract.md#0-行政權限-v2-producer-契約2026-11-08優先於本文舊流程) 與 [DEV-057 receipt 契約](specs/DEV-057-identity-and-grant-contract-boundary.md#platform-only-human-proof-and-own-secret-synchronization-2026-11-09)。

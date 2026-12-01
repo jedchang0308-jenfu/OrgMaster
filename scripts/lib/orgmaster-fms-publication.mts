@@ -27,7 +27,7 @@ type FmsPublicationRow = Partial<FmsPublicationFields> & {
   decision: 'published' | 'cancelled' | null
 }
 type FmsEffect = readonly [string | null, string | null, readonly [
-  string, string, string, string, unknown, readonly Record<string, unknown>[], readonly Record<string, unknown>[],
+  string, string, string, string, unknown, readonly Record<string, unknown>[], readonly Record<string, unknown>[], (Record<string, unknown> | null)?,
 ][]][]
 
 function compareJson(left: unknown, right: unknown) {
@@ -41,10 +41,11 @@ function compareJson(left: unknown, right: unknown) {
 export function fmsPublicationEffect(value: unknown) {
   if (value == null) return null
   return (value as FmsEffect).map(([from, to, effects]) => [from, to, effects.map(
-    ([employee, catalog, contentHash, artifactHash, accounts, assignments, grants]) => [
+    ([employee, catalog, contentHash, artifactHash, accounts, assignments, grants, fullAccess]) => [
       employee, catalog, contentHash, artifactHash, accounts,
       assignments.map(({ assignmentId, sourceAssignmentId, ...effect }) => effect).sort(compareJson),
       grants.map(({ grantId, ...effect }) => effect).sort(compareJson),
+      ...(fullAccess ? [true] : []),
     ],
   ).sort(compareJson)])
 }

@@ -1,5 +1,43 @@
 # DEV-070：平台超級管理員權威與首次初始化
 
+<a id="app-admin-full-access"></a>
+
+## 2026-12-01 開發規格｜各系統管理員擁有該系統全部權限
+
+**產品規則**　OrgMaster 指定誰擔任哪個系統的「管理員」。任用生效後，該帳號即擁有該系統全部應用功能與業務操作權限，包含設定角色能力矩陣及日後新增的功能，無須逐項授權或兼任其他業務角色。授權範圍以系統為單位。
+
+| 責任 | 開發要求 |
+|---|---|
+| OrgMaster 任免與呈現 | 沿用 DEV-070 的 `application_system_admin` 直接授權，綁定本人帳號（Principal）、系統、有效期間及撤銷狀態。角色指派頁依序顯示 OrgMaster、AI-PDM、JF-FMS，「管理員」為每張表固定且不可刪除的首列，須指定人選。依現行發布版本的有效直接任用顯示人選；缺額僅於該列示警，不阻擋指派、儲存或發布。人選更換沿既有管理授權流程。 |
+| 各系統執行權限 | OrgMaster、AI-PDM、JF-FMS 各自於後端驗證本系統的有效管理員授權，據此開放全部應用操作。一般角色的能力矩陣由各系統維護。以 JF-FMS 為例，管理員可核准付款，OrgMaster 無須為該人另派「負責人」或維護付款權限清單。 |
+| 範圍與撤權 | 授予 A 系統只影響 A；平台超級管理員的任免仍屬平台層級。到期或撤銷後，沿既有 session／epoch 機制停止管理員權限，另有有效任用者依其原角色判權。每筆操作仍遵守單據狀態、資料檢核與稽核要求。 |
+
+**與現行契約銜接**　下方 §0 記載既有固定行政能力與業務任用分開的契約。本節定義下一版的管理員權限範圍；開發時須版本化更新行政定義及三個系統的判權端。既有授權綁定原版本，沿 §0 的明示遷移流程採用新版本。一般角色名稱如「PDM管理員」或「負責人」不能作為升權依據。
+
+**驗收條件**
+
+1. 三個系統各使用一個只有該系統管理員任用的測試帳號，對照該系統完整能力清單驗證有效權限。經正常畫面與後端操作確認可設定角色能力矩陣，並以符合業務條件的 JF-FMS 測試付款單驗證可核准。新增能力後，同一任用可直接使用。
+2. 只授予 JF-FMS 的帳號在另外兩個系統仍依原權限判定；同一員工的另一個未授權帳號亦無管理員權限。一般角色即使名稱含「管理員」，也不能取得新的全權資格。
+3. 在 OrgMaster 核對三張表的管理員列與實際任用一致；分別驗證撤銷及到期後，原工作階段再次執行僅靠管理員資格取得的操作會被拒絕，另有有效角色授予的操作仍可使用。
+
+### 任免與空缺
+
+每張表都保留「管理員」首列。撤銷最後一位人選後，該列顯示「尚無有效管理員，請指定人選」。未生效、已到期及已撤銷的任用均視為缺額。可繼續新增其他角色指派、儲存草稿與發布。若現行版本明細尚未載入，先顯示載入狀態，取得明細後再判斷缺額。
+
+平台管理員從該系統的「管理員設定」指定人選。新任用使用該系統的全權定義。要將舊版固定權限任用改為全權，使用「升級為全權管理員」，預覽人選、系統與期限後確認。OrgMaster 的舊管理者、AI-PDM 的 PDM 管理員與舊系統管理員，以及 JF-FMS 的負責人與舊系統管理員，均退出可指派清單。已有人選保留原權限，可查閱或撤銷；轉任全權管理員須明示任用。平台超級管理員繼續由平台任免頁管理。
+
+平台超級管理員憑本人有效的平台任用即可從 Portal 進入 OrgMaster 任免頁。即使三個系統的管理員同時空缺，也能選人、預覽並確認任用。只有平台任用的帳號，登入後直接顯示任免頁；其他工作區資料與業務操作各依本人在該系統的權限判定。此規則取代舊版對 OrgMaster 管理員任用的登入依賴。
+
+驗收時先撤銷最後一筆系統管理員任用，以僅具平台超級管理員資格的帳號重新登入，從任免頁補派一人，核對生效後的系統與人選。同時驗證該帳號無法讀取一般組織工作區或治理草稿。撤銷最後一位有效平台超級管理員仍回報 `LAST_PLATFORM_ADMIN`。
+
+### 開發對接
+
+OrgMaster 的三組行政定義收錄於 [v3 定義清單](../../contracts/orgmaster-administration/v3/administrative-definitions.json)。三個系統依系統識別、定義版本、內容雜湊及角色識別驗證直接任用。OrgMaster 判定自己的功能權限，AI-PDM 使用既有 v6 Principal 授權讀取介面，JF-FMS 使用 [v5 授權契約](../../contracts/orgmaster-fms-authority/v5/contract-manifest.json) 的 `full_access_grant`。業務動作與單據狀態的判斷由各系統維護。
+
+**本機整合驗證**　AI-PDM 的登入查詢已從隔離 PostgreSQL 讀回新版直接任用，同一員工的另一個帳號沒有該筆授權。JF-FMS 從核准人快照讀回只有管理員任用的人選。經 OrgMaster 撤銷並由 Platform 傳遞後，JF-FMS 拒絕原工作階段及寫入，其他帳號的工作階段仍可使用。這些案例使用合成人員與單獨的測試資料庫。
+
+三表全空案例已在隔離 PostgreSQL 驗證。平台清單、指定帳號的啟動查詢及 OrgMaster 登入讀取介面均保留任免入口。原工作階段失效後，平台超級管理員以新工作階段補派成功，撤銷最後一位平台超級管理員則被拒絕。無視窗 Edge 以合成登入回應開啟首頁，顯示任免頁與可選人員，過程只呼叫登入、權限及任免介面。
+
 ## 0. 行政權限 v2 producer 契約（2026-11-08；優先於本文舊流程）
 
 DEV-071 業務 action 邊界補充：bootstrap v1 的 `source-seed.json`、045 SQL、15 項 `ORGMASTER_PERMISSIONS` 及其 source checker 維持凍結；普通業務 action 的新增不改 administrative definition 或 app-admin binding。新增 `orgmaster.duty_map.review` 屬獨立 business catalog，不能自動附加 `role-orgmaster-admin` grant。具治理管理／發布權限的 verified Principal 依正常命令登錄來源定義，明示授予普通主管角色並建立 global Employee 任用，發布後始生效；職稱、root/app-admin 資格與僅 department scope 均不能代替此業務任用。取消任用沿既有撤權與發布流程，不重跑 bootstrap、不新增 runtime EXECUTE／DDL 權限；管理能力集合本身若要擴張，另依版本化行政契約處理，不覆寫已套用 SQL。
@@ -86,7 +124,7 @@ FMS 管理角色使用 administration grant 派生的 v3 Principal assignment（
 
 一般任免沿 authenticated root、active admission、近期真實 provider authentication、same-snapshot CAS、防重送及 audit。refresh 不更新 auth_time。禁止普通人自我升權及無替代／受控 recovery 時移除最後一位 active root；首次 owner 授權是單次明示例外，不全面取消 self-grant 保護。
 
-有效 root 計數須包含 Employee／Principal／admission 與管理入口資格。治理內停用身分、移除 root、撤關鍵 OrgMaster 管理入口須共用連續性檢查，並驗撤 grant 與停用資格競爭；不可只看 grant.status。外部 Google 停用仍 fail closed，不能假裝帳號可用；由有界 owner recovery 處理。合法 provider alias 若仍屬同一 Principal，沿既有 canonical binding；不同 Principal 即使同 Employee 也不繼承。
+有效 root 計數須包含 Employee、Principal、admission 與平台任用。治理內停用身分或移除平台任用須共用連續性檢查，並驗撤 grant 與停用資格競爭；不可只看 grant.status。外部 Google 停用仍 fail closed，不能假裝帳號可用；由有界 owner recovery 處理。合法 provider alias 若仍屬同一 Principal，沿既有 canonical binding；不同 Principal 即使同 Employee 也不繼承。
 
 ## 5. API、UI 與相容
 
@@ -147,7 +185,7 @@ type AdministrativeGrantV1 = {
 }
 ```
 
-Root 只容許 applicationId=null／platform scope／catalogBinding=null；本版 root `validTo=null`，不容許以期限屆滿繞過最後管理員保護。app-admin 只容許已列 app／global scope／該 app canonical catalog binding。OrgMaster 使用 `role-orgmaster-admin`、PDM 使用 `role-application-system-admin`、FMS 使用 `role-system-admin`；不可互換。app grant 可有有效期，但最後有效 root 的 OrgMaster entry grant 不得有早於替代入口的到期點；檢查 prospective 時間邊界，避免排程到期造成零入口。
+Root 只容許 applicationId=null／platform scope／catalogBinding=null；本版 root `validTo=null`，不容許以期限屆滿繞過最後管理員保護。app-admin 只容許已列 app／global scope／該 app canonical catalog binding。OrgMaster 使用 `role-orgmaster-admin`、PDM 使用 `role-application-system-admin`、FMS 使用 `role-system-admin`；不可互換。app grant 可設定有效期。各系統管理員到期時，依[任免與空缺](#任免與空缺)示警，平台任免入口仍可使用。
 
 同 Principal／roleCode／applicationId 不得有重疊有效 active grant；不同角色或 app 是不同 grant。撤銷將原 id 改為 revoked，createdBy/原 reason/validFrom 保持；撤銷者、撤銷原因及時間留 command/audit。app 續期用 `replace_application_administrator` 同交易撤舊授新 id；不覆寫歷史 grant。新 version 單調加一，空 no-op 回 existing receipt／`no_change`，不新增 publication。未知欄位／型別、錯誤 role/scope 組合、grant ID 重複、invalid timestamp/hash、非唯一 active target 一律拒絕。
 
@@ -200,7 +238,7 @@ owner bootstrap 不冒用humanactor或目前僅允許lifecycle的`assert_lifecyc
 
 private提交鏈新增僅migrator可EXECUTE的 `write_active_persistence_artifacts_with_administration_fence_v1(jsonb,text,text,text,text,jsonb)`；重用031的lock/before-facts→private v1 persistence writer→after-facts/lifecycle及managed refresh enqueue順序，actor准入在各public wrapper完成。owner不直接呼叫會拒絕它的human/lifecycle v2 wrapper，也不跳過其資料一致性邏輯。行政入口在同交易先insert完整terminalreceipt（未commit不可見），再寫精確新policy；artifact/active-batch guard只接受與`pg_current_xact_id()`、新administration hash/version/publication ID匹配的私有receipt，普通runtime不能insert receipt，亦不能用可自行set的GUC當授權。任何失敗整筆receipt/publication回滾；no_change只寫receipt、不改policy。
 
-共同private writer統一校驗prospective有效root/OrgMasterentry連續性。所有一般workspace停用、Principal/admissionwithdrawal、role removal及admin撤銷均取相同鎖；兩個並發撤/停用不能各看見另一root而同時提交。外部Directory observation確實suspended/missing時仍記錄並fail closed；不得以連續性檢查拒絕外部真實狀態，改標recovery_required。受控owner恢復只能恢復指定既有歸屬／明示替代，需另綁恢復計畫，不重啟initialize。
+共同 private writer 檢查異動後是否仍有有效平台超級管理員。所有一般workspace停用、Principal/admissionwithdrawal、role removal及admin撤銷均取相同鎖；兩個並發撤/停用不能各看見另一root而同時提交。外部Directory observation確實suspended/missing時仍記錄並fail closed；不得以連續性檢查拒絕外部真實狀態，改標recovery_required。受控owner恢復只能恢復指定既有歸屬／明示替代，需另綁恢復計畫，不重啟initialize。
 
 所有 `writePersistenceArtifacts` caller改v3；撤runtime對v2及更舊writer EXECUTE，private owner/internal鏈可用。identity/lifecycle既有worker的typedcontext一起遷移，不破壞原fencing；禁止先留舊runtimewriter再依賴UI阻止adminextension被覆寫。SQL check/trigger對新/既有active批次與初始化checkpoint一致性、unrecognizedadminshape、protectedrole及administration保留做最後防護。
 
@@ -298,7 +336,7 @@ TL結論：資料/API/SQL fence、actor、transaction、idempotency、UI 與驗�
 | 對象 | 窗口內保留 | 明確禁止 |
 | --- | --- | --- |
 | 既有 legacy Org admin 指派 | 原有業務／原管理能力暫留；只讀相容既有已發布列與歷史，不自動撤除既有人權。舊列可見不代表新 authority。 | 不得新增或還原 protected legacy 指派，不得用它呼叫新 administration/bootstrap 或當 cross-app root。 |
-| 新 administration root／app-admin | 新 root/app-admin 的任免與五種 human commands 只依已發布 administration、exact Principal 與當前 native 資格判定；root 另需有效 OrgMaster entry。 | 不從 legacy Org/PDM system-admin、Employee、email、domain、職位或普通管理 capability 推導。 |
+| 新 administration root／app-admin | 新 root/app-admin 的任免與五種 human commands 只依已發布 administration、exact Principal 與當前 native 資格判定。平台超級管理員憑平台任用進入任免頁。 | 不從 legacy Org/PDM system-admin、Employee、email、domain、職位或普通管理 capability 推導。 |
 | 既有 Financial Owner／PDM legacy business roles | 原受限業務／原判權語意及歷史 provenance 保留；正常 additive catalog upgrade 仍走 owner 的合法前置。 | 不把 Financial Owner 換成新管理員、不新增給指定目標人、不把 legacy role 改名成 root/app-admin。 |
 
 本窗口的「只讀相容」是指既有 legacy 權威列的消費相容，既有能力是否可操作仍依其原 server guard；不是把原管理者突然改成只能看畫面。普通 role editor 不得藉複製 protected permission／role、restore 或繞 v3 writer 建立新的管理資格。新 administration command 即使由既有 legacy Org admin 呼叫，仍須滿足新 root 條件。

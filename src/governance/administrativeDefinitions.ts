@@ -1,5 +1,6 @@
 import source from '../../contracts/orgmaster-administration/v2/administrative-definitions.json' with { type: 'json' }
-import type { AdministrativeApplicationId, AdministrativeCatalogBindingV1 } from './types'
+import fullAccessSource from '../../contracts/orgmaster-administration/v3/administrative-definitions.json' with { type: 'json' }
+import type { AdministrativeApplicationId, AdministrativeCatalogBindingV1, AdministrativeGrantV1 } from './types'
 
 type Definition = Readonly<{
   applicationId: AdministrativeApplicationId
@@ -25,14 +26,40 @@ export const administrativeDefinitions = Object.freeze(
   })),
 ) as Readonly<Record<AdministrativeApplicationId, Definition>>
 
-export function administrativeDefinitionBinding(applicationId: AdministrativeApplicationId): AdministrativeCatalogBindingV1 {
-  const current = administrativeDefinitions[applicationId]
+function bindingFor(current: Definition): AdministrativeCatalogBindingV1 {
   return Object.freeze({
     catalogVersion: current.definitionVersion,
     contentSha256: current.definitionSha256,
     stableRoleId: current.profileId,
     roleDefinitionHash: current.definitionSha256,
   })
+}
+
+export function administrativeDefinitionBinding(applicationId: AdministrativeApplicationId) {
+  return bindingFor(administrativeDefinitions[applicationId])
+}
+
+export const fullAccessDefinitionBindings = Object.freeze(Object.fromEntries(
+  fullAccessSource.definitions.map(value => {
+    const current = definition(value)
+    return [current.applicationId, bindingFor(current)]
+  }),
+)) as Readonly<Record<AdministrativeApplicationId, AdministrativeCatalogBindingV1>>
+
+export function matchesFullAccessDefinition(applicationId: AdministrativeApplicationId, binding: AdministrativeCatalogBindingV1 | null) {
+  const expected = fullAccessDefinitionBindings[applicationId]
+  return binding?.catalogVersion === expected.catalogVersion && binding.contentSha256 === expected.contentSha256
+    && binding.stableRoleId === expected.stableRoleId && binding.roleDefinitionHash === expected.roleDefinitionHash
+}
+
+export function isEffectiveFullAccessGrant(grant: AdministrativeGrantV1, applicationId: AdministrativeApplicationId,
+  principalId: string, employeeId: string | null, at: string) {
+  const time = Date.parse(at)
+  return grant.roleCode === 'application_system_admin' && grant.applicationId === applicationId
+    && grant.principalId === principalId && grant.employeeId === employeeId && grant.subjectKind === 'principal'
+    && grant.basis === 'manual' && grant.scope.kind === 'global' && grant.status === 'active'
+    && Date.parse(grant.validFrom) <= time && (grant.validTo === null || time < Date.parse(grant.validTo))
+    && matchesFullAccessDefinition(applicationId, grant.catalogBinding)
 }
 
 export const administrativeDefinitionBindings = Object.freeze({

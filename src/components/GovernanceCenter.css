@@ -416,18 +416,24 @@
 .governance-status-legend__swatch--future { background: #3268cb; color: #3268cb; }
 .governance-status-legend__swatch--expired { background: #718096; color: #718096; }
 .governance-status-legend__swatch--revoked { background: #b64141; color: #b64141; }
-.governance-matrix-scroll { min-width: 0; overflow: auto; border: 1px solid #dfe5ef; border-radius: 10px; background: #fff; }
-.governance-matrix { width: 100%; min-width: 720px; border-collapse: separate; border-spacing: 0; font-size: 12px; }
-.governance-matrix th, .governance-matrix td { padding: 10px; border-right: 1px solid #edf0f5; border-bottom: 1px solid #edf0f5; text-align: left; vertical-align: top; }
-.governance-matrix tr > :last-child { border-right: 0; }
+.governance-matrix-scroll {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(min(280px, 100%), 1fr);
+  align-items: start;
+  gap: 12px;
+  min-width: 0;
+  overflow-x: auto;
+}
+.governance-matrix { width: 100%; table-layout: fixed; border: 1px solid #dfe5ef; border-spacing: 0; border-radius: 0 0 8px 8px; background: #fff; font-size: 12px; overflow-wrap: anywhere; }
+.governance-matrix caption { padding: 10px; border: 1px solid #dfe5ef; border-bottom: 0; border-radius: 8px 8px 0 0; background: #edf2fa; color: #25324a; text-align: left; font-size: 14px; font-weight: 700; }
+.governance-matrix th, .governance-matrix td { padding: 8px; border-bottom: 1px solid #edf0f5; text-align: left; vertical-align: top; }
 .governance-matrix tbody tr:last-child > * { border-bottom: 0; }
-.governance-matrix thead th { position: sticky; top: 0; z-index: 1; background: #f5f7fb; color: #53627b; font-size: 11px; font-weight: 750; }
-.governance-matrix thead th:first-child { position: sticky; left: 0; z-index: 2; min-width: 190px; }
-.governance-matrix tbody th { position: sticky; left: 0; z-index: 1; width: 190px; min-width: 190px; background: #fafbfe; }
-.governance-matrix tbody th strong { display: block; }
-.governance-matrix tbody th strong { color: #25324a; font-size: 12px; }
-.governance-matrix__cell { min-width: 205px; }
-.governance-matrix__empty-cell { width: 140px; color: #c3cbd7; text-align: center !important; vertical-align: middle !important; }
+.governance-matrix thead th { background: #f5f7fb; color: #53627b; font-size: 11px; }
+.governance-matrix thead th:first-child { width: 32%; }
+.governance-matrix tbody th { color: #25324a; }
+.governance-matrix__admin-warning { display: flex; align-items: baseline; gap: 5px; margin-bottom: 5px; color: #875500; }
+.governance-matrix__admin-warning svg { flex: none; align-self: center; }
 .governance-matrix__people { display: grid; gap: 7px; margin: 0 0 7px; padding: 0; list-style: none; }
 .governance-matrix__person { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 3px 7px; min-width: 0; border-radius: 7px; padding: 7px 8px; background: #f7f9fc; }
 .governance-matrix__person-name { display: flex; min-width: 0; align-items: center; gap: 5px; border: 0; padding: 0; background: transparent; color: #2f4f83; text-align: left; font: inherit; font-weight: 700; cursor: pointer; }
@@ -453,7 +459,6 @@
 .governance-matrix__add:hover { border-color: #6486d5; background: #eef3ff; }
 .governance-matrix__add:disabled, .governance-matrix__remove:disabled { opacity: .55; cursor: not-allowed; }
 .governance-matrix__no-assignments { display: block; margin-bottom: 7px; color: #939dad; font-size: 10px; }
-.governance-matrix-swipe-hint { display: none; margin: -6px 0 0; color: #687487; font-size: 10px; }
 .governance-assignment-dialog { width: min(700px, calc(100vw - 32px)); max-width: none; max-height: min(88dvh, 800px); margin: auto; overflow: auto; border: 1px solid #d9e1ee; border-radius: 14px; padding: 0; background: #fff; color: #25324a; box-shadow: 0 20px 60px rgba(24, 38, 64, .24); }
 .governance-assignment-dialog::backdrop { background: rgba(25, 37, 58, .42); }
 .governance-assignment-dialog__content { display: grid; gap: 16px; padding: 22px; }
@@ -502,10 +507,6 @@
   .governance-matrix-toolbar .governance-section-heading { align-items: flex-end; }
   .governance-matrix-toolbar__tools { width: 100%; justify-content: space-between; gap: 8px; }
   .governance-status-legend { font-size: 9px; gap: 3px 7px; }
-  .governance-matrix { min-width: 465px; }
-  .governance-matrix thead th:first-child, .governance-matrix tbody th { width: 116px; min-width: 116px; padding-right: 6px; padding-left: 6px; }
-  .governance-matrix__cell { min-width: 175px; }
-  .governance-matrix-swipe-hint { display: block; }
   .governance-assignment-dialog { width: calc(100vw - 20px); max-height: 92dvh; border-radius: 12px; }
   .governance-assignment-dialog__content { gap: 13px; padding: 17px; }
   .governance-assignment-dialog .governance-assignment-form { grid-template-columns: 1fr; }

@@ -1,4 +1,4 @@
-import { currentPublishedPolicyV3 } from './evaluatePermission'
+import { currentPublishedPolicyV3, evaluateVerifiedPrincipalPermission } from './evaluatePermission'
 import { randomUUID } from 'node:crypto'
 import { canonicalJson, sha256 } from './commands'
 import { classifyAssignmentSurface } from './assignmentSurface'
@@ -100,6 +100,7 @@ export function hasCrossAppOverride(document: GovernanceDocumentV3, actor: Gover
   const policy = currentPublishedPolicyV3(document)
   if (!policy || !actor.principalId || !actor.employeeId) return false
   if(administrationPolicy(policy).initializedByCommandId!==null)return hasAdministrativeGrant(policy,actor.principalId,actor.employeeId,null,at)
+    && evaluateVerifiedPrincipalPermission(document,actor,'orgmaster.governance.manage',{now:at}).status==='allowed'
   // The authenticated session already resolved the provider pair to a canonical
   // Principal/Employee.  Authorization must therefore follow that verified
   // principal binding instead of making a historical provider-pair snapshot a
@@ -137,6 +138,7 @@ export function assertPrivilegedPreconditions(document: GovernanceDocumentV3, so
   if (request.expected.governanceRevision !== revision) throw new PrivilegedAssignmentError('REVISION_CONFLICT')
   if (request.expected.organizationRevision !== source.workspaceRevision) throw new PrivilegedAssignmentError('ORGANIZATION_VERSION_INVALID')
   if (document.migration.unresolvedAssignments.length || document.migration.unresolvedDelegations.length) throw new PrivilegedAssignmentError('LEGACY_MIGRATION_UNRESOLVED')
+  if (request.operation === 'grant_system_admin') throw new PrivilegedAssignmentError('EXTERNAL_ROLE_UNASSIGNABLE')
   return role
 }
 
@@ -174,12 +176,6 @@ export function privilegedAssignmentWorkspace(document: GovernanceDocumentV3, so
   if (!role || classifyAssignmentSurface('ai-pdm', role) !== 'privileged_system_admin') blockers.push('CATALOG_ROLE_CONTRACT_MISMATCH')
   if (document.migration.unresolvedAssignments.length || document.migration.unresolvedDelegations.length) blockers.push('LEGACY_MIGRATION_UNRESOLVED')
   if (!mutationAllowed) blockers.push('PRIVILEGED_MUTATION_REQUIRED')
-  const activeEmployeeIds = new Set(source.state.employees.filter((employee) => (employee as { status?: string }).status !== 'inactive').map((employee) => employee.id))
-  const eligiblePrincipals = (document.draft.principalAdmissions ?? []).flatMap((admission) => {
-    const link = admission.identityLinkId ? document.draft.identityLinks.find((value) => value.id === admission.identityLinkId) : undefined
-    if (admission.accountType !== 'human_privileged' || admission.status !== 'active' || !link || !activeEmployeeIds.has(link.employeeId) || !isActiveAt(link.status, link.validFrom, link.validTo, now)) return []
-    return [{ employeeId: link.employeeId, principalAdmissionId: admission.id, principalHint: redactedHint(admission.id), accountType: 'human_privileged' as const, status: 'active' as const }]
-  })
   const assignments = document.draft.roleAssignments.filter((assignment) => assignment.applicationId === 'ai-pdm' && assignment.roleId === SYSTEM_ADMIN_ROLE_ID && assignment.subjectKind === 'principal').map((assignment) => {
     const admission = admissionForAssignment(document, assignment)
     const audit = [...document.auditEvents].reverse().find((event) => (event.entityType === 'roleAssignment' || event.entityType === 'governanceRoleAssignmentV3') && event.entityId === assignment.id)
@@ -189,7 +185,6 @@ export function privilegedAssignmentWorkspace(document: GovernanceDocumentV3, so
       validTo: assignment.validTo, auditReference: audit?.id ?? 'migration-unresolved-audit',
     }
   })
-  if (mutationAllowed && eligiblePrincipals.length === 0 && assignments.length === 0) blockers.push('NO_ELIGIBLE_PRINCIPAL')
   return {
     contractVersion: 'orgmaster.privileged-assignment-workspace.v1' as const,
     applicationId: SYSTEM_ADMIN_APPLICATION_ID,
@@ -200,15 +195,15 @@ export function privilegedAssignmentWorkspace(document: GovernanceDocumentV3, so
     organizationVersionId: source.workspaceVersionId,
     organizationRevision: source.workspaceRevision,
     sourceDataAt: latestSourceDataAt(document.draft.updatedAt, source.sourceDataAt),
-    mutationAllowed: blockers.length === 0,
+    mutationAllowed: blockers.length === 0 && assignments.some(assignment => assignment.status === 'active'),
     blockers,
     role: role ? {
       stableRoleId: role.stableRoleId, roleCode: role.code, displayName: role.displayName, status: role.status,
-      assignable: role.assignable, riskLevel: role.riskLevel, subjectKind: role.subjectKind,
+      assignable: false, riskLevel: role.riskLevel, subjectKind: role.subjectKind,
       assignmentTier: role.assignmentTier, recommendationAllowed: role.recommendationAllowed,
       delegationAllowed: role.delegationAllowed, allowedScopeKinds: role.allowedScopeKinds,
     } : null,
-    eligiblePrincipals,
+    eligiblePrincipals: [],
     assignments,
   }
 }

@@ -56,8 +56,8 @@ it.skipIf(process.env.DEV070_RUN_POSTGRES!=='1')('runs the management component 
    vi.stubGlobal('fetch',((path:RequestInfo|URL,init?:RequestInit)=>nativeFetch(new URL(String(path),origin),{...init,headers:{...init?.headers,authorization:'Fixture dev070',origin}})) as typeof fetch)
    ;(globalThis as Record<string,unknown>).IS_REACT_ACT_ENVIRONMENT=true
    await act(async()=>root.render(<GovernanceAdministrators employees={[{id:'employee-legacy',name:'張仕杰'}] as never}/>))
-   await until(()=>host.textContent!.includes('調整期限'))
-   await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='調整期限')!.click())
+   await until(()=>host.textContent!.includes('升級為全權管理員'))
+   await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='升級為全權管理員')!.click())
    const reason=host.querySelector<HTMLInputElement>('input:not([type="datetime-local"])')!
    await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(reason,'實際HTTP與SQL管理授權驗證');reason.dispatchEvent(new Event('input',{bubbles:true}))})
    await act(async()=>host.querySelector('form')!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})))
@@ -75,5 +75,50 @@ it.skipIf(process.env.DEV070_RUN_POSTGRES!=='1')('runs the management component 
    await act(async()=>root.unmount());host.remove();vi.unstubAllGlobals()
    await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()))
   }
- })
+ }, { includeFullAccess:true })
+},120000)
+
+it.skipIf(process.env.DEV070_RUN_POSTGRES!=='1')('admits the exact platform administrator and restores an empty application seat through the restricted writer',async()=>{
+ const adapter=createRequire(import.meta.url)(process.env.DEV070_PLATFORM_FIXTURE_MODULE!)
+ await withAdministrationPostgresFixture(async(fixture:any)=>{
+  const {admin,connect,handle}=fixture
+  const initialization=await prepareAdministrationInitializationFixture(fixture,{freshNative:true})
+  const {principalId,employeeId,issuer,subject}=initialization.nativeFacts
+  await initialization.initialize()
+  const platform=await connect('platform-prod-runtime@jenfu-platform-prod.iam')
+  const dispatch=adapter.createAdministrationLifecycleFixtureDispatch({database:platform,handle})
+  const drain=()=>drainAdministrationFixtureEvents(fixture,dispatch)
+  await drain()
+  await adapter.initializePrincipalForAdministrationFixture({database:platform,handle,principalId})
+  const initial=await createAdministrativeHumanFixture(fixture,{principalId})
+  const grants=await initial.runtime.query('SELECT grant_id FROM orgmaster_contract.v_application_administrator_grants_v1 WHERE principal_id=$1',[principalId])
+  expect(grants.rowCount).toBe(1)
+  const vacancy=await initial.commit(await initial.command('revoke_application_administrator',{grantId:grants.rows[0].grant_id}))
+  expect(vacancy.result).toBe('applied')
+  await drain()
+  expect((await initial.runtime.query('SELECT 1 FROM orgmaster_contract.v_application_administrator_grants_v1')).rowCount).toBe(0)
+  expect((await initial.runtime.query('SELECT effective_root_count,recovery_required FROM orgmaster_contract.read_administration_state_v1()')).rows)
+   .toEqual([{effective_root_count:'1',recovery_required:false}])
+  const directory=await platform.query('SELECT application_id FROM orgmaster_contract.v_portal_app_visibility_v1 WHERE principal_issuer=$1 AND principal_subject=$2',[issuer,subject])
+  expect(directory.rows).toEqual([{application_id:'orgmaster'}])
+  const visibility='SELECT application_id FROM orgmaster_contract.read_portal_orgmaster_visibility_v1($1,$2)'
+  expect((await platform.query(visibility,[issuer,subject])).rows).toEqual(directory.rows)
+  expect((await platform.query(visibility,['wrong-issuer',subject])).rows).toEqual([])
+  const sessionEntry=await initial.runtime.query('SELECT principal_id,employee_id FROM orgmaster_contract.v_orgmaster_session_principals_v2 WHERE principal_issuer=$1 AND principal_subject=$2',[issuer,subject])
+  expect(sessionEntry.rows).toEqual([{principal_id:principalId,employee_id:employeeId}])
+  await expect(initial.status(vacancy.commandId)).rejects.toThrow('IDENTITY_CONTEXT_REQUIRED')
+  const root=await createAdministrativeHumanFixture(fixture,{principalId})
+  const platformGrant=(await root.runtime.query('SELECT grant_id FROM orgmaster_contract.v_platform_administrator_grants_v1 WHERE principal_id=$1',[principalId])).rows[0]
+  await expect(root.commit(await root.command('revoke_platform_administrator',{grantId:platformGrant.grant_id}))).rejects.toThrow('LAST_PLATFORM_ADMIN')
+  const snapshot=await readAdministrationStoreFixtureSnapshot(fixture)
+  const binding=acceptedAdministrativeCatalogBindings(snapshot.document).orgmaster
+  const restored=await root.commit(await root.command('grant_application_administrator',{
+   target:{principalId,employeeId,applicationId:'orgmaster',validFrom:new Date().toISOString(),validTo:null},
+   catalogBindings:{orgmaster:binding},
+  }))
+  expect(restored.result).toBe('applied')
+  await drain()
+  const assigned=await root.runtime.query('SELECT principal_id,employee_id,application_id FROM orgmaster_contract.v_application_administrator_grants_v1')
+  expect(assigned.rows).toEqual([{principal_id:principalId,employee_id:employeeId,application_id:'orgmaster'}])
+ },{includeFullAccess:true})
 },120000)

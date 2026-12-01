@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { createSeedDocumentV2 } from './migrateGovernanceV1ToV2'
 import { migrateGovernanceV2ToV3 } from './migrateGovernanceV2ToV3'
 import { evaluateVerifiedPrincipalPermission } from './evaluatePermission'
+import { administrativeDefinitionBindings, fullAccessDefinitionBindings } from './administrativeDefinitions'
+import { administrationFixture } from './administration.fixtures'
+import { ORGMASTER_BUSINESS_PERMISSIONS, ORGMASTER_PERMISSIONS } from './aiPdmCatalog'
 import { actorHasPolicyPermission } from '../../server/orgmasterGovernanceStore'
 import type { GovernanceDocumentV3, GovernanceIdentityLinkV1 } from './types'
 
@@ -96,6 +99,39 @@ describe('verified principal runtime permission', () => {
     expect(evaluateVerifiedPrincipalPermission(document, actor, 'orgmaster.governance.manage', options).reason).toBe('ALLOWED_ROLE')
     version.policy.identityLinks = []
     expect(evaluateVerifiedPrincipalPermission(document, actor, 'orgmaster.governance.manage', options).status).toBe('allowed')
+  })
+
+  it('only accepts a current full-access definition for all OrgMaster capabilities', () => {
+    const doc = publishedFixture()
+    const publication = doc.publishedVersions[0]
+    if (publication.kind !== 'assignment-governance-v3') throw new Error('missing v3 fixture')
+    const policy = publication.policy
+    const { grant, policy: adminFixture } = administrationFixture()
+    const appointment = grant(actor.principalId, actor.employeeId, false, 'a0000000-0000-4000-8000-000000000001')
+    appointment.catalogBinding = fullAccessDefinitionBindings.orgmaster
+    policy.administration = { ...adminFixture.administration!, grants: [appointment] }
+    policy.roleAssignments = []
+    policy.rolePermissionGrants = []
+    const nextPermission = { ...ORGMASTER_BUSINESS_PERMISSIONS[0], id: 'new-action', code: 'orgmaster.new_action' }
+    policy.permissions.push(nextPermission)
+    const decide = (code: string, who = actor) => evaluateVerifiedPrincipalPermission(doc, who, code, options).status
+    for (const permission of [...ORGMASTER_PERMISSIONS, ...ORGMASTER_BUSINESS_PERMISSIONS, nextPermission]) {
+      expect(decide(permission.code), permission.code).toBe('allowed')
+    }
+    expect(decide('orgmaster.unknown')).toBe('denied')
+    expect(decide('finance.payment_case.approve')).toBe('denied')
+    expect(decide(nextPermission.code, { ...actor, principalId: 'other-principal' })).toBe('denied')
+    expect(decide(nextPermission.code, { ...actor, employeeId: 'other-employee' })).toBe('denied')
+    appointment.catalogBinding = administrativeDefinitionBindings.orgmaster
+    expect(decide(nextPermission.code)).toBe('denied')
+    appointment.catalogBinding = { ...fullAccessDefinitionBindings.orgmaster, roleDefinitionHash: '0'.repeat(64) }
+    expect(decide(nextPermission.code)).toBe('denied')
+    appointment.catalogBinding = fullAccessDefinitionBindings.orgmaster
+    appointment.validTo = now
+    expect(decide(nextPermission.code)).toBe('denied')
+    appointment.validTo = null
+    appointment.status = 'revoked'
+    expect(decide(nextPermission.code)).toBe('denied')
   })
 
   it('fails closed on legacy policy documents', () => {

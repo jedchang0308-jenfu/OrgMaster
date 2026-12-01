@@ -19,7 +19,7 @@ const profile = JSON.parse(
   ),
 )
 test('Grease-Trap owner append binds exactly one reviewed migration and its complete predecessor', () => {
-  const entries = profile.migrations.entries
+  const entries = profile.migrations.entries.slice(0,GREASE_TRAP_ENTRY.order)
   assertGreaseTrapEntries(entries)
   assert.equal(entries.length, 73)
   assert.deepEqual(entries.at(-1), GREASE_TRAP_ENTRY)

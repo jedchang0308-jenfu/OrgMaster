@@ -8,6 +8,22 @@ const SYSTEM_ADMIN_ROLE_ID = 'role-system-admin'
 const SYSTEM_ADMIN_ROLE_CODE = 'system_admin'
 const ORDINARY_SCOPE_KINDS = new Set(['workspace', 'project', 'global'])
 
+/** These role definitions still resolve existing grants. New administrators use direct appointments. */
+export function isRetiredAssignmentRole(applicationId: string, roleId: string) {
+  switch (applicationId) {
+    case 'orgmaster': return roleId === 'role-orgmaster-admin'
+    case 'ai-pdm': return ['role-pdm-admin', 'role-system-admin', 'role-application-system-admin'].includes(roleId)
+    case 'financial-management-system': return roleId === 'role-owner' || roleId === 'role-system-admin'
+    default: return false
+  }
+}
+
+export function aiPdmRoleSelectable(role: Pick<ExternalRoleCatalogRoleV1, 'stableRoleId' | 'status' | 'assignable' | 'assignmentDisposition'>) {
+  return !isRetiredAssignmentRole('ai-pdm', role.stableRoleId)
+    && role.status === 'active' && role.assignable
+    && (!role.assignmentDisposition || role.assignmentDisposition === 'selectable')
+}
+
 function isExactGlobalScope(value: ExternalRoleCatalogRoleV1['allowedScopeKinds'] | undefined) {
   return Array.isArray(value) && value.length === 1 && value[0] === 'global'
 }

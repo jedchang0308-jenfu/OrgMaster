@@ -1,3 +1,4 @@
+import { isRetiredAssignmentRole } from '../src/governance/assignmentSurface'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
@@ -19,7 +20,7 @@ import { recordGovernanceSessionReadFailure, type GovernanceSessionReadStage } f
 import { storedGovernanceCatalogs, isGovernanceReduction, sameGovernancePolicy, withPublishedGovernanceHistory } from './governanceReduction'
 import { readHistoricalAiPdmRoleCatalogFromDatabase } from './aiPdmRoleCatalogRepository'
 import { assertCurrentGovernanceWriteActor, GovernanceWriteActorError } from './orgmasterGovernanceWriteActor'
-import { administrationPolicy, administrationHash, assertAdministrativeContinuity, hasAdministrativeGrant } from '../src/governance/administration'
+import { administrationPolicy, administrationHash, assertAdministrativeContinuity, hasAdministrativeGrant, hasFullOrgmasterAccess } from '../src/governance/administration'
 
 export class GovernanceStoreError extends Error { constructor(public readonly code: string, public readonly details?: unknown) { super(code); this.name = 'GovernanceStoreError' } }
 export type GovernanceStoreDocument = GovernanceDocumentV3
@@ -124,6 +125,7 @@ export function actorHasPolicyPermission(
   const permission = policy.permissions.find((value) =>
     value.applicationId === 'orgmaster' && value.code === permissionCode && value.status === 'active')
   if (!permission) return false
+  if ('managementGrants' in policy && hasFullOrgmasterAccess(policy as GovernanceDocumentV3['draft'], actor.principalId, actor.employeeId, now)) return true
   const roles = new Set(policy.applicationRoles.filter((role) =>
     role.applicationId === 'orgmaster' && role.status === 'active').map((role) => role.id))
   const assignments = policy.roleAssignments.filter((assignment) =>
@@ -465,6 +467,9 @@ export function validateAssignmentCandidateWithCatalogs(
     ...document.draft,
     roleAssignments: [...document.draft.roleAssignments.filter((assignment) => assignment.id !== candidate.id), normalized],
   }, source, catalogs)
+  if (isRetiredAssignmentRole(candidate.applicationId, candidate.roleId)) {
+    issues.push({ code: 'ADMINISTRATION_COMMAND_REQUIRED', path: 'roleAssignments', message: '此角色已停止指派，請從管理員設定指定人選。' })
+  }
   // Historical snapshots remain readable, but preview is for a new mutation.
   if (candidate.applicationId === 'ai-pdm' && candidate.catalogVersion !== catalog.catalogVersion) {
     issues.push({ code: 'EXTERNAL_CATALOG_STALE', path: 'catalogVersion',

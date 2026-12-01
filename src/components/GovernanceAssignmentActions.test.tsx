@@ -16,7 +16,8 @@ let host: HTMLDivElement, root: Root
 const employee = { id: 'employee-1', name: '王小明', status: 'active' as const, departmentIds: [], primaryAssignmentId: null, administrativeApproverOverrideEmployeeId: null }
 function fixture(count = 1): GovernanceApiSnapshot {
   const document = createSeedDocumentV2()
-  document.draft.roleAssignments = Array.from({ length: count }, (_, i) => ({ id: 'revoked-' + i, employeeId: employee.id, applicationId: 'orgmaster', roleId: 'role-orgmaster-admin', roleCodeSnapshot: 'orgmaster_admin', roleNameSnapshot: 'OrgMaster 管理者', catalogVersion: null, scope: { kind: 'global' }, status: 'revoked', validFrom: '2026-01-01T00:00:00Z', validTo: null, effectState: 'orgmaster-enforced' }))
+  document.draft.applicationRoles.push({ id: 'internal-reviewer', applicationId: 'orgmaster', code: 'reviewer', name: '內部審查', status: 'active', systemDefined: false })
+  document.draft.roleAssignments = Array.from({ length: count }, (_, i) => ({ id: 'revoked-' + i, employeeId: employee.id, applicationId: 'orgmaster', roleId: 'internal-reviewer', roleCodeSnapshot: 'reviewer', roleNameSnapshot: '內部審查', catalogVersion: null, scope: { kind: 'global' }, status: 'revoked', validFrom: '2026-01-01T00:00:00Z', validTo: null, effectState: 'orgmaster-enforced' }))
   return { document: { ...document, draft: { ...document.draft, identityLinks: [] }, publishedVersions: [] }, revision: 'r1', activeVersionId: null, versions: [], catalogs: [readAiPdmRoleCatalog()] }
 }
 async function render(snapshot = fixture(), manage = true, mobile = false) {
