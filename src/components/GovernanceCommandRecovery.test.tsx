@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GovernanceCenter } from './GovernanceCenter'
 import { createSeedDocumentV2 } from '../governance/migrateGovernanceV1ToV2'
-import { readAiPdmRoleCatalog } from '../governance/aiPdmCatalog'
+import { ORGMASTER_WORKSPACE_VIEWER_ROLE as viewer, readAiPdmRoleCatalog } from '../governance/aiPdmCatalog'
 import type { GovernanceApiSnapshot, GovernanceVersionSummary } from '../governance/apiClient'
 import type { GovernanceCommandQueryResultV1, GovernanceRoleAssignmentV2 } from '../governance/types'
 
@@ -26,13 +26,14 @@ let root: Root
 
 function assignment(status: GovernanceRoleAssignmentV2['status'] = 'revoked'): GovernanceRoleAssignmentV2 {
   return {
-    id: 'assignment-0', employeeId: employee.id, applicationId: 'orgmaster', roleId: 'role-orgmaster-admin', roleCodeSnapshot: 'orgmaster_admin', roleNameSnapshot: 'OrgMaster 管理者', catalogVersion: null,
+    id: 'assignment-0', employeeId: employee.id, applicationId: 'orgmaster', roleId: viewer.id, roleCodeSnapshot: viewer.code, roleNameSnapshot: viewer.name, catalogVersion: null,
     scope: { kind: 'global' }, status, validFrom: '2026-01-01T00:00:00Z', validTo: null, effectState: 'orgmaster-enforced',
   }
 }
 
 function snapshot(status: GovernanceRoleAssignmentV2['status'] = 'revoked', revision = 'r1'): GovernanceApiSnapshot {
   const document = createSeedDocumentV2('2026-10-06T08:05:02.615Z')
+  document.draft.applicationRoles.push(viewer)
   document.draft.roleAssignments = [assignment(status)]
   return { document: { ...document, draft: { ...document.draft, identityLinks: [] }, publishedVersions: [] }, catalogs: [readAiPdmRoleCatalog()], revision, activeVersionId: null, versions: [] }
 }
@@ -45,7 +46,8 @@ function versionSnapshot(revision = 'r1', activeVersionId = 'version-7'): Govern
   const document = createSeedDocumentV2('2026-10-06T08:05:02.615Z')
   document.activePolicyVersionId = activeVersionId
   document.draft.identityLinks = [{ id: 'identity-operator', principalId: 'principal-a', issuer: 'urn:orgmaster:dev', subject: 'local-admin', subjectHint: '••••', subjectFingerprint: 'fingerprint', employeeId: employee.id, status: 'active', validFrom: '2026-01-01T00:00:00Z', validTo: null } as typeof document.draft.identityLinks[number]]
-  document.draft.roleAssignments.push({ ...assignment('active'), id: 'operator-admin', employeeId: employee.id })
+  const admin = document.draft.applicationRoles.find(role => role.id === 'role-orgmaster-admin')!
+  document.draft.roleAssignments.push({ ...assignment('active'), id: 'operator-admin', roleId: admin.id, roleCodeSnapshot: admin.code, roleNameSnapshot: admin.name })
   return { document: { ...document, publishedVersions: [] } as unknown as GovernanceApiSnapshot['document'], catalogs: [readAiPdmRoleCatalog()], revision, activeVersionId, versions: [version(7), version(8)] }
 }
 
