@@ -21,10 +21,11 @@ const before=count=>({...after,sourceRevision:'b'.repeat(40),manifestSha256:'c'.
 
 test('full application administration appends only 077 and binds published definition identities to its SQL', async () => {
  const {FULL_ACCESS_ENTRY, assertFullAccessAppend} = await import('./lib/dev070-fms-projection-current-migration.mjs')
- const predecessor = {...complete, entries:complete.entries.slice(0,-1)}
- assert.equal(assertFullAccessAppend(predecessor,complete).pendingMigrationCount,1)
- assert.throws(() => assertFullAccessAppend(complete,complete))
- const modified = structuredClone(complete)
+ const fullAccess = {...complete, entries:complete.entries.slice(0,74)}
+ const predecessor = {...fullAccess, entries:fullAccess.entries.slice(0,-1)}
+ assert.equal(assertFullAccessAppend(predecessor,fullAccess).pendingMigrationCount,1)
+ assert.throws(() => assertFullAccessAppend(fullAccess,fullAccess))
+ const modified = structuredClone(fullAccess)
  modified.entries.at(-1).sourceSha256='0'.repeat(64)
  assert.throws(() => assertFullAccessAppend(predecessor,modified),/FULL_ACCESS_MIGRATION_SET_INVALID/)
  assert.equal(parseDeployProductionArgs(['--check','--dev070-full-application-admin-append']).dev070FullAccessAppend,true)

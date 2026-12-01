@@ -169,6 +169,7 @@ const fullAccessFixtureMigrations = [
  '075_dev059_administration_lifecycle_application_scope.sql',
  '076_dev038_grease_trap_qualification.sql',
  '077_dev070_full_application_admin.sql',
+ '078_dev070_administration_canonical_write.sql',
 ]
 
 /** One task-owned disposable cluster; the callback owns no persistent database. */

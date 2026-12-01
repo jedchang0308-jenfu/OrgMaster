@@ -1,4 +1,5 @@
 import {assertFullAccessEntries,assertGreaseTrapEntries,assertAdminScopeEntries,assertFmsProjectionCurrentEntries} from './dev070-fms-projection-current-migration.mjs'
+import { CANONICAL_WRITE_ENTRY, assertCanonicalWriteEntries } from './dev070-canonical-write-migration.mjs'
 import { assertDev057UsersMigrationEntries, DEV057_USERS_ENTRY_COUNT } from './dev057-projed-users-migration.mjs'
 import { assertDev057ExternalMigrationEntries, DEV057_EXTERNAL_ENTRY_COUNT } from './dev057-projed-external-migration.mjs'
 import { canonicalize, sha256 } from './dev012-production-migration-runner.mjs'
@@ -48,6 +49,7 @@ function fail(code) { throw Object.assign(new Error(code), { code }) }
 // Released owner operations may consume either reviewed complete generation.
 // This does not admit partial bundles or change either append recipe's bounds.
 export function assertReviewedOrgmasterMigrationEntries(entries) {
+  if (entries?.length === CANONICAL_WRITE_ENTRY.order) return assertCanonicalWriteEntries(entries)
   if (entries?.length === 74) return assertFullAccessEntries(entries)
   if (entries?.length === 73) return assertGreaseTrapEntries(entries)
   if (entries?.length === 72) return assertAdminScopeEntries(entries)

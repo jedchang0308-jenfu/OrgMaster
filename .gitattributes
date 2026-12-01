@@ -66,3 +66,4 @@ db/migrations/076_dev038_grease_trap_qualification.sql text eol=lf
 contracts/orgmaster-administration/v3/** text eol=lf
 contracts/orgmaster-fms-authority/v5/** text eol=lf
 db/migrations/077_dev070_full_application_admin.sql text eol=lf
+db/migrations/078_dev070_administration_canonical_write.sql text eol=lf
