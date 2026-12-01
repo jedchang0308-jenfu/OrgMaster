@@ -87,7 +87,7 @@ Production delivery：source `8fa175573d52f0461e3c656b8ae12d3d81c1343d` 的[公�
 
 ## DEV-037 角色 × 系統矩陣 UI（2026-10-07，本地）
 
-[本地 UI 契約](specs/DEV-037-external-role-catalog-assignment-governance.md#2026-10-07-角色與系統指派矩陣-ui-修訂) → [DEV-037 slice 與完成記錄](dev_task.md#2026-10-07-角色與系統矩陣-ui) → [capture-only 報告](../output/playwright/dev037-role-system-matrix-20261007/report.json)。角色為列、系統為欄，員工列在交叉格；狀態以綠／藍／灰／紅標籤辨識，scope、期間、目錄與發布比較集中在彈窗。標題、狀態圖例及兩個操作入口排在單一精簡工具列，不顯示指派筆數；矩陣上方的系統／環境、頁面標題、草稿更新時間列、英文小標與操作說明句均已移除，保留輔助科技可讀的隱藏頁面標題。桌面可指派交叉格即使空白也有「新增」按鈕；條件未就緒時停用，手機唯讀和不可指派角色不提供。Build 與合成資料 desktop／mobile 視覺檢視完成；本次續修 build 通過，未執行測試、未讀回正式權限、未發布或部署。正式 AI-PDM 權限不由矩陣新增操作直接改變。
+[本地 UI 契約](specs/DEV-037-external-role-catalog-assignment-governance.md#2026-10-07-角色與系統指派矩陣-ui-修訂) → [DEV-037 slice 與完成記錄](dev_task.md#2026-10-07-角色與系統矩陣-ui) → [capture-only 報告](../output/playwright/dev037-role-system-matrix-20261007/report.json)。2026-12-01 版改為各系統獨立表格並排，角色為列，右欄顯示該角色的指派員工。歷史報告記錄舊版矩陣。
 
 ## DEV-037 智慧推薦員工（2026-10-07，本地）
 

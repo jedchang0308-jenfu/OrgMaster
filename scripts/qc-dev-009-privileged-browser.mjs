@@ -391,7 +391,7 @@ async function openAssignmentWorkspace(context, state) {
   const assignments = page.getByRole('button', { name: '角色指派', exact: true })
   await assignments.focus()
   await page.keyboard.press('Enter')
-  await page.getByRole('table', { name: /角色為列/u }).waitFor({ state: 'visible' })
+  await page.getByRole('table', { name: 'AI-PDM', exact: true }).waitFor({ state: 'visible' })
   return page
 }
 
@@ -415,12 +415,16 @@ async function runBrowserChecks() {
     state.governance = dynamicGovernanceFixture()
     state.governanceDelayMs = 350
     const page = await openAssignmentWorkspace(context, state)
-    const rowNames = await page.locator('.governance-matrix tbody th').allTextContents()
-    for (const expected of ['RD', 'RD主管', 'QA/QC', '生產人員', '採購／生管', '外部專員', '系統管理員', '供應協作', '停用供應協作']) {
+    const pdm = page.getByRole('table', { name: 'AI-PDM', exact: true })
+    const orgmaster = page.getByRole('table', { name: 'OrgMaster', exact: true })
+    assert.deepEqual(await orgmaster.getByRole('rowheader').allTextContents(), ['管理員', 'OrgMaster 管理者'])
+    const rowNames = await pdm.getByRole('rowheader').allTextContents()
+    for (const expected of ['RD', 'RD主管', 'QA/QC', '生產人員', '採購／生管', '外部專員', 'PDM管理員', '供應協作', '停用供應協作']) {
       assert.equal(rowNames.includes(expected), true, `missing matrix role: ${expected}`)
     }
     assert.equal(rowNames.includes('採購／生管（舊生管指派）'), false)
-    assert.equal(rowNames.filter((name) => name === '系統管理員').length, 1)
+    assert.equal(rowNames.includes('OrgMaster 管理者'), false)
+    assert.equal(rowNames.includes('系統管理員'), false)
     assert.equal(await page.getByRole('button', { name: '新增 供應協作 指派' }).count(), 1)
     assert.equal(await page.getByRole('button', { name: '新增 停用供應協作 指派' }).count(), 0)
     await capture(page, '1440-dev058-dynamic-matrix')
