@@ -1,3 +1,4 @@
+import { isRetiredAssignmentRole } from '../src/governance/assignmentSurface'
 import { randomUUID } from 'node:crypto'
 import { readApplicationRoleCatalogs } from './applicationRoleCatalogRegistry'
 import { appendGovernanceAudit, commitGovernanceMutation, loadOrganizationSource, readGovernanceStore } from './orgmasterGovernanceStore'
@@ -59,7 +60,7 @@ function validateAssignmentInput(input: FinancialRoleAssignmentInput, catalog: E
   const until = input.validUntil === null ? null : Date.parse(input.validUntil)
   if (!Number.isFinite(from) || (input.validUntil !== null && !Number.isFinite(until)) || (until !== null && from >= until)) throw new ApplicationEntitlementError('INVALID_VALIDITY')
   if (input.operation === 'upsert') {
-    if(input.stableRoleId==='role-owner'||input.stableRoleId==='role-system-admin')throw new ApplicationEntitlementError('UNSUPPORTED_SUBJECT')
+    if (input.stableRoleId && isRetiredAssignmentRole(FINANCIAL_APPLICATION_ID, input.stableRoleId)) throw new ApplicationEntitlementError('UNSUPPORTED_SUBJECT')
     if (!input.stableRoleId?.trim()) throw new ApplicationEntitlementError('ROLE_NOT_FOUND')
     const role = catalog.roles.find((entry) => entry.stableRoleId === input.stableRoleId)
     if (!role) throw new ApplicationEntitlementError('ROLE_NOT_FOUND')
@@ -168,7 +169,7 @@ export async function readFinancialRoleAssignmentWorkspace(root: string, actor: 
     governanceRevision: current.revision,
     organizationRevision: source.workspaceRevision,
     assignmentVersionId: current.document.activePolicyVersionId,
-    roles: catalog.roles.filter(role => role.status === 'active' && role.assignable
+    roles: catalog.roles.filter(role => !isRetiredAssignmentRole(FINANCIAL_APPLICATION_ID, role.stableRoleId) && role.status === 'active' && role.assignable
       && role.assignmentDisposition !== 'legacy-only' && role.assignmentPolicy !== 'existing_only'
       && role.subjectKind === 'employee' && role.assignmentTier === 'app_admin')
       .map(role => ({ stableRoleId: role.stableRoleId, roleCode: role.code, roleName: role.displayName })),

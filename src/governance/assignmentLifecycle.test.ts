@@ -8,7 +8,8 @@ import type { GovernanceCommandV2, GovernanceRoleAssignmentV3 } from './types'
 const catalog = readAiPdmRoleCatalog()
 function fixture() {
   const document = migrateGovernanceV2ToV3(createSeedDocumentV2(), 'fixture', catalog)
-  const role = document.draft.applicationRoles.find(role => role.id === 'role-orgmaster-admin')!
+  const role = { id: 'internal-reviewer', applicationId: 'orgmaster' as const, code: 'reviewer', name: '內部審查', status: 'active' as const, systemDefined: false }
+  document.draft.applicationRoles.push(role)
   const assignment: GovernanceRoleAssignmentV3 = { id: 'revoked-1', employeeId: 'employee-1', applicationId: 'orgmaster', roleId: role.id, roleCodeSnapshot: role.code, roleNameSnapshot: role.name, catalogVersion: null, scope: { kind: 'global' }, status: 'revoked', validFrom: '2026-01-01T00:00:00Z', validTo: null, effectState: 'orgmaster-enforced', basis: 'manual', subjectKind: 'employee', targetPrincipalId: null, sources: [], metadata: { sponsorEmployeeId: 'employee-2', reviewDueAt: null }, createdByPrincipalId: 'original-actor', createdReason: 'original reason' }
   document.draft.roleAssignments = [assignment]
   return { document, assignment }
@@ -18,6 +19,12 @@ const apply = (document: ReturnType<typeof fixture>['document'], cmd: Governance
 const error = (code: string) => expect.objectContaining({ issues: expect.arrayContaining([expect.objectContaining({ code })]) })
 
 describe('ordinary assignment lifecycle commands', () => {
+  it('keeps a retired OrgMaster appointment removable but prevents restoring its authority', () => {
+    const { document, assignment } = fixture()
+    Object.assign(assignment, { roleId: 'role-orgmaster-admin', roleCodeSnapshot: 'orgmaster_admin', roleNameSnapshot: 'OrgMaster 管理者' })
+    expect(() => apply(document, command('RESTORE_ROLE_ASSIGNMENT'))).toThrowError(error('ADMINISTRATION_COMMAND_REQUIRED'))
+    expect(apply(document, command('REMOVE_ROLE_ASSIGNMENT')).document.draft.roleAssignments).toEqual([])
+  })
   it('restores only status, preserving provenance, scope and original document', () => {
     const { document, assignment } = fixture()
     const before = JSON.stringify(document)
@@ -77,8 +84,10 @@ describe('ordinary assignment lifecycle commands', () => {
     expect(() => applyGovernanceCommandV3(document, command('RESTORE_ROLE_ASSIGNMENT'), 'operator', source, [catalog])).toThrowError(error('EMPLOYEE_NOT_ACTIVE'))
   })
   it('supports the compatibility V2 command without changing original scope', () => {
-    const { assignment } = fixture()
+    const ordinary = fixture()
+    const { assignment } = ordinary
     const document = createSeedDocumentV2()
+    document.draft.applicationRoles = ordinary.document.draft.applicationRoles
     document.draft.roleAssignments = [assignment]
     expect(applyGovernanceCommandV2(document, command('RESTORE_ROLE_ASSIGNMENT'), undefined, [catalog]).document.draft.roleAssignments[0]).toEqual({ ...assignment, status: 'active' })
     expect(applyGovernanceCommandV2(document, command('REMOVE_ROLE_ASSIGNMENT'), undefined, [catalog]).document.draft.roleAssignments).toEqual([])

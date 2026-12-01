@@ -1,3 +1,4 @@
+import { isRetiredAssignmentRole } from '../src/governance/assignmentSurface'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
@@ -466,6 +467,9 @@ export function validateAssignmentCandidateWithCatalogs(
     ...document.draft,
     roleAssignments: [...document.draft.roleAssignments.filter((assignment) => assignment.id !== candidate.id), normalized],
   }, source, catalogs)
+  if (isRetiredAssignmentRole(candidate.applicationId, candidate.roleId)) {
+    issues.push({ code: 'ADMINISTRATION_COMMAND_REQUIRED', path: 'roleAssignments', message: '此角色已停止指派，請從管理員設定指定人選。' })
+  }
   // Historical snapshots remain readable, but preview is for a new mutation.
   if (candidate.applicationId === 'ai-pdm' && candidate.catalogVersion !== catalog.catalogVersion) {
     issues.push({ code: 'EXTERNAL_CATALOG_STALE', path: 'catalogVersion',

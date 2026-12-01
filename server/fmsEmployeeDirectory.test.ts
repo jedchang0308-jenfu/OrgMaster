@@ -213,6 +213,8 @@ describe('FMS canonical assignment lifecycle', () => {
     await targetFixture()
     const current = await readFinancialRoleAssignmentWorkspace('fixture', actor)
     expect(current.roles.some(role => role.stableRoleId === 'role-viewer')).toBe(true)
+    expect(current.roles.map(role => role.stableRoleId)).not.toContain('role-owner')
+    expect(current.roles.map(role => role.stableRoleId)).not.toContain('role-system-admin')
     expect(current.assignments.find(row => row.employeeId === 'employee-001')?.employeeName).toBe('員工 1')
     expect(current.allowedOperations).toEqual({ preview: true, publish: false })
     document.draft.managementGrants.push({ ...document.draft.managementGrants[0], id: 'lifecycle-publish',

@@ -197,7 +197,8 @@ describe('governance version presentation', () => {
     expect(rows[0].querySelector('[role="status"]')).toBeNull()
     for (const row of rows.slice(1)) expect(row.querySelector('[role="status"]')?.textContent).toContain('請指定人選')
     expect(rows.every(row => !row.querySelector('button[aria-label^="刪除"]'))).toBe(true)
-    expect(host.querySelector<HTMLButtonElement>('button[aria-label="新增 OrgMaster 管理者 指派"]')?.disabled).toBe(false)
+    expect(host.querySelector('button[aria-label="新增 OrgMaster 管理者 指派"]')).toBeNull()
+    expect(host.querySelector('details')?.textContent).toContain('OrgMaster 管理者')
   })
 
   it('keeps matching role IDs in their own system table and opens the corresponding add dialog', async () => {
@@ -211,6 +212,8 @@ describe('governance version presentation', () => {
       id: pdmRole.stableRoleId, applicationId: 'orgmaster', code: 'internal_reviewer',
       name: '內部覆核', status: 'active', systemDefined: false,
     })
+    snapshot.document.draft.roleAssignments.push({ ...snapshot.document.draft.roleAssignments[0], id: 'old-financial-owner',
+      applicationId: 'financial-management-system', roleId: 'role-owner', roleNameSnapshot: '負責人' })
     const host = await render(snapshot, true)
     const assignments = [...host.querySelectorAll<HTMLButtonElement>('nav button')].find(button => button.textContent === '角色指派')!
     await act(async () => assignments.click())
@@ -218,6 +221,9 @@ describe('governance version presentation', () => {
     expect(tables.map(table => table.caption?.textContent)).toEqual(['OrgMaster', 'AI-PDM', 'JF-FMS'])
     const pdm = tables.find(table => table.caption?.textContent === 'AI-PDM')!
     const org = tables.find(table => table.caption?.textContent === 'OrgMaster')!
+    expect(tables[2].textContent).not.toContain('負責人')
+    expect(host.querySelector('details')?.textContent).toContain('負責人')
+    expect(pdm.textContent).not.toContain(pdmRole.presentationName ?? pdmRole.displayName)
     expect(pdm.textContent).not.toContain('內部覆核')
     expect(org.textContent).not.toContain(pdmRole.presentationName ?? pdmRole.displayName)
     const add = org.querySelector<HTMLButtonElement>('button[aria-label="新增 內部覆核 指派"]')!

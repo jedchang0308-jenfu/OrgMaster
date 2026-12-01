@@ -18,13 +18,13 @@ type Props = {
 
 type PendingOperation = {
   request: PrivilegedAssignmentRequest
-  label: '授予' | '撤銷'
+  label: '撤銷'
 }
 
 const BLOCKER_LABELS: Record<string, string> = {
   DEVICE_READ_ONLY: '目前裝置僅供閱讀。',
   PRIVILEGED_MUTATION_REQUIRED: '需要既有的 cross-app override 授權。',
-  NO_ELIGIBLE_PRINCIPAL: '目前沒有可授予的 human_privileged 身分。',
+  NO_ELIGIBLE_PRINCIPAL: '目前沒有可撤銷的舊指派。',
 }
 
 function employeeName(employees: Employee[], employeeId: string) {
@@ -63,7 +63,6 @@ export function GovernancePrivilegedAssignments({ employees, workspaceMutationAl
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<GovernanceFailureView | null>(null)
   const [notice, setNotice] = useState('')
-  const [selectedAdmissionId, setSelectedAdmissionId] = useState('')
   const [reason, setReason] = useState('')
   const [pending, setPending] = useState<PendingOperation | null>(null)
   const [previewResponse, setPreviewResponse] = useState<PrivilegedAssignmentOperationResponse | null>(null)
@@ -80,7 +79,6 @@ export function GovernancePrivilegedAssignments({ employees, workspaceMutationAl
       .then((result) => {
         if (!alive) return
         setWorkspace(result.payload)
-        setSelectedAdmissionId('')
       })
       .catch((failure) => {
         if (alive) setError(describeGovernanceFailure(failure))
@@ -98,7 +96,6 @@ export function GovernancePrivilegedAssignments({ employees, workspaceMutationAl
     return [...new Set(values)]
   }, [workspace, workspaceMutationAllowed])
   const mutationAllowed = Boolean(workspace?.mutationAllowed && workspaceMutationAllowed && blockers.length === 0)
-  const selectedPrincipal = workspace?.eligiblePrincipals.find((candidate) => candidate.principalAdmissionId === selectedAdmissionId)
 
   useEffect(() => {
     if (!mutationAllowed) {
@@ -133,17 +130,6 @@ export function GovernancePrivilegedAssignments({ employees, workspaceMutationAl
     }
   }
 
-  function previewGrant() {
-    if (!workspace || !selectedPrincipal) return
-    const request: PrivilegedAssignmentRequest = {
-      ...requestBase(workspace, reason),
-      operation: 'grant_system_admin',
-      employeeId: selectedPrincipal.employeeId,
-      principalAdmissionId: selectedPrincipal.principalAdmissionId,
-    }
-    void createPreview({ request, label: '授予' })
-  }
-
   function previewRevoke(assignment: PrivilegedAssignmentWorkspace['assignments'][number]) {
     if (!workspace) return
     const request: PrivilegedAssignmentRequest = {
@@ -170,7 +156,6 @@ export function GovernancePrivilegedAssignments({ employees, workspaceMutationAl
       setPending(null)
       setPreviewResponse(null)
       setReason('')
-      setSelectedAdmissionId('')
       setReloadToken((value) => value + 1)
       void onChanged?.()
     } catch (failure) {
@@ -185,7 +170,7 @@ export function GovernancePrivilegedAssignments({ employees, workspaceMutationAl
       <div><small>AI-PDM · cross-app override</small><h3 id="governance-privileged-title">特權設定</h3></div>
       <span className="governance-privileged__risk">高風險 · global</span>
     </header>
-    <p className="governance-muted">system_admin 只能透過既有的特權身分 admission 管理；每次變更都會留下可追溯收據。</p>
+    <p className="governance-muted">此處可查閱及撤銷舊指派。新的系統管理員請從各系統的「管理員設定」指定。</p>
     {loading && <p className="governance-privileged__empty" role="status">載入特權工作區…</p>}
     {error && <div className="governance-privileged__error" role="alert"><span>{error.message}</span>{error.canReload && <button type="button" className="button" onClick={() => setReloadToken((value) => value + 1)}>重新載入</button>}</div>}
     {notice && <div className="governance-privileged__notice" role="status">{notice}</div>}
@@ -195,12 +180,8 @@ export function GovernancePrivilegedAssignments({ employees, workspaceMutationAl
         {blockers.length > 0 && <ul>{blockers.map((blocker) => <li key={blocker}>{blockerLabel(blocker)}</li>)}</ul>}
       </div>
       {mutationAllowed && <fieldset className="governance-privileged__grant" disabled={busy}>
-        <legend>授予新的 system_admin</legend>
-        {workspace.eligiblePrincipals.length === 0
-          ? <p className="governance-privileged__empty">尚無可用的 human_privileged 身分。</p>
-          : <label>特權身分<select aria-label="特權身分" value={selectedAdmissionId} onChange={(event) => { setSelectedAdmissionId(event.target.value); setPending(null); setPreviewResponse(null) }}><option value="">選擇已核准身分</option>{workspace.eligiblePrincipals.map((candidate) => <option key={candidate.principalAdmissionId} value={candidate.principalAdmissionId}>{employeeName(employees, candidate.employeeId)} · {candidate.principalHint}</option>)}</select></label>}
-        <label>操作原因<textarea aria-label="操作原因" value={reason} maxLength={240} onChange={(event) => { setReason(event.target.value); setPending(null); setPreviewResponse(null) }} placeholder="說明授予或撤銷的必要性" /></label>
-        {workspace.eligiblePrincipals.length > 0 && <button type="button" className="button button--primary" disabled={busy || !selectedPrincipal || !reason.trim()} onClick={previewGrant}>預覽授予</button>}
+        <legend>撤銷舊系統管理員</legend>
+        <label>操作原因<textarea aria-label="操作原因" value={reason} maxLength={240} onChange={(event) => { setReason(event.target.value); setPending(null); setPreviewResponse(null) }} placeholder="說明撤銷原因" /></label>
       </fieldset>}
       <section className="governance-privileged__assignments" aria-labelledby="governance-privileged-assignments-title">
         <div className="governance-privileged__subheading"><h4 id="governance-privileged-assignments-title">目前持有者</h4><span>{workspace.assignments.length} 筆</span></div>

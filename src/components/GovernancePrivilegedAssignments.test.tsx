@@ -50,17 +50,17 @@ const baseWorkspace: PrivilegedAssignmentWorkspace = {
 const previewResponse: PrivilegedAssignmentOperationResponse = {
   contractVersion: 'orgmaster.privileged-assignment-operation.v1',
   phase: 'preview',
-  operation: 'grant_system_admin',
+  operation: 'revoke_system_admin',
   applicationId: 'ai-pdm',
   stableRoleId: 'role-system-admin',
-  payload: { employeeId: 'employee-2', principalAdmissionId: 'admission-2' },
+  payload: { assignmentId: 'assignment-1' },
   expected: {
     catalogVersion: 'catalog-v1',
     catalogPayloadHash: 'a'.repeat(64),
     governanceRevision: 'governance-revision-1',
     organizationRevision: 'organization-revision-1',
   },
-  reason: '升任治理管理者',
+  reason: '撤銷舊管理員',
   requestHash: 'request-hash',
   preview: { previewHash: 'preview-hash', beforeHolderCount: 1, afterHolderCount: 2, targetHint: 'privileged•••tion2', affectedSessionCount: 1, securityAlertRequired: true },
 }
@@ -99,24 +99,24 @@ describe('GovernancePrivilegedAssignments', () => {
     expect(host.textContent).toContain('特權設定')
     expect(host.textContent).toContain('privileged•••tion2')
     expect(host.textContent).not.toContain('principalId')
-    const select = host.querySelector('select[aria-label="特權身分"]') as HTMLSelectElement
+    expect(host.querySelector('select[aria-label="特權身分"]')).toBeNull()
+    expect(host.textContent).not.toContain('預覽授予')
     const reason = host.querySelector('textarea[aria-label="操作原因"]') as HTMLTextAreaElement
     act(() => {
-      setFieldValue(select, 'admission-2')
-      setFieldValue(reason, '升任治理管理者')
+      setFieldValue(reason, '撤銷舊管理員')
     })
-    const previewButton = [...host.querySelectorAll('button')].find((button) => button.textContent === '預覽授予')
+    const previewButton = [...host.querySelectorAll('button')].find((button) => button.textContent === '預覽撤銷')
     expect(previewButton).not.toBeUndefined()
     act(() => previewButton?.dispatchEvent(new MouseEvent('click', { bubbles: true })))
     await settle()
-    expect(mocks.previewPrivilegedAssignment).toHaveBeenCalledWith(expect.objectContaining({ operation: 'grant_system_admin', employeeId: 'employee-2', principalAdmissionId: 'admission-2', reason: '升任治理管理者' }))
-    expect(host.textContent).toContain('操作預覽：授予')
+    expect(mocks.previewPrivilegedAssignment).toHaveBeenCalledWith(expect.objectContaining({ operation: 'revoke_system_admin', assignmentId: 'assignment-1', reason: '撤銷舊管理員' }))
+    expect(host.textContent).toContain('操作預覽：撤銷')
 
-    const publishButton = [...host.querySelectorAll('button')].find((button) => button.textContent === '確認授予')
+    const publishButton = [...host.querySelectorAll('button')].find((button) => button.textContent === '確認撤銷')
     act(() => publishButton?.dispatchEvent(new MouseEvent('click', { bubbles: true })))
     await settle()
-    expect(mocks.publishPrivilegedAssignment).toHaveBeenCalledWith(expect.objectContaining({ operation: 'grant_system_admin' }), expect.any(String), 'request-hash', 'preview-hash')
-    expect(host.textContent).toContain('特權設定授予已套用')
+    expect(mocks.publishPrivilegedAssignment).toHaveBeenCalledWith(expect.objectContaining({ operation: 'revoke_system_admin' }), expect.any(String), 'request-hash', 'preview-hash')
+    expect(host.textContent).toContain('特權設定撤銷已套用')
     act(() => root.unmount())
     host.remove()
   })
@@ -140,7 +140,7 @@ describe('GovernancePrivilegedAssignments', () => {
     const empty = { ...baseWorkspace, mutationAllowed: false, blockers: ['NO_ELIGIBLE_PRINCIPAL'], eligiblePrincipals: [], assignments: [] }
     const { host, root } = renderCenter(empty)
     await settle()
-    expect(host.textContent).toContain('目前沒有可授予的 human_privileged 身分')
+    expect(host.textContent).toContain('目前沒有可撤銷的舊指派')
     expect(host.textContent).toContain('尚無 system_admin 持有者')
     expect(host.textContent).not.toContain('預覽授予')
     act(() => root.unmount())
@@ -152,13 +152,13 @@ describe('GovernancePrivilegedAssignments', () => {
     mocks.previewPrivilegedAssignment.mockReset().mockRejectedValue({ code: 'REVISION_CONFLICT' })
     const { host, root } = renderCenter(baseWorkspace)
     await settle()
-    const select = host.querySelector('select[aria-label="特權身分"]') as HTMLSelectElement
+    expect(host.querySelector('select[aria-label="特權身分"]')).toBeNull()
+    expect(host.textContent).not.toContain('預覽授予')
     const reason = host.querySelector('textarea[aria-label="操作原因"]') as HTMLTextAreaElement
     act(() => {
-      setFieldValue(select, 'admission-2')
       setFieldValue(reason, '重新確認治理責任')
     })
-    const previewButton = [...host.querySelectorAll('button')].find((button) => button.textContent === '預覽授予')
+    const previewButton = [...host.querySelectorAll('button')].find((button) => button.textContent === '預覽撤銷')
     act(() => previewButton?.dispatchEvent(new MouseEvent('click', { bubbles: true })))
     await settle()
     expect(host.textContent).toContain('治理資料已在其他操作中更新')

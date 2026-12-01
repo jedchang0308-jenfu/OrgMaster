@@ -1,3 +1,4 @@
+import { isRetiredAssignmentRole } from './assignmentSurface.ts'
 import registry from '../../contracts/ai-pdm-role-policy-catalog/v3/editor-registry.json' with {type:'json'}
 /** Consumer-owned assignment/presentation schema, not a copy of PDM's capability registry. */
 export const AI_PDM_ROLE_PROFILES = [
@@ -22,6 +23,6 @@ export function aiPdmRoleProfiles(roles:readonly {stableRoleId:string;displayNam
     return {stableRoleId:role.stableRoleId,permissionRoleId:role.stableRoleId,presentationName:role.displayName,presentationOrder:index-2-(roles.slice(0,index).some(value=>value.stableRoleId==='role-application-system-admin')?1:0),assignmentDisposition:'selectable'}
   })
 }
-export function aiPdmRoleSelectable(role:{status:string;assignable:boolean;assignmentDisposition?:string}){
-  return role.status==='active'&&role.assignable&&(!role.assignmentDisposition||role.assignmentDisposition==='selectable')
+export function aiPdmRoleSelectable(role:{stableRoleId:string;status:string;assignable:boolean;assignmentDisposition?:string}){
+  return !isRetiredAssignmentRole('ai-pdm', role.stableRoleId) && role.status==='active'&&role.assignable&&(!role.assignmentDisposition||role.assignmentDisposition==='selectable')
 }
