@@ -14,6 +14,7 @@ import { setVerifiedRequestIdentity } from './orgmasterRequestIdentity'
 import type { OrgmasterSession } from './orgmasterSessionRepository'
 import { createSeedDocumentV2 } from '../src/governance/migrateGovernanceV1ToV2'
 import { migrateGovernanceV2ToV3 } from '../src/governance/migrateGovernanceV2ToV3'
+import { administrationFixture } from '../src/governance/administration.fixtures'
 
 const temporaryRoots: string[] = []
 
@@ -204,6 +205,29 @@ describe('workspace writer actor plumbing', () => {
     expect(create).not.toHaveBeenCalled()
     expect(save).not.toHaveBeenCalled()
     expect(update).not.toHaveBeenCalled()
+  })
+
+  it('denies the ordinary workspace to a verified platform-only administrator', async () => {
+    const fixture = publishedWorkspaceRole()
+    const version = fixture.document.publishedVersions[0]
+    if (version.kind !== 'assignment-governance-v3') throw Error('fixture')
+    version.policy.roleAssignments = []
+    const administration = structuredClone(administrationFixture().policy.administration!)
+    administration.grants = administration.grants.filter(grant => grant.applicationId === null)
+    administration.grants[0].principalId = 'principal-verified'
+    administration.grants[0].employeeId = 'employee-1'
+    version.policy.administration = administration
+    vi.spyOn(governanceStore, 'readStoredGovernanceDocument').mockResolvedValue(fixture)
+    const readIndex = vi.spyOn(workspaceStore, 'getWorkspaceIndex')
+    const readVersion = vi.spyOn(workspaceStore, 'getWorkspaceVersion')
+    await withPersistenceMode('cloud-sql', async () => {
+      expect(await dispatchWorkspaceRequest('GET', '/api/orgmaster/workspace', {}, principalSession()))
+        .toMatchObject({ statusCode: 403, body: expect.stringContaining('WORKSPACE_ACCESS_FORBIDDEN') })
+      expect(await dispatchWorkspaceRequest('GET', '/api/orgmaster/workspace/versions/current-1', {}, principalSession()))
+        .toMatchObject({ statusCode: 403, body: expect.stringContaining('WORKSPACE_ACCESS_FORBIDDEN') })
+    })
+    expect(readIndex).not.toHaveBeenCalled()
+    expect(readVersion).not.toHaveBeenCalled()
   })
 
   it('rejects an in-flight write when the final authority check no longer allows it', async () => {

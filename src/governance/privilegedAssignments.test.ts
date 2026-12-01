@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createSeedDocumentV2 } from './migrateGovernanceV1ToV2'
 import { migrateGovernanceV2ToV3 } from './migrateGovernanceV2ToV3'
 import { readAiPdmRoleCatalog } from './aiPdmCatalog'
+import { administrationFixture } from './administration.fixtures'
 import {
   assertFreshPrivilegedSession,
   buildPrivilegedPreview,
@@ -87,6 +88,20 @@ describe('DEV-009 privileged assignment policy', () => {
     version.policy.managementGrants = structuredClone(document.draft.managementGrants)
     version.policy.principalAdmissions = []
     expect(hasCrossAppOverride(document, actor, now)).toBe(false)
+  })
+
+  it('keeps a platform-only administrator out of the old privileged assignment entry', () => {
+    const document = fixture()
+    const version = document.publishedVersions[0]
+    if (version.kind !== 'assignment-governance-v3') throw Error('fixture')
+    const administration = structuredClone(administrationFixture().policy.administration!)
+    administration.grants = administration.grants.filter(grant => grant.applicationId === null)
+    administration.grants[0].principalId = actor.principalId
+    administration.grants[0].employeeId = actor.employeeId!
+    version.policy.administration = administration
+    expect(hasCrossAppOverride(document, actor, now)).toBe(false)
+    version.policy.administration.grants.push({ ...administrationFixture().policy.administration!.grants[1], principalId: actor.principalId, employeeId: actor.employeeId! })
+    expect(hasCrossAppOverride(document, actor, now)).toBe(true)
   })
 
   it('denies self grant and allows a different eligible privileged principal preview', () => {

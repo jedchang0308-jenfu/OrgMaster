@@ -17,6 +17,7 @@ import '@xyflow/react/dist/style.css'
 import { AlertTriangle, Check, MousePointerClick, Trash2, UserRoundPlus } from 'lucide-react'
 import { AuthGate, useAuthSession } from './auth/AuthGate'
 import { OrgMasterPermissionProvider, useOrgMasterPermissions } from './auth/OrgMasterPermissionProvider'
+import { appEntryRoute } from './auth/appEntryRoute'
 import { FmsRoleAssignmentWorkspace } from './components/FmsRoleAssignmentWorkspace'
 import { FmsCatalogActivationWorkspace } from './components/FmsCatalogActivationWorkspace'
 import { createUuidV7 } from './employeeIdentity'
@@ -80,6 +81,7 @@ import { initializeDutyMapDraft } from './dutyMapDraft'
 import { DutyDetailDrawer } from './components/DutyDetailDrawer'
 import { DutyDeleteDialog, DutyEditDialog } from './components/DutyDialogs'
 import { GovernanceCenter } from './components/GovernanceCenter'
+import { AdministrationPage } from './components/AdministrationPage'
 import { VersionWorkspacePanel } from './components/VersionWorkspacePanel'
 import { ManagementMethodListPage } from './components/managementMethods/ManagementMethodListPage'
 import { ManagementMethodDocumentPage } from './components/managementMethods/ManagementMethodDocumentPage'
@@ -3515,11 +3517,17 @@ function ProtectedApp() {
   )
 }
 
+function AppEntry() {
+  const { state } = useOrgMasterPermissions()
+  if (state.kind !== 'ready') return <main role="status">正在確認操作權限…</main>
+  const pathname = typeof window !== 'undefined' ? window.location.pathname : '/'
+  const route = appEntryRoute(pathname, state.projection.management)
+  if (route === 'administration') return <AdministrationPage />
+  if (route === 'fms-role-assignments') return <FmsRoleAssignmentWorkspace />
+  if (route === 'fms-catalog-activation') return <FmsCatalogActivationWorkspace />
+  return <ProtectedApp />
+}
+
 export default function App() {
-  const content = typeof window !== 'undefined' && window.location.pathname === '/fms/role-assignments'
-    ? <FmsRoleAssignmentWorkspace />
-    : typeof window !== 'undefined' && window.location.pathname === '/fms/catalog-activation'
-      ? <FmsCatalogActivationWorkspace />
-    : <ProtectedApp />
-  return <AuthGate><OrgMasterPermissionProvider>{content}</OrgMasterPermissionProvider></AuthGate>
+  return <AuthGate><OrgMasterPermissionProvider><AppEntry /></OrgMasterPermissionProvider></AuthGate>
 }
