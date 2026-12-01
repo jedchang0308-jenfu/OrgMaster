@@ -486,6 +486,19 @@ function commitProfileVariant(baseRevision, mutate, message) {
   }
 }
 
+test('tool rotation recognizes the exact canonical-write append and rejects a changed SQL hash', () => {
+  const entries = JSON.parse(fs.readFileSync(PRODUCTION_PROFILE_PATH, 'utf8')).migrations.entries
+  const before = commitProfileVariant(sourceFixture.rotationSourceRevision,
+    profile => { profile.migrations.entries = entries.slice(0, 74) }, 'manifest through 077')
+  const after = commitProfileVariant(before,
+    profile => { profile.migrations.entries.push(entries[74]) }, 'append reviewed 078')
+  assert.equal(assertToolInfrastructureTransition(sourceFixture.root, before, after).disposition,
+    'DEV070_ADMINISTRATION_CANONICAL_WRITE_APPEND')
+  const changed = commitProfileVariant(after,
+    profile => { profile.migrations.entries[74].appliedSha256 = '0'.repeat(64) }, 'changed 078 hash')
+  assertRotationCode(() => assertToolInfrastructureTransition(sourceFixture.root, before, changed), 'SOURCE_INPUT_DRIFT')
+})
+
 test('caller-only tool source transition preserves the exact migrations and every other infrastructure input', () => {
   const current = JSON.parse(fs.readFileSync(PRODUCTION_PROFILE_PATH, 'utf8'))
   const beforeProfile = dev057PreCallerRuntimeProfile(current)

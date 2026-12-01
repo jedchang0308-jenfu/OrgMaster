@@ -1,3 +1,4 @@
+import { CANONICAL_WRITE_MODE } from './lib/dev070-canonical-write-migration.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
@@ -360,12 +361,12 @@ test('schema migration transport rejects initialization inputs before any provid
   assert.equal(calls, 0)
 })
 
-test('DEV070 transport binds the OrgMaster job and exact append mode, rejecting a foreign owner before provider calls',async()=>{
+for (const mode of [DEV070_RELEASE_MODE, CANONICAL_WRITE_MODE]) test(`${mode} transport binds the OrgMaster job and rejects a foreign owner before provider calls`,async()=>{
  const own=JSON.parse(fs.readFileSync(new URL('../config/release/dev040-orgmaster-independent-production-v3.json',import.meta.url))),ownBucket=own.artifact.releaseBucket
  const jobName=`projects/${own.target.projectId}/locations/${own.target.region}/jobs/${own.migrations.jobName}`
  const environment={OWNER_APPLICATION_ID:'orgmaster',RELEASE_BUCKET:ownBucket,GOOGLE_CLOUD_PROJECT:'jenfu-platform-prod',GOOGLE_CLOUD_REGION:'asia-east1',CLOUD_SQL_INSTANCE_CONNECTION_NAME:'jenfu-platform-prod:asia-east1:jenfu-platform-prod-pg',POSTGRES_DATABASE:'jenfu_prod',POSTGRES_IAM_LOGIN:'orgmaster-prod-migrator@jenfu-platform-prod.iam',POSTGRES_SOCKET:'/cloudsql/jenfu-platform-prod:asia-east1:jenfu-platform-prod-pg'}
  const job={name:jobName,template:{taskCount:1,parallelism:1,template:{serviceAccount:own.migrations.serviceAccount,maxRetries:0,timeout:'1800s',containers:[{name:'migration',image:`runner@sha256:${H64}`,env:Object.entries(environment).map(([name,value])=>({name,value})),volumeMounts:[{name:'cloudsql',mountPath:'/cloudsql'}]}],volumes:[{name:'cloudsql',cloudSqlInstance:{instances:['jenfu-platform-prod:asia-east1:jenfu-platform-prod-pg']}}]}}}
- const args=['--bundle-ref',`gs://${ownBucket}/source/migration-bundles/a.json`,'--bundle-sha256',H64,'--source-revision',H40,'--output-ref',`gs://${ownBucket}/receipts/migrate.json`,'--migration-mode',DEV070_RELEASE_MODE]
+ const args=['--bundle-ref',`gs://${ownBucket}/source/migration-bundles/a.json`,'--bundle-sha256',H64,'--source-revision',H40,'--output-ref',`gs://${ownBucket}/receipts/migrate.json`,'--migration-mode',mode]
  const execution={name:`${jobName}/executions/e1`,template:{containers:[{name:'migration',args}]},succeededCount:1,failedCount:0,completionTime:'2026-11-06T00:00:00Z',conditions:[{type:'Completed',state:'CONDITION_SUCCEEDED'}]}
  let lists=0,submitted
  const transport=createOwnerTransport({token:'x'.repeat(32),fetchImpl:async(url,options={})=>{
@@ -374,7 +375,7 @@ test('DEV070 transport binds the OrgMaster job and exact append mode, rejecting 
   if(String(url).endsWith('/executions/e1'))return json(execution)
   return json(job)
  }})
- const input={profile:own,deployment:{migrationRunnerDigest:`runner@sha256:${H64}`,migrationBundleRef:{uri:args[1],sha256:H64},sourceRevision:H40},outputUri:args[7],deadlineAt:'2999-01-01T00:00:00Z',migrationMode:DEV070_RELEASE_MODE}
+ const input={profile:own,deployment:{migrationRunnerDigest:`runner@sha256:${H64}`,migrationBundleRef:{uri:args[1],sha256:H64},sourceRevision:H40},outputUri:args[7],deadlineAt:'2999-01-01T00:00:00Z',migrationMode:mode}
  await transport.runMigrationJob(input);assert.deepEqual(submitted.overrides.containerOverrides[0].args,args)
  let calls=0
  const forbidden=createOwnerTransport({token:'x'.repeat(32),fetchImpl:async()=>{calls++;assert.fail('no provider call')}})
