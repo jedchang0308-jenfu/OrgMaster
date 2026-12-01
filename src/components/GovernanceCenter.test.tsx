@@ -6,6 +6,7 @@ import { createSeedDocumentV2 } from '../governance/migrateGovernanceV1ToV2'
 import { readAiPdmRoleCatalog } from '../governance/aiPdmCatalog'
 import type { GovernanceApiSnapshot, GovernanceVersionSummary } from '../governance/apiClient'
 import { administrationFixture } from '../governance/administration.fixtures'
+import { fullAccessDefinitionBindings } from '../governance/administrativeDefinitions'
 import { GovernanceCenter } from './GovernanceCenter'
 
 ;(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
@@ -222,6 +223,22 @@ describe('governance version presentation', () => {
     const add = org.querySelector<HTMLButtonElement>('button[aria-label="新增 內部覆核 指派"]')!
     await act(async () => add.click())
     expect(host.querySelector('dialog header small')?.textContent).toBe('OrgMaster · 內部覆核')
+  })
+
+  it('lets the appointed OrgMaster administrator publish when both other administrator seats are vacant', async () => {
+    const snapshot = withPublishedCatalog(fixture())
+    const { grant, policy } = administrationFixture()
+    const appointment = grant('principal-operator','employee-operator',false,'a0000000-0000-4000-8000-000000000002')
+    appointment.catalogBinding = fullAccessDefinitionBindings.orgmaster
+    snapshot.document.draft.administration = { ...policy.administration!, grants: [appointment] }
+    snapshot.document.draft.roleAssignments = []
+    const host = await render(snapshot,true)
+    const input = host.querySelector<HTMLInputElement>('.governance-publish-box input')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,'更新角色指派')
+      input.dispatchEvent(new Event('input',{bubbles:true}))
+    })
+    expect(host.querySelector<HTMLButtonElement>('.governance-publish-box button')?.disabled).toBe(false)
   })
 
   it('shows a visible initial network failure without an assignment matrix, then reloads on refresh', async () => {

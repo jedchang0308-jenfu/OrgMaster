@@ -1,3 +1,4 @@
+import { isEffectiveFullAccessGrant } from './administrativeDefinitions'
 import type {
   GovernanceDocumentV1,
   GovernanceDocumentV2,
@@ -268,6 +269,8 @@ export function governancePublishBlockersV2(
     return blockers
   }
   const activeInternalRoles = new Set(draft.applicationRoles.filter((role) => role.applicationId === 'orgmaster' && role.status === 'active').map((role) => role.id))
+  const appointedAdministrator = draft.applications.some(app => app.id === 'orgmaster' && app.status === 'active')
+    && draft.administration?.grants.some(grant => isEffectiveFullAccessGrant(grant,'orgmaster',actor.principalId,actor.employeeId,at))
   const assigned = draft.roleAssignments.filter((assignment) => {
     const subject = assignment as typeof assignment & { subjectKind?: 'employee' | 'principal'; targetPrincipalId?: string | null }
     return assignment.applicationId === 'orgmaster' && assignment.employeeId === actor.employeeId
@@ -279,6 +282,7 @@ export function governancePublishBlockersV2(
   const has = (code: string) => {
     const permission = draft.permissions.find((item) => item.applicationId === 'orgmaster' && item.code === code && item.status === 'active')
     if (!permission) return false
+    if (appointedAdministrator) return true
     const roleIds = new Set(assigned.map((entry) => entry.roleId))
     const grants = draft.rolePermissionGrants.filter((grant) => roleIds.has(grant.roleId) && grant.permissionId === permission.id)
     return !grants.some((grant) => grant.effect === 'deny') && grants.some((grant) => grant.effect === 'allow')

@@ -101,3 +101,35 @@ export function assertGreaseTrapAppend(before,after){
  return {migrationDisposition:'FORWARD_APPLY',pendingMigrationCount:1,migrationInputsSha256:sha256(canonicalize(body))}
 }
 export function assertGreaseTrapReleaseAuthority(readiness,authorization,intent=null){return assertSingleForwardAuthority(readiness,authorization,intent,'DEV-038',GREASE_TRAP_SLICE,GREASE_TRAP_REMEDIATION,GREASE_TRAP_MODE)}
+
+export const FULL_ACCESS_ENTRY = Object.freeze({
+  "order": 74,
+  "version": "dev070-orgmaster-077",
+  "path": "db/migrations/077_dev070_full_application_admin.sql",
+  "sourceSha256": "ddf860df5e2644982508d3e7cd39b88e42f0ac8b31709898e818a0d5505e75bf",
+  "appliedSha256": "24f0aa4274ad3a8ce9cda8f6250d526f3de67e4c3c174ccfdcd171f1b4af950a"
+})
+export const FULL_ACCESS_MODE = 'DEV070_FULL_APPLICATION_ADMIN_APPEND'
+export const FULL_ACCESS_SLICE = '070-FULL-APPLICATION-ADMIN'
+export const FULL_ACCESS_REMEDIATION = Object.freeze({
+  kind: 'FULL_APPLICATION_ADMIN', migrationEntries: Object.freeze([FULL_ACCESS_ENTRY]), contractVersion: 'orgmaster.administrative-definitions.v3',
+})
+export function assertFullAccessEntries(entries) {
+  if (entries?.length !== FULL_ACCESS_ENTRY.order) throw new Error('MIGRATION_SET_DRIFT')
+  assertGreaseTrapEntries(entries.slice(0,-1))
+  const {order,version,path,sourceSha256,appliedSha256} = entries.at(-1)
+  if (canonicalize({order,version,path,sourceSha256,appliedSha256}) !== canonicalize(FULL_ACCESS_ENTRY)) throw new Error('FULL_ACCESS_MIGRATION_SET_INVALID')
+  return entries
+}
+export function assertFullAccessAppend(before,after) {
+  assertGreaseTrapEntries(before?.entries)
+  assertFullAccessEntries(after?.entries)
+  const inputs = ({sourceRevision,manifestSha256,entries,...rest}) => rest
+  if (before.baselineCount !== 10 || canonicalize(inputs(before)) !== canonicalize(inputs(after))
+    || canonicalize(before.entries) !== canonicalize(after.entries.slice(0,-1))) throw new Error('FULL_ACCESS_APPEND_INVALID')
+  const {sourceRevision,manifestSha256,...body} = after
+  return {migrationDisposition:'FORWARD_APPLY',pendingMigrationCount:1,migrationInputsSha256:sha256(canonicalize(body))}
+}
+export function assertFullAccessReleaseAuthority(readiness,authorization,intent=null) {
+  return assertSingleForwardAuthority(readiness,authorization,intent,'DEV-070',FULL_ACCESS_SLICE,FULL_ACCESS_REMEDIATION,FULL_ACCESS_MODE)
+}

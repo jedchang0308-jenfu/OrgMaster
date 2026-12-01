@@ -1,7 +1,8 @@
+import { ORGMASTER_BUSINESS_PERMISSIONS } from './aiPdmCatalog'
 import { randomUUID } from 'node:crypto'
 import type { GovernanceAssignmentVersionV2, GovernanceAssignmentVersionV3, GovernanceDocumentV1, GovernanceDocumentV2, GovernanceDocumentV3, GovernanceOrgSource, GovernancePolicyVersionV1, PermissionEvaluationRequestV1, PermissionEvaluationResultV1 } from './types'
 import { isActiveAt, scopeMatches } from './validation'
-import { hasAdministrativeGrant } from './administration'
+import { hasAdministrativeGrant, hasFullOrgmasterAccess } from './administration'
 
 type Options = { now?: string; receiptId?: string; timeSource?: PermissionEvaluationResultV1['timeSource'] }
 type AnyVersion = GovernancePolicyVersionV1 | GovernanceAssignmentVersionV2 | GovernanceAssignmentVersionV3
@@ -40,8 +41,12 @@ function evaluateCurrentPolicyForPrincipal(
   const result = base(version, request, now, options)
   if (!version) return { ...result, reason: 'NO_ACTIVE_POLICY' }
   const policy = version.policy
-  const permission = policy.permissions.find((value) =>
-    value.applicationId === 'orgmaster' && value.code === request.permissionCode && value.status === 'active')
+  const permission = policy.permissions.find(value => value.applicationId === 'orgmaster' && value.code === request.permissionCode)
+  const ownerBusinessAction = !permission && ORGMASTER_BUSINESS_PERMISSIONS.some(value => value.code === request.permissionCode)
+  if (permission?.status !== 'active' && !ownerBusinessAction) return { ...result, reason: 'PERMISSION_UNKNOWN' }
+  if (version.kind === 'assignment-governance-v3' && hasFullOrgmasterAccess(version.policy, principalId, employeeId, now)) {
+    return { ...result, status: 'allowed', reason: 'ALLOWED_APPLICATION_ADMINISTRATOR', principalId, matchedRoleIds: ['role-orgmaster-admin'] }
+  }
   if (!permission) return { ...result, reason: 'PERMISSION_UNKNOWN' }
   const roleIds = effectiveOrgmasterRoleIds(policy, principalId, employeeId, now)
   const grants = policy.rolePermissionGrants.filter((grant) =>
@@ -104,7 +109,7 @@ export function hasEffectiveOrgmasterWorkspaceRole(
   if (!actor.principalId || !actor.employeeId) return false
   const policy = currentPublishedPolicyV3(document)
   return policy !== null && policy.applications.some(application => application.id === 'orgmaster' && application.status === 'active')
-    && effectiveOrgmasterRoleIds(policy, actor.principalId, actor.employeeId, now).size > 0
+    && (hasFullOrgmasterAccess(policy, actor.principalId, actor.employeeId, now) || effectiveOrgmasterRoleIds(policy, actor.principalId, actor.employeeId, now).size > 0)
 }
 
 /** Runtime management authorization starts with the verified session principal.

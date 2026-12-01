@@ -19,6 +19,30 @@ historicalCore.entries=complete.entries.slice(0,DEV070_MIGRATION_ENTRY_COUNT)
 const after={...historicalCore,manifestSha256:sha256(canonicalize(historicalCore))}
 const before=count=>({...after,sourceRevision:'b'.repeat(40),manifestSha256:'c'.repeat(64),entries:after.entries.slice(0,count)})
 
+test('full application administration appends only 077 and binds published definition identities to its SQL', async () => {
+ const {FULL_ACCESS_ENTRY, assertFullAccessAppend} = await import('./lib/dev070-fms-projection-current-migration.mjs')
+ const predecessor = {...complete, entries:complete.entries.slice(0,-1)}
+ assert.equal(assertFullAccessAppend(predecessor,complete).pendingMigrationCount,1)
+ assert.throws(() => assertFullAccessAppend(complete,complete))
+ const modified = structuredClone(complete)
+ modified.entries.at(-1).sourceSha256='0'.repeat(64)
+ assert.throws(() => assertFullAccessAppend(predecessor,modified),/FULL_ACCESS_MIGRATION_SET_INVALID/)
+ assert.equal(parseDeployProductionArgs(['--check','--dev070-full-application-admin-append']).dev070FullAccessAppend,true)
+ assert.throws(() => parseDeployProductionArgs(['--dev070-full-application-admin-append','--dev070-administration-append']),/CONTROLLED_TRANSITION/)
+ const sql = files.get(FULL_ACCESS_ENTRY.path).toString('utf8')
+ const {definitions} = read('contracts/orgmaster-administration/v3/administrative-definitions.json')
+ assert.deepEqual(definitions.map(row=>row.applicationId),['orgmaster','ai-pdm','financial-management-system'])
+ for (const definition of definitions) {
+   assert.ok(sql.includes([definition.applicationId,definition.definitionVersion,definition.definitionSha256,definition.profileId].map(value=>"'"+value+"'").join(',')))
+ }
+ const own = read('config/access-control/administrative-capability-definition.v2.json')
+ assert.equal(own.allApplicationCapabilities,true)
+ assert.equal(sha256(canonicalize(own)),definitions[0].definitionSha256)
+ const manifest = readFileSync(new URL('../contracts/orgmaster-fms-authority/v5/contract-manifest.json',import.meta.url))
+ assert.deepEqual(JSON.parse(manifest).fullAccessDefinition,definitions[2])
+ assert.ok(sql.includes(sha256(manifest)))
+})
+
 test('DEV070 exact reviewed source packages only 042/044/045/047/048/049/050/051/052/053/054/055/056/057 after immutable 001–041 identity',()=>{
  assertDev040V3Profile(profile,n1c);assertDev070MigrationEntries(after.entries)
  assertDev059MigrationEntries(after.entries.slice(0,39))

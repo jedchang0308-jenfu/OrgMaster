@@ -19,7 +19,7 @@ import { recordGovernanceSessionReadFailure, type GovernanceSessionReadStage } f
 import { storedGovernanceCatalogs, isGovernanceReduction, sameGovernancePolicy, withPublishedGovernanceHistory } from './governanceReduction'
 import { readHistoricalAiPdmRoleCatalogFromDatabase } from './aiPdmRoleCatalogRepository'
 import { assertCurrentGovernanceWriteActor, GovernanceWriteActorError } from './orgmasterGovernanceWriteActor'
-import { administrationPolicy, administrationHash, assertAdministrativeContinuity, hasAdministrativeGrant } from '../src/governance/administration'
+import { administrationPolicy, administrationHash, assertAdministrativeContinuity, hasAdministrativeGrant, hasFullOrgmasterAccess } from '../src/governance/administration'
 
 export class GovernanceStoreError extends Error { constructor(public readonly code: string, public readonly details?: unknown) { super(code); this.name = 'GovernanceStoreError' } }
 export type GovernanceStoreDocument = GovernanceDocumentV3
@@ -124,6 +124,7 @@ export function actorHasPolicyPermission(
   const permission = policy.permissions.find((value) =>
     value.applicationId === 'orgmaster' && value.code === permissionCode && value.status === 'active')
   if (!permission) return false
+  if ('managementGrants' in policy && hasFullOrgmasterAccess(policy as GovernanceDocumentV3['draft'], actor.principalId, actor.employeeId, now)) return true
   const roles = new Set(policy.applicationRoles.filter((role) =>
     role.applicationId === 'orgmaster' && role.status === 'active').map((role) => role.id))
   const assignments = policy.roleAssignments.filter((assignment) =>

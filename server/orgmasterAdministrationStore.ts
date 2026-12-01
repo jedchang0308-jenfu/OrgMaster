@@ -5,7 +5,7 @@ import { currentPersistenceTransactionDatabase, persistenceActorContext, usesClo
 import { evaluateVerifiedPrincipalPermission } from '../src/governance/evaluatePermission'
 import { AdministrationError, administrationHash, administrationPolicy, administrationRequestHash, applyAdministrativeGrantBatchCommand, applyAdministrativeGrantCommand, assertPlatformAdministrator, parseAdministrationCommand, publishedAdministrationPolicy, type AdministrationCatalogBindings, type AdministrationCommand } from '../src/governance/administration'
 import type { GovernanceActorContext, GovernanceDocumentV3, GovernanceOrgSource, GovernancePolicyDataV3 } from '../src/governance/types'
-import { administrativeDefinitionBindings } from '../src/governance/administrativeDefinitions'
+import { administrativeDefinitionBindings, fullAccessDefinitionBindings } from '../src/governance/administrativeDefinitions'
 import {withAdministrativePrincipalSource} from './orgmasterAdministrationIdentity'
 
 type Database = Pick<OrgmasterDatabase,'query'>
@@ -21,7 +21,7 @@ export function orgmasterAdministrativeCatalogBinding(policy:GovernancePolicyDat
 export function acceptedAdministrativeCatalogBindings(document:GovernanceDocumentV3):AdministrationCatalogBindings {
  const version=document.publishedVersions.find(value=>value.id===document.activePolicyVersionId)
  if(version?.kind!=='assignment-governance-v3') return {}
- return { ...administrativeDefinitionBindings }
+ return { ...fullAccessDefinitionBindings }
 }
 function activePolicy(snapshot:AdministrationSnapshot) {
  const policy=publishedAdministrationPolicy(snapshot.document)
