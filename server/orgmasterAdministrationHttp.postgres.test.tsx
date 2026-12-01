@@ -61,8 +61,8 @@ it.skipIf(process.env.DEV070_RUN_POSTGRES!=='1')('runs the management component 
    const reason=host.querySelector<HTMLInputElement>('input:not([type="datetime-local"])')!
    await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(reason,'實際HTTP與SQL管理授權驗證');reason.dispatchEvent(new Event('input',{bubbles:true}))})
    await act(async()=>host.querySelector('form')!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})))
-   await until(()=>host.textContent!.includes('確認套用管理授權'))
-   await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='確認套用管理授權')!.click())
+   await until(()=>host.textContent!.includes('確認並發布'))
+   await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='確認並發布')!.click())
    await until(()=>host.textContent!.includes('管理授權已提交（版本 2）'))
    const receipt=(await fixture.admin.query("SELECT result FROM orgmaster_core.administrative_command_receipts_v1 WHERE operation='replace_application_administrator'")).rows[0].result
    expect(receipt.result).toBe('applied');expect(receipt.activation).toBe('pending')

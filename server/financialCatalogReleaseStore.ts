@@ -150,15 +150,19 @@ export function validateAndNormalizeFinancialCatalogRelease(value: unknown, publ
   return snapshotFromRelease(value, publisher)
 }
 
+export function publishedFinancialRoleCatalog(document: GovernanceDocumentV3) {
+  const version = document.publishedVersions.find(entry => entry.id === document.activePolicyVersionId)
+  const catalog = version?.kind === 'assignment-governance-v3'
+    ? version.externalRoleCatalogs.find(entry => entry.applicationId === FINANCIAL_APPLICATION_ID) : undefined
+  return catalog?.sourceKind === 'application-contract' && !validateFinancialExternalRoleCatalog(catalog).length ? catalog : undefined
+}
+
 async function readPublishedFinancialCatalog(root: string): Promise<ExternalRoleCatalogSnapshotV1> {
   try {
     const stored = await readPersistenceArtifact({ localPath: getGovernancePaths(root).current, artifactKey: 'orgmaster-governance.v3.json', artifactKind: 'governance' })
     const document = stored.payload as unknown as GovernanceDocumentV3
-    const version = document.publishedVersions.find((entry) => entry.id === document.activePolicyVersionId)
-    const catalog = version && version.kind === 'assignment-governance-v3'
-      ? version.externalRoleCatalogs.find((entry) => entry.applicationId === FINANCIAL_APPLICATION_ID)
-      : undefined
-    if (!catalog || catalog.sourceKind !== 'application-contract' || validateFinancialExternalRoleCatalog(catalog).length) throw new FinancialCatalogReleaseError('FINANCIAL_CATALOG_RELEASE_UNAVAILABLE')
+    const catalog = publishedFinancialRoleCatalog(document)
+    if (!catalog) throw new FinancialCatalogReleaseError('FINANCIAL_CATALOG_RELEASE_UNAVAILABLE')
     return catalog
   } catch (error) {
     if (error instanceof FinancialCatalogReleaseError) throw error

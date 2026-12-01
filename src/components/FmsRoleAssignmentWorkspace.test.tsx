@@ -146,6 +146,7 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => root.unmount())
+  history.replaceState(null, '', '/')
   host.remove()
   sessionStorage.clear()
   vi.restoreAllMocks()
@@ -154,6 +155,19 @@ afterEach(() => {
 })
 
 describe('FMS role assignment workspace', () => {
+  it('locks the role from the matrix and previews expiry changes against the selected appointment', async () => {
+    history.replaceState(null, '', '/fms/role-assignments?' + new URLSearchParams({from: 'assignments', role: role.stableRoleId, employee: currentAssignment.employeeId}))
+    await mount()
+    expect(host.querySelector('a')?.textContent).toBe('返回角色指派')
+    await click('調整期限')
+    await change('fms-valid-until', '2030-01-01T12:00')
+    await change('fms-reason', '任期調整')
+    await click('預覽變更')
+    expect(mocks.preview).toHaveBeenCalledWith(expect.objectContaining({operation: 'upsert', assignmentId: currentAssignment.assignmentId,
+      employeeId: currentAssignment.employeeId, stableRoleId: role.stableRoleId, validFrom: currentAssignment.validFrom}))
+    expect(mocks.publish).not.toHaveBeenCalled()
+  })
+
   it('shows validity dates as local date and time across UTC midnight without changing submitted values', async () => {
     vi.stubEnv('TZ', 'Etc/GMT-8')
     const boundaryAssignment = {

@@ -32,7 +32,7 @@ const activeAt = (status: string, from: string, to: string | null, at = now()) =
 function employeeName(employees: Employee[], employeeId: string) { return employees.find((employee) => employee.id === employeeId)?.name ?? employeeId }
 function accountTypeLabel(accountType?: string) { return accountType === 'human_personal' ? '日常帳號' : accountType === 'human_privileged' ? '特權帳號' : accountType === 'legacy_shared' ? '共用帳號' : accountType === 'service' ? '服務帳號' : '未分類' }
 function scopeLabel(scope: GovernanceRoleAssignmentV2['scope']) { return scope.kind === 'global' ? '全域' : `${scope.kind}：${scope.value}` }
-function roleLabel(catalogs: ExternalRoleCatalogSnapshotV1[], _draft: GovernanceApiSnapshot['document']['draft'], assignment: GovernanceRoleAssignmentV2) { if (assignment.applicationId === 'orgmaster') return assignment.roleNameSnapshot; const role = catalogs.flatMap((catalog) => catalog.roles).find((candidate) => candidate.stableRoleId === assignment.roleId); return role?.presentationName ?? role?.displayName ?? assignment.roleNameSnapshot }
+function roleLabel(catalogs: ExternalRoleCatalogSnapshotV1[], _draft: GovernanceApiSnapshot['document']['draft'], assignment: GovernanceRoleAssignmentV2) { if (assignment.applicationId === 'orgmaster') return assignment.roleNameSnapshot; const role = catalogs.find(catalog => catalog.applicationId === assignment.applicationId)?.roles.find((candidate) => candidate.stableRoleId === assignment.roleId); return role?.presentationName ?? role?.displayName ?? assignment.roleNameSnapshot }
 function isPrivilegedSystemAdminAssignment(assignment: GovernanceRoleAssignmentV2) { return assignment.applicationId === 'ai-pdm' && (assignment.roleId === 'role-system-admin' || assignment.roleCodeSnapshot === 'system_admin') }
 type AssignmentStatusColor = 'effective' | 'future' | 'expired' | 'revoked'
 type MatrixRoleTarget = { applicationId: GovernanceRoleAssignmentV2['applicationId']; id: string; name: string; allowedScopeKinds: readonly string[]; assignable: boolean }
@@ -45,11 +45,12 @@ function writeOutcomeUncertain(error: unknown) {
 function assignmentStatusColor(assignment: GovernanceRoleAssignmentV2, at: number): AssignmentStatusColor { if (assignment.status === 'revoked') return 'revoked'; const from = Date.parse(assignment.validFrom); const to = assignment.validTo ? Date.parse(assignment.validTo) : null; if (Number.isFinite(from) && from > at) return 'future'; if (to !== null && Number.isFinite(to) && to <= at) return 'expired'; return 'effective' }
 function assignmentStatusLabel(status: AssignmentStatusColor) { return status === 'effective' ? '有效' : status === 'future' ? '尚未生效' : status === 'expired' ? '已到期' : '已撤銷' }
 function assignmentLifecycleEditable(assignment: GovernanceRoleAssignmentV2) { return assignment.applicationId !== 'financial-management-system' && (!('basis' in assignment) || (assignment.basis === 'manual' && 'subjectKind' in assignment && assignment.subjectKind === 'employee' && 'targetPrincipalId' in assignment && assignment.targetPrincipalId === null)) }
-function applicationName(applicationId: GovernanceRoleAssignmentV2['applicationId'], applications: Array<{ id: string; name: string }>) { return applications.find((application) => application.id === applicationId)?.name ?? (applicationId === 'ai-pdm' ? 'AI-PDM' : applicationId === 'orgmaster' ? 'OrgMaster' : '財務管理系統') }
+function applicationName(applicationId: GovernanceRoleAssignmentV2['applicationId'], applications: Array<{ id: string; name: string }>) { return applicationId === 'financial-management-system' ? 'JF-FMS' : applications.find((application) => application.id === applicationId)?.name ?? (applicationId === 'ai-pdm' ? 'AI-PDM' : 'OrgMaster') }
 
 export function GovernanceCenter({ employees, departments, roles: _roles, currentOrganizationVersionId, currentOrganizationRevision = null, visibility = 'active', initialSection = 'identity', onSectionChange, workspaceMutationAllowed = true, refreshToken = 0, onChanged, onOpenEmployee }: Props) {
   const [snapshot, setSnapshot] = useState<GovernanceApiSnapshot | null>(null)
-  const { allows } = useOrgMasterPermissions()
+  const { allows, state: permissionState } = useOrgMasterPermissions()
+  const management = permissionState?.kind === 'ready' ? permissionState.projection.management : undefined
   const auth = useAuthSession()
   const actor = auth?.session.user ?? { principalId: '', employeeId: '' }
   const [revision, setRevision] = useState('')
@@ -60,6 +61,8 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   const [busy, setBusy] = useState(false)
   const [mobileReadOnly, setMobileReadOnly] = useState(false)
   const [adminApplicationId, setAdminApplicationId] = useState<MatrixRoleTarget['applicationId']>('orgmaster')
+  const [adminContext, setAdminContext] = useState<{employeeId?: string} | null>(null)
+  const [expiryEdit, setExpiryEdit] = useState<{id: string; value: string} | null>(null)
   const [privilegedView, setPrivilegedView] = useState(false)
   const [audit, setAudit] = useState<Array<Record<string, unknown>>>([])
   const [assignmentEmployeeId, setAssignmentEmployeeId] = useState('')
@@ -141,7 +144,8 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
         if (roleCatalog.applicationId !== applicationId) continue
         for (const role of roleCatalog.roles) {
           if (applicationId === 'ai-pdm' && isSystemAdminRoleIdentity(role)) continue
-          const selectable = applicationId === 'ai-pdm' && aiPdmRoleSelectable(role) && role.allowedScopeKinds.length > 0
+          const selectable = applicationId === 'ai-pdm' ? aiPdmRoleSelectable(role) && role.allowedScopeKinds.length > 0
+            : role.status === 'active' && role.assignable && role.subjectKind === 'employee' && role.assignmentTier === 'app_admin' && role.assignmentPolicy !== 'existing_only' && role.assignmentDisposition !== 'legacy-only'
           if (!assigned.has(role.stableRoleId) && (role.status !== 'active' || (applicationId === 'ai-pdm' && !selectable))) continue
           roles.set(role.stableRoleId, {
             applicationId, id: role.stableRoleId, name: role.presentationName ?? role.displayName,
@@ -329,9 +333,13 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
     }
     const value = assignmentValue()
     if (!value) { recordFailure({ code: 'GOVERNANCE_VALIDATION_FAILED', issues: [{ code: 'EXTERNAL_ROLE_UNKNOWN', message: '請選擇有效角色。' }] }); return }
-    setBusy(true); clearFeedback(); try { const checked = await validateGovernanceAssignment(value); if (checked.payload.status !== 'valid') { recordFailure({ code: 'GOVERNANCE_VALIDATION_FAILED', issues: checked.payload.issues }); return } const ok = await runCommand({ type: 'UPSERT_ROLE_ASSIGNMENT', commandId: crypto.randomUUID(), reason: value.applicationId === 'ai-pdm' ? '建立外部應用角色指派' : '建立 OrgMaster 治理角色指派', value }, '角色指派已加入草稿，尚未發布。'); if (ok) { setCheckResult(checked.payload); setAssignmentDialog(null) } } catch (error) { recordFailure(error) } finally { setBusy(false) }
+    await saveAssignment(value, '建立角色指派')
   }
-  async function revokeAssignment(value: GovernanceRoleAssignmentV2) { if (!identityMutationAllowed || value.status !== 'active') return false; const ok = await runCommand({ type: 'REVOKE_ROLE_ASSIGNMENT', commandId: crypto.randomUUID(), reason: '撤銷角色指派', id: value.id }, '角色指派已撤銷'); if (ok) setAssignmentDialog(null); return ok }
+  async function saveAssignment(value: GovernanceRoleAssignmentV2, reason: string) {
+    if (!identityMutationAllowed || (value.applicationId === 'ai-pdm' && !catalogReady)) return
+    setBusy(true); clearFeedback(); try { const checked = await validateGovernanceAssignment(value); if (checked.payload.status !== 'valid') { recordFailure({ code: 'GOVERNANCE_VALIDATION_FAILED', issues: checked.payload.issues }); return } const ok = await runCommand({ type: 'UPSERT_ROLE_ASSIGNMENT', commandId: crypto.randomUUID(), reason, value }, '角色指派已加入草稿，尚未發布。'); if (ok) { setCheckResult(checked.payload); setAssignmentDialog(null) } } catch (error) { recordFailure(error) } finally { setBusy(false) }
+  }
+  async function revokeAssignment(value: GovernanceRoleAssignmentV2) { if (!identityMutationAllowed || value.status !== 'active') return false; const ok = await runCommand({ type: 'REVOKE_ROLE_ASSIGNMENT', commandId: crypto.randomUUID(), reason: '撤銷角色指派', id: value.id }, '撤銷已儲存至草稿，發布後生效。'); if (ok) setAssignmentDialog(null); return ok }
   function assignmentRestoreBlocked(assignment: GovernanceRoleAssignmentV2) {
     if (isRetiredAssignmentRole(assignment.applicationId, assignment.roleId)) return '此角色已停止指派'
     if(assignment.validTo!==null&&Date.parse(assignment.validTo)<=clockNow)return '指派已到期，請新增有效期間的指派'
@@ -345,8 +353,8 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   }
   async function restoreAssignment(value: GovernanceRoleAssignmentV2) { if (!mutationAllowed || value.status !== 'revoked' || !assignmentLifecycleEditable(value) || assignmentRestoreBlocked(value)) return; const ok = await runCommand({ type: 'RESTORE_ROLE_ASSIGNMENT', commandId: crypto.randomUUID(), reason: '啟用角色指派', id: value.id }, '角色指派已啟用於草稿，尚未發布。'); if (ok) closeAssignmentDialog() }
   async function removeAssignment(value: GovernanceRoleAssignmentV2) { if (!identityMutationAllowed || value.status !== 'revoked' || !assignmentLifecycleEditable(value)) return; const ok = await runCommand({ type: 'REMOVE_ROLE_ASSIGNMENT', commandId: crypto.randomUUID(), reason: '刪除已撤銷角色指派', id: value.id }, '角色指派已從草稿刪除，尚未發布。'); if (ok) closeAssignmentDialog() }
-  function openAssignmentAdd(role: MatrixRoleTarget) { if (!mutationAllowed || !role.assignable || (role.applicationId !== 'orgmaster' && role.applicationId !== 'ai-pdm')) return; const scopeKind = role.applicationId === 'orgmaster' ? 'global' : (role.allowedScopeKinds[0] as typeof assignmentScopeKind | undefined) ?? 'workspace'; setAssignmentApplicationId(role.applicationId); setAssignmentRoleId(role.id); setAssignmentEmployeeId(''); setAssignmentScopeKind(scopeKind); setAssignmentScopeValue(scopeKind === 'workspace' ? 'current' : ''); setAssignmentValidFrom(new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 16)); setAssignmentValidTo(''); clearFeedback(); setAssignmentDialog({ kind: 'add', applicationId: role.applicationId, roleId: role.id, roleName: role.name }) }
-  function openAssignmentDetails(role: MatrixRoleTarget, employeeId: string) { clearFeedback(); setAssignmentRemovalId(null); setAssignmentDialog({ kind: 'details', applicationId: role.applicationId, roleId: role.id, roleName: role.name, employeeId }) }
+  function openAssignmentAdd(role: MatrixRoleTarget) { if (!identityMutationAllowed || (role.applicationId === 'ai-pdm' && !catalogReady) || !role.assignable || (role.applicationId !== 'orgmaster' && role.applicationId !== 'ai-pdm')) return; const scopeKind = role.applicationId === 'orgmaster' ? 'global' : (role.allowedScopeKinds[0] as typeof assignmentScopeKind | undefined) ?? 'workspace'; setAssignmentApplicationId(role.applicationId); setAssignmentRoleId(role.id); setAssignmentEmployeeId(''); setAssignmentScopeKind(scopeKind); setAssignmentScopeValue(scopeKind === 'workspace' ? 'current' : ''); setAssignmentValidFrom(new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 16)); setAssignmentValidTo(''); clearFeedback(); setAssignmentDialog({ kind: 'add', applicationId: role.applicationId, roleId: role.id, roleName: role.name }) }
+  function openAssignmentDetails(role: MatrixRoleTarget, employeeId: string) { clearFeedback(); setExpiryEdit(null); setAssignmentRemovalId(null); setAssignmentDialog({ kind: 'details', applicationId: role.applicationId, roleId: role.id, roleName: role.name, employeeId }) }
   function closeAssignmentDialog() { assignmentDialogRef.current?.close(); setAssignmentDialog(null); setAssignmentRemovalId(null) }
   function submitDelegation() {
     const source = delegationSourceAssignments.find((value) => value.id === delegationSourceId)
@@ -361,7 +369,7 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
     void runCommand({ type: 'UPSERT_ROLE_DELEGATION', commandId: crypto.randomUUID(), reason: '建立角色代理', value }, '角色代理已建立，尚未同步至目標系統')
   }
   async function loadAudit() { try { const result = await loadGovernanceAudit(); setAudit(result.payload.items as Array<Record<string, unknown>>) } catch (error) { recordFailure(error) } }
-  function changeSection(next: SectionId) { setSection(next); if (next !== 'assignments') setPrivilegedView(false); onSectionChange?.(next); clearFeedback(); if (next === 'audit') void loadAudit() }
+  function changeSection(next: SectionId) { setAdminContext(null); setSection(next); if (next !== 'assignments') setPrivilegedView(false); onSectionChange?.(next); clearFeedback(); if (next === 'audit') void loadAudit() }
   async function publish() {
     if (commandPendingRef.current || unconfirmedRef.current) return
     if (!currentOrganizationVersionId || !publishReason.trim() || publishBlockers.length) { recordFailure({ code: publishBlockers.length ? 'GOVERNANCE_VALIDATION_FAILED' : 'ORGANIZATION_VERSION_INVALID', issues: publishBlockers.map(blocker => ({ code: blocker.code, message: blocker.message })) }); return }
@@ -401,27 +409,35 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
       grant.roleCode === 'application_system_admin' && grant.applicationId === applicationId
       && activeAt(grant.status, grant.validFrom, grant.validTo, at)
     ).map(grant => grant.employeeId))
+    const canAppoint = workspaceMutationAllowed && !mobileReadOnly && !unconfirmedCommand && management?.administrationAccess === true
+    function openAdministrators(employeeId?: string) {
+      changeSection('administrators')
+      setAdminApplicationId(applicationId)
+      setAdminContext({ employeeId })
+    }
     const missingVersion = Boolean(document.activePolicyVersionId && !publishedPolicy)
     return <tr>
       <th scope="row">管理員</th>
       <td>
         {missingVersion ? <span role="status">管理員名單尚未載入</span> : assignees.size > 0
-          ? <ul className="governance-matrix__people">{[...assignees].map(id => <li key={id}>{employeeName(employees, id)}</li>)}</ul>
+          ? <ul className="governance-matrix__people">{[...assignees].map(id => <li key={id}>{canAppoint ? <button type="button" className="governance-matrix__person-name" onClick={() => openAdministrators(id)}>{employeeName(employees, id)}</button> : employeeName(employees, id)}</li>)}</ul>
           : <span className="governance-matrix__admin-warning" role="status"><AlertTriangle size={14} aria-hidden="true" />尚無有效管理員，請指定人選</span>}
-        {identityMutationAllowed && <button type="button" className="governance-employee-link" onClick={() => {
-          setAdminApplicationId(applicationId)
-          changeSection('administrators')
-        }}>管理員設定</button>}
+        {canAppoint && <button type="button" className="governance-matrix__add" aria-label={`新增 ${applicationName(applicationId, draft?.applications ?? [])} 管理員指派`} onClick={() => openAdministrators()}>＋ 新增</button>}
       </td>
     </tr>
   }
 
   function renderAssignmentRow(targetRole: MatrixRoleTarget) {
-    const catalogRole = targetRole.applicationId === 'ai-pdm' ? catalog?.roles.find((role) => role.stableRoleId === targetRole.id) : undefined
-    const roleCanBeAssigned = targetRole.applicationId === 'orgmaster' ? targetRole.assignable : catalogRole && aiPdmRoleSelectable(catalogRole) && catalogRole.allowedScopeKinds.length > 0
+    const financial = targetRole.applicationId === 'financial-management-system'
     const retired = isRetiredAssignmentRole(targetRole.applicationId, targetRole.id)
-    const showAddAssignment = !retired && !mobileReadOnly && targetRole.applicationId !== 'financial-management-system' && roleCanBeAssigned
-    const addAssignmentDisabledReason = !identityMutationAllowed ? '目前沒有角色指派管理權限' : !catalogReady ? '角色目錄尚未就緒' : '新增員工指派'
+    const showAddAssignment = workspaceMutationAllowed && !retired && !mobileReadOnly && targetRole.assignable
+    const canEdit = workspaceMutationAllowed && !mobileReadOnly && !unconfirmedCommand
+      && (financial ? management?.financialAssignmentAccess === true : identityMutationAllowed && (targetRole.applicationId !== 'ai-pdm' || catalogReady))
+    function openFinancial(employeeId?: string) {
+      const query = new URLSearchParams({ from: 'assignments', role: targetRole.id })
+      if (employeeId) query.set('employee', employeeId)
+      window.location.assign('/fms/role-assignments?' + query)
+    }
     const roleAssignmentsForCell = ordinaryRoleAssignments.filter((assignment) => assignment.applicationId === targetRole.applicationId && assignment.roleId === targetRole.id)
     const employeeIds = [...new Set(roleAssignmentsForCell.map((assignment) => assignment.employeeId))].sort((left, right) => employeeName(employees, left).localeCompare(employeeName(employees, right), 'zh-Hant'))
     return <tr key={targetRole.id}>
@@ -430,27 +446,20 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
         {employeeIds.length ? <ul className="governance-matrix__people">{employeeIds.map((employeeId) => {
           const employeeAssignments = roleAssignmentsForCell.filter((assignment) => assignment.employeeId === employeeId)
           const statuses = [...new Set(employeeAssignments.map((assignment) => assignmentStatusColor(assignment, clockNow)))]
-          const activeAssignments = employeeAssignments.filter((assignment) => assignment.status === 'active')
-          const revokedAssignments = employeeAssignments.filter((assignment) => assignment.status === 'revoked' && assignmentLifecycleEditable(assignment))
           return <li className="governance-matrix__person" key={employeeId}>
-            <button type="button" className="governance-matrix__person-name" onClick={() => openAssignmentDetails(targetRole, employeeId)}>{employeeName(employees, employeeId)}{employeeAssignments.length > 1 && <small>{employeeAssignments.length} 筆</small>}</button>
+            <button type="button" className="governance-matrix__person-name" onClick={() => financial && canEdit ? openFinancial(employeeId) : openAssignmentDetails(targetRole, employeeId)}>{employeeName(employees, employeeId)}{employeeAssignments.length > 1 && <small>{employeeAssignments.length} 筆</small>}</button>
             <div className="governance-matrix__person-statuses">{statuses.map((status) => <AssignmentStatusBadge key={status} status={status} />)}</div>
-            {identityMutationAllowed && activeAssignments.length > 0 && <button type="button" className="governance-matrix__remove" aria-label={`撤銷 ${employeeName(employees, employeeId)} 的 ${targetRole.name} 指派`} title="撤銷員工指派" disabled={busy} onClick={() => activeAssignments.length === 1 ? void revokeAssignment(activeAssignments[0]) : openAssignmentDetails(targetRole, employeeId)}>×</button>}
-            {identityMutationAllowed && revokedAssignments.length > 0 && <div className="governance-matrix__actions">
-              {!retired && <button type="button" aria-label={`啟用 ${employeeName(employees, employeeId)} 的 ${targetRole.name} 指派`} disabled={busy || !mutationAllowed || !targetRole.assignable || (revokedAssignments.length === 1 && Boolean(assignmentRestoreBlocked(revokedAssignments[0])))} title={revokedAssignments.length === 1 ? assignmentRestoreBlocked(revokedAssignments[0]) || '啟用於草稿，發布後生效' : '選擇要啟用的指派'} onClick={() => revokedAssignments.length === 1 ? void restoreAssignment(revokedAssignments[0]) : openAssignmentDetails(targetRole, employeeId)}>啟用</button>}
-              <button type="button" aria-label={`刪除 ${employeeName(employees, employeeId)} 的 ${targetRole.name} 指派`} disabled={busy} onClick={() => { openAssignmentDetails(targetRole, employeeId); if (revokedAssignments.length === 1) setAssignmentRemovalId(revokedAssignments[0].id) }}>刪除</button>
-            </div>}
           </li>
         })}</ul> : <span className="governance-matrix__no-assignments">尚無員工</span>}
-        {showAddAssignment && <button type="button" className="governance-matrix__add" aria-label={`新增 ${targetRole.name} 指派`} title={addAssignmentDisabledReason} disabled={busy || !mutationAllowed || !targetRole.assignable} onClick={() => openAssignmentAdd(targetRole)}><span aria-hidden="true">＋</span> 新增</button>}
+        {showAddAssignment && <button type="button" className="governance-matrix__add" aria-label={`新增 ${targetRole.name} 指派`} disabled={busy || !canEdit} onClick={() => financial ? openFinancial() : openAssignmentAdd(targetRole)}><span aria-hidden="true">＋</span> 新增</button>}
       </td>
     </tr>
   }
 
   const content = <section className="governance-center governance-center--workspace" role="region" aria-labelledby="governance-title"><h1 className="governance-visually-hidden" id="governance-title">角色指派治理</h1><div className="governance-center__body"><nav className="governance-nav" aria-label="治理區段">{NAV.map((item) => <button type="button" key={item.id} className={section === item.id ? 'is-active' : ''} onClick={() => changeSection(item.id)}>{item.label}</button>)}</nav><main className="governance-main">{mobileReadOnly && <div className="governance-readonly" role="status">手機僅供閱讀</div>}{failure && <div className="governance-error" role="alert"><span>{failure.message}</span>{failure.canReload && <button type="button" className="button" onClick={() => void refresh()}>重新載入</button>}</div>}{notice && <div className="governance-notice" role="status">{notice}</div>}{unconfirmedCommand && <div className="governance-readonly" role="status"><span>上一筆操作結果尚未確認，暫停新的變更。</span><button type="button" className="button" disabled={busy} onClick={() => { const pending = unconfirmedRef.current; if (!pending) return; setBusy(true); void confirmCommandResult(pending).finally(() => setBusy(false)) }}>查詢操作結果</button>{unconfirmedCommand.canRetry && <button type="button" className="button" disabled={busy} onClick={() => void retryUnconfirmedCommand()}>重送原操作</button>}</div>}{!draft && !failure && <div className="governance-loading" role="status">載入治理資料…</div>}
-{section === 'external' && <><button className="users-link" onClick={() => { setSection('users'); onSectionChange?.('users') }}>← 所有使用者</button><GovernanceProjedExternal canManage={identityMutationAllowed} principalId={actorPrincipalId} /></>}
+{section === 'external' && <><button className="users-link" onClick={() => { setSection('users'); onSectionChange?.('users') }}>← 所有使用者</button><GovernanceProjedExternal canManage={workspaceMutationAllowed && !mobileReadOnly && !unconfirmedCommand} principalId={actorPrincipalId} /></>}
 {section === 'users' && <GovernanceUsers canManage={allows('orgmaster.governance.manage') && !mobileReadOnly && !unconfirmedCommand} principalId={actorPrincipalId} initialSystem={initialSection === 'projed-users' ? 'projed' : 'all'} onExternal={() => { setSection('external'); onSectionChange?.('external') }} onRoles={() => { setSection('assignments'); onSectionChange?.('assignments') }} />}
-{draft && section === 'administrators' && <GovernanceAdministrators initialApplicationId={adminApplicationId} employees={employees} onChanged={() => void refresh(false)} />}
+{draft && section === 'administrators' && <GovernanceAdministrators context={adminContext} initialApplicationId={adminApplicationId} employees={employees} onChanged={() => void refresh(false)} />}
 {draft && section === 'identity' && <section className="governance-section"><SectionHeading eyebrow="Employee identity governance" title="帳號治理" count={`${identityLinks.length} 筆`} /><p className="governance-muted">這裡是跨員工檢視與異常定位；建立或管理登入身分請回到指定員工的「登入身分」明細。</p><div className="governance-table-wrap"><table className="governance-table"><thead><tr><th>登入身分</th><th>Employee</th><th>Issuer</th><th>帳號類型</th><th>狀態</th>{identityMutationAllowed && <th>操作</th>}</tr></thead><tbody>{identityLinks.map((link) => { const admission = draft.principalAdmissions?.find((candidate) => candidate.identityLinkId === link.id && candidate.status === 'active'); const isCurrent = link.principalId === actorPrincipalId; const canStatus = identityMutationAllowed && !admission && !isCurrent; return <tr key={link.id}><td>{link.subjectHint}<small>Principal {link.principalId}</small></td><td><button type="button" className="governance-employee-link" onClick={() => onOpenEmployee?.(link.employeeId)}>{employeeName(employees, link.employeeId)}</button></td><td>{link.issuer}</td><td>{accountTypeLabel(admission?.accountType)}</td><td>{link.status === 'active' ? '有效' : '停用'}</td>{identityMutationAllowed && <td>{canStatus ? <button type="button" className="button button--quiet" disabled={busy} onClick={() => void runCommand({ type: 'SET_IDENTITY_LINK_STATUS', commandId: crypto.randomUUID(), reason: link.status === 'active' ? '停用身分連結' : '重新啟用身分連結', id: link.id, status: link.status === 'active' ? 'inactive' : 'active' }, link.status === 'active' ? '身分連結已停用' : '身分連結已重新啟用')}>{link.status === 'active' ? '停用' : '重新啟用'}</button> : <small>{admission ? '已有帳號准入' : isCurrent ? '目前登入身分' : '唯讀'}</small>}</td>}</tr> })}</tbody></table></div>{!identityLinks.length && <p className="governance-empty">尚無已連結的登入身分；請從員工明細開始建立關係。</p>}</section>}
 {draft && section === 'catalog' && <section className="governance-section"><SectionHeading eyebrow="External role catalog" title="應用角色目錄" count={`${(catalog?.roles.length ?? 0) + internalRoles.length} 筆`} />
   {canCreateWorkspaceViewer && <button type="button" className="button button--quiet" disabled={busy}
@@ -471,7 +480,7 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
         <thead><tr><th scope="col">角色</th><th scope="col">指派員工</th></tr></thead>
         <tbody>{renderAdministratorRow(application.id)}{application.roles.map(renderAssignmentRow)}</tbody>
       </table>)}
-      <GovernanceGreaseTrap canManage={identityMutationAllowed} principalId={actorPrincipalId} />
+      <GovernanceGreaseTrap canManage={workspaceMutationAllowed && !mobileReadOnly && !unconfirmedCommand} principalId={actorPrincipalId} />
     </div>
     {matrixApplications.some(app => app.retiredRoles.length > 0) && <details>
       <summary>已停止指派的舊角色</summary>
@@ -498,7 +507,31 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
           return <article className="governance-assignment-details__item" key={assignment.id}>
             <div className="governance-assignment-details__title"><strong>{assignment.roleNameSnapshot || assignment.roleCodeSnapshot}</strong><AssignmentStatusBadge status={status} /></div>
             <dl><div><dt>適用範圍</dt><dd>{assignmentScopeLabel(assignment.scope, departments)}</dd></div><div><dt>生效期間</dt><dd>{assignmentPeriod(assignment)}</dd></div><div><dt>目錄版本</dt><dd>{assignment.catalogVersion ?? 'OrgMaster 內部角色'}</dd></div><div><dt>發布狀態</dt><dd>{assignmentComparisonAvailable ? pendingChange ? `草稿待發布：${pendingChange.kind}` : '已包含於目前發布版本' : '無法與目前發布版本直接比較'}</dd></div></dl>
-            {identityMutationAllowed && assignment.status === 'active' && <button type="button" className="button button--quiet" disabled={busy} onClick={() => void revokeAssignment(assignment)}>撤銷此筆指派</button>}
+            {identityMutationAllowed && assignment.status === 'active' && assignmentLifecycleEditable(assignment)
+              && matrixApplications.find(app => app.id === assignment.applicationId)?.roles.some(role => role.id === assignment.roleId && role.assignable)
+              && (assignment.applicationId !== 'ai-pdm' || assignment.catalogVersion === catalog?.catalogVersion
+                || externalRoles.some(role => role.stableRoleId === assignment.roleId && historicalAiPdmRoleSnapshotMatches(assignment, role, catalogs)))
+              && (expiryEdit?.id === assignment.id ? <form onSubmit={event => {
+                event.preventDefault()
+                const validTo = expiryEdit.value ? new Date(expiryEdit.value).toISOString() : null
+                if (validTo && Date.parse(validTo) <= Date.parse(assignment.validFrom)) {
+                  recordFailure({code: 'GOVERNANCE_VALIDATION_FAILED', issues: [{message: '到期時間必須晚於生效時間。'}]})
+                  return
+                }
+                const { id, applicationId, employeeId, roleId, roleNameSnapshot, roleCodeSnapshot, scope, status, validFrom, effectState } = assignment
+                const role = catalog?.roles.find(entry => entry.stableRoleId === roleId)
+                void saveAssignment({id, applicationId, employeeId, roleId, scope, status, validFrom, validTo, effectState,
+                  roleNameSnapshot: applicationId === 'ai-pdm' && role ? role.displayName : roleNameSnapshot,
+                  roleCodeSnapshot: applicationId === 'ai-pdm' && role ? role.code : roleCodeSnapshot,
+                  catalogVersion: applicationId === 'ai-pdm' ? catalog?.catalogVersion ?? null : null}, '調整角色指派期限')
+              }}>
+                <label>到期時間<input type="datetime-local" step="0.001" value={expiryEdit.value} required={assignment.roleId === ORGMASTER_WORKSPACE_VIEWER_ROLE.id} onChange={event => setExpiryEdit({id: assignment.id, value: event.target.value})} /></label>
+                <button type="submit" disabled={busy}>儲存草稿</button>
+              </form> : <button type="button" className="button button--quiet" onClick={() => {
+                const end = assignment.validTo && new Date(assignment.validTo)
+                setExpiryEdit({id: assignment.id, value: end ? new Date(end.getTime() - end.getTimezoneOffset() * 60000).toISOString().slice(0, -1) : ''})
+              }}>調整期限</button>)}
+            {identityMutationAllowed && assignment.applicationId !== 'financial-management-system' && assignment.status === 'active' && <button type="button" className="button button--quiet" disabled={busy} onClick={() => void revokeAssignment(assignment)}>撤銷並儲存草稿</button>}
             {identityMutationAllowed && assignment.status === 'revoked' && assignmentLifecycleEditable(assignment) && <div className="governance-assignment-details__actions">
               {assignmentRemovalId === assignment.id ? <>
                 <p>刪除此筆指派？發布歷史與稽核紀錄仍會保留。</p>
@@ -662,6 +695,6 @@ function AssignmentForm({ employees, departments, applicationId, onApplicationCh
     </label>}
     <label>生效時間<input type="datetime-local" value={validFrom} onChange={(event) => onValidFrom(event.target.value)} disabled={busy} required /></label>
     <label>{applicationId === 'orgmaster' && roleId === ORGMASTER_WORKSPACE_VIEWER_ROLE.id ? '截止時間（必填）' : '截止時間（可選）'}<input type="datetime-local" value={validTo} onChange={(event) => onValidTo(event.target.value)} disabled={busy} required={applicationId === 'orgmaster' && roleId === ORGMASTER_WORKSPACE_VIEWER_ROLE.id} /></label>
-    <button type="submit" className="button button--primary" disabled={busy || !employeeId || !roleId}>加入草稿</button>
+    <button type="submit" className="button button--primary" disabled={busy || !employeeId || !roleId}>儲存草稿</button>
   </form>
 }

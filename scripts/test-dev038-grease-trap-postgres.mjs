@@ -43,6 +43,7 @@ await withAdministrationPostgresFixture(
         "utf8",
       ),
     );
+    await admin.query(await readFile("db/migrations/079_dev038_grease_trap_administrator.sql","utf8"));
     const initialization =
       await prepareAdministrationInitializationFixture(fixture);
     await initialization.initialize();
@@ -156,6 +157,28 @@ await withAdministrationPostgresFixture(
         );
       },
     );
+    await check("platform administrator appoints an independent grease-trap administrator", async () => {
+      const directory = await manage();
+      assert.equal(directory.canAppointAdministrators,true);
+      const grant = await command("active", {assignmentRole:"administrator",principalId:other.principalId});
+      await manage(grant);
+      assert.equal((await get(other.principalId,other.employeeId)).length,1);
+      assert.equal((await current(other.principalId)).status,"unassigned");
+      await adapter.initializePrincipalForAdministrationFixture({database:platform, handle:fixture.handle, principalId:other.principalId});
+      const manager = await createAdministrativeHumanFixture(fixture,{principalId:other.principalId});
+      const manageAsAppAdmin = async input => (await runtime.query(
+        "SELECT orgmaster_core.manage_grease_trap_qualification_v1($1,$2) result",
+        [{...manager.actor,principalId:other.principalId},input])).rows[0].result;
+      assert.equal((await manageAsAppAdmin(null)).canAppointAdministrators,false);
+      await assert.rejects(manageAsAppAdmin({...grant,commandId:randomUUID()}),/GREASE_TRAP_ADMIN_REQUIRED/);
+      const userGrant = await command("active",{principalId:other.principalId});
+      await manageAsAppAdmin(userGrant);
+      await manage({...grant,commandId:randomUUID(),expectedRevision:"1",status:"retired"});
+      await assert.rejects(manageAsAppAdmin(null),/GREASE_TRAP_ADMIN_REQUIRED/);
+      assert.equal((await get(other.principalId,other.employeeId)).length,1);
+      await manage(await command("retired",{principalId:other.principalId}));
+      assert.equal((await get(other.principalId,other.employeeId)).length,0);
+    });
     let first;
     await check(
       "normal identity-bound administrative command publishes matching grant and portal versions",

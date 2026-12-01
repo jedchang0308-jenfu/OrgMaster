@@ -6,6 +6,7 @@ import { persistenceActorContext } from './orgmasterPersistenceRepository'
 const commandSchema = z
   .object({
     contractVersion: z.literal('orgmaster.grease-trap-command.v1'),
+    assignmentRole: z.literal('administrator').optional(),
     commandId: z.string().uuid(),
     principalId: z.string().trim().min(1).max(255),
     employeeId: z.string().trim().min(1).max(255),
@@ -31,6 +32,7 @@ export class GreaseTrapQualificationError extends Error {
 }
 const errors: Record<string, number> = {
   IDENTITY_CONTEXT_REQUIRED: 401,
+  AUTH_RECENT_REQUIRED: 403,
   GREASE_TRAP_ADMIN_REQUIRED: 403,
   GREASE_TRAP_REQUEST_INVALID: 400,
   GREASE_TRAP_TARGET_INACTIVE: 409,

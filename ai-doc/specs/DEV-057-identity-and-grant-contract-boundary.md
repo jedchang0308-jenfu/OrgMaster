@@ -261,6 +261,15 @@ UI／API 與既有 ProJED／治理導覽 targeted 31 項及另補 verified HTTP�
 
 環境 owner 先建立 `jenfu_grease_trap_runtime`，並在 consumer-owned `grease_trap_contract` 明確給 OrgMaster／Platform migrator USAGE 與失效函式 EXECUTE。此來源不執行正式 IAM、schema、traffic、provider 或業務 grant 寫入。076 初始資格表為空，部署與授予是分開動作；實際授予只從上述正常管理 UI 發起。
 
+### 本機 1010 的角色指派與油脂截留器管理員
+
+角色表依序顯示 OrgMaster、AI-PDM、JF-FMS、油脂截留器。每張表第一列固定為管理員，缺少有效人選時顯示提醒。可指派的角色列以「＋ 新增」選人，點已指派的人名可查看任期、調整期限或撤銷。OrgMaster、AI-PDM 一般任用先存入草稿。JF-FMS 進入財務任用頁時帶入角色及所選員工，預覽後確認發布。各系統的管理員由平台超級管理員任免。
+
+油脂截留器自 079 起支援兩種獨立任用。管理員可使用全部新版案件功能並管理使用者資格。平台超級管理員以近期驗證的登入身分發布管理員任免。管理員與使用者任用各有期限和修訂號，撤銷其中一筆後，另一筆仍依自己的期限生效。指派時選取確切的員工及登入身分，沿用 076 的命令收據與消費端撤權契約。
+
+本機 shared-daily 的設定入口為 `node --experimental-strip-types scripts/dev070-1010-initialize.mjs check-grease-trap`（交易回滾演練）及 `install-grease-trap`（套用）。工具驗證 1010 的 worktree、資料庫標記及叢集，套用油脂截留器自有 schema 與 OrgMaster 076、079。人員任命另由角色指派頁發布。
+
+
 076 批次成本回歸：真實 verified-session v3 writer 沿每命令 32 筆上限，在同一交易八次發布共 256 artifacts（含各次 copy-forward），測得 257ms；私有測試 trigger 計數 final reconcile=1、無差異 fence writes=0。來源員工退役也沿 v3 writer／source CAS，改變一位只寫一個 fence，同交易 session 撤銷且 rollback 保留；現有 in-flight consumer lock 回歸通過。以上為可拋棄 PG18 的有界 RD 自查，不等同正式容量壓測。
 
 ### DB-free 短維護與正常 owner 發布接線（2026-12-01 source candidate）

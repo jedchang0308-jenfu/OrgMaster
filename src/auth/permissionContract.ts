@@ -8,7 +8,7 @@ export type OrgMasterPermissionProjectionV1 = {
   generatedAt: string
   governanceRevision: string
   permissions: Record<OrgMasterPermissionCode, boolean>
-  management: { crossAppOverride: boolean; administrationAccess?: boolean; workspaceAccess?: boolean }
+  management: { crossAppOverride: boolean; administrationAccess?: boolean; workspaceAccess?: boolean; financialAssignmentAccess?: boolean }
 }
 export function isOrgMasterPermissionProjection(value: unknown, principalId: string): value is OrgMasterPermissionProjectionV1 {
   if (!value || typeof value !== 'object') return false
@@ -19,6 +19,7 @@ export function isOrgMasterPermissionProjection(value: unknown, principalId: str
     && typeof body.governanceRevision === 'string' && Boolean(body.governanceRevision)
     && typeof body.management?.crossAppOverride === 'boolean'
     && (body.management.administrationAccess === undefined || typeof body.management.administrationAccess === 'boolean')
+    && (body.management.financialAssignmentAccess === undefined || typeof body.management.financialAssignmentAccess === 'boolean')
     && (body.management.workspaceAccess === undefined || typeof body.management.workspaceAccess === 'boolean')
     && Boolean(body.permissions && !Array.isArray(body.permissions)
       && Object.keys(body.permissions).length === ORGMASTER_PERMISSIONS.length

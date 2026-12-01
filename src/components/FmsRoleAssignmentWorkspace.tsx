@@ -148,6 +148,11 @@ export function FmsRoleAssignmentWorkspace() {
   const principalId = auth?.session.user.principalId ?? null
   const principalIdRef = useRef(principalId)
   principalIdRef.current = principalId
+  const params = new URLSearchParams(window.location.search)
+  const fromMatrix = params.get('from') === 'assignments'
+  const matrixRole = fromMatrix ? params.get('role') ?? '' : ''
+  const matrixEmployee = fromMatrix ? params.get('employee') ?? '' : ''
+  const [adjustment, setAdjustment] = useState<FmsRoleAssignment | null>(null)
   const [workspace, setWorkspace] = useState<FinancialRoleAssignmentWorkspace | null>(null)
   const [workspacePrincipalId, setWorkspacePrincipalId] = useState<string | null>(null)
   const [employees, setEmployees] = useState<Employee[]>([])
@@ -187,7 +192,7 @@ export function FmsRoleAssignmentWorkspace() {
     }
     return [...byId].map(([id, name]) => ({ id, name: name || id }))
   }, [currentAssignments])
-  const visibleAssignments = currentAssignments.filter((assignment) => assignment.employeeId === assignmentEmployeeId)
+  const visibleAssignments = currentAssignments.filter((assignment) => assignment.employeeId === assignmentEmployeeId && (!matrixRole || assignment.stableRoleId === matrixRole))
 
   useEffect(() => {
     setPendingPrincipalId(null)
@@ -200,6 +205,7 @@ export function FmsRoleAssignmentWorkspace() {
     setWorkspaceStale(false)
     setAssignmentEmployeeId('')
     setRevokeAssignment(null)
+    setAdjustment(null)
     if (!principalId) return
     const stored = readPending(principalId)
     if (stored.error) {
@@ -223,6 +229,7 @@ export function FmsRoleAssignmentWorkspace() {
     setEmployeeId('')
     setAssignmentEmployeeId('')
     setRevokeAssignment(null)
+    setAdjustment(null)
     setSearchText('')
     setReason('')
     setValidFrom(localDateTime(new Date()))
@@ -242,7 +249,8 @@ export function FmsRoleAssignmentWorkspace() {
         setEmployees(directory.items)
         setDirectoryCursor(directory.cursor)
         setDirectoryQuery('')
-        setStableRoleId('')
+        setStableRoleId(initialWorkspace.roles.some(role => role.stableRoleId === matrixRole) ? matrixRole : '')
+        setAssignmentEmployeeId(matrixEmployee)
         if (!directoryMatchesWorkspace(directory, initialWorkspace)) {
           setWorkspaceStale(true)
           setError(STALE_WORKSPACE_MESSAGE)
@@ -254,7 +262,7 @@ export function FmsRoleAssignmentWorkspace() {
       }
     })()
     return () => { cancelled = true }
-  }, [principalId])
+  }, [principalId, matrixRole, matrixEmployee])
 
   const searchEmployees = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -322,6 +330,7 @@ export function FmsRoleAssignmentWorkspace() {
       setEmployees(directory.items)
       setDirectoryCursor(directory.cursor)
       setRevokeAssignment(null)
+      setAdjustment(null)
       setAssignmentEmployeeId((current) => refreshed.assignments.some((assignment) => assignment.employeeId === current) ? current : '')
       if (employeeId && !directory.items.some((employee) => employee.employeeId === employeeId)) setEmployeeId('')
       if (!refreshed.roles.some((role) => role.stableRoleId === stableRoleId)) {
@@ -357,6 +366,7 @@ export function FmsRoleAssignmentWorkspace() {
       setEmployees(directory.items)
       setDirectoryCursor(directory.cursor)
       setRevokeAssignment(null)
+      setAdjustment(null)
       setAssignmentEmployeeId((current) => refreshed.assignments.some((assignment) => assignment.employeeId === current) ? current : '')
       if (employeeId && !directory.items.some((employee) => employee.employeeId === employeeId)) setEmployeeId('')
       if (!refreshed.roles.some((role) => role.stableRoleId === stableRoleId)) {
@@ -397,7 +407,7 @@ export function FmsRoleAssignmentWorkspace() {
         expectedOrganizationRevision: activeWorkspace.organizationRevision,
       }
     }
-    if (!selectedEmployee || !selectedRole) return null
+    if ((!selectedEmployee && !adjustment) || !selectedRole) return null
     const start = new Date(validFrom)
     const end = validUntil ? new Date(validUntil) : null
     if (!Number.isFinite(start.getTime()) || (end && (!Number.isFinite(end.getTime()) || end <= start))) {
@@ -406,10 +416,11 @@ export function FmsRoleAssignmentWorkspace() {
     }
     return {
       operation: 'upsert',
-      employeeId: selectedEmployee.employeeId,
+      employeeId: adjustment?.employeeId ?? selectedEmployee!.employeeId,
+      ...(adjustment && {assignmentId: adjustment.assignmentId}),
       stableRoleId: selectedRole.stableRoleId,
-      scope: { kind: 'workspace', value: 'company-jenfu' },
-      validFrom: start.toISOString(),
+      scope: adjustment?.scope ?? { kind: 'workspace', value: 'company-jenfu' },
+      validFrom: adjustment?.validFrom ?? start.toISOString(),
       validUntil: end?.toISOString() ?? null,
       reason: reason.trim(),
       expectedCatalogVersion: activeWorkspace.catalogBinding.catalogVersion,
@@ -499,6 +510,7 @@ export function FmsRoleAssignmentWorkspace() {
         }
         setPreview(null)
         setRevokeAssignment(null)
+        setAdjustment(null)
         setPending(null)
         setPhase('editing')
         await refreshPublishedWorkspace('任用已發布')
@@ -510,6 +522,7 @@ export function FmsRoleAssignmentWorkspace() {
         }
         setPreview(null)
         setRevokeAssignment(null)
+        setAdjustment(null)
         setPending(null)
         setPhase('editing')
         setError('任用操作未通過，未發布。')
@@ -580,6 +593,7 @@ export function FmsRoleAssignmentWorkspace() {
         }
         setPreview(null)
         setRevokeAssignment(null)
+        setAdjustment(null)
         setPending(null)
         setPhase('editing')
         await refreshPublishedWorkspace('已查明原任用命令完成')
@@ -590,6 +604,7 @@ export function FmsRoleAssignmentWorkspace() {
         }
         setPreview(null)
         setRevokeAssignment(null)
+        setAdjustment(null)
         setPending(null)
         setPhase('editing')
         setError('原任用操作未通過，未發布。')
@@ -614,8 +629,17 @@ export function FmsRoleAssignmentWorkspace() {
   }
 
   const locked = busy || !pendingReady || Boolean(activePending) || phase !== 'editing' || workspaceStale
+  function startAdjustment(assignment: FmsRoleAssignment) {
+    setAdjustment(assignment)
+    setStableRoleId(assignment.stableRoleId)
+    setValidFrom(localDateTime(new Date(assignment.validFrom)))
+    setValidUntil(assignment.validUntil ? localDateTime(new Date(assignment.validUntil)) : '')
+    setReason('')
+    setError('')
+  }
   const startRevocation = (assignment: FmsRoleAssignment) => {
     if (locked || assignment.status !== 'active') return
+    setAdjustment(null)
     setRevokeAssignment(assignment)
     setReason('')
     setPreview(null)
@@ -626,11 +650,12 @@ export function FmsRoleAssignmentWorkspace() {
   const cancelRevocation = () => {
     if (locked || !revokeAssignment) return
     setRevokeAssignment(null)
+    setAdjustment(null)
     setReason('')
     setError('')
   }
-  const previewEmployeeId = revokeAssignment?.employeeId ?? selectedEmployee?.employeeId
-  const previewEmployeeName = revokeAssignment?.employeeName ?? selectedEmployee?.displayName ?? selectedEmployee?.employeeId
+  const previewEmployeeId = adjustment?.employeeId ?? revokeAssignment?.employeeId ?? selectedEmployee?.employeeId
+  const previewEmployeeName = adjustment?.employeeName ?? revokeAssignment?.employeeName ?? selectedEmployee?.displayName ?? selectedEmployee?.employeeId
   const previewRoleName = revokeAssignment?.roleName ?? selectedRole?.roleName ?? stableRoleId
   const previewBefore = preview && previewEmployeeId ? previewRows(preview.beforeAssignments, previewEmployeeId) : []
   const previewAfter = preview && previewEmployeeId ? previewRows(preview.afterAssignments, previewEmployeeId) : []
@@ -639,7 +664,8 @@ export function FmsRoleAssignmentWorkspace() {
     <main className="fms-role-assignment" aria-labelledby="fms-role-assignment-title">
       <header className="fms-role-assignment__header">
         <h1 id="fms-role-assignment-title">FMS人員任用</h1>
-        <a href="/api/orgmaster/governance/applications/financial-management-system/return">返回 FMS</a>
+        {fromMatrix ? <a href="/?panels=governance&focus=governance&details=none&governanceSection=assignments">返回角色指派</a>
+          : <a href="/api/orgmaster/governance/applications/financial-management-system/return">返回 FMS</a>}
       </header>
 
       {loading ? <p role="status">正在讀取任用資料…</p> : null}
@@ -652,11 +678,11 @@ export function FmsRoleAssignmentWorkspace() {
       </section> : null}
 
       {!loading && activeWorkspace ? <>
-        <section aria-labelledby="fms-role-assignment-current-title">
+        {(!matrixRole || matrixEmployee) && <section aria-labelledby="fms-role-assignment-current-title">
           <h2 id="fms-role-assignment-current-title">現行任用</h2>
           {currentAssignments.length === 0 ? <p>目前沒有任用紀錄。</p> : <>
             <label htmlFor="fms-current-assignment-employee">選擇員工查看任用</label>
-            <select id="fms-current-assignment-employee" value={assignmentEmployeeId} onChange={(event) => setAssignmentEmployeeId(event.target.value)} disabled={locked || Boolean(revokeAssignment)}>
+            <select id="fms-current-assignment-employee" value={assignmentEmployeeId} onChange={(event) => setAssignmentEmployeeId(event.target.value)} disabled={locked || Boolean(revokeAssignment) || Boolean(adjustment) || Boolean(matrixEmployee)}>
               <option value="">選擇員工</option>
               {assignmentEmployees.map((employee) => <option key={employee.id} value={employee.id}>{employee.name}</option>)}
             </select>
@@ -666,19 +692,20 @@ export function FmsRoleAssignmentWorkspace() {
                   <span>{assignment.employeeName ?? assignment.employeeId} · {assignment.roleName}</span>
                   <span>{effectiveState(assignment, Date.now())} · {displayLocalDateTime(assignment.validFrom)} 至 {displayLocalDateTime(assignment.validUntil)}</span>
                 </div>
+                {assignment.status === 'active' && roles.some(role => role.stableRoleId === assignment.stableRoleId) && <button type="button" disabled={locked || !!revokeAssignment || !activeWorkspace.allowedOperations.preview} onClick={() => startAdjustment(assignment)}>調整期限</button>}
                 {assignment.status === 'active' ? <button type="button" className="fms-role-assignment__secondary" onClick={() => startRevocation(assignment)} disabled={locked || Boolean(revokeAssignment) || !activeWorkspace.allowedOperations.preview}>撤銷任用</button> : null}
               </li>)}
             </ul> : <p>{assignmentEmployeeId ? '此員工目前沒有任用紀錄。' : '請先選擇員工。'}</p>}
           </>}
-        </section>
+        </section>}
 
-        <form className="fms-role-assignment__search" onSubmit={(event) => void searchEmployees(event)}>
+        {!matrixEmployee && !adjustment && <form className="fms-role-assignment__search" onSubmit={(event) => void searchEmployees(event)}>
           <label htmlFor="fms-employee-search">搜尋員工</label>
           <div className="fms-role-assignment__search-row">
             <input id="fms-employee-search" value={searchText} maxLength={80} onChange={(event) => setSearchText(event.target.value)} disabled={locked || Boolean(revokeAssignment)} />
-            <button type="submit" disabled={locked || Boolean(revokeAssignment)}>搜尋</button>
+            <button type="submit" disabled={locked || Boolean(revokeAssignment) || Boolean(adjustment) || Boolean(matrixEmployee)}>搜尋</button>
           </div>
-        </form>
+        </form>}
 
         {revokeAssignment ? <form className="fms-role-assignment__form" onSubmit={(event) => void submitPreview(event)}>
           <h2>撤銷任用</h2>
@@ -690,8 +717,8 @@ export function FmsRoleAssignmentWorkspace() {
             <button type="submit" disabled={locked || !reason.trim()}>預覽撤銷</button>
             <button type="button" className="fms-role-assignment__secondary" onClick={cancelRevocation} disabled={locked}>取消撤銷</button>
           </div>
-        </form> : <form className="fms-role-assignment__form" onSubmit={(event) => void submitPreview(event)}>
-          <label htmlFor="fms-employee">員工</label>
+        </form> : (!matrixEmployee || adjustment) && <form className="fms-role-assignment__form" onSubmit={(event) => void submitPreview(event)}>
+          {adjustment ? <p>{adjustment.employeeName ?? adjustment.employeeId} · {adjustment.roleName}</p> : <><label htmlFor="fms-employee">員工</label>
           <select id="fms-employee" value={employeeId} onChange={(event) => setEmployeeId(event.target.value)} disabled={locked || employees.length === 0} required>
             <option value="">選擇在職員工</option>
             {employees.map((employee) => <option key={employee.employeeId} value={employee.employeeId}>{employee.displayName} · {employee.employeeId}</option>)}
@@ -699,21 +726,22 @@ export function FmsRoleAssignmentWorkspace() {
           {directoryCursor ? <button className="fms-role-assignment__next" type="button" onClick={() => void nextEmployeePage()} disabled={locked}>下一頁</button> : null}
 
           <label htmlFor="fms-role">可用角色</label>
-          <select id="fms-role" value={stableRoleId} onChange={(event) => setStableRoleId(event.target.value)} disabled={locked || roles.length === 0} required>
+          <select id="fms-role" value={stableRoleId} onChange={(event) => setStableRoleId(event.target.value)} disabled={locked || roles.length === 0 || !!matrixRole} required>
             <option value="">選擇角色</option>
             {roles.map((role) => <option key={role.stableRoleId} value={role.stableRoleId}>{role.roleName}</option>)}
           </select>
-          {roles.length === 0 ? <p role="alert">目前沒有可任用角色。</p> : null}
+          {roles.length === 0 ? <p role="alert">目前沒有可任用角色。</p> : null}</>}
 
           <div className="fms-role-assignment__validity">
             <label htmlFor="fms-valid-from">生效時間</label>
-            <input id="fms-valid-from" type="datetime-local" value={validFrom} onChange={(event) => setValidFrom(event.target.value)} disabled={locked} required />
+            <input id="fms-valid-from" type="datetime-local" value={validFrom} onChange={(event) => setValidFrom(event.target.value)} disabled={locked || !!adjustment} required />
             <label htmlFor="fms-valid-until">到期時間</label>
             <input id="fms-valid-until" type="datetime-local" value={validUntil} onChange={(event) => setValidUntil(event.target.value)} disabled={locked} />
           </div>
           <label htmlFor="fms-reason">任用理由</label>
           <textarea id="fms-reason" value={reason} maxLength={240} onChange={(event) => setReason(event.target.value)} disabled={locked} required rows={3} />
-          <button type="submit" disabled={locked || !selectedEmployee || !selectedRole || !reason.trim()}>預覽變更</button>
+          <button type="submit" disabled={locked || (!selectedEmployee && !adjustment) || !selectedRole || !reason.trim()}>預覽變更</button>
+          {adjustment && <button type="button" disabled={locked} onClick={() => {setAdjustment(null); setReason(''); setValidUntil(''); setValidFrom(localDateTime(new Date()))}}>取消調整</button>}
         </form>}
 
         {preview ? <section className="fms-role-assignment__preview" aria-labelledby="fms-preview-title">

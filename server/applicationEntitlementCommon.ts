@@ -140,6 +140,11 @@ export function assertFinancialAuthority(document: GovernanceDocumentV3, actor: 
   if (!hasFinancialManagementGrant(document, actor, capability, at)) throw new ApplicationEntitlementError(capability === FINANCIAL_ROLE_ASSIGNMENT_PUBLISH ? 'APP_PUBLISH_GRANT_REQUIRED' : 'APP_MANAGEMENT_GRANT_REQUIRED')
 }
 
+export function canManageFinancialAssignments(document: GovernanceDocumentV3, actor: GovernanceActorContext, at: string) {
+  try { assertFinancialAuthority(document, actor, FINANCIAL_ROLE_ASSIGNMENT_MANAGE, at); return true }
+  catch (error) { if (error instanceof ApplicationEntitlementError) return false; throw error }
+}
+
 export function assertPrivilegedAdmin(document: GovernanceDocumentV3, actor: GovernanceActorContext, at = new Date().toISOString()) {
   if (!hasCrossAppOverride(document, actor, at)) throw new ApplicationEntitlementError('PRIVILEGED_ADMIN_REQUIRED')
   const policy=currentPublishedPolicyV3(document)

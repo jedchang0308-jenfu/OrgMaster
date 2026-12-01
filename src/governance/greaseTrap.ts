@@ -13,10 +13,13 @@ export type GreaseTrapQualification = {
 }
 export type GreaseTrapQualifications = {
   contractVersion: typeof GREASE_TRAP_QUALIFICATIONS_VERSION
+  administrators?: GreaseTrapQualification[]
+  canAppointAdministrators?: boolean
   users: GreaseTrapQualification[]
 }
 export type GreaseTrapCommand = {
   contractVersion: 'orgmaster.grease-trap-command.v1'
+  assignmentRole?: 'administrator'
   commandId: string
   principalId: string
   employeeId: string
