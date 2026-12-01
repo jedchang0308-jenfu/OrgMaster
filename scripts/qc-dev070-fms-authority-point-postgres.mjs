@@ -470,7 +470,7 @@ await withAdministrationPostgresFixture(async fixture => {
   if (process.env.DEV068_FMS_ROOT) {
     const { withNativeFmsRevocation } = await import('./lib/dev068-native-fms-revocation-fixture.mjs')
     await withNativeFmsRevocation({ fixture, ownerDatabase: fms, platformDatabase: platform,
-      fmsRoot: resolve(process.env.DEV068_FMS_ROOT), platformRoot,
+      fmsRoot: resolve(process.env.DEV068_FMS_ROOT), platformRoot, catalog: businessCatalog,
       affected: { principalId, employeeId }, unaffected: { principalId: sameEmployeePrincipal, employeeId } }, revokeAndReconcile)
   } else await revokeAndReconcile(fmsClient)
   await fullSession.runtime.end()
