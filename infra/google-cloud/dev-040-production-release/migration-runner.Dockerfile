@@ -40,3 +40,5 @@ COPY scripts/dev038-platform-holding-server.mjs scripts/dev038-platform-holding-
 USER node
 ENV NODE_ENV=production
 ENTRYPOINT ["node", "scripts/dev040-production-migration-runner.mjs"]
+
+COPY scripts/lib/dev038-grease-admin-migration.mjs scripts/lib/dev038-grease-admin-migration.mjs

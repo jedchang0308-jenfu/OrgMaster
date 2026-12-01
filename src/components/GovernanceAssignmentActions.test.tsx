@@ -32,7 +32,9 @@ async function render(snapshot = fixture(), manage = true, mobile = false) {
     return { revision: 'r2', payload: { document, revision: 'r2', status: 'applied' } }
   })
   await act(async () => root.render(<GovernanceCenter employees={[employee]} departments={[]} roles={[]} currentOrganizationVersionId="org-current" initialSection="assignments" />))
+  await openDetails()
 }
+const openDetails = async () => { await act(async () => host.querySelector<HTMLButtonElement>('.governance-matrix__person-name')!.click()) }
 const textButton = (text: string) => [...host.querySelectorAll('button')].find(v => v.textContent === text)!
 const click = async (button: HTMLButtonElement) => { await act(async () => button.click()) }
 beforeEach(() => {
@@ -46,7 +48,7 @@ afterEach(() => { act(() => root.unmount()); host.remove() })
 
 it('restores the exact revoked row with a status-only ID command', async () => {
   await render()
-  await click(textButton('啟用'))
+  await click(textButton('啟用此筆指派'))
   expect(mocks.patchGovernanceDraft).toHaveBeenCalledWith('r1', expect.objectContaining({ type: 'RESTORE_ROLE_ASSIGNMENT', id: 'revoked-0' }), undefined, undefined)
   expect(host.querySelector('.governance-matrix__person-statuses')?.textContent).toBe('有效')
   expect(host.textContent).toContain('尚未發布')
@@ -60,14 +62,15 @@ it('keeps withdrawal and removal available while an unavailable catalog still di
   assignment.scope = { kind: 'workspace', value: 'company-test' }; assignment.effectState = 'not-synchronized'
   assignment.status = 'active'
   await render(snapshot)
-  const remove = host.querySelector<HTMLButtonElement>('.governance-matrix__remove')!
+  const remove = textButton('撤銷並儲存草稿')
   expect(remove).not.toBeNull()
   expect(remove.disabled).toBe(false)
   await click(remove)
   expect(mocks.patchGovernanceDraft).toHaveBeenCalledWith('r1', expect.objectContaining({ type: 'REVOKE_ROLE_ASSIGNMENT', id: assignment.id }), undefined, undefined)
-  expect(textButton('啟用').disabled).toBe(true)
+  await openDetails()
+  expect(textButton('啟用此筆指派').disabled).toBe(true)
   expect(textButton('刪除').disabled).toBe(false)
-  expect([...host.querySelectorAll<HTMLButtonElement>('.governance-matrix__add')].every(button => button.disabled)).toBe(true)
+  expect([...host.querySelectorAll<HTMLButtonElement>('table.governance-matrix:nth-of-type(2) .governance-matrix__add')].every(button => button.disabled)).toBe(true)
 })
 it('requires confirmation, supports cancellation, then removes exactly one row', async () => {
   await render()
@@ -83,7 +86,6 @@ it('requires confirmation, supports cancellation, then removes exactly one row',
 })
 it('opens per-assignment details for multiple records and never sends a bulk restore', async () => {
   await render(fixture(2))
-  await click(textButton('啟用'))
   expect(host.querySelectorAll('.governance-assignment-details__item')).toHaveLength(2)
   expect(mocks.patchGovernanceDraft).not.toHaveBeenCalled()
   await click(textButton('啟用此筆指派'))
@@ -97,16 +99,16 @@ it.each([[false, false], [true, true]])('keeps actions absent when manage=%s mob
 it('disables expired restore while allowing confirmed deletion', async () => {
   const snapshot = fixture(); snapshot.document.draft.roleAssignments[0].validTo = '2026-02-01T00:00:00Z'
   await render(snapshot)
-  expect(textButton('啟用').disabled).toBe(true)
+  expect(textButton('啟用此筆指派').disabled).toBe(true)
   expect(textButton('刪除').disabled).toBe(false)
 })
 it('retains the revoked record after a failure and allows retry', async () => {
   await render()
   mocks.patchGovernanceDraft.mockRejectedValueOnce({ code: 'REVISION_CONFLICT' })
-  await click(textButton('啟用'))
+  await click(textButton('啟用此筆指派'))
   expect(host.querySelector('[role=alert]')?.textContent).toContain('重新載入')
   expect(host.querySelector('.governance-matrix__person-statuses')?.textContent).toBe('已撤銷')
-  await click(textButton('啟用'))
+  await click(textButton('啟用此筆指派'))
   expect(mocks.patchGovernanceDraft).toHaveBeenCalledTimes(2)
   expect(host.querySelector('.governance-matrix__person-statuses')?.textContent).toBe('有效')
 })
@@ -114,7 +116,7 @@ it('serializes duplicate clicks while the mutation is pending', async () => {
   await render()
   let resolve!: (value: unknown) => void
   mocks.patchGovernanceDraft.mockImplementation(() => new Promise(r => { resolve = r }))
-  await act(async () => { textButton('啟用').click(); textButton('啟用').click() })
+  await act(async () => { textButton('啟用此筆指派').click(); textButton('啟用此筆指派').click() })
   expect(mocks.patchGovernanceDraft).toHaveBeenCalledTimes(1)
   expect(textButton('刪除').disabled).toBe(true)
   await act(async () => resolve({ revision: 'r2', payload: { document: fixture().document, status: 'noop' } }))

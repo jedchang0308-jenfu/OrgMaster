@@ -499,6 +499,18 @@ test('tool rotation recognizes the exact canonical-write append and rejects a ch
   assertRotationCode(() => assertToolInfrastructureTransition(sourceFixture.root, before, changed), 'SOURCE_INPUT_DRIFT')
 })
 
+test('tool rotation admits only the pinned 079 administrator append', () => {
+  const entries = JSON.parse(fs.readFileSync(PRODUCTION_PROFILE_PATH, 'utf8')).migrations.entries
+  const before = commitProfileVariant(sourceFixture.rotationSourceRevision,
+    profile => { profile.migrations.entries = entries.slice(0,75) }, 'manifest through 078')
+  const after = commitProfileVariant(before,
+    profile => { profile.migrations.entries.push(entries[75]) }, 'append reviewed 079')
+  assert.equal(assertToolInfrastructureTransition(sourceFixture.root,before,after).disposition,'DEV038_GREASE_TRAP_ADMINISTRATOR_APPEND')
+  const changed = commitProfileVariant(after,
+    profile => { profile.migrations.entries[75].appliedSha256 = '0'.repeat(64) }, 'changed 079 hash')
+  assertRotationCode(() => assertToolInfrastructureTransition(sourceFixture.root,before,changed),'SOURCE_INPUT_DRIFT')
+})
+
 test('caller-only tool source transition preserves the exact migrations and every other infrastructure input', () => {
   const current = JSON.parse(fs.readFileSync(PRODUCTION_PROFILE_PATH, 'utf8'))
   const beforeProfile = dev057PreCallerRuntimeProfile(current)

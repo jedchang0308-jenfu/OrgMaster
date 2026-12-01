@@ -140,7 +140,7 @@ test('owner rejects older prefixes, unapproved appends and altered exact manifes
  ]
  for(const [index,mutateBundle] of cases.entries()){
   const f=sealedOwnerFixture({mutateBundle})
-  await assert.rejects(f.run(),index===2?/MIGRATION_PREFIX_001_031_DRIFT/:[3,8,9].includes(index)?/CANONICAL_WRITE_MIGRATION_SET_INVALID/:index===10?/FULL_ACCESS_MIGRATION_SET_INVALID/:/DEV070_MIGRATION_APPEND_INVALID/)
+  await assert.rejects(f.run(),index===2?/MIGRATION_PREFIX_001_031_DRIFT/:[3,8,9].includes(index)?/GREASE_ADMIN_MIGRATION_SET_INVALID/:index===10?/FULL_ACCESS_MIGRATION_SET_INVALID/:/DEV070_MIGRATION_APPEND_INVALID/)
   assert.equal(f.puts(),0);assert.equal(f.runs(),0)
  }
 })

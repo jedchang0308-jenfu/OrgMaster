@@ -70,7 +70,7 @@ function fixture({administration=false, projed=false, external=false, users=fals
   const n1c = JSON.parse(readFileSync(new URL('../config/dev-010/n1c-orgmaster.json', import.meta.url), 'utf8'))
   const files = new Map(profile.migrations.entries.map((entry) => [entry.path, readFileSync(path.join(repositoryRoot, entry.path))]))
   const complete=buildDev040MigrationBundle(profile, buildOrgmasterPackage(n1c), files, H40)
-  if (canonicalWrite) return repackBundle(complete.bundle)
+  if (canonicalWrite) return repackBundle({...complete.bundle,entries:complete.bundle.entries.slice(0,75)})
   if (fullAccess) return repackBundle({...complete.bundle,entries:complete.bundle.entries.slice(0,74)})
   if (greaseTrap) return repackBundle({...complete.bundle,entries:complete.bundle.entries.slice(0,73)})
   if (scoped) return repackBundle({...complete.bundle,entries:complete.bundle.entries.slice(0,72)})

@@ -10,7 +10,7 @@ import { fullAccessDefinitionBindings } from '../governance/administrativeDefini
 import { GovernanceCenter } from './GovernanceCenter'
 
 ;(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
-const mocks = vi.hoisted(() => ({ loadGovernance: vi.fn(), allows: vi.fn(), setActiveGovernanceVersion: vi.fn() }))
+const mocks = vi.hoisted(() => ({ loadGovernance: vi.fn(), allows: vi.fn(), validateGovernanceAssignment: vi.fn(), patchGovernanceDraft: vi.fn(), setActiveGovernanceVersion: vi.fn() }))
 vi.mock('../auth/OrgMasterPermissionProvider', () => ({ useOrgMasterPermissions: () => ({ state: { kind: 'ready', projection: { management: { crossAppOverride: false } } }, allows: mocks.allows }) }))
 vi.mock('../auth/AuthGate', () => ({ useAuthSession: () => ({ session: { user: { principalId: 'principal-operator', employeeId: 'employee-operator' } } }) }))
 vi.mock('../governance/apiClient', async (importOriginal) => ({ ...await importOriginal<typeof import('../governance/apiClient')>(), ...mocks }))
@@ -192,10 +192,10 @@ describe('governance version presentation', () => {
     const assignments = [...host.querySelectorAll<HTMLButtonElement>('nav button')].find(button => button.textContent === '角色指派')!
     await act(async () => assignments.click())
     const rows = [...host.querySelectorAll<HTMLTableRowElement>('table.governance-matrix tbody tr:first-child')]
-    expect(rows.map(row => row.cells[0].textContent)).toEqual(['管理員', '管理員', '管理員'])
+    expect(rows.map(row => row.cells[0].textContent)).toEqual(['管理員', '管理員', '管理員', '管理員'])
     expect(rows[0].textContent).toContain('已指派員工')
     expect(rows[0].querySelector('[role="status"]')).toBeNull()
-    for (const row of rows.slice(1)) expect(row.querySelector('[role="status"]')?.textContent).toContain('請指定人選')
+    for (const row of rows.slice(1, 3)) expect(row.querySelector('[role="status"]')?.textContent).toContain('請指定人選')
     expect(rows.every(row => !row.querySelector('button[aria-label^="刪除"]'))).toBe(true)
     expect(host.querySelector('button[aria-label="新增 OrgMaster 管理者 指派"]')).toBeNull()
     expect(host.querySelector('details')?.textContent).toContain('OrgMaster 管理者')
@@ -218,7 +218,7 @@ describe('governance version presentation', () => {
     const assignments = [...host.querySelectorAll<HTMLButtonElement>('nav button')].find(button => button.textContent === '角色指派')!
     await act(async () => assignments.click())
     const tables = [...host.querySelectorAll<HTMLTableElement>('table.governance-matrix')]
-    expect(tables.map(table => table.caption?.textContent)).toEqual(['OrgMaster', 'AI-PDM', 'JF-FMS'])
+    expect(tables.map(table => table.caption?.textContent)).toEqual(['OrgMaster', 'AI-PDM', 'JF-FMS', '油脂截留器'])
     const pdm = tables.find(table => table.caption?.textContent === 'AI-PDM')!
     const org = tables.find(table => table.caption?.textContent === 'OrgMaster')!
     expect(tables[2].textContent).not.toContain('負責人')
@@ -229,6 +229,32 @@ describe('governance version presentation', () => {
     const add = org.querySelector<HTMLButtonElement>('button[aria-label="新增 內部覆核 指派"]')!
     await act(async () => add.click())
     expect(host.querySelector('dialog header small')?.textContent).toBe('OrgMaster · 內部覆核')
+  })
+
+  it('edits the selected appointment expiry as a draft without publishing or changing the subject', async () => {
+    const snapshot = fixture()
+    const role = {id: 'internal-review', applicationId: 'orgmaster' as const, name: '內部覆核', code: 'reviewer', status: 'active' as const, systemDefined: false}
+    snapshot.document.draft.applicationRoles.push(role)
+    const grant = {...snapshot.document.draft.roleAssignments[0], id: 'manual-review', roleId: role.id,
+      roleNameSnapshot: role.name, roleCodeSnapshot: role.code, basis: 'manual', subjectKind: 'employee', targetPrincipalId: null}
+    snapshot.document.draft.roleAssignments.push(grant)
+    mocks.validateGovernanceAssignment.mockResolvedValue({payload: {status: 'valid'}})
+    mocks.patchGovernanceDraft.mockResolvedValue({payload: {document: snapshot.document}, revision: 'updated'})
+    const host = await render(snapshot, true)
+    const button = (label: string) => [...host.querySelectorAll('button')].find(node => node.textContent === label)!
+    await act(async () => button('角色指派').click())
+    await act(async () => host.querySelector<HTMLButtonElement>('.governance-matrix__person-name')!.click())
+    await act(async () => button('調整期限').click())
+    const field = host.querySelector<HTMLInputElement>('dialog input[type="datetime-local"]')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(field,'2030-06-15T12:00')
+      field.dispatchEvent(new Event('input',{bubbles:true}))
+    })
+    await act(async () => button('儲存草稿').click())
+    const saved = mocks.patchGovernanceDraft.mock.calls[0][1].value
+    expect(saved).toMatchObject({id: grant.id, roleId: role.id, employeeId: grant.employeeId, scope: grant.scope,
+      validFrom: grant.validFrom, validTo: new Date('2030-06-15T12:00').toISOString()})
+    expect(saved).not.toHaveProperty('basis')
   })
 
   it('lets the appointed OrgMaster administrator publish when both other administrator seats are vacant', async () => {
@@ -248,6 +274,7 @@ describe('governance version presentation', () => {
   })
 
   it('shows a visible initial network failure without an assignment matrix, then reloads on refresh', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ contractVersion: 'orgmaster.grease-trap-qualifications.v1', users: [] })))
     const networkFailure = new TypeError('Failed to fetch')
     mocks.loadGovernance.mockRejectedValueOnce(networkFailure).mockResolvedValueOnce({ payload: fixture('version-7'), revision: 'governance-revision' })
     const host = document.createElement('div')

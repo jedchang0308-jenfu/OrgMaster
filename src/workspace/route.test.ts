@@ -15,6 +15,13 @@ const state = {
 }
 
 describe('workspace route', () => {
+  it('opens role assignments from an old grease-trap bookmark or saved panel', () => {
+    const url = new URL('/?panels=governance&governanceSection=grease-trap', 'http://localhost')
+    const { route } = readWorkspaceRoute(url, state)
+    expect(route.contexts.governance?.section).toBe('assignments')
+    expect(writeWorkspaceRoute(route)).toContain('governanceSection=assignments')
+    expect(getWorkspaceModule('governance').sanitizeContext({ section: 'grease-trap' }, state).section).toBe('assignments')
+  })
   it.each(['', '&dutyView=configuration', '&dutyView=map'])('normalizes the default and old configuration workspace URL to map: %s', suffix => {
     const route = readWorkspaceRoute(new URL('/?panels=duties&duty=duty-1' + suffix, 'http://localhost'), state).route
     expect(route.contexts.duties).toMatchObject({ view: 'map', dutyId: 'duty-1' })

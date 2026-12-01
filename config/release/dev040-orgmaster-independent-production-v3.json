@@ -782,6 +782,13 @@
         "path": "db/migrations/078_dev070_administration_canonical_write.sql",
         "sourceSha256": "dcc174cc536982e6f7d99d1c4b35d10debeae3426aa4ae60c50af02378bb23e4",
         "appliedSha256": "8114298dc5db596aa63e4e7448fc9e83bbd5d3f7a2d2702aacaafbf0a421d09c"
+      },
+      {
+        "order": 76,
+        "version": "dev038-orgmaster-079",
+        "path": "db/migrations/079_dev038_grease_trap_administrator.sql",
+        "sourceSha256": "e913d7ccbacf8ee02b4a3bdc53cd373682267020740c5465e7a76199d37cd6cb",
+        "appliedSha256": "a635e7b846c6e912679b7c80582b6ef533557985d933050ed79ed90559f758b8"
       }
     ]
   },

@@ -73,6 +73,10 @@ async function mount(initialSection: 'assignments' | 'versions' = 'assignments',
 }
 
 async function clickButton(label: string) {
+  if (label === '啟用') {
+    if (!host.querySelector('dialog')) await act(async () => host.querySelector<HTMLButtonElement>('.governance-matrix__person-name')!.click())
+    label = '啟用此筆指派'
+  }
   const button = [...host.querySelectorAll('button')].find((node) => node.textContent === label)
   if (!button) throw new Error(`button not found: ${label}`)
   await act(async () => button.click())

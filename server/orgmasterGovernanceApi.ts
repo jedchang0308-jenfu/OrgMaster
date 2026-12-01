@@ -29,10 +29,10 @@ import {
   resolveAiPdmRoleCapabilityUnknown,
   type AiPdmRoleCapabilityMutation,
 } from './aiPdmRoleCapabilityStore'
-import { ApplicationEntitlementError, type FinancialManagementCapability, type FinancialManagementGrantInput, type FinancialRoleAssignmentInput, type FinancialRoleAssignmentPublishInput, type FinancialManagementGrantPublishInput } from './applicationEntitlementCommon'
+import { ApplicationEntitlementError, canManageFinancialAssignments, type FinancialManagementCapability, type FinancialManagementGrantInput, type FinancialRoleAssignmentInput, type FinancialRoleAssignmentPublishInput, type FinancialManagementGrantPublishInput } from './applicationEntitlementCommon'
 import { previewFinancialRoleAssignment, publishFinancialRoleAssignment, readFinancialRoleAssignmentReceipt, readFinancialRoleAssignmentWorkspace } from './applicationRoleAssignmentStore'
 import { previewFinancialManagementGrant, publishFinancialManagementGrant, readFinancialManagementGrantReceipt, readFinancialManagementGrantWorkspace } from './applicationManagementGrantStore'
-import { FinancialCatalogReleaseError } from './financialCatalogReleaseStore'
+import { FinancialCatalogReleaseError, publishedFinancialRoleCatalog } from './financialCatalogReleaseStore'
 import { activateFinancialCatalog, previewFinancialCatalogActivation, readFinancialCatalogActivationReceipt, readFinancialCatalogActivationWorkspace, type FinancialCatalogActivationOptions } from './financialCatalogActivationStore'
 import { readFinancialCatalogHandoffSource } from './financialCatalogIntent'
 import { createDefaultFinancialCatalogInitializationOwnerReader } from './financialCatalogInitializationOwnerHttp'
@@ -72,12 +72,14 @@ function independentlyAuthorizedFinancialRoute(path: string) {
 }
 function canManage(document: any, actor: GovernanceActorContext) { return canPermission(document, actor, 'orgmaster.governance.manage') }
 async function displayRoleCatalogs(document: GovernanceDocumentV3, root: string) {
-  try { return [await readActiveAiPdmRoleCatalog(root)] }
+  const financial = publishedFinancialRoleCatalog(document)
+  const financialCatalogs = financial ? [financial] : []
+  try { return [await readActiveAiPdmRoleCatalog(root), ...financialCatalogs] }
   catch (error) {
     const stored = storedGovernanceCatalogs(document)?.filter(value => value.applicationId === 'ai-pdm')
-    if (!stored?.length) throw error
+    if (!stored?.length && !financial) throw error
     // Historical metadata keeps existing assignments visible, but cannot enable new grants.
-    return stored.map(value => ({ ...value, validationState: 'unavailable' as const }))
+    return [...(stored ?? []).map(value => ({ ...value, validationState: 'unavailable' as const })), ...financialCatalogs]
   }
 }
 function canPermission(document: any, actor: GovernanceActorContext, permissionCode: string) { const development = developmentPermissionForActor(actor, permissionCode); if (development !== null) return development; if (actor.bootstrap && !document.activePolicyVersionId) return true; return evaluateVerifiedPrincipalPermission(document, actor, permissionCode).status === 'allowed' }
@@ -354,7 +356,7 @@ async function handle(request: IncomingMessage, response: ServerResponse, root: 
       contractVersion: 'orgmaster.frontend-permission-projection.v1', applicationId: 'orgmaster',
       principalId: actor.principalId, generatedAt: new Date().toISOString(), governanceRevision: current.revision,
       permissions: Object.fromEntries(ORGMASTER_PERMISSIONS.map(({ code }) => [code, canPermission(document, actor, code)])),
-      management: { crossAppOverride: hasCrossAppOverride(document, actor), administrationAccess, workspaceAccess }
+      management: { crossAppOverride: hasCrossAppOverride(document, actor), administrationAccess, workspaceAccess, financialAssignmentAccess: canManageFinancialAssignments(document, actor, at) }
     }, current.revision)
     return
   }

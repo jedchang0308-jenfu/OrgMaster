@@ -7,9 +7,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { request } from 'playwright'
 import pg from 'pg'
 import { signLocalRequest, verifyLocalResponse } from '../contracts/local-principal-sandbox/v1/protocol.mjs'
-import { ADMIN_SCOPE_ENTRY, FMS_PROJECTION_CURRENT, FULL_ACCESS_ENTRY } from './lib/dev070-fms-projection-current-migration.mjs'
+import { ADMIN_SCOPE_ENTRY, FMS_PROJECTION_CURRENT, FULL_ACCESS_ENTRY, GREASE_TRAP_ENTRY } from './lib/dev070-fms-projection-current-migration.mjs'
 import { unwrapMigrationTransaction } from './lib/dev040-orgmaster-independent-release.mjs'
-import { executeMigration } from './lib/dev060-local-native-bootstrap-owner.mjs'
+import { executeMigration, insertLedger } from './lib/dev060-local-native-bootstrap-owner.mjs'
 import { fullAccessDefinitionBindings } from '../src/governance/administrativeDefinitions.ts'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -93,6 +93,47 @@ async function withOwner(target, profile, work) {
       path.resolve(identity.directory) === path.resolve(cluster.postmaster.dataDirectory), 'owner identity mismatch')
     return await work(db)
   } finally { await db.end() }
+}
+
+// Only called through readTarget + withOwner for the verified 1010 daily profile.
+async function installGreaseTrap(db, rehearse) {
+  const revision = execFileSync('git', ['-C',root,'rev-parse','HEAD'], {encoding:'utf8'}).trim()
+  const digest = bytes => createHash('sha256').update(bytes).digest('hex')
+  const files = ['001_cases.sql', '002_platform_sessions.sql']
+  const consumer = path.resolve(root, '../Grease-Trap-Design-System')
+  const consumerSql = files.map(file => execFileSync('git',['-C',consumer,'show','HEAD:db/migrations/'+file],{encoding:'utf8'}))
+  const entries = [GREASE_TRAP_ENTRY, {version:'dev038-orgmaster-079', path:'db/migrations/079_dev038_grease_trap_administrator.sql'}]
+  await db.query('BEGIN')
+  try {
+    await db.query("SET LOCAL lock_timeout='5s'")
+    await db.query("SELECT pg_advisory_xact_lock(hashtextextended('orgmaster:local-1010-grease-install',0))")
+    const before = await db.query("SELECT * FROM orgmaster_contract.v_portal_app_visibility_v1 WHERE application_id <> 'grease-trap' ORDER BY 1,2,3,4,5")
+    const {rows:[current]} = await db.query("SELECT to_regprocedure('grease_trap_contract.invalidate_principal_sessions_v1(text)') AS consumer")
+    if (!current.consumer) {
+      await db.query('CREATE ROLE jenfu_grease_trap_migrator NOLOGIN; CREATE ROLE jenfu_grease_trap_runtime NOLOGIN')
+      await db.query('CREATE SCHEMA grease_trap_core AUTHORIZATION jenfu_grease_trap_migrator; CREATE SCHEMA grease_trap_contract AUTHORIZATION jenfu_grease_trap_migrator')
+      await db.query('SET LOCAL ROLE jenfu_grease_trap_migrator')
+      for (const sql of consumerSql) await db.query(sql)
+      await db.query('GRANT USAGE ON SCHEMA grease_trap_core,grease_trap_contract TO jenfu_grease_trap_runtime; GRANT USAGE ON SCHEMA grease_trap_contract TO jenfu_orgmaster_migrator,jenfu_platform_migrator')
+      await db.query('RESET ROLE')
+    }
+    for (const entry of entries) {
+      const bytes = execFileSync('git',['-C',root,'show',revision+':'+entry.path])
+      const sql = unwrapMigrationTransaction(bytes)
+      const appliedSha256 = digest(sql)
+      if (entry.appliedSha256) assert.equal(appliedSha256,entry.appliedSha256)
+      const ledger = await db.query('SELECT checksum_sha256 FROM orgmaster_core.schema_migrations WHERE version=$1',[entry.version])
+      if (ledger.rowCount) { assert.equal(ledger.rows[0].checksum_sha256,appliedSha256); continue }
+      await db.query('SET LOCAL ROLE jenfu_orgmaster_migrator')
+      await db.query(sql)
+      await insertLedger(db,{owner:'orgmaster',version:entry.version,name:path.basename(entry.path,'.sql').slice(4),appliedSha256},revision)
+      await db.query('RESET ROLE')
+    }
+    const after = await db.query("SELECT * FROM orgmaster_contract.v_portal_app_visibility_v1 WHERE application_id <> 'grease-trap' ORDER BY 1,2,3,4,5")
+    assert.deepEqual(after.rows,before.rows)
+    await db.query(rehearse ? 'ROLLBACK' : 'COMMIT')
+    console.log(rehearse ? '1010 schema rehearsal rolled back' : '1010 schema installed and verified')
+  } catch (error) { await db.query('ROLLBACK'); throw error }
 }
 
 async function inspectSchema(db) {
@@ -414,12 +455,16 @@ async function transfer(client, db, owner, profile, ids) {
 async function main() {
   const [action, ...extra] = process.argv.slice(2)
   const recovering = action === 'deliver' && extra.length === 1 && /^[0-9a-f-]{36}$/.test(extra[0])
-  assert.ok(recovering || action==='transfer' && extra.every(id=>transfers.some(([key])=>key===id)) || ['status', 'audit', 'verify-transfer', 'plan', 'relay-status', 'install-event-reader', 'install-root-entry', 'schema-status', 'verify-definition', 'install-definition', 'verify', 'initialize'].includes(action) && !extra.length)
+  assert.ok(recovering || action==='transfer' && extra.every(id=>transfers.some(([key])=>key===id)) || ['check-grease-trap', 'install-grease-trap', 'status', 'audit', 'verify-transfer', 'plan', 'relay-status', 'install-event-reader', 'install-root-entry', 'schema-status', 'verify-definition', 'install-definition', 'verify', 'initialize'].includes(action) && !extra.length)
   const { config, target, profile } = await readTarget()
   const client = await request.newContext({ timeout: 30000 })
   const db = new pg.Client({ connectionString: config.databaseUrl })
   try {
     await db.connect()
+    if (action === 'check-grease-trap' || action === 'install-grease-trap') {
+      await withOwner(target, profile, owner => installGreaseTrap(owner, action === 'check-grease-trap'))
+      return
+    }
     if (action === 'audit') {
       console.log(await withOwner(target, profile, async owner => ({
         pending:(await owner.query(`SELECT e.reason_code,e.operation_id,d.status, e.event_id FROM orgmaster_core.principal_lifecycle_events_v2 e JOIN orgmaster_core.principal_lifecycle_delivery_v2 d USING(event_id) WHERE d.status<>'completed' ORDER BY e.created_at DESC LIMIT 12`)).rows,
