@@ -223,14 +223,12 @@ RETURNS TABLE(contract_version text, manifest_hash text, application_id text, pr
   workspace_version_id text, workspace_revision text, catalog_version text, catalog_content_sha256 text,
   catalog_artifact_sha256 text, assignments jsonb, protected_grants jsonb, full_access_grant jsonb)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $reader$
- SELECT 'jenfu.orgmaster.fms-authority.v5'::text,
-   '807d64262521ae2275008f39940c8d12e4e48d798fd68041bddedca6add34aca'::text,
-   authority.application_id,authority.principal_id,authority.employee_id,authority.principal_binding_version,
-   authority.read_at,authority.governance_revision,authority.assignment_version,authority.workspace_version_id,
-   authority.workspace_revision,authority.catalog_version,authority.catalog_content_sha256,
-   authority.catalog_artifact_sha256,authority.assignments,authority.protected_grants,orgmaster_core.fms_full_access_proof_v1(authority.principal_id,authority.employee_id,authority.read_at,authority.protected_grants)
- FROM orgmaster_contract.v_fms_authority_v4 authority
- WHERE authority.application_id=p_application_id AND p_application_id='financial-management-system';
+ SELECT current_authority.*
+ FROM (
+   SELECT DISTINCT candidate.principal_id FROM orgmaster_contract.v_fms_authority_v4 candidate
+   WHERE candidate.application_id=p_application_id AND p_application_id='financial-management-system'
+ ) admitted
+ CROSS JOIN LATERAL orgmaster_contract.read_fms_authority_for_principal_v5(admitted.principal_id,p_application_id) current_authority;
 $reader$;
 REVOKE ALL ON FUNCTION orgmaster_contract.read_fms_authority_for_principal_v5(text,text), orgmaster_contract.read_fms_candidate_authorities_v5(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION orgmaster_contract.read_fms_authority_for_principal_v5(text,text), orgmaster_contract.read_fms_candidate_authorities_v5(text) TO jenfu_orgmaster_runtime;
