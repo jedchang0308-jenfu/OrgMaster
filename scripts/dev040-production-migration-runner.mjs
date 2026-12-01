@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import {FULL_ACCESS_MODE,assertFullAccessEntries,GREASE_TRAP_MODE,assertGreaseTrapEntries,ADMIN_SCOPE_MODE,assertAdminScopeEntries,FMS_PROJECTION_CURRENT_RELEASE_MODE,assertFmsProjectionCurrentEntries} from './lib/dev070-fms-projection-current-migration.mjs'
+import { CANONICAL_WRITE_ENTRY, CANONICAL_WRITE_MODE, assertCanonicalWriteEntries } from './lib/dev070-canonical-write-migration.mjs'
 import { DEV057_USERS_RELEASE_MODE, DEV057_USERS_ENTRY_COUNT, assertDev057UsersMigrationEntries } from './lib/dev057-projed-users-migration.mjs'
 import { DEV057_EXTERNAL_RELEASE_MODE, DEV057_EXTERNAL_ENTRY_COUNT, assertDev057ExternalMigrationEntries } from './lib/dev057-projed-external-migration.mjs'
 import path from 'node:path'
@@ -50,6 +51,7 @@ export const DEV057_PROJED_TARGET = Object.freeze({
 })
 
 export const FULL_ACCESS_TARGET = Object.freeze({...TARGET,entryCount:74,allowedExistingLedgerCounts:Object.freeze([73,74])})
+export const CANONICAL_WRITE_TARGET = Object.freeze({...TARGET,entryCount:CANONICAL_WRITE_ENTRY.order,allowedExistingLedgerCounts:Object.freeze([74,75])})
 export const GREASE_TRAP_TARGET = Object.freeze({...TARGET,entryCount:73,allowedExistingLedgerCounts:Object.freeze([72,73])})
 export const ADMIN_SCOPE_TARGET = Object.freeze({...TARGET,entryCount:72,allowedExistingLedgerCounts:Object.freeze([71,72])})
 export const FMS_PROJECTION_CURRENT_TARGET=Object.freeze({...TARGET,entryCount:71,allowedExistingLedgerCounts:Object.freeze([70,71])})
@@ -64,7 +66,7 @@ export function parseOrgmasterRunnerArgs(argv) {
     const key = argv[index]
     const value = argv[index + 1]
     if (key === '--migration-mode') {
-      if (migrationMode !== null || ![DEV060_RELEASE_MODE,DEV070_RELEASE_MODE, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE, DEV057_USERS_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE,FULL_ACCESS_MODE].includes(value)) throw new ProductionMigrationError('MIGRATION_ARGUMENT_INVALID', key)
+      if (migrationMode !== null || ![DEV060_RELEASE_MODE,DEV070_RELEASE_MODE, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE, DEV057_USERS_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE,FULL_ACCESS_MODE,CANONICAL_WRITE_MODE].includes(value)) throw new ProductionMigrationError('MIGRATION_ARGUMENT_INVALID', key)
       migrationMode = value
     } else {
       baseArgs.push(key, value)
@@ -80,7 +82,7 @@ export async function runMain({ argv = process.argv.slice(2), environment = proc
   }
   if(argv.includes('--operation-mode'))return (await import('./dev070-production-enrollment-intent-runner.mjs')).runEnrollmentIntentJob({argv,environment,fetchImpl,Client})
   const args = parseOrgmasterRunnerArgs(argv)
-  const target = args.migrationMode === FULL_ACCESS_MODE ? FULL_ACCESS_TARGET : args.migrationMode === GREASE_TRAP_MODE ? GREASE_TRAP_TARGET : args.migrationMode === ADMIN_SCOPE_MODE ? ADMIN_SCOPE_TARGET : args.migrationMode === FMS_PROJECTION_CURRENT_RELEASE_MODE ? FMS_PROJECTION_CURRENT_TARGET : args.migrationMode === DEV057_USERS_RELEASE_MODE ? DEV057_USERS_TARGET : args.migrationMode === DEV057_EXTERNAL_RELEASE_MODE ? DEV057_EXTERNAL_TARGET : args.migrationMode === DEV057_PROJED_RELEASE_MODE ? DEV057_PROJED_TARGET : args.migrationMode === DEV070_RELEASE_MODE ? DEV070_TARGET : args.migrationMode === DEV060_RELEASE_MODE ? DEV060_TARGET : TARGET
+  const target = args.migrationMode === CANONICAL_WRITE_MODE ? CANONICAL_WRITE_TARGET : args.migrationMode === FULL_ACCESS_MODE ? FULL_ACCESS_TARGET : args.migrationMode === GREASE_TRAP_MODE ? GREASE_TRAP_TARGET : args.migrationMode === ADMIN_SCOPE_MODE ? ADMIN_SCOPE_TARGET : args.migrationMode === FMS_PROJECTION_CURRENT_RELEASE_MODE ? FMS_PROJECTION_CURRENT_TARGET : args.migrationMode === DEV057_USERS_RELEASE_MODE ? DEV057_USERS_TARGET : args.migrationMode === DEV057_EXTERNAL_RELEASE_MODE ? DEV057_EXTERNAL_TARGET : args.migrationMode === DEV057_PROJED_RELEASE_MODE ? DEV057_PROJED_TARGET : args.migrationMode === DEV070_RELEASE_MODE ? DEV070_TARGET : args.migrationMode === DEV060_RELEASE_MODE ? DEV060_TARGET : TARGET
   assertRunnerTarget(environment, target)
   parseGsUri(args.bundleRef, target.releaseBucket, 'source/migration-bundles')
   parseGsUri(args.outputRef, target.releaseBucket, 'receipts')
@@ -91,7 +93,8 @@ export async function runMain({ argv = process.argv.slice(2), environment = proc
     value = JSON.parse(object.bytes.toString('utf8'))
   } catch { throw new Error('MIGRATION_INPUT_JSON_INVALID') }
   const bundle = assertMigrationBundle(value, { target, sourceRevision: args.sourceRevision, bundleSha256: args.bundleSha256, bytes: object.bytes })
-  if (args.migrationMode === FULL_ACCESS_MODE) assertFullAccessEntries(bundle.entries)
+  if (args.migrationMode === CANONICAL_WRITE_MODE) assertCanonicalWriteEntries(bundle.entries)
+  else if (args.migrationMode === FULL_ACCESS_MODE) assertFullAccessEntries(bundle.entries)
   else if (args.migrationMode === GREASE_TRAP_MODE) assertGreaseTrapEntries(bundle.entries)
   else if (args.migrationMode === ADMIN_SCOPE_MODE) assertAdminScopeEntries(bundle.entries)
   else if(args.migrationMode===FMS_PROJECTION_CURRENT_RELEASE_MODE)assertFmsProjectionCurrentEntries(bundle.entries)

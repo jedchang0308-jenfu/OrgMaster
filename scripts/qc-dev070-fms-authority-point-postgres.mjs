@@ -90,7 +90,32 @@ async function installPointReader({ admin, handle }) {
     '075_dev059_administration_lifecycle_application_scope.sql','077_dev070_full_application_admin.sql']) {
     await admin.query(await readFile(new URL('../db/migrations/' + migration, import.meta.url), 'utf8'))
   }
-  console.log(JSON.stringify({ scope: 'LOCAL_SYNTHETIC_ONLY', pid: handle.process.pid, port: handle.port }))
+  // The administration writer hashes the entire published history and records
+  // its byte length. Verify both against the installed predecessor.
+  const canonicalProbe = `
+    WITH policy AS (
+      SELECT jsonb_agg(jsonb_build_object('id', i, 'name', '測試員工', 'active', true,
+        'scope', jsonb_build_object('kind', 'global'), 'end', null) ORDER BY i) AS assignments
+      FROM generate_series(1,64) AS i
+    ), sample AS (
+      SELECT jsonb_build_object('publishedVersions', jsonb_agg(
+        jsonb_build_object('version', v, 'policy', assignments) ORDER BY v)) AS document
+      FROM policy CROSS JOIN generate_series(1,55) AS v
+    ), rendered AS MATERIALIZED (
+      SELECT orgmaster_core.administration_canonical_json_v1(document) AS canonical FROM sample
+    )
+    SELECT encode(public.digest(convert_to(canonical,'UTF8'),'sha256'),'hex') AS hash,
+      octet_length(canonical) AS bytes,
+      orgmaster_core.administration_canonical_json_v1($1::jsonb) AS edge_cases FROM rendered`
+  const edgeCases = String.raw`{"文":["\"","\\","\n",null,false,[],{},1.2500,-3,0.0001],"aa":{},"a":1,"é":"字"}`
+  const beforeStart = performance.now()
+  const probeBefore = await admin.query(canonicalProbe, [edgeCases])
+  const beforeMs = Math.round(performance.now() - beforeStart)
+  await admin.query(await readFile(new URL('../db/migrations/078_dev070_administration_canonical_write.sql', import.meta.url), 'utf8'))
+  const afterStart = performance.now()
+  assert.deepEqual((await admin.query(canonicalProbe, [edgeCases])).rows, probeBefore.rows)
+  console.log(JSON.stringify({ scope: 'LOCAL_SYNTHETIC_ONLY', pid: handle.process.pid, port: handle.port,
+    canonicalBytes: probeBefore.rows[0].bytes, beforeMs, afterMs: Math.round(performance.now() - afterStart) }))
 }
 
 async function nameFixtureEmployee(admin, employeeId, name) {

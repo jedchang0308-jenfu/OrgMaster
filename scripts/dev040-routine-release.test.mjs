@@ -1,5 +1,6 @@
 import { DEV057_USERS_REMEDIATION, DEV057_USERS_RELEASE_MODE } from './lib/dev057-projed-users-migration.mjs'
 import {FULL_ACCESS_MODE,FULL_ACCESS_SLICE,FULL_ACCESS_REMEDIATION,GREASE_TRAP_MODE,GREASE_TRAP_REMEDIATION,GREASE_TRAP_SLICE,ADMIN_SCOPE_MODE,ADMIN_SCOPE_REMEDIATION,ADMIN_SCOPE_SLICE,FMS_PROJECTION_CURRENT_RELEASE_MODE,FMS_PROJECTION_CURRENT_REMEDIATION} from './lib/dev070-fms-projection-current-migration.mjs'
+import { CANONICAL_WRITE_MODE, CANONICAL_WRITE_SLICE, CANONICAL_WRITE_REMEDIATION } from './lib/dev070-canonical-write-migration.mjs'
 import { DEV057_EXTERNAL_REMEDIATION, DEV057_EXTERNAL_RELEASE_MODE } from './lib/dev057-projed-external-migration.mjs'
 import { DEV057_PROJED_CALLER_PINS, dev057PreCallerRuntimeProfile, planDev057CallerEnvironment } from './lib/dev057-projed-caller-profile.mjs'
 import { assertRuntimeConfig } from './lib/dev012-owner-release-runtime.mjs'
@@ -3346,7 +3347,7 @@ test('Grease-Trap DEV-038 admits only the exact 72-to-73 owner forward and uncha
 })
 
 test('DEV-070 accepts the reviewed full application administrator append against its exact predecessor',async()=>{
- const h=harness({baselineBundle:prefixBundle(oldBundle.bundle,73),currentBundle:newBundle})
+ const h=harness({baselineBundle:prefixBundle(oldBundle.bundle,73),currentBundle:{bundle:prefixBundle(newBundle.bundle,74)}})
  const common={devId:'DEV-070',slice:FULL_ACCESS_SLICE,remediation:FULL_ACCESS_REMEDIATION}
  Object.assign(h.input.values.authorization,common,{schemaVersion:'orgmaster.routine-release-authorization.v1',authorizationBasis:'OPERATOR_INVOKED_DEPLOY_PRODUCTION'})
  Object.assign(h.input.values.readiness,common,{schemaVersion:'orgmaster.routine-release-readiness.v1'})
@@ -3355,5 +3356,18 @@ test('DEV-070 accepts the reviewed full application administrator append against
  assert.equal(plan.releaseMode,FULL_ACCESS_MODE)
  assert.equal(plan.pendingMigrationCount,1)
  h.input.values.readiness.remediation=GREASE_TRAP_REMEDIATION
+ await assert.rejects(verifyRoutineRelease(h.input),/AUTHORITY_INVALID/)
+})
+
+test('DEV-070 canonical writer repair admits only the sealed 74-to-75 forward', async () => {
+ const h = harness({baselineBundle:prefixBundle(oldBundle.bundle,74),currentBundle:newBundle})
+ const common = {devId:'DEV-070',slice:CANONICAL_WRITE_SLICE,remediation:CANONICAL_WRITE_REMEDIATION}
+ Object.assign(h.input.values.authorization,common,{schemaVersion:'orgmaster.routine-release-authorization.v1',authorizationBasis:'OPERATOR_INVOKED_DEPLOY_PRODUCTION'})
+ Object.assign(h.input.values.readiness,common,{schemaVersion:'orgmaster.routine-release-readiness.v1'})
+ attachForwardInfra(h)
+ const plan = await verifyRoutineRelease(h.input)
+ assert.equal(plan.releaseMode,CANONICAL_WRITE_MODE)
+ assert.equal(plan.pendingMigrationCount,1)
+ h.input.values.readiness.remediation = FULL_ACCESS_REMEDIATION
  await assert.rejects(verifyRoutineRelease(h.input),/AUTHORITY_INVALID/)
 })
