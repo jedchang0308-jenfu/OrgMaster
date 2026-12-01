@@ -311,3 +311,5 @@ DEV038 append gate 補正：`--dev038-grease-trap-qualification-append`（包含
 - 兩角色的成員均只限 `orgmaster-prod-deployer@jenfu-platform-prod.iam.gserviceaccount.com` 與 `orgmaster-prod-verifier@jenfu-platform-prod.iam.gserviceaccount.com`。到期與原capsule deadline一致，未替runtime／migrator加權限。
 
 Holding初次provider400精確指出256Mi不支援預設unthrottled CPU；只加 `resources.cpuIdle=true` 的validateOnly已200，再經主流程review採同exact carrier修正，實際native讀回true。carrier binding `gs://jenfu-platform-prod-orgmaster-release/receipts/releases/ORGMASTER-DEV038-20261201-SERVICES/db-free-holding-carrier-binding.json#sha256=d5dac04b0864a24a50ed45be7969153c02b3d9d5cd058cfac00cb49e34078a97`。另一項native觀察是未引用的holding本身Ready=SUCCEEDED／Active=False(Retired)，service.latestReady仍是原app；已先fresh V2 exact-template／DB-free驗證，再fresh-etag trafficPatch，沒有偽造latestReady。來源修正將相同CPU要求及native-ready驗證寫回正常hold／restore入口，錯誤image仍在切流前拒絕；source／DB／pool／candidate權限不變。
+
+079 正式 migration 以 `--dev038-grease-trap-administrator-append` 接入原 `deploy:production`，僅允許 75 筆已驗明 ledger 增加為 76 或完整重播。SQL 僅擴充角色結構與授權函式，正式人員任命由發布後管理介面另行執行。1010 合成身分的設定與任用僅存在於本機 shared-daily。

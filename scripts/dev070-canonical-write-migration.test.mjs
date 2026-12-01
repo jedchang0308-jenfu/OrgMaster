@@ -16,7 +16,7 @@ const files = new Map(profile.migrations.entries.map(entry =>
   [entry.path, readFileSync(new URL(`../${entry.path}`, import.meta.url))]))
 const complete = buildDev040MigrationBundle(profile,
   buildOrgmasterPackage(readJson('config/dev-010/n1c-orgmaster.json')),
-  files, 'a'.repeat(40)).bundle
+  files, 'a'.repeat(40),{releaseMode:CANONICAL_WRITE_MODE}).bundle
 const previous = { ...complete, sourceRevision:'b'.repeat(40), entries:complete.entries.slice(0,74) }
 
 test('078 is exactly pinned after immutable 077 and admits only a one-row forward', () => {
