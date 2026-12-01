@@ -26,6 +26,8 @@
 
 平台管理員從該系統的「管理員設定」指定人選。新任用使用該系統的全權定義。要將舊版固定權限任用改為全權，使用「升級為全權管理員」，預覽人選、系統與期限後確認。只同名的業務角色繼續依該系統自己的角色矩陣判權。
 
+現行平台任免入口要求同一帳號同時具備平台超級管理員及 OrgMaster 管理員任用。如果撤銷某筆 OrgMaster 任用會使最後一位平台超級管理員失去此入口，任免命令會回報 `LAST_PLATFORM_ADMIN`。AI-PDM 與 JF-FMS 可直接撤銷最後一位管理員，缺額由各自的表格提示。
+
 ### 開發對接
 
 OrgMaster 的三組行政定義收錄於 [v3 定義清單](../../contracts/orgmaster-administration/v3/administrative-definitions.json)。三個系統依系統識別、定義版本、內容雜湊及角色識別驗證直接任用。OrgMaster 判定自己的功能權限，AI-PDM 使用既有 v6 Principal 授權讀取介面，JF-FMS 使用 [v5 授權契約](../../contracts/orgmaster-fms-authority/v5/contract-manifest.json) 的 `full_access_grant`。業務動作與單據狀態的判斷由各系統維護。

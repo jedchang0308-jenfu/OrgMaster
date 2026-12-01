@@ -8,7 +8,6 @@ import { createOrgmasterFmsRevocationClient } from '../../server/orgmasterFmsRev
 
 const app = 'financial-management-system'
 const company = 'jenfu-machinery'
-const epoch = '1:1'
 const orgOrigin = 'http://localhost:1000'
 const fmsOrigin = 'https://fms.example.invalid'
 const ownerIssuer = 'https://accounts.google.com'
@@ -30,6 +29,7 @@ export async function withNativeFmsRevocation({ fixture, ownerDatabase, platform
     moduleAt(fmsRoot, 'lib/server/integration/reviewer-projection.ts'),
   ])
   const reviewerProtocol = reviewerModule.FMS_REVIEWER_SNAPSHOT_V2_SIGNATURE ? 'v2' : 'v1'
+  const epoch = reviewerProtocol === 'v2' ? '1:2' : '1:1'
   const readFixtureCatalog = async (version, contentHash) => {
     assert.equal(version,catalog.catalogVersion)
     assert.equal(contentHash,catalog.contentSha256)
@@ -71,8 +71,13 @@ export async function withNativeFmsRevocation({ fixture, ownerDatabase, platform
         catch (error) { await local.query('ROLLBACK'); throw error }
       },
     }
-    const baseline = await reviewerModule.seedFmsReviewerProjection(provider, ownerDatabase, epoch, Date.now,
-      reviewerProtocol === 'v2' ? (_client,version,hash) => readFixtureCatalog(version,hash) : undefined, reviewerProtocol)
+    const seed = (authorizationEpoch, protocol) => reviewerModule.seedFmsReviewerProjection(provider, ownerDatabase,
+      authorizationEpoch, Date.now, protocol === 'v2' ? (_client,version,hash) => readFixtureCatalog(version,hash) : undefined, protocol)
+    if (reviewerProtocol === 'v2') {
+      const previous = await seed('1:1','v1')
+      assert.equal(await seed('1:1','v2'),previous)
+    }
+    const baseline = await seed(epoch,reviewerProtocol)
     if (reviewerProtocol === 'v2') {
       const row = (await local.query('SELECT reviewer FROM fms_core.authorization_reviewer_subjects WHERE principal_id=$1',
         [affected.principalId])).rows[0]
