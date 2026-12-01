@@ -192,10 +192,10 @@ describe('governance version presentation', () => {
     const assignments = [...host.querySelectorAll<HTMLButtonElement>('nav button')].find(button => button.textContent === '角色指派')!
     await act(async () => assignments.click())
     const rows = [...host.querySelectorAll<HTMLTableRowElement>('table.governance-matrix tbody tr:first-child')]
-    expect(rows.map(row => row.cells[0].textContent)).toEqual(['管理員', '管理員', '管理員'])
+    expect(rows.map(row => row.cells[0].textContent)).toEqual(['管理員', '管理員', '管理員', '使用者'])
     expect(rows[0].textContent).toContain('已指派員工')
     expect(rows[0].querySelector('[role="status"]')).toBeNull()
-    for (const row of rows.slice(1)) expect(row.querySelector('[role="status"]')?.textContent).toContain('請指定人選')
+    for (const row of rows.slice(1, 3)) expect(row.querySelector('[role="status"]')?.textContent).toContain('請指定人選')
     expect(rows.every(row => !row.querySelector('button[aria-label^="刪除"]'))).toBe(true)
     expect(host.querySelector('button[aria-label="新增 OrgMaster 管理者 指派"]')).toBeNull()
     expect(host.querySelector('details')?.textContent).toContain('OrgMaster 管理者')
@@ -218,7 +218,7 @@ describe('governance version presentation', () => {
     const assignments = [...host.querySelectorAll<HTMLButtonElement>('nav button')].find(button => button.textContent === '角色指派')!
     await act(async () => assignments.click())
     const tables = [...host.querySelectorAll<HTMLTableElement>('table.governance-matrix')]
-    expect(tables.map(table => table.caption?.textContent)).toEqual(['OrgMaster', 'AI-PDM', 'JF-FMS'])
+    expect(tables.map(table => table.caption?.textContent)).toEqual(['OrgMaster', 'AI-PDM', 'JF-FMS', '油脂截留器'])
     const pdm = tables.find(table => table.caption?.textContent === 'AI-PDM')!
     const org = tables.find(table => table.caption?.textContent === 'OrgMaster')!
     expect(tables[2].textContent).not.toContain('負責人')
@@ -248,6 +248,7 @@ describe('governance version presentation', () => {
   })
 
   it('shows a visible initial network failure without an assignment matrix, then reloads on refresh', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ contractVersion: 'orgmaster.grease-trap-qualifications.v1', users: [] })))
     const networkFailure = new TypeError('Failed to fetch')
     mocks.loadGovernance.mockRejectedValueOnce(networkFailure).mockResolvedValueOnce({ payload: fixture('version-7'), revision: 'governance-revision' })
     const host = document.createElement('div')

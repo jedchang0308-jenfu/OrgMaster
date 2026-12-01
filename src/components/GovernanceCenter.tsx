@@ -25,7 +25,6 @@ type SectionId = GovernanceSectionId
 const NAV: Array<{ id: SectionId; label: string }> = [
   {id:'administrators',label:'平台管理員'},
   { id: 'users', label: '所有使用者' },
-  { id: 'grease-trap', label: '油脂截留器使用資格' },
   { id: 'identity', label: '帳號治理' }, { id: 'catalog', label: '應用角色目錄' }, { id: 'assignments', label: '角色指派' }, { id: 'delegation', label: '角色代理' }, { id: 'versions', label: '發布版本' }, { id: 'audit', label: '稽核' }, { id: 'check', label: '指派檢查' },
 ]
 const now = () => new Date().toISOString()
@@ -54,7 +53,8 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   const auth = useAuthSession()
   const actor = auth?.session.user ?? { principalId: '', employeeId: '' }
   const [revision, setRevision] = useState('')
-  const [section, setSection] = useState<SectionId>(initialSection === 'projed-users' ? 'users' : initialSection)
+  const entrySection = initialSection === 'grease-trap' ? 'assignments' : initialSection === 'projed-users' ? 'users' : initialSection
+  const [section, setSection] = useState<SectionId>(entrySection)
   const [failure, setFailure] = useState<GovernanceFailureView | null>(null)
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
@@ -90,7 +90,7 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   useEffect(() => { if (visibility === 'hidden') return; void refresh() }, [refresh, refreshToken, visibility])
   useEffect(() => { const media = window.matchMedia('(max-width: 767px)'); const update = () => setMobileReadOnly(media.matches); update(); media.addEventListener('change', update); return () => media.removeEventListener('change', update) }, [])
   useEffect(() => { if (!notice) return; const timer = window.setTimeout(() => setNotice(''), 3200); return () => window.clearTimeout(timer) }, [notice])
-  useEffect(() => { setSection(initialSection === 'projed-users' ? 'users' : initialSection); setPrivilegedView(false) }, [initialSection])
+  useEffect(() => { setSection(entrySection); setPrivilegedView(false) }, [entrySection])
   useEffect(() => { const timer = window.setInterval(() => setClockNow(Date.now()), 60_000); return () => window.clearInterval(timer) }, [])
   useEffect(() => { const dialog = assignmentDialogRef.current; if (assignmentDialog && dialog && !dialog.open) dialog.showModal(); else if (!assignmentDialog && dialog?.open) dialog.close() }, [assignmentDialog])
 
@@ -448,7 +448,6 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   }
 
   const content = <section className="governance-center governance-center--workspace" role="region" aria-labelledby="governance-title"><h1 className="governance-visually-hidden" id="governance-title">角色指派治理</h1><div className="governance-center__body"><nav className="governance-nav" aria-label="治理區段">{NAV.map((item) => <button type="button" key={item.id} className={section === item.id ? 'is-active' : ''} onClick={() => changeSection(item.id)}>{item.label}</button>)}</nav><main className="governance-main">{mobileReadOnly && <div className="governance-readonly" role="status">手機僅供閱讀</div>}{failure && <div className="governance-error" role="alert"><span>{failure.message}</span>{failure.canReload && <button type="button" className="button" onClick={() => void refresh()}>重新載入</button>}</div>}{notice && <div className="governance-notice" role="status">{notice}</div>}{unconfirmedCommand && <div className="governance-readonly" role="status"><span>上一筆操作結果尚未確認，暫停新的變更。</span><button type="button" className="button" disabled={busy} onClick={() => { const pending = unconfirmedRef.current; if (!pending) return; setBusy(true); void confirmCommandResult(pending).finally(() => setBusy(false)) }}>查詢操作結果</button>{unconfirmedCommand.canRetry && <button type="button" className="button" disabled={busy} onClick={() => void retryUnconfirmedCommand()}>重送原操作</button>}</div>}{!draft && !failure && <div className="governance-loading" role="status">載入治理資料…</div>}
-{section === 'grease-trap' && <GovernanceGreaseTrap canManage={allows('orgmaster.governance.manage') && !mobileReadOnly && !unconfirmedCommand} principalId={actorPrincipalId} />}
 {section === 'external' && <><button className="users-link" onClick={() => { setSection('users'); onSectionChange?.('users') }}>← 所有使用者</button><GovernanceProjedExternal canManage={identityMutationAllowed} principalId={actorPrincipalId} /></>}
 {section === 'users' && <GovernanceUsers canManage={allows('orgmaster.governance.manage') && !mobileReadOnly && !unconfirmedCommand} principalId={actorPrincipalId} initialSystem={initialSection === 'projed-users' ? 'projed' : 'all'} onExternal={() => { setSection('external'); onSectionChange?.('external') }} onRoles={() => { setSection('assignments'); onSectionChange?.('assignments') }} />}
 {draft && section === 'administrators' && <GovernanceAdministrators initialApplicationId={adminApplicationId} employees={employees} onChanged={() => void refresh(false)} />}
@@ -472,6 +471,7 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
         <thead><tr><th scope="col">角色</th><th scope="col">指派員工</th></tr></thead>
         <tbody>{renderAdministratorRow(application.id)}{application.roles.map(renderAssignmentRow)}</tbody>
       </table>)}
+      <GovernanceGreaseTrap canManage={identityMutationAllowed} principalId={actorPrincipalId} />
     </div>
     {matrixApplications.some(app => app.retiredRoles.length > 0) && <details>
       <summary>已停止指派的舊角色</summary>
