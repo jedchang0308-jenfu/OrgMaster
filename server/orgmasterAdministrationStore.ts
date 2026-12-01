@@ -66,7 +66,10 @@ export function createAdministrationStore(input:{database:Database;readSnapshot:
   let mutate=false;try{assertPlatformAdministrator(policy,snapshot.source,actor,at);mutate=true}catch{}
   if(!mutate && evaluateVerifiedPrincipalPermission(snapshot.document,actor,'orgmaster.governance.manage',{now:at}).status!=='allowed') throw new AdministrationError('PLATFORM_ADMIN_REQUIRED')
   const eligiblePrincipals=snapshot.source.administrativePrincipals??policy.identityLinks.flatMap(link=>{const admission=policy.principalAdmissions?.find(value=>value.identityLinkId===link.id&&value.status==='active'&&['human_personal','human_privileged'].includes(value.accountType));return admission?[{principalId:link.principalId,employeeId:link.employeeId,accountType:admission.accountType as 'human_personal'|'human_privileged',status:'active' as const}]:[]})
-  return {contractVersion:'orgmaster.administration-workspace.v1' as const,governanceRevision:snapshot.revision,organizationRevision:snapshot.source.workspaceRevision,administrationVersion:administration.version,initialized:administration.initializedByCommandId!==null,grants:administration.grants,catalogBindings:snapshot.catalogBindings,eligiblePrincipals:[...new Map(eligiblePrincipals.map(value=>[value.principalId,value])).values()],admission:{read:true,mutate},correlationId:randomUUID()}
+  const employeeNames = new Map(snapshot.source.state.employees.map(employee => [employee.id, employee.name]))
+  const candidates = [...new Map(eligiblePrincipals.map(value => [value.principalId, value])).values()]
+    .map(candidate => ({ ...candidate, employeeName: employeeNames.get(candidate.employeeId) }))
+  return {contractVersion:'orgmaster.administration-workspace.v1' as const,governanceRevision:snapshot.revision,organizationRevision:snapshot.source.workspaceRevision,administrationVersion:administration.version,initialized:administration.initializedByCommandId!==null,grants:administration.grants,catalogBindings:snapshot.catalogBindings,eligiblePrincipals:candidates,admission:{read:true,mutate},correlationId:randomUUID()}
  }
  async function status(actor:GovernanceActorContext,commandId:string):Promise<AdministrationReceipt> {
   if(!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(commandId)) throw new AdministrationError('ADMIN_TARGET_INVALID')
