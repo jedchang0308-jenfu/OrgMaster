@@ -1,0 +1,10 @@
+{
+  "db/migrations/local/049_dev070_1010_event_targets.sql": {
+    "sha256Lf": "670c010e270e0bd864559499c61e00966a7f20a09b35ee8208713fe53e043630",
+    "additionalSchemas": ["orgmaster_core"]
+  },
+  "db/migrations/local/050_dev070_1010_root_entry.sql": {
+    "sha256Lf": "014e4eb077bbda14d4d1ca158649b247aa23a68721df9dc99c169757ff94d95e",
+    "additionalSchemas": ["orgmaster_core"]
+  }
+}

@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 
 const RULESET = 'DEV010_DB_RULESET_V1'
 const ALL_CORE_SCHEMAS = ['platform_core', 'orgmaster_core', 'ai_pdm_core']
@@ -38,6 +39,17 @@ function readProjectConfig(root) {
   const packageJson = JSON.parse(fs.readFileSync(packagePath, 'utf8'))
   const config = PROJECTS[packageJson.name]
   if (!config) throw new Error(`${RULESET}: unsupported package ${packageJson.name ?? '<missing>'}`)
+  if (config.app === 'orgmaster') {
+    const declarations = JSON.parse(fs.readFileSync(path.join(root, 'config/dev-010/applied-local-migration-schemas.json'), 'utf8'))
+    for (const [filePath, declaration] of Object.entries(declarations)) {
+      if (!/^db\/migrations\/local\/\d{3}_[\w-]+\.sql$/u.test(filePath) || !fs.existsSync(path.join(root, filePath))
+        || !/^[a-f0-9]{64}$/u.test(declaration.sha256Lf) || !Array.isArray(declaration.additionalSchemas)
+        || !declaration.additionalSchemas.length || !declaration.additionalSchemas.every(schema => config.ownedSchemas.includes(schema))) {
+        throw new Error(`${RULESET}: invalid applied migration schema declaration for ${filePath}`)
+      }
+    }
+    return { ...config, declarations }
+  }
   return config
 }
 
@@ -79,6 +91,14 @@ function validateSql(sql, filePath, config) {
   if (!header.marker) errors.push(`${label}: missing -- DB-CHANGE marker in the first 20 lines`)
   if (header.owner !== config.app) errors.push(`${label}: owner must be ${config.app}`)
   if (header.schemas.length === 0) errors.push(`${label}: schemas must list at least one owned schema`)
+
+  // Preserve the executed SQL and bind the supplementary declaration to its Git text.
+  const declaration = config.declarations?.[label]
+  if (declaration) {
+    const digest = createHash('sha256').update(sql.replaceAll('\r\n', '\n')).digest('hex')
+    if (digest === declaration.sha256Lf) header.schemas.push(...declaration.additionalSchemas)
+    else errors.push(`${label}: applied migration hash differs from its schema declaration`)
+  }
 
   for (const schema of header.schemas) {
     if (!config.ownedSchemas.includes(schema)) {
@@ -169,7 +189,17 @@ function runSelfTest(config) {
   const ownContract = config.ownedSchemas[1]
   const foreignCore = ALL_CORE_SCHEMAS.find((schema) => !config.ownedSchemas.includes(schema))
   const header = `-- DB-CHANGE\n-- owner: ${config.app}\n-- schemas: ${ownCore}\n-- contract-impact: none\n-- compatibility: backward-compatible\n`
+  const appliedFile = 'db/migrations/local/999_schema_declaration_test.sql'
+  const appliedSql = header.replace('-- contract-impact: none', '-- contract-impact: additive')
+    + `SELECT * FROM ${ownContract}.example;\n`
+  const declarations = { [appliedFile]: {
+    sha256Lf: createHash('sha256').update(appliedSql).digest('hex'), additionalSchemas: [ownContract],
+  } }
   const cases = [
+    { name: 'unlisted schema needs a declaration', sql: appliedSql, errors: true },
+    { name: 'matching applied SQL and declared schema', sql: appliedSql.replaceAll('\n', '\r\n'), file: appliedFile, declarations, errors: false },
+    { name: 'applied SQL drift', sql: appliedSql + 'SELECT 1;', file: appliedFile, declarations, errors: true },
+    { name: 'declaration cannot cover another file', sql: appliedSql, declarations, errors: true },
     { name: 'valid own-core migration', sql: `${header}CREATE TABLE ${ownCore}.future_example(id text PRIMARY KEY);`, errors: false },
     ...['backward-compatible', 'additive', 'new-version'].flatMap((value) => [
       { name: `exact compatibility ${value}`, sql: header.replace('-- compatibility: backward-compatible', `-- compatibility: ${value}`), errors: false },
@@ -190,7 +220,8 @@ function runSelfTest(config) {
   ]
 
   const failures = cases.filter((testCase, index) => {
-    const result = validateSql(testCase.sql, `self-test-${index + 1}.sql`, config)
+    const result = validateSql(testCase.sql, testCase.file ?? `self-test-${index + 1}.sql`,
+      testCase.declarations ? { ...config, declarations: testCase.declarations } : config)
     return (result.errors.length > 0) !== testCase.errors
   })
 
@@ -242,7 +273,7 @@ function main() {
       throw new Error(`${RULESET}: --include must name an existing SQL migration within ${config.migrationDir}`)
     }
   }
-  const governedFiles = [...new Set([...files.filter((filePath) => migrationVersion(filePath) >= config.firstGovernedVersion), ...(config.neutralBootstrapPaths ?? []), ...added, ...included])]
+  const governedFiles = [...new Set([...files.filter((filePath) => migrationVersion(filePath) >= config.firstGovernedVersion), ...(config.neutralBootstrapPaths ?? []), ...Object.keys(config.declarations ?? {}), ...added, ...included])]
     .filter((filePath) => fs.existsSync(path.join(root, ...filePath.split('/'))))
     .sort()
 
