@@ -37,7 +37,10 @@ const storage = vi.hoisted(() => ({ index: vi.fn(), load: vi.fn(), create: vi.fn
 vi.mock('./auth/AuthGate', () => ({ AuthGate: ({ children }: { children: ReactNode }) => children, useAuthSession: () => null }))
 vi.mock('./auth/OrgMasterPermissionProvider', () => ({
   OrgMasterPermissionProvider: ({ children }: { children: ReactNode }) => children,
-  useOrgMasterPermissions: () => ({ allows: () => capture.canWrite }),
+  useOrgMasterPermissions: () => ({
+    state: { kind: 'ready', projection: { management: { crossAppOverride: false, administrationAccess: false, workspaceAccess: true } } },
+    allows: () => capture.canWrite,
+  }),
 }))
 vi.mock('./serverWorkspaceStorage', () => ({
   loadWorkspaceIndex: storage.index, loadWorkspaceVersion: storage.load,
