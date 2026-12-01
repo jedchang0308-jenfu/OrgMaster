@@ -4,6 +4,7 @@ import { canonicalJson, sha256, GOVERNANCE_PUBLICATION_HASH_FORMAT, publicationS
 import { currentPublishedPolicyV3 } from '../src/governance/evaluatePermission'
 import { hasCrossAppOverride } from '../src/governance/privilegedAssignments'
 import { hasAdministrativeGrant,administrationPolicy,assertRecentAdministrativeAuthentication } from '../src/governance/administration'
+import { isEffectiveFullAccessGrant } from '../src/governance/administrativeDefinitions'
 import type { ExternalRoleCatalogSnapshotV1, GovernanceActorContext, GovernanceAssignmentVersionV3, GovernanceDocumentV3, GovernanceOrgSource, GovernancePolicyDataV3, GovernanceRoleAssignmentV3, ManagementGrantV1 } from '../src/governance/types'
 
 export const FINANCIAL_APPLICATION_ID = 'financial-management-system' as const
@@ -123,6 +124,10 @@ export function hasFinancialOwnerRole(document: GovernanceDocumentV3, actor: Gov
 export function hasFinancialManagementGrant(document: GovernanceDocumentV3, actor: GovernanceActorContext, capability: FinancialManagementCapability, at = new Date().toISOString()) {
   const policy = currentPublishedPolicyV3(document)
   if (!actor.principalId || !actor.employeeId || !policy) return false
+  if ((capability === FINANCIAL_ROLE_ASSIGNMENT_MANAGE || capability === FINANCIAL_ROLE_ASSIGNMENT_PUBLISH)
+    && policy.applications.some(app => app.id === FINANCIAL_APPLICATION_ID && app.status === 'active')
+    && administrationPolicy(policy).grants.some(grant => isEffectiveFullAccessGrant(grant, FINANCIAL_APPLICATION_ID,
+      actor.principalId, actor.employeeId, at))) return true
   return policy.managementGrants.some((grant) => grant.applicationId === FINANCIAL_APPLICATION_ID && grant.principalId === actor.principalId && grant.employeeId === actor.employeeId && grant.capability === capability && isActiveAt(grant.status, grant.validFrom, grant.validTo, at))
 }
 

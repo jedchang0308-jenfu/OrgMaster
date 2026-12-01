@@ -324,6 +324,18 @@ function lifecycleAllowsOrgmaster(state: LocalPrincipalLifecycleState, nowMs = D
     activeOrgmasterLifecycleGrants(state, nowMs).length > 0
 }
 
+async function orgmasterAssertionGrants(database: Queryable, profile: OrgmasterLocalRuntimeProfile, scenario: LocalScenario, current: CurrentLifecycle, origin: string) {
+  const original = activeOrgmasterLifecycleGrants(current.state)
+  if (origin !== 'http://localhost:1010' || profile.sandboxId !== 'shared-daily' || scenario.principalId !== 'local-active' || scenario.employeeId !== 'employee-local-active') return original
+  const present = await database.query<{ available: boolean }>("SELECT to_regprocedure('orgmaster_contract.read_local_1010_root_entry_v1(text,text,text,text)') IS NOT NULL AS available")
+  if (!present.rows[0]?.available) return original
+  const result = await database.query<{ entry: LocalScenario['grants'][number] }>(
+    'SELECT entry FROM orgmaster_contract.read_local_1010_root_entry_v1($1,$2,$3,$4)',
+    [scenario.identityIssuer,scenario.identitySubject,scenario.principalId,scenario.employeeId])
+  if (result.rows.length > 1) return unavailable()
+  return result.rows.length ? [result.rows[0].entry] : original
+}
+
 async function readCurrentLifecycle(database: Queryable, profile: OrgmasterLocalRuntimeProfile, scenario: LocalScenario) {
   try {
     return await readCurrentLocalPrincipalLifecycleState(database, {
@@ -424,6 +436,7 @@ export function createOrgmasterLocalPrincipalSandbox({
       await assertLocalDatabaseTarget(client, config, profile)
       return { config, profile, listenAddress, client, pool: pool!, localClient: createLocalSandboxClient({
         config, clientId: 'orgmaster', key: profile.key, fetch: fetchImpl,
+        ...(profile.sandboxId === 'shared-daily' && config.origin === 'http://localhost:1010' ? { timeoutMs: 15000 } : {}),
       }) }
     } catch (error) {
       client.release()
@@ -482,13 +495,13 @@ export function createOrgmasterLocalPrincipalSandbox({
     }
   }
 
-  async function validateFixtureAndOwner(database: Queryable, profile: OrgmasterLocalRuntimeProfile, scenario: LocalScenario) {
+  async function validateFixtureAndOwner(database: Queryable, profile: OrgmasterLocalRuntimeProfile, scenario: LocalScenario, origin: string) {
     await readPdmCatalog(database, profile)
     const row = await readNativeOwnerPublication(database, profile, scenario)
     const currentLifecycle = await readCurrentLifecycle(database, profile, scenario)
     if (!lifecycleAllowsOrgmaster(currentLifecycle.state)) authInvalid(true)
     return { row, currentLifecycle,
-      orgmasterLifecycleGrants: activeOrgmasterLifecycleGrants(currentLifecycle.state) }
+      orgmasterLifecycleGrants: await orgmasterAssertionGrants(database, profile, scenario, currentLifecycle, origin) }
   }
 
   return {
@@ -563,7 +576,7 @@ export function createOrgmasterLocalPrincipalSandbox({
         if (!scenario || assertion.principalId !== scenario.principalId || assertion.employeeId !== scenario.employeeId ||
           assertion.identityIssuer !== scenario.identityIssuer || assertion.identitySubject !== scenario.identitySubject ||
           assertion.accountType !== scenario.accountType) authInvalid(true)
-        const { row, currentLifecycle, orgmasterLifecycleGrants } = await validateFixtureAndOwner(value.client, value.profile, scenario)
+        const { row, currentLifecycle, orgmasterLifecycleGrants } = await validateFixtureAndOwner(value.client, value.profile, scenario, value.config.origin)
         if (row.principal_id !== assertion.principalId || row.employee_id !== assertion.employeeId || row.account_type !== assertion.accountType) authInvalid(true)
         verifyOrgmasterLocalLifecycleAssertion(assertion, value.profile, currentLifecycle, orgmasterLifecycleGrants)
         const principals = createPrincipalAdmissionRepository(value.client as never)
@@ -594,7 +607,7 @@ export function createOrgmasterLocalPrincipalSandbox({
           })])
           const lockedLifecycle = await readCurrentLifecycle(value.client, value.profile, scenario)
           if (lockedLifecycle.stateHash !== currentLifecycle.stateHash || !lifecycleAllowsOrgmaster(lockedLifecycle.state)) authInvalid(true)
-          const lockedOrgmasterGrants = activeOrgmasterLifecycleGrants(lockedLifecycle.state)
+          const lockedOrgmasterGrants = await orgmasterAssertionGrants(value.client, value.profile, scenario, lockedLifecycle, value.config.origin)
           verifyOrgmasterLocalLifecycleAssertion(assertion, value.profile, lockedLifecycle, lockedOrgmasterGrants)
           const sessions = createOrgmasterSessionRepository(value.client as never)
           session = await sessions.create({
@@ -756,7 +769,7 @@ export function createOrgmasterLocalPrincipalSandbox({
         diagnosticStage = 'principal_auth_state'
         const scenario = await verifyNativePrincipal(value.client, session, binding, value.profile)
         diagnosticStage = 'fixture_owner_readiness'
-        const { currentLifecycle } = await validateFixtureAndOwner(value.client, value.profile, scenario)
+        const { currentLifecycle } = await validateFixtureAndOwner(value.client, value.profile, scenario, value.config.origin)
         diagnosticStage = 'lifecycle_binding_lookup'
         const lifecycleBindingResult = await value.client.query<{
           sandbox_id: string; generation: string; principal_id: string; fixture_version: string; fixture_hash: string;

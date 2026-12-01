@@ -11,7 +11,7 @@ export function sameGovernancePolicy(left: GovernancePolicyDataV3, right: Govern
 }
 
 /** Only immutable, audit-bound owner publications may supply offline references. */
-export function storedGovernanceCatalogs(document: GovernanceDocumentV3, versionId = document.activePolicyVersionId) {
+export function storedGovernanceCatalogs(document: GovernanceDocumentV3, versionId = document.activePolicyVersionId): ExternalRoleCatalogSnapshotV1[] | null {
   const version = document.publishedVersions.find(value => value.id === versionId)
   if (!version || version.kind !== 'assignment-governance-v3') return null
   const payload = { kind: version.kind, policy: version.policy, externalRoleCatalogs: version.externalRoleCatalogs,
@@ -19,8 +19,19 @@ export function storedGovernanceCatalogs(document: GovernanceDocumentV3, version
   if (version.hashFormat !== undefined && version.hashFormat !== GOVERNANCE_PUBLICATION_HASH_FORMAT) return null
   const expectedHash = version.hashFormat === GOVERNANCE_PUBLICATION_HASH_FORMAT
     ? publicationSnapshotHash(payload) : sha256(canonicalJson(payload))
-  if (expectedHash !== version.snapshotHash ||
-    !document.auditEvents.some(event => event.entityId === version.id && event.afterHash === version.snapshotHash)) return null
+  if (expectedHash !== version.snapshotHash) return null
+  if (!document.auditEvents.some(event => event.entityId === version.id && event.afterHash === version.snapshotHash)) {
+    // Administrative commands audit the changed grants. Their catalog bytes
+    // must still match a previous publication with a full snapshot audit.
+    if (version.hashFormat !== GOVERNANCE_PUBLICATION_HASH_FORMAT || !version.policy.administration ||
+      !document.auditEvents.some(event => event.entityType === 'administration' && event.entityId === version.id &&
+        event.afterHash === publicationSnapshotHash(version.policy.administration))) return null
+    const prior = document.publishedVersions.slice(0, document.publishedVersions.indexOf(version))
+    const proved = prior.some(value => value.kind === 'assignment-governance-v3' &&
+      document.auditEvents.some(event => event.entityId === value.id && event.afterHash === value.snapshotHash) &&
+      same(value.externalRoleCatalogs, version.externalRoleCatalogs) && storedGovernanceCatalogs(document, value.id) !== null)
+    if (!proved) return null
+  }
   return version.externalRoleCatalogs
 }
 
