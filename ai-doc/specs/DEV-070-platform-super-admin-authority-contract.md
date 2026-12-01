@@ -30,6 +30,8 @@
 
 OrgMaster 的三組行政定義收錄於 [v3 定義清單](../../contracts/orgmaster-administration/v3/administrative-definitions.json)。三個系統依系統識別、定義版本、內容雜湊及角色識別驗證直接任用。OrgMaster 判定自己的功能權限，AI-PDM 使用既有 v6 Principal 授權讀取介面，JF-FMS 使用 [v5 授權契約](../../contracts/orgmaster-fms-authority/v5/contract-manifest.json) 的 `full_access_grant`。業務動作與單據狀態的判斷由各系統維護。
 
+**本機整合驗證**　AI-PDM 的登入查詢已從隔離 PostgreSQL 讀回新版直接任用，同一員工的另一個帳號沒有該筆授權。JF-FMS 從核准人快照讀回只有管理員任用的人選。經 OrgMaster 撤銷並由 Platform 傳遞後，JF-FMS 拒絕原工作階段及寫入，其他帳號的工作階段仍可使用。這些案例使用合成人員與單獨的測試資料庫。
+
 ## 0. 行政權限 v2 producer 契約（2026-11-08；優先於本文舊流程）
 
 DEV-071 業務 action 邊界補充：bootstrap v1 的 `source-seed.json`、045 SQL、15 項 `ORGMASTER_PERMISSIONS` 及其 source checker 維持凍結；普通業務 action 的新增不改 administrative definition 或 app-admin binding。新增 `orgmaster.duty_map.review` 屬獨立 business catalog，不能自動附加 `role-orgmaster-admin` grant。具治理管理／發布權限的 verified Principal 依正常命令登錄來源定義，明示授予普通主管角色並建立 global Employee 任用，發布後始生效；職稱、root/app-admin 資格與僅 department scope 均不能代替此業務任用。取消任用沿既有撤權與發布流程，不重跑 bootstrap、不新增 runtime EXECUTE／DDL 權限；管理能力集合本身若要擴張，另依版本化行政契約處理，不覆寫已套用 SQL。
