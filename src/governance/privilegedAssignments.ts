@@ -1,4 +1,4 @@
-import { currentPublishedPolicyV3 } from './evaluatePermission'
+import { currentPublishedPolicyV3, evaluateVerifiedPrincipalPermission } from './evaluatePermission'
 import { randomUUID } from 'node:crypto'
 import { canonicalJson, sha256 } from './commands'
 import { classifyAssignmentSurface } from './assignmentSurface'
@@ -100,6 +100,7 @@ export function hasCrossAppOverride(document: GovernanceDocumentV3, actor: Gover
   const policy = currentPublishedPolicyV3(document)
   if (!policy || !actor.principalId || !actor.employeeId) return false
   if(administrationPolicy(policy).initializedByCommandId!==null)return hasAdministrativeGrant(policy,actor.principalId,actor.employeeId,null,at)
+    && evaluateVerifiedPrincipalPermission(document,actor,'orgmaster.governance.manage',{now:at}).status==='allowed'
   // The authenticated session already resolved the provider pair to a canonical
   // Principal/Employee.  Authorization must therefore follow that verified
   // principal binding instead of making a historical provider-pair snapshot a

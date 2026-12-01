@@ -7,13 +7,14 @@ const identity = vi.hoisted(() => ({ principalId: 'principal-a', phase: 'active'
 vi.mock('./AuthGate', () => ({ useAuthSession: () => ({ phase: identity.phase, session: { user: { principalId: identity.principalId, employeeId: 'employee-a' } } }) }))
 import { OrgMasterPermissionProvider, useOrgMasterPermissions } from './OrgMasterPermissionProvider'
 import { invalidateOrgMasterPermissions, orgMasterPermissionFetch } from './permissionInvalidation'
+import { isOrgMasterPermissionProjection } from './permissionContract'
 import { patchGovernanceDraft, publishGovernancePolicy, setActiveGovernanceVersion } from '../governance/apiClient'
 
 const projection = (principalId = identity.principalId, allow = true) => ({
   contractVersion: 'orgmaster.frontend-permission-projection.v1', applicationId: 'orgmaster',
   principalId, generatedAt: new Date().toISOString(), governanceRevision: 'revision-1',
   permissions: Object.fromEntries(ORGMASTER_PERMISSIONS.map(({ code }) => [code, allow])),
-  management: { crossAppOverride: false }
+  management: { crossAppOverride: false, administrationAccess: false, workspaceAccess: true }
 })
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 let root: Root, container: HTMLDivElement
@@ -32,6 +33,12 @@ async function render(page = 'governance') {
   await act(async () => root.render(<StrictMode><OrgMasterPermissionProvider><Probe page={page} /><Probe page="action" /></OrgMasterPermissionProvider></StrictMode>))
 }
 describe('OrgMaster app permission shell', () => {
+  it('accepts the existing v1 session shape and validates new routing fields when present', () => {
+    const oldProjection = { ...projection(), management: { crossAppOverride: false } }
+    expect(isOrgMasterPermissionProjection(oldProjection, identity.principalId)).toBe(true)
+    expect(isOrgMasterPermissionProjection({ ...oldProjection, management: { crossAppOverride: false, administrationAccess: 'true' } }, identity.principalId)).toBe(false)
+    expect(isOrgMasterPermissionProjection({ ...oldProjection, management: { crossAppOverride: false, workspaceAccess: 1 } }, identity.principalId)).toBe(false)
+  })
   it.each(['resource-401', 'resource-403', 'governance-401', 'governance-403', 'publish', 'activation'])('ignores A late %s notification after B is ready', async operation => {
     let finish!: (response: Response) => void
     const fetcher = vi.fn((url: string) => url.endsWith('/session')

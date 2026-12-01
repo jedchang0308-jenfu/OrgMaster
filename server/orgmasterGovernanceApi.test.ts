@@ -14,6 +14,7 @@ import { setVerifiedRequestIdentity } from './orgmasterRequestIdentity'
 import * as persistence from './orgmasterPersistenceRepository'
 import type { OrgmasterSession } from './orgmasterSessionRepository'
 import { LOCAL_IDENTITY_ISSUER } from '../contracts/local-principal-sandbox/v1/protocol.mjs'
+import { administrationFixture } from '../src/governance/administration.fixtures'
 describe('governance API boundary', () => { it('registers the plugin and accepts only the fixed loopback dev identity', () => { expect(orgmasterGovernanceApiPlugin().name).toBe('orgmaster-local-governance-api'); const request = { socket: { remoteAddress: '127.0.0.1' }, headers: { 'x-orgmaster-dev-issuer': DEV_ISSUER, 'x-orgmaster-dev-subject': DEV_SUBJECT } } as any; expect(resolveDevelopmentIdentity(request, true)?.principalId).toBe('dev-principal-local-admin'); expect(resolveDevelopmentIdentity(request, false)).toBeNull() }) })
 
 describe('governance API failure mapping', () => {
@@ -327,6 +328,8 @@ describe('DEV-060 app permission projection HTTP contract', () => {
       const first = await allowed.json()
       expect(first.permissions['orgmaster.governance.manage']).toBe(true)
       expect(first.management.crossAppOverride).toBe(false)
+      expect(first.management.workspaceAccess).toBe(true)
+      expect(first.management.administrationAccess).toBe(false)
       policy.roleAssignments[0].status = 'revoked'
       await writeFile(getGovernancePaths(root).current, JSON.stringify(document))
       const denied = await fetch(url, { headers: { 'x-test-session': 'a' } })
@@ -343,6 +346,48 @@ describe('DEV-060 app permission projection HTTP contract', () => {
       expect(Object.values(positionOnly.permissions).every(value => value === false)).toBe(true)
       await writeFile(getGovernancePaths(root).current, '{unreadable')
       expect((await fetch(url, { headers: { 'x-test-session': 'a' } })).status).toBe(503)
+    } finally {
+      await new Promise<void>(resolve => server.close(() => resolve()))
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+  it('projects a platform-only Principal to the isolated appointment entry and rejects ordinary governance reads', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dev070-root-only-http-'))
+    const current = await ensureGovernanceStore(root)
+    const document = current.document
+    const policy = structuredClone(document.draft)
+    const administration = structuredClone(administrationFixture().policy.administration!)
+    administration.grants = administration.grants.filter(grant => grant.applicationId === null)
+    policy.administration = administration
+    document.activePolicyVersionId = 'published-root-only'
+    document.publishedVersions = [{ kind: 'assignment-governance-v3', id: 'published-root-only', versionNumber: 1,
+      publishedAt: '2026-11-05T01:00:00.000Z', publishedByPrincipalId: 'owner', publishReason: 'fixture', snapshotHash: 'fixture',
+      effectState: 'not-synchronized', policy, externalRoleCatalogs: [],
+      organizationSnapshot: { workspaceVersionId: 'workspace-root', workspaceRevision: 'revision-root', capturedAt: '2026-11-05T01:00:00.000Z', employees: [], departments: [], organizationRoles: [], positions: [], assignments: [] },
+    }]
+    await writeFile(getGovernancePaths(root).current, JSON.stringify(document))
+    const session: OrgmasterSession = { id: 'session-root', identityIssuer: 'issuer', identitySubject: 'subject', principalId: 'p-a', employeeId: 'e-a',
+      authEpoch: 0, sessionSchemaVersion: 2, epochKind: 'principal', principalAuthEpoch: 0, issuedAt: '2026-11-05T01:00:00.000Z',
+      authenticatedAt: '2026-11-05T01:00:00.000Z', expiresAt: '2099-01-01T00:00:00.000Z', revokedAt: null, assuranceLevel: 'aal1' }
+    const middleware = createOrgmasterGovernanceMiddleware(root, false)
+    const server = createServer((request, response) => { setVerifiedRequestIdentity(request, session); middleware(request, response, () => { response.statusCode = 404; response.end() }) })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    if (!address || typeof address === 'string') throw Error('address_missing')
+    try {
+      const base = `http://127.0.0.1:${address.port}/api/orgmaster/governance`
+      const projection = await (await fetch(`${base}/session`)).json()
+      expect(projection.management).toMatchObject({ administrationAccess: true, workspaceAccess: false, crossAppOverride: false })
+      expect(Object.values(projection.permissions).every(value => value === false)).toBe(true)
+      for (const path of ['/', '/audit', '/versions/published-root-only', '/commands/known-command', '/privileged-assignments?applicationId=ai-pdm&stableRoleId=role-system-admin', '/applications/ai-pdm/role-capabilities', '/applications/financial-management-system/management-grants']) {
+        expect((await fetch(`${base}${path}`)).status).toBe(403)
+      }
+      document.publishedVersions[0].policy.administration!.grants[0].status = 'revoked'
+      await writeFile(getGovernancePaths(root).current, JSON.stringify(document))
+      const revoked = await (await fetch(`${base}/session`)).json()
+      expect(revoked.management.administrationAccess).toBe(false)
+      expect(revoked.management.workspaceAccess).toBe(false)
+      expect((await fetch(`${base}/commands/known-command`)).status).toBe(403)
     } finally {
       await new Promise<void>(resolve => server.close(() => resolve()))
       await rm(root, { recursive: true, force: true })

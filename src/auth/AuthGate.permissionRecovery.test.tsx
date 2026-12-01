@@ -21,7 +21,7 @@ beforeEach(() => {
   api.getDevelopmentAuthMode.mockRejectedValue(new AuthApiError(404, 'auth_request_invalid'))
   api.getAuthMode.mockResolvedValue({ ssoHandoffEnabled: true })
   api.logoutCurrentSession.mockRejectedValue(new AuthApiError(503, 'auth_server_not_configured'))
-  fetcher = vi.fn(async () => new Response(JSON.stringify({ contractVersion: 'orgmaster.frontend-permission-projection.v1', applicationId: 'orgmaster', principalId: 'principal-a', generatedAt: new Date().toISOString(), governanceRevision: 'revision-a', management: { crossAppOverride: false }, permissions: Object.fromEntries(ORGMASTER_PERMISSIONS.map(({ code }) => [code, true])) })))
+  fetcher = vi.fn(async () => new Response(JSON.stringify({ contractVersion: 'orgmaster.frontend-permission-projection.v1', applicationId: 'orgmaster', principalId: 'principal-a', generatedAt: new Date().toISOString(), governanceRevision: 'revision-a', management: { crossAppOverride: false, administrationAccess: false, workspaceAccess: true }, permissions: Object.fromEntries(ORGMASTER_PERMISSIONS.map(({ code }) => [code, true])) })))
   vi.stubGlobal('fetch', fetcher)
   host = document.createElement('div'); document.body.append(host); root = createRoot(host)
 })
