@@ -773,8 +773,8 @@
         "order": 74,
         "version": "dev070-orgmaster-077",
         "path": "db/migrations/077_dev070_full_application_admin.sql",
-        "sourceSha256": "ddf860df5e2644982508d3e7cd39b88e42f0ac8b31709898e818a0d5505e75bf",
-        "appliedSha256": "24f0aa4274ad3a8ce9cda8f6250d526f3de67e4c3c174ccfdcd171f1b4af950a"
+        "sourceSha256": "7a51f7d19702e3915623628b455b0f2e1683d2a166d888e2c572fa8a78ec6c96",
+        "appliedSha256": "3b28bf8a18b78b3f3e08fd4969eecabec8a8d31a95f8562f2c2773d80b5ff4f6"
       }
     ]
   },

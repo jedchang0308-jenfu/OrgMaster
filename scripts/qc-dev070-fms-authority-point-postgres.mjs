@@ -486,6 +486,33 @@ await withAdministrationPostgresFixture(async fixture => {
   console.log('PASS FMS catalog grant and committed revocation; self-display ignores financial grants and rejects mismatched or withdrawn identity')
 
   expectedAffectedPrincipal = managed.principalId
+  const fullDefinitions = JSON.parse(await readFile(new URL('../contracts/orgmaster-administration/v3/administrative-definitions.json',import.meta.url)))
+  const pdmFull = fullDefinitions.definitions.find(item => item.applicationId === 'ai-pdm')
+  const pdmMaintainer = await createAdministrativeHumanFixture(fixture)
+  const changePdm = await pdmMaintainer.command('replace_application_administrator',{
+    grantId:batchReceipt.grantIds.find(id => id !== grantId),
+    target:{...grantOptions.target,applicationId:'ai-pdm'},
+    catalogBindings:{'ai-pdm':{catalogVersion:pdmFull.definitionVersion,stableRoleId:pdmFull.profileId,
+      contentSha256:pdmFull.definitionSha256,roleDefinitionHash:pdmFull.definitionSha256}},
+  })
+  const pdmUpgraded = await coordinate(pdmMaintainer,changePdm,fmsClient,pdmRelay)
+  assert.equal(pdmUpgraded.result,'applied')
+  await drainAdministrationFixtureEvents(fixture,dispatch)
+  await reconcileOrgmasterPdmPublications(delivery,pdmRelay,fmsClient)
+  await admin.query('BEGIN READ ONLY')
+  try {
+    await admin.query('SET LOCAL ROLE jenfu_ai_pdm_runtime')
+    const readPdm = async id => (await admin.query(
+      'SELECT grants FROM orgmaster_contract.read_ai_pdm_session_authority_v1($1,$2)',[id,employeeId])).rows[0]?.grants ?? []
+    const actual = (await readPdm(principalId)).filter(row => row.role_code === 'application_system_admin')
+    assert.equal(actual.length,1)
+    assert.equal(actual[0].principal_id,principalId)
+    assert.equal(actual[0].catalog_version,pdmFull.definitionVersion)
+    assert.equal(actual[0].role_definition_hash,pdmFull.definitionSha256)
+    assert.equal(actual[0].source_grant_id,actual[0].assignment_id)
+    assert.ok(pdmUpgraded.grantIds.includes(actual[0].source_grant_id))
+    assert.ok(!(await readPdm(sameEmployeePrincipal)).some(row => row.role_code === 'application_system_admin'))
+  } finally { await admin.query('ROLLBACK'); await pdmMaintainer.runtime.end() }
   const maintainer = await createAdministrativeHumanFixture(fixture)
   const orgDefinition = definitions.definitions.find(item => item.applicationId === 'orgmaster')
   const identityPair = (await admin.query(`SELECT principal_issuer,principal_subject
