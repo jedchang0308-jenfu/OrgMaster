@@ -6,8 +6,7 @@ import { applyGovernanceCommandV3 } from '../src/governance/commands'
 import { createAiPdmRoleCatalog, validateExternalRoleCatalog } from '../src/governance/aiPdmCatalog'
 import { buildPositionRoleRecommendations } from '../src/governance/positionRoleRecommendations'
 import {
-  applyPrivilegedAssignment,
-  buildPrivilegedPreview,
+  assertPrivilegedPreconditions,
   hasCrossAppOverride,
   privilegedAssignmentWorkspace,
   type PrivilegedAssignmentRequest,
@@ -365,7 +364,7 @@ describe('DEV-058 dynamic catalog assignment consumer', () => {
     expect(validatePolicyDataV3(revoked.document.draft, undefined, [reactivatedCatalog, historicalCatalog])).toEqual([])
   })
 
-  it('keeps system_admin on its existing exact-principal global flow, outside generic assignment', () => {
+  it('rejects new legacy system_admin grants on both the privileged and ordinary assignment surfaces', () => {
     const actor: GovernanceActorContext = {
       principalId: 'principal-override', issuer: 'issuer-fixture', subject: 'subject-override', employeeId: 'employee-a', bootstrap: false,
     }
@@ -415,14 +414,10 @@ describe('DEV-058 dynamic catalog assignment consumer', () => {
         governanceRevision: 'governance-r1', organizationRevision: 'organization-r1' },
     }
     expect(hasCrossAppOverride(document, actor, now)).toBe(true)
-    expect(privilegedAssignmentWorkspace(document, source, dynamicV7, 'governance-r1', actor, now).mutationAllowed).toBe(true)
-    const preview = buildPrivilegedPreview(document, actor, request, now)
-    expect(preview).toMatchObject({ beforeHolderCount: 0, afterHolderCount: 1, securityAlertRequired: true, noOp: false })
-    const applied = applyPrivilegedAssignment(document, dynamicV7, actor, request, now)
-    expect(applied.status).toBe('applied')
-    expect(applied.document.draft.roleAssignments[0]).toMatchObject({
-      roleId: 'role-system-admin', subjectKind: 'principal', targetPrincipalId: 'principal-target', scope: { kind: 'global' },
-    })
+    expect(privilegedAssignmentWorkspace(document, source, dynamicV7, 'governance-r1', actor, now))
+      .toMatchObject({ eligiblePrincipals: [], mutationAllowed: false, role: { assignable: false } })
+    expect(() => assertPrivilegedPreconditions(document, source, dynamicV7, 'governance-r1', request))
+      .toThrow('EXTERNAL_ROLE_UNASSIGNABLE')
 
     const generic = migrateGovernanceV2ToV3(createSeedDocumentV2(now), 'generic-protected-fixture', baselineV7, now)
     const protectedRole = role(dynamicV7, 'role-system-admin')

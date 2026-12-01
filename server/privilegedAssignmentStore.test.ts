@@ -84,6 +84,11 @@ describe('privileged assignment store transaction', () => {
       { id: 'admission-target', identityLinkId: targetLink.id, accountType: 'human_privileged', status: 'active', sharedRetirementState: 'not_applicable', principalFingerprintSha256: principalFingerprintSha256(issuer, targetSubject), issuerFingerprintSha256: issuerFingerprintSha256(issuer), evidenceRefSha256: 'b'.repeat(64), recordedAt },
     ]
     seeded.document.draft.managementGrants = [{ id: 'grant-override', principalId: actorPrincipalId, employeeId: actorEmployeeId, applicationId: 'ai-pdm', capability: 'orgmaster.cross_app_override', status: 'active', validFrom: '2026-01-01T00:00:00.000Z', validTo: null, grantedByPrincipalId: 'bootstrap-fixture', reason: 'fixture' }]
+    seeded.document.draft.roleAssignments.push({ id: 'existing-system-admin', employeeId: targetEmployeeId,
+      applicationId: 'ai-pdm', roleId: 'role-system-admin', roleCodeSnapshot: 'system_admin', roleNameSnapshot: '系統管理員',
+      catalogVersion: readAiPdmRoleCatalog().catalogVersion, scope: { kind: 'global' }, status: 'active',
+      validFrom: '2026-01-01T00:00:00.000Z', validTo: null, effectState: 'not-synchronized', basis: 'manual',
+      subjectKind: 'principal', targetPrincipalId, sources: [], createdByPrincipalId: actorPrincipalId })
     const { basePolicyVersionId: _base, updatedAt: _updated, ...policy } = structuredClone(seeded.document.draft)
     seeded.document.publishedVersions.push({ kind: 'assignment-governance-v3', id: 'published-override-fixture',
       versionNumber: 1, publishedAt: recordedAt, publishedByPrincipalId: actorPrincipalId,
@@ -96,13 +101,15 @@ describe('privileged assignment store transaction', () => {
     const catalog = readAiPdmRoleCatalog()
     const actor = { principalId: actorPrincipalId, issuer, subject: actorSubject, employeeId: actorEmployeeId, bootstrap: false }
     const request = {
-      operation: 'grant_system_admin' as const, employeeId: targetEmployeeId, principalAdmissionId: 'admission-target',
-      applicationId: 'ai-pdm' as const, stableRoleId: 'role-system-admin' as const, reason: 'DEV-009 exact privileged grant',
+      operation: 'revoke_system_admin' as const, assignmentId: 'existing-system-admin',
+      applicationId: 'ai-pdm' as const, stableRoleId: 'role-system-admin' as const, reason: '撤銷舊系統管理員',
       expected: { catalogVersion: catalog.catalogVersion, catalogPayloadHash: catalog.payloadHash, governanceRevision: current.revision, organizationRevision: source.workspaceRevision },
     }
+    await expect(previewPrivilegedAssignment(root, actor, { ...request, operation: 'grant_system_admin', employeeId: targetEmployeeId, principalAdmissionId: 'admission-target' }))
+      .rejects.toMatchObject({ code: 'EXTERNAL_ROLE_UNASSIGNABLE' })
     const preview = await previewPrivilegedAssignment(root, actor, request)
     expect(preview.requestHash).toBe(privilegedRequestHash(actorPrincipalId, request, preview.previewHash))
-    const publishRequest = { ...request, commandId: 'command-dev009-grant-1', requestHash: preview.requestHash, previewHash: preview.previewHash }
+    const publishRequest = { ...request, commandId: 'command-dev009-revoke-1', requestHash: preview.requestHash, previewHash: preview.previewHash }
     const freshSession = { sessionId: 'session-fixture', principalId: actorPrincipalId, assuranceLevel: 'aal1' as const, authenticatedAt: new Date(Date.now() - 60_000).toISOString() }
     const receipt = await publishPrivilegedAssignment(root, actor, freshSession, publishRequest)
     expect(receipt).toMatchObject({ receiptStatus: 'applied', decisionCode: 'COMMAND_APPLIED', replayed: false, sessionRefresh: 'pending' })
@@ -110,7 +117,7 @@ describe('privileged assignment store transaction', () => {
 
     const persisted = await readGovernanceStore(root)
     expect(persisted.document.publishedVersions.at(-1)?.kind).toBe('assignment-governance-v3')
-    expect(persisted.document.draft.roleAssignments.at(-1)).toMatchObject({ employeeId: targetEmployeeId, targetPrincipalId, subjectKind: 'principal', basis: 'manual', validTo: null })
+    expect(persisted.document.draft.roleAssignments.at(-1)).toMatchObject({ employeeId: targetEmployeeId, targetPrincipalId, subjectKind: 'principal', basis: 'manual', status: 'revoked', validTo: expect.any(String) })
     expect(persisted.document.auditEvents.filter((event) => event.commandId === publishRequest.commandId && event.entityType === 'roleAssignment')).toHaveLength(1)
     const version = persisted.document.publishedVersions.at(-1)!
     const bindingEvents = persisted.document.auditEvents.filter(event =>
