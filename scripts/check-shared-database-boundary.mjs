@@ -58,7 +58,8 @@ function parseHeader(sql) {
     owner: field('owner'),
     schemas: field('schemas')?.split(',').map((value) => value.trim()).filter(Boolean) ?? [],
     contractImpact: field('contract-impact'),
-    compatibility: field('compatibility'),
+    // Compatibility is the declared category; whitespace may introduce an explanation.
+    compatibility: field('compatibility')?.match(/^(backward-compatible|additive|new-version)(?:[ \t]+.*)?$/u)?.[1] ?? null,
     governanceReview: field('governance-review'),
   }
 }
@@ -170,6 +171,15 @@ function runSelfTest(config) {
   const header = `-- DB-CHANGE\n-- owner: ${config.app}\n-- schemas: ${ownCore}\n-- contract-impact: none\n-- compatibility: backward-compatible\n`
   const cases = [
     { name: 'valid own-core migration', sql: `${header}CREATE TABLE ${ownCore}.future_example(id text PRIMARY KEY);`, errors: false },
+    ...['backward-compatible', 'additive', 'new-version'].flatMap((value) => [
+      { name: `exact compatibility ${value}`, sql: header.replace('-- compatibility: backward-compatible', `-- compatibility: ${value}`), errors: false },
+      { name: `explained compatibility ${value}`, sql: header.replace('-- compatibility: backward-compatible', `-- compatibility: ${value} local-only provider binding; excluded from production`), errors: false },
+    ]),
+    { name: 'tab-separated compatibility explanation', sql: header.replace('-- compatibility: backward-compatible', '-- compatibility: additive\tlocal-only provider binding'), errors: false },
+    ...['breaking release', 'additive-breaking', 'additive; explanation'].map((value) => ({
+      name: `reject unknown compatibility ${value}`, sql: header.replace('-- compatibility: backward-compatible', `-- compatibility: ${value}`), errors: true,
+    })),
+    { name: 'explanation preserves schema boundary', sql: `${header.replace('-- compatibility: backward-compatible', '-- compatibility: additive local-only')}SELECT * FROM ${foreignCore}.private_table;`, errors: true },
     { name: 'missing header', sql: `CREATE TABLE ${ownCore}.future_example(id text PRIMARY KEY);`, errors: true },
     { name: 'foreign core reference', sql: `${header}SELECT * FROM ${foreignCore}.private_table;`, errors: true },
     { name: 'public object', sql: `${header}CREATE TABLE public.future_example(id text);`, errors: true },
@@ -225,7 +235,14 @@ function main() {
     }
   }
 
-  const governedFiles = [...new Set([...files.filter((filePath) => migrationVersion(filePath) >= config.firstGovernedVersion), ...(config.neutralBootstrapPaths ?? []), ...added])]
+  // Explicit inclusion allows checking an untracked local migration without staging it.
+  const included = process.argv.filter(value => value.startsWith('--include=')).map(value => normalizeRepoPath(value.slice('--include='.length)))
+  for (const filePath of included) {
+    if (!filePath.startsWith(config.migrationDir + '/') || filePath.split('/').some(part => part === '..' || part === '.') || !filePath.endsWith('.sql') || !fs.existsSync(path.join(root, ...filePath.split('/')))) {
+      throw new Error(`${RULESET}: --include must name an existing SQL migration within ${config.migrationDir}`)
+    }
+  }
+  const governedFiles = [...new Set([...files.filter((filePath) => migrationVersion(filePath) >= config.firstGovernedVersion), ...(config.neutralBootstrapPaths ?? []), ...added, ...included])]
     .filter((filePath) => fs.existsSync(path.join(root, ...filePath.split('/'))))
     .sort()
 
