@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createSeedDocumentV2 } from '../governance/migrateGovernanceV1ToV2'
 import { readAiPdmRoleCatalog } from '../governance/aiPdmCatalog'
 import type { GovernanceApiSnapshot, GovernanceVersionSummary } from '../governance/apiClient'
+import { administrationFixture } from '../governance/administration.fixtures'
 import { GovernanceCenter } from './GovernanceCenter'
 
 ;(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
@@ -172,6 +173,57 @@ describe('governance version presentation', () => {
     expect(host.textContent).not.toContain('本機治理沙盒')
   })
 
+  it('pins the required administrator row and warns only for systems without a current direct appointment', async () => {
+    const snapshot = withPublishedCatalog(fixture())
+    const { grant, policy } = administrationFixture()
+    const active = grant('p-admin', '已指派員工', false, 'current')
+    const fms = { ...active, applicationId: 'financial-management-system' as const, employeeId: '財務測試員工' }
+    snapshot.document.publishedVersions[0].policy = {
+      ...snapshot.document.publishedVersions[0].policy,
+      administration: { ...policy.administration!, grants: [
+        active, grant('p-root', '平台測試員工', true, 'root'),
+        { ...fms, id: 'future', validFrom: '2099-01-01T00:00:00Z' },
+        { ...fms, id: 'expired', validTo: '2026-01-01T00:00:00Z' },
+        { ...fms, id: 'revoked', status: 'revoked' },
+      ] },
+    }
+    const host = await render(snapshot, true)
+    const assignments = [...host.querySelectorAll<HTMLButtonElement>('nav button')].find(button => button.textContent === '角色指派')!
+    await act(async () => assignments.click())
+    const rows = [...host.querySelectorAll<HTMLTableRowElement>('table.governance-matrix tbody tr:first-child')]
+    expect(rows.map(row => row.cells[0].textContent)).toEqual(['管理員', '管理員', '管理員'])
+    expect(rows[0].textContent).toContain('已指派員工')
+    expect(rows[0].querySelector('[role="status"]')).toBeNull()
+    for (const row of rows.slice(1)) expect(row.querySelector('[role="status"]')?.textContent).toContain('請指定人選')
+    expect(rows.every(row => !row.querySelector('button[aria-label^="刪除"]'))).toBe(true)
+    expect(host.querySelector<HTMLButtonElement>('button[aria-label="新增 OrgMaster 管理者 指派"]')?.disabled).toBe(false)
+  })
+
+  it('keeps matching role IDs in their own system table and opens the corresponding add dialog', async () => {
+    const snapshot = fixture()
+    snapshot.document.draft.applications = [
+      ...snapshot.document.draft.applications.filter(application => application.id !== 'financial-management-system'),
+      { id: 'financial-management-system', name: 'Financial Management System', status: 'active' },
+    ]
+    const pdmRole = snapshot.catalogs[0].roles.find(role => role.code === 'pdm_admin')!
+    snapshot.document.draft.applicationRoles.push({
+      id: pdmRole.stableRoleId, applicationId: 'orgmaster', code: 'internal_reviewer',
+      name: '內部覆核', status: 'active', systemDefined: false,
+    })
+    const host = await render(snapshot, true)
+    const assignments = [...host.querySelectorAll<HTMLButtonElement>('nav button')].find(button => button.textContent === '角色指派')!
+    await act(async () => assignments.click())
+    const tables = [...host.querySelectorAll<HTMLTableElement>('table.governance-matrix')]
+    expect(tables.map(table => table.caption?.textContent)).toEqual(['OrgMaster', 'AI-PDM', 'JF-FMS'])
+    const pdm = tables.find(table => table.caption?.textContent === 'AI-PDM')!
+    const org = tables.find(table => table.caption?.textContent === 'OrgMaster')!
+    expect(pdm.textContent).not.toContain('內部覆核')
+    expect(org.textContent).not.toContain(pdmRole.presentationName ?? pdmRole.displayName)
+    const add = org.querySelector<HTMLButtonElement>('button[aria-label="新增 內部覆核 指派"]')!
+    await act(async () => add.click())
+    expect(host.querySelector('dialog header small')?.textContent).toBe('OrgMaster · 內部覆核')
+  })
+
   it('shows a visible initial network failure without an assignment matrix, then reloads on refresh', async () => {
     const networkFailure = new TypeError('Failed to fetch')
     mocks.loadGovernance.mockRejectedValueOnce(networkFailure).mockResolvedValueOnce({ payload: fixture('version-7'), revision: 'governance-revision' })
@@ -183,7 +235,7 @@ describe('governance version presentation', () => {
     await act(async () => { root.render(<GovernanceCenter employees={[]} departments={[]} roles={[]} currentOrganizationVersionId="organization-current" initialSection="assignments" refreshToken={0} />) })
     expect(host.querySelector('[role="alert"]')?.textContent).toContain('治理操作未完成')
     expect(host.querySelector('.governance-matrix')).toBeNull()
-    expect(host.textContent).not.toContain('系統 × 角色指派矩陣')
+    expect(host.textContent).not.toContain('各系統角色指派')
 
     await act(async () => { root.render(<GovernanceCenter employees={[]} departments={[]} roles={[]} currentOrganizationVersionId="organization-current" initialSection="assignments" refreshToken={1} />) })
     expect(host.querySelector('[role="alert"]')).toBeNull()

@@ -7,10 +7,10 @@ import type {AdministrativeGrantV1} from '../governance/types'
 const labels={orgmaster:'OrgMaster 系統管理員','ai-pdm':'PDM 系統管理員','financial-management-system':'FMS 系統管理員'}
 const REAUTH_RESUME_KEY='orgmaster.governance.administration.reauth.v1'
 const localDateTime=(value:string)=>value?new Date(Date.parse(value)-new Date(value).getTimezoneOffset()*60000).toISOString().slice(0,-1):''
-export function GovernanceAdministrators({employees,onChanged}:{employees:Employee[];onChanged?:()=>void}) {
+export function GovernanceAdministrators({employees,onChanged,initialApplicationId='orgmaster'}:{employees:Employee[];onChanged?:()=>void;initialApplicationId?:keyof typeof labels}) {
  const [workspace,setWorkspace]=useState<AdministrationWorkspace|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('')
  const [needsReauth,setNeedsReauth]=useState(false)
- const [principalId,setPrincipalId]=useState(''),[employeeId,setEmployeeId]=useState(''),[application,setApplication]=useState('orgmaster'),[reason,setReason]=useState('')
+ const [principalId,setPrincipalId]=useState(''),[employeeId,setEmployeeId]=useState(''),[application,setApplication]=useState<string>(initialApplicationId),[reason,setReason]=useState('')
  const [pending,setPending]=useState<AdministrationCommand|null>(null),[preview,setPreview]=useState<AdministrationPreview|null>(null),[receipt,setReceipt]=useState<AdministrationCommandReceipt|null>(null),[unknown,setUnknown]=useState(false)
  const [replacement,setReplacement]=useState<AdministrativeGrantV1|null>(null),[validFrom,setValidFrom]=useState(''),[validTo,setValidTo]=useState('')
  const report=(error:unknown)=>{const recent=error instanceof GovernanceApiError&&error.code==='AUTH_RECENT_REQUIRED';if(recent){setNeedsReauth(true);if(pending&&preview&&typeof window!=='undefined')window.sessionStorage.setItem(REAUTH_RESUME_KEY,JSON.stringify({pending,preview}))}setError(error instanceof GovernanceApiError?`${error.code}：${recent?'請回鉦富管理平台重新驗證一次，再返回完成確認。':'請重新載入或查詢原操作結果。'}`:'平台管理授權目前無法讀取。')}
