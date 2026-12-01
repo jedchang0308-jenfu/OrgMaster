@@ -85,6 +85,12 @@ export function WorkspacePortal({ scope, children }: WorkspacePortalProps) {
   return createPortal(children, host)
 }
 
+/** Keep canvas popups outside the zoom transform and inside their native fullscreen surface. */
+export function CanvasOverlayPortal({ anchor, children }: { anchor: HTMLElement; children: ReactNode }) {
+  const host = anchor.closest<HTMLElement>('[data-canvas-overlay-host]')
+  return host ? createPortal(children, host) : null
+}
+
 export function resolvePanelAnchoredPosition(
   anchorRect: Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>,
   hostRect: Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>,

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { clampMindMapScroll, clientToWorld, getAnchoredMindMapScroll, worldToClient } from './mindMapCoordinateSystem'
 import { derivePaddedMindMapLayout } from './mindMapViewportGeometry'
-import { clampZoom, getWheelZoomDelta } from './mindMapZoom'
+import { clampZoom, getWheelZoomDelta, getZoomPercentText } from './mindMapZoom'
 import { createMiddleMousePanState, getMiddleMousePanVelocity, updateMiddleMousePanPointer } from './mindMapPan'
 
 describe('ported mindmap geometry', () => {
@@ -29,10 +29,16 @@ describe('ported mindmap geometry', () => {
       }
     }
   })
-  it('uses ProJED additive 3% wheel steps, bounded acceleration, and scale limits', () => {
-    expect(getWheelZoomDelta(-1)).toBe(.03)
+  it('preserves fine wheel input, bounded acceleration, and scale limits', () => {
+    expect(getWheelZoomDelta(-1)).toBeCloseTo(.03 / 120)
     expect(getWheelZoomDelta(120)).toBe(-.03)
     expect(getWheelZoomDelta(-1200)).toBe(.09)
+    expect(getWheelZoomDelta(0)).toBe(0)
+    expect(getWheelZoomDelta(NaN)).toBe(0)
+    expect(getWheelZoomDelta(Infinity)).toBe(0)
+    expect(clampZoom(1.00012)).toBe(1.0001)
+    expect(getZoomPercentText(1.0001)).toBe('100.01%')
+    expect(getZoomPercentText(1.01)).toBe('101%')
     expect(clampZoom(.001)).toBe(.05)
     expect(clampZoom(9)).toBe(4)
     const pan = createMiddleMousePanState(100, 100)

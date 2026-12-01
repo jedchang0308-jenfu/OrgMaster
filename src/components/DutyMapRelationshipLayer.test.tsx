@@ -51,10 +51,11 @@ function label() { return host.querySelector<HTMLDivElement>(`[data-duty-map-rel
 function handle(kind: string) { return host.querySelector<HTMLButtonElement>(`[data-relationship-handle="${kind}"]`)! }
 function path() { return host.querySelector<SVGPathElement>(`[data-relationship-path="${firstRow().relationship.id}"]`)! }
 function choose() { click(host.querySelector(`[data-relationship-hit="${firstRow().relationship.id}"]`)!); selected.mockClear() }
-function button(text: string) { const button = [...host.querySelectorAll('button')].find(node => node.textContent === text); if (!button) throw Error(text); return button }
+const rightClick = (element: Element) => act(() => element.dispatchEvent(new MouseEvent('contextmenu', { button: 2, bubbles: true, cancelable: true })))
+function menuItem(name: string) { return host.querySelector<HTMLButtonElement>(`[role="menuitem"][aria-label="${name}"]`)! }
 function changeInput(value: string) {
-  const input = host.querySelector<HTMLInputElement>('input')!
-  act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })) })
+  const input = host.querySelector<HTMLTextAreaElement>('textarea')!
+  act(() => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })) })
   return input
 }
 
@@ -62,21 +63,63 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   commit.mockClear(); selected.mockClear(); mainClick.mockClear(); mainKey.mockClear()
   const projection = fixture(), flywheel = projection.map!.flywheels.find(f => f.presentation === 'cross-department')!
-  const layout = buildDutyMapLayout(projection, { ...DEFAULT_DUTY_MAP_VIEW, flywheelId: flywheel.id })
+  const layout = buildDutyMapLayout(projection, { ...DEFAULT_DUTY_MAP_VIEW, flywheelIds: [flywheel.id] })
   props = { projection, layout, flywheel, editable: true, onCommit: commit, onSelect: selected, scale: .5, namespace: 'test-arrow' }
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function(this: HTMLElement) {
     const left = this.classList.contains('test-scene') ? 100 : 20, top = this.classList.contains('test-scene') ? 80 : 30
     return { left, top, right: left + 800, bottom: top + 600, width: 800, height: 600, x: left, y: top, toJSON() {} }
   })
-  host = document.createElement('div'); document.body.append(host); root = createRoot(host)
+  host = document.createElement('div'); host.dataset.canvasOverlayHost = ''; document.body.append(host); root = createRoot(host)
 })
 afterEach(() => { act(() => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 describe('DutyMapRelationshipLayer', () => {
+  it('shows the original delivery before and after selection and offers actions in its context menu', () => {
+    render()
+    expect(label().querySelector('span')).toBeNull()
+    expect(label().querySelector('strong')!.textContent).toBe(firstRow().relationship.delivery)
+    const originalWidth = label().style.width
+    key(label(), 'Enter')
+    expect(label().textContent).toBe(firstRow().relationship.delivery)
+    expect(label().style.width).toBe(originalWidth)
+    expect(label().title).toContain(firstRow().relationship.delivery)
+    expect(host.querySelector('[role=menu]')).toBeNull()
+    expect(host.querySelectorAll('.duty-map-relationship-label.is-selected')).toHaveLength(1)
+    expect(host.querySelector('textarea')).toBeNull()
+    const other = host.querySelectorAll('.duty-map-relationship-label')[1]
+    click(other)
+    expect(label().querySelector('span')).toBeNull()
+    expect(other.querySelector('span, button')).toBeNull()
+    rightClick(other)
+    expect(menuItem('編輯交付說明')).toBe(document.activeElement)
+    key(menuItem('編輯交付說明'), 'End')
+    expect(menuItem('刪除關係')).toBe(document.activeElement)
+    key(menuItem('刪除關係'), 'Escape')
+    expect(host.querySelector('[role=menu]')).toBeNull()
+    expect(document.activeElement).toBe(other)
+    key(other, 'Escape')
+    expect(host.querySelectorAll('.duty-map-relationship-label.is-selected')).toHaveLength(0)
+    expect(commit).not.toHaveBeenCalled()
+  })
+  it('hides passive labels while preserving colored selectable paths and editing a selected hidden label', () => {
+    render({ showLabels: false })
+    expect(host.querySelectorAll('.duty-mind-map__delivery')).toHaveLength(0)
+    expect(host.querySelectorAll('[data-relationship-path]')).toHaveLength(4)
+    expect(path().getAttribute('stroke')).toBe(DUTY_MAP_COLORS.blue)
+    choose()
+    expect(host.querySelectorAll('.duty-mind-map__delivery')).toHaveLength(1)
+    expect(label().querySelector('strong')!.textContent).toBe(firstRow().relationship.delivery)
+    rightClick(host.querySelector('[data-relationship-hit]')!)
+    click(menuItem('編輯交付說明'))
+    expect(host.querySelector('textarea')!.value).toBe(firstRow().relationship.delivery)
+    const input = changeInput('隱藏標籤時仍可編輯完整說明')
+    key(input, 'Enter')
+    expect(commit).toHaveBeenCalledExactlyOnceWith({ type: 'update-relationship', id: firstRow().relationship.id, patch: { delivery: '隱藏標籤時仍可編輯完整說明' } })
+  })
   it('renders only the current flywheel, retaining all nine IDs, independent directed pairs and colors', () => {
     const ids: string[] = []
     for (const flywheel of props.projection.map!.flywheels) {
-      const layout = buildDutyMapLayout(props.projection, { ...DEFAULT_DUTY_MAP_VIEW, flywheelId: flywheel.id })
+      const layout = buildDutyMapLayout(props.projection, { ...DEFAULT_DUTY_MAP_VIEW, flywheelIds: [flywheel.id] })
       render({ flywheel, layout })
       const expected = flywheel.presentation === 'cross-department' ? layout.relationships.length : 0
       expect(host.querySelectorAll('.duty-mind-map__delivery')).toHaveLength(expected)
@@ -91,7 +134,7 @@ describe('DutyMapRelationshipLayer', () => {
     const r = props.projection.map!.relationships[0]
     props.projection.map!.relationships.push({ ...r, id: 'independent-same-pair' })
     const flywheel = props.projection.map!.flywheels.find(f => f.id === r.flywheelId)!
-    render({ flywheel, layout: buildDutyMapLayout(props.projection, { ...DEFAULT_DUTY_MAP_VIEW, flywheelId: flywheel.id }) })
+    render({ flywheel, layout: buildDutyMapLayout(props.projection, { ...DEFAULT_DUTY_MAP_VIEW, flywheelIds: [flywheel.id] }) })
     expect(host.querySelector('[data-relationship-path="independent-same-pair"]')).not.toBeNull()
     render({ flywheel: undefined })
     expect(host.querySelectorAll('[data-relationship-path]')).toHaveLength(0)
@@ -118,13 +161,13 @@ describe('DutyMapRelationshipLayer', () => {
     const input = changeInput('  新的交付成果  ')
     key(input, 'Enter')
     expect(commit).toHaveBeenCalledExactlyOnceWith({ type: 'update-relationship', id: firstRow().relationship.id, patch: { delivery: '新的交付成果' } })
-    expect(host.querySelector('input')).toBeNull()
+    expect(host.querySelector('textarea')).toBeNull()
     commit.mockClear()
     act(() => label().dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
-    changeInput('取消的交付'); key(host.querySelector('input')!, 'Escape')
-    expect(host.querySelector('input')).toBeNull()
+    changeInput('取消的交付'); key(host.querySelector('textarea')!, 'Escape')
+    expect(host.querySelector('textarea')).toBeNull()
     expect(commit).not.toHaveBeenCalled()
-    key(label(), 'Enter'); key(host.querySelector('input')!, 'Enter')
+    key(label(), 'Enter'); key(host.querySelector('textarea')!, 'Enter')
     expect(commit).not.toHaveBeenCalled()
     expect(mainKey).not.toHaveBeenCalled()
   })
@@ -137,7 +180,7 @@ describe('DutyMapRelationshipLayer', () => {
     key(label(), 'F2')
     const input = changeInput('先更新，後儲存')
     key(input, 'Enter', { isComposing: true })
-    expect(host.querySelector('input')).not.toBeNull()
+    expect(host.querySelector('textarea')).not.toBeNull()
     expect(commit).not.toHaveBeenCalled()
     key(input, 'z', { metaKey: true })
     expect(mainKey).toHaveBeenCalledOnce()
@@ -163,6 +206,8 @@ describe('DutyMapRelationshipLayer', () => {
     pointer('pointermove', element, target)
     expect(commit).not.toHaveBeenCalled()
     expect(path().getAttribute('d')).not.toBe(row.d)
+    expect(parseFloat(label().style.left)).toBeCloseTo(row.label.x + 40 * 3 / 8, 4)
+    expect(parseFloat(label().style.top)).toBeCloseTo(row.label.y - 30 * 3 / 8, 4)
     expect(selected.mock.calls.length).toBe(notifications)
     pointer('pointerup', element, target)
     expect(commit).toHaveBeenCalledTimes(1)
@@ -176,17 +221,19 @@ describe('DutyMapRelationshipLayer', () => {
     expect(geometry.basis!.from.y).toBe(from.y + from.height / 2 - offset.y)
     props.projection.map!.relationships.find(r => r.id === row.relationship.id)!.geometry = geometry
     expect(dutyMapDataSchema.safeParse(props.projection.map).success).toBe(true)
-    const rebuilt = buildDutyMapLayout(props.projection, { ...DEFAULT_DUTY_MAP_VIEW, flywheelId: props.flywheel!.id })
+    const rebuilt = buildDutyMapLayout(props.projection, { ...DEFAULT_DUTY_MAP_VIEW, flywheelIds: [props.flywheel!.id] })
     const next = rebuilt.relationships.find(r => r.relationship.id === row.relationship.id)!
     expect(next.controlPoints[0].x - rebuilt.coordinateOffset.x).toBeCloseTo(target.x - offset.x, 7)
     render({ layout: rebuilt })
     expect(path().getAttribute('d')).toBe(next.d)
   })
-  it('drags labels independently and resets geometry in a single command', () => {
+  it('bends the curve with its label and resets geometry in a single command', () => {
     render(); choose()
     const start = firstRow().label, target = { x: start.x + 65, y: start.y + 35 }
     pointer('pointerdown', label(), start); pointer('pointermove', label(), target)
-    expect(label().style.left).toBe(`${target.x}px`)
+    expect(path().getAttribute('d')).not.toBe(firstRow().d)
+    expect(parseFloat(label().style.left)).toBeCloseTo(target.x, 4)
+    expect(parseFloat(label().style.top)).toBeCloseTo(target.y, 4)
     expect(commit).not.toHaveBeenCalled()
     pointer('pointerup', label(), target)
     expect(commit).toHaveBeenCalledTimes(1)
@@ -195,7 +242,8 @@ describe('DutyMapRelationshipLayer', () => {
     expect(edit.patch.geometry!.labelPosition!.x).toBeCloseTo(target.x - props.layout.coordinateOffset.x, 7)
     commit.mockClear()
     // A fresh pointerdown clears the post-drag click guard for a new user action.
-    const reset = button('重設曲線')
+    key(label(), 'F10', { shiftKey: true })
+    const reset = menuItem('重設曲線')
     pointer('pointerdown', reset, target); click(reset)
     expect(commit).toHaveBeenCalledExactlyOnceWith({ type: 'update-relationship', id: firstRow().relationship.id, patch: { geometry: undefined } })
   })
@@ -241,7 +289,7 @@ describe('DutyMapRelationshipLayer', () => {
     pointer('pointerdown', handle('to'), row.end); pointer('pointermove', handle('to'), point); pointer('pointerup', handle('to'), point)
     expect(commit).not.toHaveBeenCalled()
     pointer('pointerdown', handle('from'), row.start); pointer('pointermove', handle('from'), { x: row.start.x + 50, y: row.start.y + 50 })
-    render({ layout: { ...props.layout } })
+    render({ layout: { ...props.layout, width: props.layout.width + 100 } })
     pointer('pointerup', window, point)
     expect(commit).not.toHaveBeenCalled()
     const element = handle('control-1'), release = vi.fn()
@@ -252,10 +300,26 @@ describe('DutyMapRelationshipLayer', () => {
     pointer('pointerup', window, point)
     expect(commit).not.toHaveBeenCalled()
   })
+  it('keeps a label drag through an equivalent autosave layout refresh', () => {
+    render(); choose()
+    const row = firstRow(), start = row.label
+    pointer('pointerdown', label(), start)
+    render({ layout: structuredClone(props.layout) })
+    pointer('pointermove', window, { x: start.x + 42, y: start.y + 24 })
+    pointer('pointerup', window, { x: start.x + 42, y: start.y + 24 })
+    expect(commit).toHaveBeenCalledOnce()
+    const edit = commit.mock.calls[0][0]
+    if (edit.type !== 'update-relationship') throw Error('Wrong edit')
+    expect(edit.id).toBe(row.relationship.id)
+    expect(edit.patch.geometry!.labelPosition!.x).toBeCloseTo(start.x + 42 - props.layout.coordinateOffset.x, 7)
+    expect(edit.patch.geometry!.labelPosition!.y).toBeCloseTo(start.y + 24 - props.layout.coordinateOffset.y, 7)
+  })
   it('keeps readonly relationships selectable without mutation and ignores non-finite pointer input', () => {
     render({ editable: false }); choose()
+    rightClick(label())
+    expect(host.querySelector('[role=menu]')).toBeNull()
     key(label(), 'F2'); key(label(), 'Delete')
-    expect(host.querySelector('input')).toBeNull()
+    expect(host.querySelector('textarea')).toBeNull()
     expect(host.querySelectorAll('[data-relationship-handle]')).toHaveLength(0)
     expect(commit).not.toHaveBeenCalled()
     render({ editable: true })

@@ -15,6 +15,8 @@ import { readApplicationRoleCatalogs } from './applicationRoleCatalogRegistry'
 import { buildOrganizationSnapshot, validateDocumentV3 } from '../src/governance/validation'
 import { writeSyntheticWorkspaceFixture } from './syntheticWorkspaceFixture'
 import { storedGovernanceCatalogs } from './governanceReduction'
+import { administrationFixture, adminAt } from '../src/governance/administration.fixtures'
+import { administrativeDefinitionBindings, fullAccessDefinitionBindings } from '../src/governance/administrativeDefinitions'
 import { publishFinancialCatalog } from './financialCatalogReleaseStore'
 
 const roots: string[] = []
@@ -65,6 +67,34 @@ async function writeDocument(root: string, document: Awaited<ReturnType<typeof r
 }
 
 describe('DEV-039 generic Financial entitlement v2', () => {
+  it('includes role assignment management and publication only for the current exact FMS full-access appointment', async () => {
+    const root = await fixtureRoot()
+    const { document } = await readGovernanceStore(root)
+    await writeDocument(root, document)
+    const version = document.publishedVersions.find(value => value.id === document.activePolicyVersionId)
+    if (version?.kind !== 'assignment-governance-v3') throw new Error('fixture missing publication')
+    const { policy, actor } = administrationFixture()
+    version.policy.administration = policy.administration
+    version.policy.applications.push({ id: 'financial-management-system', name: 'JF-FMS', status: 'active' })
+    const grant = version.policy.administration!.grants[1]
+    for (const capability of [FINANCIAL_ROLE_ASSIGNMENT_MANAGE, FINANCIAL_ROLE_ASSIGNMENT_PUBLISH]) {
+      grant.status = 'active'
+      grant.applicationId = 'orgmaster'
+      grant.catalogBinding = fullAccessDefinitionBindings.orgmaster
+      expect(() => assertFinancialAuthority(document, actor, capability, adminAt)).toThrow()
+      grant.applicationId = 'financial-management-system'
+      grant.catalogBinding = administrativeDefinitionBindings['financial-management-system']
+      expect(() => assertFinancialAuthority(document, actor, capability, adminAt)).toThrow()
+      grant.catalogBinding = fullAccessDefinitionBindings['financial-management-system']
+      expect(() => assertFinancialAuthority(document, actor, capability, adminAt)).not.toThrow()
+      expect(() => assertFinancialAuthority(document, { ...actor, principalId: 'other-account' }, capability, adminAt)).toThrow()
+      grant.validTo = adminAt
+      expect(() => assertFinancialAuthority(document, actor, capability, adminAt)).toThrow()
+      grant.validTo = null
+      grant.status = 'revoked'
+      expect(() => assertFinancialAuthority(document, actor, capability, adminAt)).toThrow()
+    }
+  })
   it('requires exact Financial catalog binding and publishes an employee assignment atomically', async () => {
     const root = await fixtureRoot()
     const seeded = await readGovernanceStore(root)

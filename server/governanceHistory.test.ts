@@ -8,7 +8,7 @@ import { FINANCIAL_CATALOG_VERSION } from '../src/governance/financialCatalog'
 import { publicationSnapshotHash, GOVERNANCE_PUBLICATION_HASH_FORMAT } from '../src/governance/commands'
 import type { ExternalRoleCatalogSnapshotV1, GovernanceDocumentV3, GovernanceRoleAssignmentV3 } from '../src/governance/types'
 import { readFinancialRoleCatalog } from './financialRoleCatalogRepository'
-import { withPublishedGovernanceHistory } from './governanceReduction'
+import { storedGovernanceCatalogs, withPublishedGovernanceHistory } from './governanceReduction'
 
 const d4 = createAiPdmRoleCatalog('valid', v6.publishedAt, v6)
 const d5 = createAiPdmRoleCatalog('valid', v7.publishedAt, v7)
@@ -70,6 +70,19 @@ async function fixture(includeOwnedD4 = false) {
 }
 
 describe('governance published catalog history composition', () => {
+  it('reuses only a catalog proved by an earlier full publication when the next audit covers administration', async () => {
+    const { document } = await fixture()
+    document.draft.administration = { contractVersion: 'orgmaster.administration-policy.v1', version: 1,
+      initializedByCommandId: '81777cd0-0000-4000-8000-000000000001', grants: [] }
+    const next = ownerPublication(document, 'administration-version', d5, 6)
+    document.publishedVersions.push(next)
+    document.activePolicyVersionId = next.id
+    document.auditEvents.push({ ...document.auditEvents[0], entityId: next.id, entityType: 'administration',
+      afterHash: publicationSnapshotHash(document.draft.administration) })
+    expect(storedGovernanceCatalogs(document)).toEqual([d5])
+    document.auditEvents.shift()
+    expect(storedGovernanceCatalogs(document)).toBeNull()
+  })
   it('supplements an unpublished D4 draft reference while preserving D5/current first and deduplicating one loader read', async () => {
     const { document, current, d4: historical, d5: latest, finance } = await fixture()
     const loadedVersions: string[] = []

@@ -1,3 +1,4 @@
+import { mapFilter } from './lib/dev071-map-filter.mjs'
 import assert from 'node:assert/strict'
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
@@ -173,7 +174,7 @@ try {
     assert.equal(document.state.assignments.length, 0)
     assert.equal(document.state.dutyPositionRelations.length, 0)
     assert.deepEqual(JSON.parse(await readFile(join(root, 'data/orgmaster-versions', beforeWorkspace.currentVersionId + '.json'), 'utf8')), beforeCurrent)
-    await graph.getByLabel('職掌顯示層級', { exact: true }).selectOption('details')
+    await mapFilter(graph, '職掌顯示層級', 'details')
     await expectCount(graph.locator('.duty-mind-map__node--duty'), 116)
     const titles = await graph.locator('.duty-mind-map__node--duty .duty-mind-map__node-title').allTextContents()
     assert.equal(new Set(titles).size, 116)
@@ -190,18 +191,18 @@ try {
   })
   await check('A21-A23 colored flywheels and opposite handoffs', async () => {
     for (const [id, count] of [['flywheel-customer', 4], ['flywheel-knowledge', 2], ['flywheel-cost', 3]]) {
-      await graph.getByLabel('篩選成長飛輪', { exact: true }).selectOption(id)
+      await mapFilter(graph, '篩選成長飛輪', id)
       await expectCount(graph.locator('.duty-mind-map__delivery'), count)
     }
-    await graph.getByLabel('篩選成長飛輪', { exact: true }).selectOption('flywheel-administration')
+    await mapFilter(graph, '篩選成長飛輪', 'flywheel-administration')
     await expectCount(graph.locator('.duty-mind-map__cycle'), 1)
-    await graph.getByLabel('篩選成長飛輪', { exact: true }).selectOption('flywheel-general-management')
+    await mapFilter(graph, '篩選成長飛輪', 'flywheel-general-management')
     await expectCount(graph.locator('.duty-mind-map__cycle'), 1)
     await graph.getByRole('button', { name: '清除篩選', exact: true }).click()
   })
   const finance = projection.departments.find(value => value.name === '財務部').id
   await check('A12-A13 A17-A19 real SDK full-company input and result restoration', async () => {
-    await graph.getByLabel('篩選部門', { exact: true }).selectOption(finance)
+    await mapFilter(graph, '篩選部門', finance)
     const reviewResponse = page.waitForResponse(response => response.url().endsWith('/api/orgmaster/duty-map/reviews') && response.request().method() === 'POST')
     await graph.getByRole('button', { name: '請 AI 盤點', exact: true }).click()
     const reviewed = await reviewResponse
@@ -260,7 +261,7 @@ try {
       a17EndpointChecks.push({ endpoint: endpoint.path, finding: '確認修復經驗的圖面交接', reason: sameReason, branchSelected: true, branchMarked: true, readability, image: endpoint.image })
     }
     await graph.getByRole('button', { name: '關閉 AI 結果', exact: true }).click()
-    assert.equal(await graph.getByLabel('篩選部門', { exact: true }).inputValue(), finance)
+    assert.equal(new URL(page.url()).searchParams.get('dutyDepartment'), finance)
     await expectCount(graph.locator('.duty-mind-map__node--department'), 1)
   })
   await check('A20 invalid model reference keeps the current reading view', async () => {
@@ -272,7 +273,7 @@ try {
     assert.equal(invalidResult.status(), 502)
     assert.equal((await invalidResult.json()).error, 'DUTY_MAP_MODEL_OUTPUT_INVALID')
     assert.equal(modelInputs.length, 2)
-    assert.equal(await graph.getByLabel('篩選部門', { exact: true }).inputValue(), finance)
+    assert.equal(new URL(page.url()).searchParams.get('dutyDepartment'), finance)
     providerMode = 'valid'
   })
   await graph.getByRole('button', { name: '清除篩選', exact: true }).click()
@@ -305,7 +306,7 @@ try {
   await page.getByLabel('切換組織版本', { exact: true }).selectOption(draft.id)
   await expectCount(graph.locator('.duty-mind-map__node--group'), 33)
   await check('Inline chapters and readable methods follow the title without topic overlap', async () => {
-    await graph.getByLabel('職掌顯示層級', { exact: true }).selectOption('details')
+    await mapFilter(graph, '職掌顯示層級', 'details')
     await graph.getByRole('button', { name: '全圖', exact: true }).click()
     await page.waitForTimeout(260)
     await expectCount(graph.locator('.duty-mind-map__node'), 155)
@@ -327,8 +328,8 @@ try {
     await expectCount(graph.locator('.duty-mind-map__tag'), 0)
     await expectCount(graph.locator('.duty-mind-map__method'), 5)
     await graph.getByLabel('章節標記', { exact: true }).check()
-    await graph.getByLabel('篩選部門', { exact: true }).selectOption(purchase.departmentId)
-    await graph.getByLabel('職掌顯示層級', { exact: true }).selectOption('groups')
+    await mapFilter(graph, '篩選部門', purchase.departmentId)
+    await mapFilter(graph, '職掌顯示層級', 'groups')
     await graph.getByRole('button', { name: '全圖', exact: true }).click()
     await graph.locator(`[data-duty-map-node="group:${purchase.id}"] .duty-mind-map__node-title`).click()
     await graph.getByRole('button', { name: '100%', exact: true }).click()
@@ -437,7 +438,7 @@ try {
       await page.getByLabel('切換組織版本', { exact: true }).selectOption(draft.id)
       await expectCount(graph.locator('.duty-mind-map__node--group'), 33)
       if (!await graph.getByLabel('篩選部門', { exact: true }).isVisible()) await graph.locator('.duty-mind-map__filters > summary').click()
-      await graph.getByLabel('篩選部門', { exact: true }).selectOption(finance)
+      await mapFilter(graph, '篩選部門', finance)
       await graph.getByRole('button', { name: '清除篩選', exact: true }).focus()
       await page.keyboard.press('Enter')
       await expectCount(graph.locator('.duty-mind-map__node--department'), 6)
@@ -447,7 +448,7 @@ try {
       const toolbar = graph.locator('.duty-workspace-toolbar')
       assert.equal((await toolbar.boundingBox()).height, 36)
       const views = toolbar.getByRole('navigation', { name: '職掌檢視' }).getByRole('button')
-      assert.deepEqual(await views.allTextContents(), ['關係圖', '職掌配置', '責任盤點'])
+      assert.deepEqual(await views.allTextContents(), ['關係圖', '責任盤點'])
       const navRects = await views.evaluateAll(buttons => buttons.map(button => {
         const { top, left, right } = button.getBoundingClientRect()
         return { top, left, right }
@@ -478,8 +479,8 @@ try {
   await check('A26 normal reading issues no business writes or automatic model requests', async () => {
     const before = requests.length
     const modelBefore = modelInputs.length
-    await graph.getByLabel('篩選成長飛輪', { exact: true }).selectOption('flywheel-knowledge')
-    await graph.getByLabel('職掌顯示層級', { exact: true }).selectOption('details')
+    await mapFilter(graph, '篩選成長飛輪', 'flywheel-knowledge')
+    await mapFilter(graph, '職掌顯示層級', 'details')
     await graph.getByRole('button', { name: '清除篩選', exact: true }).click()
     assert.equal(requests.slice(before).filter(request => request.method !== 'GET' && !request.url.includes('preferences')).length, 0)
     assert.equal(modelInputs.length, modelBefore)

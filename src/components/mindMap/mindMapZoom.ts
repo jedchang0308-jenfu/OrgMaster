@@ -17,8 +17,8 @@ export interface MindMapZoomIntent {
 // OrgMaster has 155 visible topics when fully expanded; fit must include the entire tree.
 export const MIN_ZOOM = 0.05;
 export const MAX_ZOOM = 4;
-export const ZOOM_PRECISION = 3;
-export const ZOOM_BUTTON_STEP = 0.05;
+export const ZOOM_PRECISION = 4;
+export const ZOOM_BUTTON_STEP = 0.03;
 export const ZOOM_WHEEL_STEP = 0.03;
 
 export const clampZoom = (value: number) =>
@@ -26,7 +26,7 @@ export const clampZoom = (value: number) =>
 
 export const formatZoomLevel = (value: number) => clampZoom(value).toFixed(ZOOM_PRECISION);
 
-export const getZoomPercentText = (value: number) => `${Math.round(clampZoom(value) * 100)}%`;
+export const getZoomPercentText = (value: number) => `${Number((clampZoom(value) * 100).toFixed(2))}%`;
 
 export const syncCommittedZoomTelemetry = (
   surface: HTMLElement | null,
@@ -38,9 +38,10 @@ export const syncCommittedZoomTelemetry = (
 };
 
 export const getWheelZoomDelta = (deltaY: number) => {
-  const direction = deltaY < 0 ? 1 : -1;
-  const magnitude = Math.min(3, Math.max(1, Math.abs(deltaY) / 120));
-  return direction * ZOOM_WHEEL_STEP * magnitude;
+  if (!Number.isFinite(deltaY) || deltaY === 0) return 0;
+  // Preserve small trackpad input instead of promoting every event to a full step.
+  const magnitude = Math.min(3, Math.abs(deltaY) / 120);
+  return -Math.sign(deltaY) * ZOOM_WHEEL_STEP * magnitude;
 };
 
 export const createMindMapZoomIntent = (

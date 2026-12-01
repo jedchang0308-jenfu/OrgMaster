@@ -242,7 +242,8 @@ function createController(
     if (!m) return
     event.preventDefault()
     if (event.ctrlKey || event.metaKey) {
-      if (event.deltaY) zoomTo(m.layout.scale + getWheelZoomDelta(event.deltaY), { x: event.clientX, y: event.clientY })
+      const unitY = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? m.height : 1
+      if (event.deltaY) zoomTo(m.layout.scale + getWheelZoomDelta(event.deltaY * unitY), { x: event.clientX, y: event.clientY })
     } else {
       const unitX = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? m.width : 1
       const unitY = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? m.height : 1

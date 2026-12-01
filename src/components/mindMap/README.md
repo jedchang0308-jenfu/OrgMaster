@@ -62,8 +62,10 @@ types from `useMindMapViewport` or `index`: `MindMapViewportOptions`,
   a different key does not move the camera. Reset takes precedence over anchors.
 - Raw scroll snapshots are intentionally dimension-dependent. Restoring after a
   resize clamps raw offsets; ordinary resize/reopen preserves world center.
-- Ctrl/Cmd+wheel zooms at ProJED's additive 3% base step (3–9% for large deltas)
-  around the cursor. Native wheel listener is `passive: false`.
+- Ctrl/Cmd+wheel zooms around the cursor at a 3% base step per 120 CSS pixels,
+  proportional for smaller trackpad deltas and capped at 9% per event. Line/page
+  delta units are normalized before scaling. Buttons and Ctrl/Cmd +/- use 3%.
+  Native wheel listener is `passive: false`.
 - Normal wheel pans (pixel/line/page delta units supported); Shift+vertical wheel
   pans horizontally. Middle button uses ProJED's velocity pan until release.
 - Left button drags non-interactive background. Space+left drags over nodes too.
@@ -73,7 +75,8 @@ types from `useMindMapViewport` or `index`: `MindMapViewportOptions`,
 - Touch supports two-finger pinch around the moving midpoint and continuation
   with one remaining finger. Touches on controls remain ordinary taps until a
   pinch begins. Gesture cancellation, blur and DOM removal release captures.
-- Scale uses 0.001 precision with a 0.05–4 range. The minimum extends ProJED's
+- Scale uses 0.0001 precision with a 0.05–4 range; the label retains up to two
+  percentage decimal places. The minimum extends ProJED's
   0.25 floor so the full 155-topic organization can fit in a normal viewport.
 - Every scene side has one full viewport of explicit stage padding, including
   large scenes, allowing either scene edge to reach viewport center.
@@ -88,7 +91,8 @@ Direct source directory (read only during this task):
 The source checkout reported HEAD `edd88b1da2457d4cc353862518508b37346d4639`.
 The seven modules below originate from the local source snapshot. Coordinate, pan,
 frame, keyboard, selection and marquee modules are unchanged apart from attribution. The zoom module extends
-the minimum scale from 0.25 to 0.05 for OrgMaster; its other math is retained.
+the minimum scale from 0.25 to 0.05 for OrgMaster and adapts its step and precision
+for fine zoom input; the additive, cursor-anchored model is retained.
 The file hashes bind the actual source bytes independently of checkout status.
 
 The node drop indicator also ports `getDropModeFromPointer` from

@@ -32,11 +32,13 @@ export function planDutyMapDrop(projection: DutyMapProjection, forest: DutyMapNo
     return { edits: forest.map<DutyMapEdit>(ref => ({ type: 'place-department', departmentId: ref.id, side: target.side, beforeId })) }
   }
 
+  const dutyGroup = target.ref.kind === 'duty' ? map.memberships.find(m => m.dutyId === target.ref.id)?.groupId : null
+  if (target.ref.kind === 'duty' && !dutyGroup) return null
   const parent: DutyMapNodeRef = mode === 'child'
     ? target.ref
     : forest[0].kind === 'group'
       ? { kind: 'department', id: target.parentKey.slice('department:'.length) }
-      : { kind: 'group', id: target.parentKey.slice('group:'.length) }
+      : { kind: 'group', id: dutyGroup! }
   const siblings = parent.kind === 'department'
     ? map.groups.filter(item => item.departmentId === parent.id)
     : map.memberships.filter(item => item.groupId === parent.id).map(item => ({ id: item.dutyId, order: item.order }))

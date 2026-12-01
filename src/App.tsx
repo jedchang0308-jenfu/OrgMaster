@@ -75,7 +75,8 @@ import { Toolbar } from './components/Toolbar'
 import { DutyCenter } from './components/DutyCenter'
 import { DutyMindMap } from './components/DutyMindMap'
 import { DutyPlanningTabs, type DutyWorkspaceView } from './components/DutyPlanningTabs'
-import { DEFAULT_DUTY_MAP_VIEW } from './dutyMap'
+import { DEFAULT_DUTY_MAP_VIEW, type DutyMapViewState } from './dutyMap'
+import { dutyMapNavigationContext } from './workspace/dutyNavigation'
 import { editDutyMap } from './dutyMapEditing'
 import { initializeDutyMapDraft } from './dutyMapDraft'
 import { DutyDetailDrawer } from './components/DutyDetailDrawer'
@@ -384,6 +385,10 @@ function ProtectedApp() {
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('current-view')
   const [workspaceDrawer, setWorkspaceDrawer] = useState<'versions' | 'draft' | null>(null)
   const [workspaceBusy, setWorkspaceBusy] = useState(false)
+  const workspaceBusyRef = useRef(workspaceBusy)
+  workspaceBusyRef.current = workspaceBusy
+  const pendingDraftDutyRef = useRef<WorkspaceModuleContextMap['duties'] | null>(null)
+  const [draftDutyNavigation, setDraftDutyNavigation] = useState<{ versionId: string; context: WorkspaceModuleContextMap['duties'] } | null>(null)
   const [workspaceHydration, setWorkspaceHydration] = useState<WorkspaceHydrationState>({ kind: 'loading' })
   const [workspaceHydrationRetry, setWorkspaceHydrationRetry] = useState(0)
   const {
@@ -571,14 +576,18 @@ function ProtectedApp() {
     workspaceController.openOrFocus('processes', context, 'cross-panel')
   }, [workspaceController.openOrFocus])
 
-  const openDutyMapPage = useCallback(() => {
+  const openDutyMapPage = useCallback((dutyId?: string | null, focusPositionId?: string | null) => {
     const existing = workspaceController.state.session.panels.duties?.context
-    workspaceController.openOrFocus('duties', {
-      dutyId: null, lane: null, query: '', statusFilters: [],
-      focusPositionId: null, sourceRelationId: null, attentionOnly: false,
-      ...existing, view: 'map', mapState: existing?.mapState ?? { ...DEFAULT_DUTY_MAP_VIEW },
-    }, 'cross-panel')
-  }, [workspaceController.openOrFocus, workspaceController.state.session.panels.duties?.context])
+    const next = dutyMapNavigationContext(currentState, {
+      ...existing, dutyId: dutyId ?? null, focusPositionId: focusPositionId ?? null,
+    })
+    const position = !dutyId && currentState.positions.find(position => position.id === focusPositionId && position.status === 'active')
+    if (position && position.departmentId) next.mapState = {
+      ...next.mapState!, departmentIds: [position.departmentId],
+      selectedNode: { kind: 'department', id: position.departmentId },
+    }
+    workspaceController.openOrFocus('duties', next, 'cross-panel')
+  }, [currentState, workspaceController.openOrFocus, workspaceController.state.session.panels.duties?.context])
 
   const navigateProcessPlanning = useCallback((url: string) => {
     const target = new URL(url, window.location.origin)
@@ -590,17 +599,7 @@ function ProtectedApp() {
   const openDutyConfiguration = useCallback((focusPositionId?: string | null, dutyId?: string | null) => {
     const next = { active: true, attentionOnly: false, dutyId: dutyId ?? null, lane: null, focusPositionId: focusPositionId ?? null, sourceRelationId: null, legacySurface: null } satisfies DutyConfigurationLocation
     setDutyConfigurationLocation(next)
-    workspaceController.openOrFocus('organization', {}, 'cross-panel')
-    workspaceController.openOrFocus('duties', {
-      dutyId: next.dutyId,
-      lane: next.lane,
-      view: 'configuration',
-      query: workspaceModuleQueries.duties,
-      statusFilters: [],
-      focusPositionId: next.focusPositionId,
-      sourceRelationId: next.sourceRelationId,
-      attentionOnly: next.attentionOnly,
-    }, 'cross-panel')
+    openDutyMapPage(dutyId, focusPositionId)
     setDutyConfigurationExpandedDutyId(null)
     setDutyConfigurationError(null)
     setDirectorySelection(null)
@@ -610,7 +609,7 @@ function ProtectedApp() {
     relationPlacementSourceFocusRef.current = null
     relationPlacementSourcePayloadRef.current = null
     relationPlacementCommitLockRef.current = false
-  }, [clearRelationPlacementBeginTimer, workspaceController.openOrFocus, workspaceModuleQueries.duties])
+  }, [clearRelationPlacementBeginTimer, openDutyMapPage])
 
   const focusAfterClose = useCallback((resolveTarget: () => HTMLElement | null) => {
     window.requestAnimationFrame(() => {
@@ -710,6 +709,8 @@ function ProtectedApp() {
   editingEnabledRef.current = versionEditingEnabled
   const editingEnabled = versionEditingEnabled && !mobileReadOnly
   const dutyPanelContext = workspaceController.state.session.panels.duties?.context
+  const dutyPanelContextRef = useRef(dutyPanelContext)
+  dutyPanelContextRef.current = dutyPanelContext
   const effectiveDutyConfigurationLocation = useMemo<DutyConfigurationLocation>(() => dutyPanelContext?.view === 'configuration'
     ? {
         active: true,
@@ -1105,15 +1106,8 @@ function ProtectedApp() {
   }, [dutyConfigurationExpandedDutyId, effectiveDutyConfigurationLocation, workspaceController.state.session.panels.duties?.context, workspaceController.requestWorkspaceDetailTransition])
 
   const openDutyConfigurationDetail = useCallback((dutyId: string) => {
-    const current = workspaceController.state.session.panels.duties?.context
-    const apply = () => {
-      setDutyConfigurationLocation((location) => ({ ...location, active: true, dutyId }))
-      setDutyConfigurationExpandedDutyId((currentDutyId) => currentDutyId === dutyId ? currentDutyId : null)
-      setDutyConfigurationError(null)
-    }
-    if (current) void workspaceController.requestWorkspaceDetailTransition('duties', { visible: true, context: { ...current, view: 'configuration', dutyId } }).then((result) => { if (result.kind === 'allow') apply() })
-    else apply()
-  }, [workspaceController.state.session.panels.duties?.context, workspaceController.requestWorkspaceDetailTransition])
+    openDutyMapPage(dutyId)
+  }, [openDutyMapPage])
 
   const selectDutyLane = useCallback((lane: DutyConfigurationExactLane) => {
     if (!effectiveDutyConfigurationLocation.dutyId) return
@@ -1273,6 +1267,30 @@ function ProtectedApp() {
     () => workspaceIndex?.versions.find((version) => version.id === activeVersionId) ?? null,
     [activeVersionId, workspaceIndex],
   )
+  const dutyPositionCommandAllowed = dutyMapWritable && workspaceMode === 'draft-edit'
+    && activeWorkspaceVersion?.kind === 'draft' && activeWorkspaceVersion.status === 'active' && !workspaceBusy
+  const dutyPositionCommandAllowedRef = useRef(dutyPositionCommandAllowed)
+  dutyPositionCommandAllowedRef.current = dutyPositionCommandAllowed
+  const runDutyPositionCommand = useCallback((command: OrganizationCommand): OrganizationCommandResult | null => {
+    if (!dutyPositionCommandAllowedRef.current || workspaceBusyRef.current || activeVersionIdRef.current !== activeVersionId) return null
+    return runOrganizationCommand(command)
+  }, [activeVersionId, runOrganizationCommand])
+  const resumeDraftDutyNavigation = useCallback((versionId: string) => {
+    const context = pendingDraftDutyRef.current
+    if (!context) return
+    pendingDraftDutyRef.current = null
+    setDraftDutyNavigation({ versionId, context })
+  }, [])
+  useEffect(() => {
+    if (!draftDutyNavigation || workspaceBusy || activeVersionId !== draftDutyNavigation.versionId) return
+    // The controller now holds the newly loaded version. Sanitizing before
+    // hydration would discard draft-only IDs against the previous document.
+    workspaceController.openOrFocus('duties', dutyMapNavigationContext(currentState, draftDutyNavigation.context), 'cross-panel')
+    if (draftDutyNavigation.context.dutyId && !currentState.duties.some(duty => duty.id === draftDutyNavigation.context.dutyId)) {
+      setAssignmentNotice('此版本沒有該職掌，已開啟關係圖')
+    }
+    setDraftDutyNavigation(null)
+  }, [activeVersionId, currentState, draftDutyNavigation, workspaceBusy, workspaceController.openOrFocus])
   const updateWorkspaceVersionSummary = useCallback((version: OrgWorkspaceVersionSummary) => {
     setWorkspaceIndex((current) => current ? {
       ...current,
@@ -1427,25 +1445,31 @@ function ProtectedApp() {
   }, [updateWorkspaceVersionSummary])
 
   const switchWorkspaceVersion = useCallback(async (versionId: string) => {
+    if (workspaceBusyRef.current) return
     const target = workspaceIndexRef.current?.versions.find((version) => version.id === versionId)
     if (!target) return
     if (target.id === activeVersionIdRef.current) {
       setWorkspaceMode(target.kind === 'draft' && target.status === 'active' ? 'draft-edit' : 'current-view')
+      resumeDraftDutyNavigation(target.id)
+      setWorkspaceDrawer(null)
       return
     }
     if (isDirty && editingEnabledRef.current && !(await persistDraft())) return
     setWorkspaceBusy(true)
+    workspaceBusyRef.current = true
     const result = await hydrateWorkspaceVersion(versionId)
     setWorkspaceBusy(false)
+    workspaceBusyRef.current = false
     if (result.status !== 'loaded') {
       setAssignmentNotice(result.message)
       return
     }
     setWorkspaceMode(result.value.version.kind === 'draft' && result.value.version.status === 'active' ? 'draft-edit' : 'current-view')
     setWorkspaceDrawer(null)
+    resumeDraftDutyNavigation(result.value.version.id)
     setAssignmentNotice(`已切換至「${result.value.version.name}」`)
     try { window.sessionStorage.setItem('orgmaster.workspace.active-version.v1', versionId) } catch { /* best effort */ }
-  }, [hydrateWorkspaceVersion, isDirty, persistDraft])
+  }, [hydrateWorkspaceVersion, isDirty, persistDraft, resumeDraftDutyNavigation])
 
   const enterCurrentMaintenance = useCallback(() => {
     if (activeWorkspaceVersion?.kind !== 'current') return
@@ -1478,6 +1502,7 @@ function ProtectedApp() {
   }, [activeWorkspaceVersion, enterCurrentMaintenance, isDirty, persistDraft])
 
   const createDraft = useCallback(async (sourceVersionId: string, name: string) => {
+    if (workspaceBusyRef.current) return
     const index = workspaceIndexRef.current
     if (!index) return
     if (!versionMutationAllowedRef.current) {
@@ -1485,23 +1510,28 @@ function ProtectedApp() {
       return
     }
     setWorkspaceBusy(true)
+    workspaceBusyRef.current = true
     const result = await createWorkspaceDraftRequest(sourceVersionId, name, index.manifestRevision)
-    setWorkspaceBusy(false)
     if (result.status !== 'loaded') {
+      setWorkspaceBusy(false)
+      workspaceBusyRef.current = false
       setAssignmentNotice(result.statusCode === 409 ? '版本清單已被其他視窗更新，請重新開啟工作區後再建立草稿' : result.message)
       return
     }
     setWorkspaceIndex(result.value.workspace)
     const loaded = await hydrateWorkspaceVersion(result.value.createdVersionId)
+    setWorkspaceBusy(false)
+    workspaceBusyRef.current = false
     if (loaded.status === 'loaded') {
       setWorkspaceMode('draft-edit')
       setWorkspaceDrawer(null)
+      resumeDraftDutyNavigation(loaded.value.version.id)
       try { window.sessionStorage.setItem('orgmaster.workspace.active-version.v1', loaded.value.version.id) } catch { /* best effort */ }
       setAssignmentNotice(`已建立草稿「${loaded.value.version.name}」`)
     } else {
       setAssignmentNotice(loaded.message)
     }
-  }, [hydrateWorkspaceVersion])
+  }, [hydrateWorkspaceVersion, resumeDraftDutyNavigation])
 
   const updateWorkspaceEntry = useCallback(async (versionId: string, action: 'rename' | 'archive' | 'restore', name?: string) => {
     const index = workspaceIndexRef.current
@@ -2835,6 +2865,11 @@ function ProtectedApp() {
     setSelectedId(positionId)
   }
   const selectEntityFromMasterDetail = (selection: DirectorySelection) => {
+    if (selection.kind === 'duties') {
+      openDutyMapPage(selection.id)
+      workspaceController.setSharedSelection({ kind: 'duty', id: selection.id }, 'duties')
+      return
+    }
     const targetModule = selection.kind
     const kind = selection.kind === 'employees' ? 'employee'
       : selection.kind === 'positions' ? 'position'
@@ -2846,9 +2881,7 @@ function ProtectedApp() {
         ? { positionId: selection.id, query: workspaceModuleQueries.positions }
         : targetModule === 'departments'
           ? { departmentId: selection.id }
-          : targetModule === 'levels'
-            ? { levelId: selection.id }
-            : { dutyId: selection.id, lane: null, view: 'configuration' as const, query: workspaceModuleQueries.duties, statusFilters: [], focusPositionId: null, sourceRelationId: null, attentionOnly: false }
+          : { levelId: selection.id }
     workspaceController.openOrFocus(targetModule, context as never, 'cross-panel')
     workspaceController.setSharedSelection({ kind, id: selection.id }, targetModule)
   }
@@ -3134,28 +3167,49 @@ function ProtectedApp() {
     duties: (visibility) => {
       const context = workspaceController.state.session.panels.duties?.context
       const storedView = context?.view as string | undefined
-      const view: DutyWorkspaceView = storedView === 'distribution' ? 'audit' : storedView === 'map' || storedView === 'audit' ? storedView : 'configuration'
+      const view: 'map' | 'audit' = storedView === 'distribution' || storedView === 'audit' ? 'audit' : 'map'
       const planningContext = context ? { ...context, view } : null
       const updateDutyView = (view: DutyWorkspaceView) => {
-        if (view === 'map') { openDutyMapPage(); return }
+        if (view === 'map' || view === 'configuration') { openDutyMapPage(); return }
         const current = workspaceController.state.session.panels.duties?.context
         if (current) workspaceController.updatePanelContext('duties', { ...current, view })
         else workspaceController.openOrFocus('duties', { dutyId: null, lane: null, view, query: '', statusFilters: [], focusPositionId: null, sourceRelationId: null, attentionOnly: false }, 'cross-panel')
       }
-      if (context && view === 'map') return <section className="duty-planning-workspace" data-visibility={visibility}>
+      if (!context) return null
+      const requestedDutyId = !workspaceBusy && !draftDutyNavigation && serverReady && !recoveryOpen ? context.dutyId : null
+      const dutyMapNavigationProps = {
+        positionState: currentState,
+        onPositionCommand: dutyPositionCommandAllowed ? runDutyPositionCommand : undefined,
+        requestedDutyId,
+        onRequestedDutyHandled: (mapState?: DutyMapViewState) => {
+          const latest = dutyPanelContextRef.current
+          if (!requestedDutyId || activeVersionIdRef.current !== activeVersionId || latest?.view !== 'map' || latest.dutyId !== requestedDutyId) return
+          workspaceController.updatePanelContext('duties', { ...latest, dutyId: null, lane: null, sourceRelationId: null, ...(mapState ? { mapState } : {}) }, { openDetail: false })
+        },
+      }
+      if (view === 'map') return <section className="duty-planning-workspace" data-visibility={visibility}>
         <DutyMindMap
+          key={activeVersionId}
+          {...dutyMapNavigationProps}
           versionId={activeVersionId}
           revision={serverRevision}
           editableState={dutyMapWritable ? currentState : undefined}
           onEdit={dutyMapWritable ? edit => commitState(editDutyMap(currentState, edit)) : undefined}
           hasUnsavedChanges={isDirty}
           onSave={() => { void saveDocument() }}
-          onOpenDraftWorkspace={versionMutationAllowed && serverReady && !recoveryOpen && !workspaceBusy && activeWorkspaceVersion?.kind === 'current' && workspaceMode === 'current-view'
-            ? () => setWorkspaceDrawer('draft')
+          onOpenDraftWorkspace={versionMutationAllowed && serverReady && !recoveryOpen && !workspaceBusy && activeWorkspaceVersion && workspaceMode === 'current-view'
+            ? (dutyId?: string) => {
+              const latest = dutyPanelContextRef.current ?? context
+              pendingDraftDutyRef.current = { ...latest, dutyId: dutyId ?? (latest.mapState?.selectedNode?.kind === 'duty' ? latest.mapState.selectedNode.id : latest.dutyId), view: 'map' }
+              setWorkspaceDrawer('draft')
+            }
             : undefined}
           onNavigate={updateDutyView}
           context={planningContext!.mapState ?? DEFAULT_DUTY_MAP_VIEW}
-          onContextChange={mapState => workspaceController.updatePanelContext('duties', { ...planningContext!, mapState })}
+          onContextChange={mapState => {
+            if (activeVersionIdRef.current !== activeVersionId) return
+            workspaceController.updatePanelContext('duties', { ...(dutyPanelContextRef.current ?? planningContext!), mapState })
+          }}
           onOpenMethod={methodId => {
             workspaceController.openOrFocus('management-methods', { methodId, view: 'readable', query: '', chapter: null }, 'cross-panel')
             void workspaceController.requestWorkspaceDetailTransition('management-methods', { visible: true })
@@ -3177,11 +3231,7 @@ function ProtectedApp() {
           } : undefined}
         />
       </section>
-      const planningView: 'configuration' | 'audit' = view === 'audit' ? 'audit' : 'configuration'
-      if (!context || planningView === 'configuration') return <section className="duty-planning-workspace" data-visibility={visibility}>
-        <DutyPlanningTabs view="configuration" onNavigate={updateDutyView} />
-        <div className="duty-planning-workspace__content"><DutyModuleAdapter mode="configuration" visibility={visibility} detail={dutyConfigurationDetail} detailVisible={workspaceController.state.session.openDetails.includes('duties')} onDetailWidthTransition={(visible) => requestWorkbenchDetailForWidth('duties', visible)} listWidthPx={workbenchListWidths.duties ?? null} onListWidthChange={(width) => updateWorkbenchListWidth('duties', width)} onListWidthCommit={(width) => commitWorkbenchListWidth('duties', width)}>{renderDirectorySurface('duties')}</DutyModuleAdapter></div>
-      </section>
+      const planningView = 'audit'
       const selectPlanningDuty = (dutyId: string | null) => {
         void workspaceController.requestWorkspaceDetailTransition('duties', { visible: Boolean(dutyId), context: { ...planningContext!, dutyId, lane: null } })
       }
@@ -3193,7 +3243,8 @@ function ProtectedApp() {
             onQueryChange={(query) => workspaceController.updatePanelContext('duties', { ...planningContext!, query })}
             onAnomalyTypesChange={(statusFilters) => workspaceController.updatePanelContext('duties', { ...planningContext!, statusFilters })}
             onClearFilters={() => workspaceController.updatePanelContext('duties', { ...planningContext!, query: '', statusFilters: [] })}
-            onOpenDutyConfiguration={(dutyId) => openDutyConfiguration(null, dutyId)}
+            onOpenDutyConfiguration={(dutyId) => openDutyMapPage(dutyId)}
+            onOpenDutyMap={(dutyId) => openDutyMapPage(dutyId)}
             displayMode="panel"
             selectedDutyId={context.dutyId}
             onSelectDutyId={selectPlanningDuty}
@@ -3207,7 +3258,8 @@ function ProtectedApp() {
         onQueryChange={(query) => workspaceController.updatePanelContext('duties', { ...planningContext!, query })}
         onAnomalyTypesChange={(statusFilters) => workspaceController.updatePanelContext('duties', { ...planningContext!, statusFilters })}
         onClearFilters={() => workspaceController.updatePanelContext('duties', { ...planningContext!, query: '', statusFilters: [] })}
-        onOpenDutyConfiguration={(dutyId) => openDutyConfiguration(null, dutyId)}
+        onOpenDutyConfiguration={(dutyId) => openDutyMapPage(dutyId)}
+        onOpenDutyMap={(dutyId) => openDutyMapPage(dutyId)}
         displayMode="panel"
         selectedDutyId={context.dutyId}
         onSelectDutyId={selectPlanningDuty}
@@ -3505,7 +3557,7 @@ function ProtectedApp() {
           onArchive={(versionId) => { void updateWorkspaceEntry(versionId, 'archive') }}
           onRestore={(versionId) => { void updateWorkspaceEntry(versionId, 'restore') }}
           onEnterCurrentMaintenance={enterCurrentMaintenance}
-          onClose={() => setWorkspaceDrawer(null)}
+          onClose={() => { pendingDraftDutyRef.current = null; setWorkspaceDrawer(null) }}
           focusDraftName={workspaceDrawer === 'draft'}
           busy={workspaceBusy}
           mutationAllowed={versionMutationAllowed}
