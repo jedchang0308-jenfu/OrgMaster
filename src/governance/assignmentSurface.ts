@@ -18,6 +18,12 @@ export function isRetiredAssignmentRole(applicationId: string, roleId: string) {
   }
 }
 
+export function aiPdmRoleSelectable(role: Pick<ExternalRoleCatalogRoleV1, 'stableRoleId' | 'status' | 'assignable' | 'assignmentDisposition'>) {
+  return !isRetiredAssignmentRole('ai-pdm', role.stableRoleId)
+    && role.status === 'active' && role.assignable
+    && (!role.assignmentDisposition || role.assignmentDisposition === 'selectable')
+}
+
 function isExactGlobalScope(value: ExternalRoleCatalogRoleV1['allowedScopeKinds'] | undefined) {
   return Array.isArray(value) && value.length === 1 && value[0] === 'global'
 }

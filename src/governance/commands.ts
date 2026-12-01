@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { GovernanceCommand, GovernanceCommandV2, GovernanceCommandV3, GovernanceDocumentV1, GovernanceDocumentV2, GovernanceDocumentV3, GovernancePolicyDataV1, GovernancePolicyDataV2, GovernancePolicyDataV3, GovernanceRoleAssignmentV2, GovernanceRoleAssignmentV3 } from './types'
-import { genericV2AssignmentSurfaceIssue, isRetiredAssignmentRole } from './assignmentSurface'
-import { aiPdmRoleSelectable } from './aiPdmRoleSchema'
+import { aiPdmRoleSelectable, genericV2AssignmentSurfaceIssue, isRetiredAssignmentRole } from './assignmentSurface'
 import { historicalAiPdmRoleSnapshotMatches, ORGMASTER_BUSINESS_PERMISSIONS } from './aiPdmCatalog'
 import { assertValidDocument, GovernanceValidationError, validatePolicyData, validatePolicyDataV2, validatePolicyDataV3 } from './validation'
 import { administrationPolicy, assertAdministrativeContinuity, hasAdministrativeGrant } from './administration'

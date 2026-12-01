@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { aiPdmRoleSelectable } from './aiPdmRoleSchema'
+import { aiPdmRoleSelectable } from './assignmentSurface'
 import type { ExternalRoleCatalogRoleV1, GovernanceOrganizationSnapshotV1, PositionRolePolicyV1, PositionRoleRecommendationStateV1, RecommendationDecisionV1 } from './types'
 
 export type PositionRoleRecommendationV1 = {
