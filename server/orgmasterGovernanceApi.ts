@@ -329,7 +329,7 @@ async function handle(request: IncomingMessage, response: ServerResponse, root: 
   if (path !== '/session' && administrationAccess && !workspaceAccess && !independentlyAuthorizedFinancialRoute(path)) throw new GovernanceStoreError('GOVERNANCE_ADMIN_REQUIRED')
   if (['/', '/audit', '/draft', '/versions', '/active-version', '/employee-recommendations', '/validate/assignment'].includes(path)
     || path.startsWith('/versions/') || path.startsWith('/commands/') || path.startsWith('/identity-links/') || path.startsWith('/privileged-assignments')) {
-    if (policy && !workspaceAccess && actor.issuer !== LOCAL_IDENTITY_ISSUER) throw new GovernanceStoreError('GOVERNANCE_ADMIN_REQUIRED')
+    if (policy?.administration?.initializedByCommandId && !workspaceAccess && actor.issuer !== LOCAL_IDENTITY_ISSUER) throw new GovernanceStoreError('GOVERNANCE_ADMIN_REQUIRED')
   }
   if (path === '/employee-recommendations' && request.method === 'POST') {
     if (!canManage(document, actor)) throw new GovernanceStoreError('GOVERNANCE_ADMIN_REQUIRED')
