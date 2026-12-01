@@ -270,4 +270,81 @@ BEGIN
  END IF;
 END;
 $reviewer_acl$;
+
+-- Platform appointments authorize only the administrator appointment surface.
+-- Keep the verified session, recent authentication, native identity and last
+-- platform administrator checks when all three application seats are vacant.
+DO $platform_entry$
+DECLARE
+ body text;
+ old_join constant text := ' JOIN orgmaster_contract.v_application_administrator_grants_v1 entry ON entry.principal_id=root.principal_id AND entry.employee_id=root.employee_id AND entry.application_id=''orgmaster''';
+ count_filter constant text := $old$WHERE EXISTS(SELECT 1 FROM orgmaster_contract.v_application_administrator_grants_v1 entry
+   WHERE entry.application_id='orgmaster' AND entry.principal_id=root.principal_id AND entry.employee_id=root.employee_id)$old$;
+ start_pos integer;
+ end_pos integer;
+BEGIN
+ body:=pg_get_functiondef('orgmaster_core.apply_administration_command_v1(jsonb,jsonb)'::regprocedure);
+ IF strpos(body,old_join)=0 THEN RAISE EXCEPTION 'PLATFORM_APPOINTMENT_WRITER_PREDECESSOR_DRIFT'; END IF;
+ EXECUTE replace(body,old_join,'');
+ body:=replace(pg_get_functiondef('orgmaster_contract.read_administration_state_v1()'::regprocedure),chr(13),'');
+ IF strpos(body,count_filter)=0 THEN RAISE EXCEPTION 'PLATFORM_APPOINTMENT_COUNT_PREDECESSOR_DRIFT'; END IF;
+ body:=replace(body,count_filter,'');
+ start_pos:=strpos(body,' AND EXISTS(SELECT 1 FROM jsonb_array_elements(publication#>''{policy,administration,grants}'') entry WHERE');
+ end_pos:=strpos(body,' AND EXISTS(SELECT 1 FROM orgmaster_contract.v_principal_lifecycle_targets_v2 target');
+ IF start_pos=0 OR end_pos<=start_pos THEN RAISE EXCEPTION 'PLATFORM_APPOINTMENT_RECOVERY_PREDECESSOR_DRIFT'; END IF;
+ EXECUTE substr(body,1,start_pos-1)||substr(body,end_pos);
+END;
+$platform_entry$;
+
+CREATE OR REPLACE FUNCTION orgmaster_core.assert_administration_continuity_v1() RETURNS void
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $continuity$
+DECLARE state record;
+BEGIN
+ SELECT * INTO STRICT state FROM orgmaster_contract.read_administration_state_v1();
+ IF state.initialized_by_command_id IS NOT NULL AND state.effective_root_count=0 THEN
+   RAISE EXCEPTION 'LAST_PLATFORM_ADMIN';
+ END IF;
+END;
+$continuity$;
+
+-- Preserve each existing reader, its caller ACL and other applications.
+DO $entry_readers$
+DECLARE
+ reader regprocedure;
+ original text;
+ extension text;
+ body text;
+ first_condition constant text := 'WHERE grant_row.value->>''applicationId'' = ''orgmaster''';
+ last_condition constant text := 'AND orgmaster_core.administrative_catalog_current_v1(''orgmaster'', grant_row.value->''catalogBinding'')';
+BEGIN
+ FOR reader,extension IN SELECT * FROM (VALUES
+   ('orgmaster_contract.read_portal_app_visibility_administration_v1()'::regprocedure,
+    $portal$SELECT 'orgmaster'::text, mapping.principal_issuer,mapping.principal_subject,
+      (orgmaster_core.read_administration_publication_v1()->>'versionNumber')::bigint,'visible'::text
+      FROM orgmaster_contract.v_platform_administrator_grants_v1 root
+      JOIN orgmaster_contract.v_active_principal_mappings_v1 mapping USING(principal_id,employee_id)
+      WHERE mapping.employee_status='active'$portal$),
+   ('orgmaster_contract.read_orgmaster_session_principals_administration_v1()'::regprocedure,
+    $session$SELECT 'orgmaster.session-principal.v2'::text,mapping.principal_issuer,mapping.principal_subject,
+      mapping.principal_id,mapping.employee_id,mapping.employee_status,mapping.mapping_version,mapping.published_at
+      FROM orgmaster_contract.v_platform_administrator_grants_v1 root
+      JOIN orgmaster_contract.v_active_principal_mappings_v1 mapping USING(principal_id,employee_id)
+      WHERE mapping.employee_status='active'$session$)
+ ) AS readers(signature,suffix) LOOP
+   SELECT prosrc INTO STRICT original FROM pg_proc WHERE oid=reader AND prolang=(SELECT oid FROM pg_language WHERE lanname='sql');
+   body:=pg_get_functiondef(reader);
+   IF strpos(body,original)=0 THEN RAISE EXCEPTION 'PLATFORM_APPOINTMENT_ENTRY_PREDECESSOR_DRIFT'; END IF;
+   EXECUTE replace(body,original,'('||regexp_replace(original,';\s*$','')||') UNION '||extension);
+ END LOOP;
+ body:=pg_get_functiondef('orgmaster_contract.read_portal_orgmaster_visibility_v1(text,text)'::regprocedure);
+ IF strpos(body,first_condition)=0 OR strpos(body,last_condition)=0 THEN RAISE EXCEPTION 'PLATFORM_APPOINTMENT_POINT_PREDECESSOR_DRIFT'; END IF;
+ body:=replace(body,first_condition,'WHERE ('||substr(first_condition,7));
+ EXECUTE replace(body,last_condition,last_condition||$root$
+      OR (grant_row.value->>'roleCode'='platform_super_admin' AND grant_row.value->>'applicationId' IS NULL
+        AND grant_row.value->>'status'='active' AND grant_row.value->>'subjectKind'='principal'
+        AND grant_row.value->>'basis'='manual' AND grant_row.value#>>'{scope,kind}'='platform'
+        AND grant_row.value->>'catalogBinding' IS NULL AND grant_row.value->>'validTo' IS NULL
+        AND (grant_row.value->>'validFrom')::timestamptz<=CURRENT_TIMESTAMP))$root$);
+END;
+$entry_readers$;
 COMMIT;

@@ -106,8 +106,8 @@ export const FULL_ACCESS_ENTRY = Object.freeze({
   "order": 74,
   "version": "dev070-orgmaster-077",
   "path": "db/migrations/077_dev070_full_application_admin.sql",
-  "sourceSha256": "7a51f7d19702e3915623628b455b0f2e1683d2a166d888e2c572fa8a78ec6c96",
-  "appliedSha256": "3b28bf8a18b78b3f3e08fd4969eecabec8a8d31a95f8562f2c2773d80b5ff4f6"
+  "sourceSha256": "6a6be4f79c566a85cb6da2080e23c8bd9d2154c2b4827ddfb97f8d478bcc12dd",
+  "appliedSha256": "d4f3599a336fdfd93119b9346223e486bc7f4c2e52f057f6a6364ab0433dd1da"
 })
 export const FULL_ACCESS_MODE = 'DEV070_FULL_APPLICATION_ADMIN_APPEND'
 export const FULL_ACCESS_SLICE = '070-FULL-APPLICATION-ADMIN'

@@ -72,6 +72,11 @@ export function administrativeTargetEligible(policy: GovernancePolicyDataV3, sou
 export function hasAdministrativeGrant(policy: GovernancePolicyDataV3, principalId: string, employeeId: string, applicationId: AdministrativeApplicationId | null, at: string) {
   return administrationPolicy(policy).grants.some(grant => grant.principalId === principalId && grant.employeeId === employeeId && grant.applicationId === applicationId && administrativeGrantActive(grant, at))
 }
+export function hasPlatformAppointment(policy: GovernancePolicyDataV3, principalId: string, employeeId: string | null, at: string) {
+  const administration = administrationPolicy(policy)
+  return administration.initializedByCommandId !== null && !!employeeId && administration.grants.some(grant =>
+    grant.roleCode === 'platform_super_admin' && grant.principalId === principalId && grant.employeeId === employeeId && administrativeGrantActive(grant, at))
+}
 export function hasFullOrgmasterAccess(policy: GovernancePolicyDataV3, principalId: string, employeeId: string, at: string) {
   return policy.applications.some(app => app.id === 'orgmaster' && app.status === 'active')
     && administrationPolicy(policy).grants.some(grant => isEffectiveFullAccessGrant(grant,'orgmaster',principalId,employeeId,at))
@@ -83,21 +88,16 @@ export function assertRecentAdministrativeAuthentication(actor: GovernanceActorC
 }
 export function assertPlatformAdministrator(policy: GovernancePolicyDataV3, source: GovernanceOrgSource, actor: GovernanceActorContext, at: string) {
   if (!actor.employeeId || !administrativeTargetEligible(policy, source, actor.principalId, actor.employeeId, at)
-    || !hasAdministrativeGrant(policy, actor.principalId, actor.employeeId, null, at)
-    || !hasAdministrativeGrant(policy, actor.principalId, actor.employeeId, 'orgmaster', at)) throw new AdministrationError('PLATFORM_ADMIN_REQUIRED')
+    || !hasPlatformAppointment(policy, actor.principalId, actor.employeeId, at)) throw new AdministrationError('PLATFORM_ADMIN_REQUIRED')
 }
-/** Evaluate all scheduled boundaries so an expiring entry grant cannot strand the last root. */
+/** A direct platform appointment keeps the appointment entry available when app seats are vacant. */
 export function assertAdministrativeContinuity(before: GovernancePolicyDataV3, after: GovernancePolicyDataV3, source: GovernanceOrgSource, at: string) {
   if (administrationPolicy(before).initializedByCommandId === null) return
   const next = administrationPolicy(after)
   if (next.initializedByCommandId !== administrationPolicy(before).initializedByCommandId) throw new AdministrationError('ADMINISTRATION_CONFLICT')
-  const instants = [at, ...next.grants.filter(grant => grant.validTo !== null && grant.validTo > at).map(grant => grant.validTo!)]
-  for (const instant of instants) {
-    const roots = next.grants.filter(grant => grant.roleCode === 'platform_super_admin' && administrativeGrantActive(grant, instant)
-      && administrativeTargetEligible(after, source, grant.principalId, grant.employeeId, instant)
-      && hasAdministrativeGrant(after, grant.principalId, grant.employeeId, 'orgmaster', instant))
-    if (!roots.length) throw new AdministrationError('LAST_PLATFORM_ADMIN')
-  }
+  const hasEligibleRoot = next.grants.some(grant => grant.roleCode === 'platform_super_admin' && administrativeGrantActive(grant, at)
+    && administrativeTargetEligible(after, source, grant.principalId, grant.employeeId, at))
+  if (!hasEligibleRoot) throw new AdministrationError('LAST_PLATFORM_ADMIN')
 }
 export const administrationExpectedSchema = z.strictObject({ governanceRevision: opaque, organizationRevision: opaque, administrationVersion: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER) })
 const targetSchema = z.strictObject({ principalId: opaque, employeeId: opaque, applicationId: app.nullable(), validFrom: instant, validTo: instant.nullable() })

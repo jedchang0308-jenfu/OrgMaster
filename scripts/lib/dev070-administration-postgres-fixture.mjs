@@ -167,6 +167,7 @@ const fullAccessFixtureMigrations = [
  '073_dev057_bulk_principal_mapping_counts.sql',
  '073_dev070_fms_administrative_projection_current.sql',
  '075_dev059_administration_lifecycle_application_scope.sql',
+ '076_dev038_grease_trap_qualification.sql',
  '077_dev070_full_application_admin.sql',
 ]
 
@@ -179,6 +180,7 @@ export async function withAdministrationPostgresFixture(callback, { orgmasterRoo
   const baseline = await initializeLifecycleFixture(handle, { orgmasterRoot, platformRoot,
     ...(capacityPopulation === undefined ? {} : { capacityPopulation }) })
   await handle.client.query('CREATE ROLE fms_runtime LOGIN; GRANT jenfu_orgmaster_migrator TO postgres')
+  if (includeFullAccess) await handle.client.query('CREATE ROLE jenfu_grease_trap_runtime NOLOGIN')
   for (const name of ['032_dev046_employee_list_min_width.sql','033_dev046_shared_list_min_width.sql','034_dev058_ai_pdm_role_policy_compatibility_v2.sql','035_dev058_ai_pdm_compatibility_definer_read.sql','036_dev058_retire_unused_role_policy_readiness.sql','037_dev058_human_privileged_portal_visibility.sql','038_dev065_fms_authority_projection.sql','039_dev065_fms_portal_visibility.sql','040_dev065_fms_human_business_authority_v2.sql','041_dev060_fms_catalog_activation_receipts_v1.sql','042_dev057_principal_display_profiles.sql','044_dev070_administration_projection_v1.sql','045_dev070_administration_commands_v1.sql',...(includeScopedReaders?['047_dev070_scoped_ai_pdm_principal_readers.sql','048_dev070_governance_scalar_projection.sql','049_dev070_scoped_pdm_role_policy_manager.sql',...(includeV2Definitions?['050_dev070_administrative_definitions_v2.sql',...(includeFullAccess ? fullAccessFixtureMigrations : [])]:[])]:[])]) {
    try { await handle.client.query(await readFile(resolve(orgmasterRoot,'db/migrations',name),'utf8')) }
    catch (error) { await handle.client.query('ROLLBACK'); throw new Error(`DEV070_MIGRATION_FAILED:${name}`,{cause:error}) }
