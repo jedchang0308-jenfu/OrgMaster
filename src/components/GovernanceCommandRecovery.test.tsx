@@ -267,9 +267,8 @@ describe('governance command recovery', () => {
     queueLoad(versionSnapshot('r1')); queueLoad(versionSnapshot('r2'))
     mocks.publishGovernanceChange.mockRejectedValueOnce(new TypeError('response lost'))
     mocks.loadGovernanceCommandResult.mockImplementation(async(commandId:string)=>commandResponse(commandId,'ADOPT_ROLE_CATALOG'))
-    await mount('versions')
-    await clickButton('應用角色目錄')
-    await clickButton('套用角色目錄更新')
+    await mount('assignments')
+    await clickButton('更新角色目錄')
     const command=mocks.publishGovernanceChange.mock.calls[0][1]
     expect(command.type).toBe('ADOPT_ROLE_CATALOG')
     expect(mocks.loadGovernanceCommandResult).toHaveBeenCalledWith(command.commandId)

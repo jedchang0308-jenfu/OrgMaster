@@ -437,6 +437,9 @@
 }
 .governance-matrix { width: 100%; table-layout: fixed; border: 1px solid #dfe5ef; border-spacing: 0; border-radius: 0 0 8px 8px; background: #fff; font-size: 12px; overflow-wrap: anywhere; }
 .governance-matrix caption { padding: 10px; border: 1px solid #dfe5ef; border-bottom: 0; border-radius: 8px 8px 0 0; background: #edf2fa; color: #25324a; text-align: left; font-size: 14px; font-weight: 700; }
+.governance-matrix__caption-content { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.governance-matrix__caption-action { min-height: 28px; border: 1px solid #cbd6f2; border-radius: 6px; padding: 4px 8px; background: #fff; color: #315fda; font: inherit; font-size: 11px; font-weight: 500; cursor: pointer; }
+.governance-matrix__caption-action:disabled { opacity: .55; cursor: default; }
 .governance-matrix th, .governance-matrix td { padding: 8px; border-bottom: 1px solid #edf0f5; text-align: left; vertical-align: top; }
 .governance-matrix tbody tr:last-child > * { border-bottom: 0; }
 .governance-matrix thead th { background: #f5f7fb; color: #53627b; font-size: 11px; }

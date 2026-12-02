@@ -324,14 +324,14 @@ const governance = moduleDescriptor({
   defaultContext: { section: 'identity' },
   readRouteContext: (params) => {
     const section = params.get('governanceSection')
-    if (section === 'grease-trap') return { section: 'assignments' }
+    if (section === 'grease-trap' || section === 'catalog') return { section: 'assignments' }
     return { section: section && governanceSections.has(section as WorkspaceModuleContextMap['governance']['section']) ? section as WorkspaceModuleContextMap['governance']['section'] : 'identity' }
   },
   writeRouteContext: (context, params) => {
-    if (context.section !== 'identity') params.set('governanceSection', context.section)
+    if (context.section !== 'identity') params.set('governanceSection', context.section === 'catalog' ? 'assignments' : context.section)
     return null
   },
-  sanitizeContext: (context) => ({ section: context.section === 'grease-trap' ? 'assignments' : governanceSections.has(context.section) ? context.section : 'identity' }),
+  sanitizeContext: (context) => ({ section: context.section === 'grease-trap' || context.section === 'catalog' ? 'assignments' : governanceSections.has(context.section) ? context.section : 'identity' }),
 })
 
 export const WORKSPACE_MODULES = {

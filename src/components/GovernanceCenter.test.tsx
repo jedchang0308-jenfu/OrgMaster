@@ -3,7 +3,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createSeedDocumentV2 } from '../governance/migrateGovernanceV1ToV2'
-import { readAiPdmRoleCatalog } from '../governance/aiPdmCatalog'
+import { ORGMASTER_WORKSPACE_VIEWER_ROLE, readAiPdmRoleCatalog } from '../governance/aiPdmCatalog'
 import type { GovernanceApiSnapshot, GovernanceVersionSummary } from '../governance/apiClient'
 import { administrationFixture } from '../governance/administration.fixtures'
 import { fullAccessDefinitionBindings } from '../governance/administrativeDefinitions'
@@ -38,20 +38,23 @@ function withPublishedCatalog(snapshot: GovernanceApiSnapshot, catalog = readAiP
 }
 const mounted: Array<{ host: HTMLElement; root: ReturnType<typeof createRoot> }> = []
 
-async function render(snapshot: GovernanceApiSnapshot, canPublish = false, _runtimeMode = 'verified-session') {
+async function render(snapshot: GovernanceApiSnapshot, canPublish = false, _runtimeMode = 'verified-session', initialSection: 'versions' | 'catalog' | 'assignments' = 'versions') {
   mocks.loadGovernance.mockResolvedValue({ payload: snapshot, revision: snapshot.revision })
   mocks.allows.mockReturnValue(canPublish)
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
   mounted.push({ host, root })
-  await act(async () => { root.render(<GovernanceCenter employees={[]} departments={[]} roles={[]} currentOrganizationVersionId="organization-current" initialSection="versions" />) })
+  await act(async () => { root.render(<GovernanceCenter employees={[]} departments={[]} roles={[]} currentOrganizationVersionId="organization-current" initialSection={initialSection} />) })
   return host
 }
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.publishGovernanceChange.mockReset()
   mocks.loadGovernanceAudit.mockResolvedValue({payload:{items:[],nextCursor:null}})
-  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({contractVersion:'orgmaster.grease-trap-changes.v1',users:[],items:[],nextCursor:null})))
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json(url.includes('/changes')
+    ? {contractVersion:'orgmaster.grease-trap-changes.v1',items:[],nextCursor:null}
+    : {contractVersion:'orgmaster.grease-trap-qualifications.v1',users:[]})))
   Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) })
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value() { this.open = true } })
   Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value() { this.open = false } })
@@ -111,14 +114,55 @@ describe('governance version presentation', () => {
     expect([...host.querySelectorAll('button')].some(button=>/改用第|發布新版本|查看待發布/.test(button.textContent??''))).toBe(false)
     expect(host.querySelector('.governance-publish-box')).toBeNull()
   })
-  it('offers catalog adoption only in the catalog section and never publishes assignment drafts from history', async () => {
+  it('opens an old catalog link at assignments and puts each needed action in its own system caption', async () => {
     const old = structuredClone(readAiPdmRoleCatalog()); old.catalogVersion='old';old.payloadHash='1'.repeat(64)
-    const host = await render(withPublishedCatalog(fixture(),old),true)
-    expect(host.textContent).not.toContain('套用角色目錄更新')
-    const catalog=[...host.querySelectorAll('nav button')].find(button=>button.textContent==='應用角色目錄') as HTMLButtonElement
-    await act(async()=>catalog.click())
-    expect(host.textContent).toContain('套用角色目錄更新')
+    const host = await render(withPublishedCatalog(fixture(),old),true,'verified-session','catalog')
+    expect(host.querySelector('nav')?.textContent).not.toContain('應用角色目錄')
+    expect(host.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('指派設定')
+    expect(host.querySelector('#assignment-system-orgmaster')?.closest('caption')?.textContent).toContain('新增工作區唯讀角色')
+    expect(host.querySelector('#assignment-system-ai-pdm')?.closest('caption')?.textContent).toContain('更新角色目錄')
+    expect(host.querySelector('#assignment-system-financial-management-system')?.closest('caption')?.querySelector('button')).toBeNull()
     expect(host.querySelector('[aria-label="待發布變更"]')).toBeNull()
+  })
+
+  it('hides setup actions once the role exists and the catalog is already current', async () => {
+    const snapshot=fixture();snapshot.document.draft.applicationRoles.push(ORGMASTER_WORKSPACE_VIEWER_ROLE)
+    const host=await render(withPublishedCatalog(snapshot),true,'verified-session','assignments')
+    expect(host.querySelectorAll('.governance-matrix__caption-action')).toHaveLength(0)
+  })
+
+  it.each(['read-only','mobile'])('hides setup actions for %s access', async mode => {
+    if(mode==='mobile') Object.defineProperty(window,'matchMedia',{configurable:true,value:()=>({matches:true,addEventListener:vi.fn(),removeEventListener:vi.fn()})})
+    const host=await render(fixture(),mode!=='read-only','verified-session','assignments')
+    expect(host.querySelectorAll('.governance-matrix__caption-action')).toHaveLength(0)
+  })
+
+  it('publishes the missing viewer role once and removes its setup action after the published role appears', async () => {
+    const snapshot=withPublishedCatalog(fixture())
+    snapshot.document.draft=structuredClone(snapshot.document.draft)
+    snapshot.document.draft.applicationRoles.push(ORGMASTER_WORKSPACE_VIEWER_ROLE)
+    const published=structuredClone(snapshot.document)
+    published.publishedVersions[0].policy.applicationRoles.push(ORGMASTER_WORKSPACE_VIEWER_ROLE)
+    mocks.publishGovernanceChange.mockResolvedValue({payload:{document:published},revision:'new-revision'})
+    const host=await render(snapshot,true,'verified-session','assignments')
+    const button=host.querySelector<HTMLButtonElement>('#assignment-system-orgmaster')!.closest('caption')!.querySelector('button')!
+    await act(async()=>button.click())
+    expect(mocks.publishGovernanceChange).toHaveBeenCalledTimes(1)
+    expect(mocks.publishGovernanceChange.mock.calls[0][1]).toMatchObject({type:'UPSERT_APPLICATION_ROLE',value:ORGMASTER_WORKSPACE_VIEWER_ROLE})
+    expect(host.textContent).not.toContain('新增工作區唯讀角色')
+    expect(mocks.patchGovernanceDraft).not.toHaveBeenCalled()
+  })
+
+  it('publishes the selected catalog binding from the PDM table and hides the action after adoption', async () => {
+    const old=structuredClone(readAiPdmRoleCatalog());old.catalogVersion='old';old.payloadHash='1'.repeat(64)
+    const snapshot=withPublishedCatalog(fixture(),old)
+    const published=structuredClone(snapshot.document)
+    Object.assign(published.publishedVersions[0],{externalRoleCatalogs:[snapshot.catalogs[0]]})
+    mocks.publishGovernanceChange.mockResolvedValue({payload:{document:published},revision:'new-revision'})
+    const host=await render(snapshot,true,'verified-session','assignments')
+    await act(async()=>host.querySelector('#assignment-system-ai-pdm')!.closest('caption')!.querySelector<HTMLButtonElement>('button')!.click())
+    expect(mocks.publishGovernanceChange.mock.calls[0]).toEqual(['governance-revision',expect.objectContaining({type:'ADOPT_ROLE_CATALOG'}),undefined,{catalogVersion:snapshot.catalogs[0].catalogVersion,catalogSha256:snapshot.catalogs[0].catalogSha256??snapshot.catalogs[0].payloadHash}])
+    expect(host.textContent).not.toContain('更新角色目錄')
   })
   it('shows an empty history only after its sources return successfully', async () => {
     const host=await render({...fixture(null),versions:[]})
@@ -175,9 +219,10 @@ describe('governance version presentation', () => {
     const assignments = [...host.querySelectorAll<HTMLButtonElement>('nav button')].find(button => button.textContent === '角色指派')!
     await act(async () => assignments.click())
     const tables = [...host.querySelectorAll<HTMLTableElement>('table.governance-matrix')]
-    expect(tables.map(table => table.caption?.textContent)).toEqual(['OrgMaster', 'AI-PDM', 'JF-FMS', '油脂截留器'])
-    const pdm = tables.find(table => table.caption?.textContent === 'AI-PDM')!
-    const org = tables.find(table => table.caption?.textContent === 'OrgMaster')!
+    const title=(table:HTMLTableElement)=>table.querySelector('.governance-matrix__caption-title')?.textContent??table.caption?.textContent
+    expect(tables.map(title)).toEqual(['OrgMaster', 'AI-PDM', 'JF-FMS', '油脂截留器'])
+    const pdm = tables.find(table => title(table) === 'AI-PDM')!
+    const org = tables.find(table => title(table) === 'OrgMaster')!
     expect(tables[2].textContent).not.toContain('負責人')
     expect(host.querySelector('details')?.textContent).toContain('負責人')
     expect(pdm.textContent).not.toContain(pdmRole.presentationName ?? pdmRole.displayName)
