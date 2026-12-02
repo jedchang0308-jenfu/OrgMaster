@@ -7,6 +7,8 @@ type Event = { id: string; occurredAt: string; action: string; entityId?: string
   actorPrincipalId?: string; actorName?: string; employeeId?: string; employeeName?: string; applicationId?: string;
   roleName?: string; reason?: string; commandResult?: { versionId?: string; change?: {applicationId:string;employeeId:string;roleName:string} } }
 type Page = { items: Event[]; nextCursor: string | null }
+type Version = GovernanceApiSnapshot['document']['publishedVersions'][number]
+type ChangeDetail = { event: Event; version?: Version; system: string; role: string; target: string; action: string; actor: string }
 const applications: Record<string, string> = { platform: '平台', orgmaster: 'OrgMaster', 'ai-pdm': 'AI-PDM', 'financial-management-system': 'JF-FMS', 'grease-trap': '油脂截留器' }
 const actions: Record<string, string> = {
   UPSERT_ROLE_ASSIGNMENT: '新增／調整指派', REVOKE_ROLE_ASSIGNMENT: '撤銷指派', RESTORE_ROLE_ASSIGNMENT: '啟用指派', REMOVE_ROLE_ASSIGNMENT: '刪除指派',
@@ -22,6 +24,7 @@ export function GovernanceChanges({ snapshot, employees, principalId }: { snapsh
   const [events, setEvents] = useState<Event[]>([]), [grease, setGrease] = useState<Event[]>([])
   const [cursors, setCursors] = useState<[string | null, string | null]>([null, null])
   const [errors, setErrors] = useState<string[]>([]), [busy, setBusy] = useState(false)
+  const [selectedDetail, setSelectedDetail] = useState<ChangeDetail | null>(null)
   const identity = useRef({ principalId })
   if (identity.current.principalId !== principalId) identity.current = { principalId }
   async function load(reset = false) {
@@ -85,12 +88,43 @@ export function GovernanceChanges({ snapshot, employees, principalId }: { snapsh
         const role = change?.roleName ?? event.roleName ?? assignment?.roleNameSnapshot ?? (grants.length ? [...new Set(grants.map(grant => grant.roleCode === 'platform_super_admin' ? '平台超級管理員' : '管理員'))].join('、') : '')
         const target = change ? employeeName(change.employeeId) : event.employeeName || (event.employeeId || assignment?.employeeId ? employeeName(event.employeeId ?? assignment?.employeeId)
           : grants.length ? [...new Set(grants.map(grant => employeeName(grant.employeeId)))].join('、') : '—')
+        const action = actions[event.action] ?? (event.applicationId === 'grease-trap' ? event.action : '治理設定變更')
         return <tr key={event.id}><td><time dateTime={event.occurredAt}>{formatGovernanceDateTime(event.occurredAt)}</time></td>
-          <td>{system}</td><td>{role || '—'}</td><td>{target}</td><td>{actions[event.action] ?? (event.applicationId === 'grease-trap' ? event.action : '治理設定變更')}</td>
-          <td>{actorName(event)}</td><td><details><summary>查看明細</summary><p>{event.reason || '未填寫變更原因'}</p>
-            {version && <><p>紀錄版本 {version.versionNumber}</p><ul>{version.policy.roleAssignments.map(value => <li key={value.id}>{employeeName(value.employeeId)} · {applications[value.applicationId]} · {value.roleNameSnapshot} · {value.status === 'active' ? '有效' : '已撤銷'}</li>)}</ul></>}
-          </details></td></tr>
+          <td>{system}</td><td>{role || '—'}</td><td>{target}</td><td>{action}</td>
+          <td>{actorName(event)}</td><td><button type="button" className="governance-change-details-button" aria-haspopup="dialog" onClick={() => setSelectedDetail({event, version, system, role: role || '—', target, action, actor: actorName(event)})}>查看明細</button></td></tr>
       })}</tbody></table></div>}
     {(cursors[0] || cursors[1]) && <button type="button" className="button" disabled={busy} onClick={() => void load()}>載入更多</button>}
+    <GovernanceChangeDetailsDialog detail={selectedDetail} employeeName={employeeName} onClose={() => setSelectedDetail(null)} />
   </section>
+}
+
+function GovernanceChangeDetailsDialog({detail, employeeName, onClose}: {detail: ChangeDetail | null; employeeName: (id?: string | null) => string; onClose: () => void}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const element = dialog.current
+    if (!element) return
+    if (detail && !element.open) element.showModal()
+    if (!detail && element.open) element.close()
+  }, [detail])
+  if (!detail) return <dialog ref={dialog} className="governance-change-dialog" aria-labelledby="governance-change-dialog-title" />
+  const {event, version, system, role, target, action, actor} = detail
+  return <dialog ref={dialog} className="governance-change-dialog" aria-labelledby="governance-change-dialog-title" onClose={onClose}
+    onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close() }}>
+    <div className="governance-change-dialog__content">
+      <header className="governance-assignment-dialog__header"><div><small>變更紀錄</small><h2 id="governance-change-dialog-title">變更明細</h2></div>
+        <button type="button" className="governance-assignment-dialog__close" aria-label="關閉變更明細" onClick={() => dialog.current?.close()}>×</button></header>
+      <dl className="governance-change-dialog__summary">
+        <div><dt>時間</dt><dd><time dateTime={event.occurredAt}>{formatGovernanceDateTime(event.occurredAt)}</time></dd></div>
+        <div><dt>系統</dt><dd>{system}</dd></div><div><dt>角色</dt><dd>{role}</dd></div>
+        <div><dt>指派對象</dt><dd>{target}</dd></div><div><dt>變更內容</dt><dd>{action}</dd></div>
+        <div><dt>操作者</dt><dd>{actor}</dd></div>
+        <div className="governance-change-dialog__reason"><dt>變更原因</dt><dd>{event.reason || '未填寫變更原因'}</dd></div>
+      </dl>
+      {version && <section className="governance-change-dialog__version" aria-label={`紀錄版本 ${version.versionNumber}`}>
+        <h3>紀錄版本 {version.versionNumber}</h3>
+        <ul>{version.policy.roleAssignments.map(value => <li key={value.id}>{employeeName(value.employeeId)} · {applications[value.applicationId] ?? value.applicationId} · {value.roleNameSnapshot} · {value.status === 'active' ? '有效' : '已撤銷'}</li>)}</ul>
+      </section>}
+      <footer className="governance-assignment-dialog__footer"><button type="button" className="button" onClick={() => dialog.current?.close()}>關閉</button></footer>
+    </div>
+  </dialog>
 }
