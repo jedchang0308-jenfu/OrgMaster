@@ -96,7 +96,7 @@ export async function runMain({ argv = process.argv.slice(2), environment = proc
   } catch { throw new Error('MIGRATION_INPUT_JSON_INVALID') }
   const bundle = assertMigrationBundle(value, { target, sourceRevision: args.sourceRevision, bundleSha256: args.bundleSha256, bytes: object.bytes })
   if (args.migrationMode === GREASE_ADMIN_MODE) assertGreaseAdminEntries(bundle.entries)
-  if (args.migrationMode === CANONICAL_WRITE_MODE) assertCanonicalWriteEntries(bundle.entries)
+  else if (args.migrationMode === CANONICAL_WRITE_MODE) assertCanonicalWriteEntries(bundle.entries)
   else if (args.migrationMode === FULL_ACCESS_MODE) assertFullAccessEntries(bundle.entries)
   else if (args.migrationMode === GREASE_TRAP_MODE) assertGreaseTrapEntries(bundle.entries)
   else if (args.migrationMode === ADMIN_SCOPE_MODE) assertAdminScopeEntries(bundle.entries)
