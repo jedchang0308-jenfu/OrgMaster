@@ -2,7 +2,7 @@ import { GovernanceChanges } from './GovernanceChanges'
 import { isImmediateGovernanceCommand, type ImmediateGovernanceCommand } from '../governance/immediateChanges'
 import { GovernanceGreaseTrap } from './GovernanceGreaseTrap'
 import { GovernanceProjedExternal } from './GovernanceProjedExternal'
-import { GovernanceUsers } from './GovernanceUsers'
+import { GovernanceUsers, type UserIdentityLink } from './GovernanceUsers'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import { loadGovernance, loadGovernanceCommandResult, patchGovernanceDraft, publishGovernanceChange, validateGovernanceAssignment, type GovernanceApiSnapshot } from '../governance/apiClient'
@@ -26,8 +26,8 @@ type Props = { employees: Employee[]; departments: Department[]; roles: Role[]; 
 type SectionId = GovernanceSectionId
 const NAV: Array<{ id: SectionId; label: string }> = [
   {id:'administrators',label:'平台管理員'},
-  { id: 'users', label: '所有使用者' },
-  { id: 'identity', label: '帳號治理' }, { id: 'assignments', label: '角色指派' }, { id: 'delegation', label: '角色代理' }, { id: 'check', label: '指派檢查' },
+  { id: 'users', label: '使用者與帳號' },
+  { id: 'assignments', label: '角色指派' }, { id: 'delegation', label: '角色代理' }, { id: 'check', label: '指派檢查' },
 ]
 const now = () => new Date().toISOString()
 const activeAt = (status: string, from: string, to: string | null, at = now()) => status === 'active' && Date.parse(from) <= Date.parse(at) && (to === null || Date.parse(at) < Date.parse(to))
@@ -49,14 +49,14 @@ function assignmentStatusLabel(status: AssignmentStatusColor) { return status ==
 function assignmentLifecycleEditable(assignment: GovernanceRoleAssignmentV2) { return assignment.applicationId !== 'financial-management-system' && (!('basis' in assignment) || (assignment.basis === 'manual' && 'subjectKind' in assignment && assignment.subjectKind === 'employee' && 'targetPrincipalId' in assignment && assignment.targetPrincipalId === null)) }
 function applicationName(applicationId: GovernanceRoleAssignmentV2['applicationId'], applications: Array<{ id: string; name: string }>) { return applicationId === 'financial-management-system' ? 'JF-FMS' : applications.find((application) => application.id === applicationId)?.name ?? (applicationId === 'ai-pdm' ? 'AI-PDM' : 'OrgMaster') }
 
-export function GovernanceCenter({ employees, departments, roles: _roles, currentOrganizationVersionId, currentOrganizationRevision = null, visibility = 'active', initialSection = 'identity', onSectionChange, workspaceMutationAllowed = true, refreshToken = 0, onChanged, onOpenEmployee }: Props) {
+export function GovernanceCenter({ employees, departments, roles: _roles, currentOrganizationVersionId, currentOrganizationRevision = null, visibility = 'active', initialSection = 'users', onSectionChange, workspaceMutationAllowed = true, refreshToken = 0, onChanged, onOpenEmployee }: Props) {
   const [snapshot, setSnapshot] = useState<GovernanceApiSnapshot | null>(null)
   const { allows, state: permissionState } = useOrgMasterPermissions()
   const management = permissionState?.kind === 'ready' ? permissionState.projection.management : undefined
   const auth = useAuthSession()
   const actor = auth?.session.user ?? { principalId: '', employeeId: '' }
   const [revision, setRevision] = useState('')
-  const entrySection = initialSection === 'grease-trap' || initialSection === 'catalog' ? 'assignments' : initialSection === 'projed-users' ? 'users' : initialSection === 'versions' || initialSection === 'audit' ? 'assignments' : initialSection
+  const entrySection = initialSection === 'grease-trap' || initialSection === 'catalog' ? 'assignments' : initialSection === 'projed-users' || initialSection === 'identity' ? 'users' : initialSection === 'versions' || initialSection === 'audit' ? 'assignments' : initialSection
   const [assignmentTab, setAssignmentTab] = useState<'assignments' | 'changes'>(initialSection === 'versions' || initialSection === 'audit' ? 'changes' : 'assignments')
   const [section, setSection] = useState<SectionId>(entrySection)
   const [failure, setFailure] = useState<GovernanceFailureView | null>(null)
@@ -120,6 +120,20 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   const effectivePolicy = publishedPolicy?.policy ?? draft
   const identityLinks = draft?.identityLinks ?? []
   const identityMutationAllowed = workspaceMutationAllowed && allows('orgmaster.governance.manage') && !mobileReadOnly && !unconfirmedCommand
+  const userIdentityLinks: UserIdentityLink[] = identityLinks.map(link => {
+    const admission = draft?.principalAdmissions?.find(row => row.identityLinkId === link.id && row.status === 'active')
+    return { ...link, employeeName: employeeName(employees, link.employeeId),
+      employeeActive: employees.some(employee => employee.id === link.employeeId && employee.status === 'active'),
+      accountType: accountTypeLabel(admission?.accountType),
+      canChangeStatus: identityMutationAllowed && !admission && link.principalId !== actorPrincipalId }
+  })
+  function setIdentityStatus(link: UserIdentityLink) {
+    if (!link.canChangeStatus || !identityMutationAllowed) return
+    void runCommand({ type: 'SET_IDENTITY_LINK_STATUS', commandId: crypto.randomUUID(),
+      reason: link.status === 'active' ? '停用身分連結' : '重新啟用身分連結', id: link.id,
+      status: link.status === 'active' ? 'inactive' : 'active' },
+    link.status === 'active' ? '身分連結已停用' : '身分連結已重新啟用')
+  }
   const mutationAllowed = identityMutationAllowed && allows('orgmaster.governance.publish') && catalogReady
   const canCreateWorkspaceViewer = identityMutationAllowed && allows('orgmaster.governance.publish') && effectivePolicy
     && !effectivePolicy.applicationRoles.some(role => role.id === ORGMASTER_WORKSPACE_VIEWER_ROLE.id)
@@ -368,7 +382,7 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
     void runCommand({ type: 'UPSERT_ROLE_DELEGATION', commandId: crypto.randomUUID(), reason: '建立角色代理', value }, '角色代理已發布。')
   }
   function changeSection(next: SectionId) {
-    setAdminContext(null); setSection(next === 'audit' || next === 'versions' || next === 'catalog' ? 'assignments' : next)
+    setAdminContext(null); setSection(next === 'identity' ? 'users' : next === 'audit' || next === 'versions' || next === 'catalog' ? 'assignments' : next)
     setAssignmentTab(next === 'audit' || next === 'versions' ? 'changes' : 'assignments')
     if (next !== 'assignments') setPrivilegedView(false)
     onSectionChange?.(next); clearFeedback()
@@ -438,8 +452,8 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   }
 
   const content = <section className="governance-center governance-center--workspace" role="region" aria-labelledby="governance-title"><h1 className="governance-visually-hidden" id="governance-title">角色指派治理</h1><div className="governance-center__body"><nav className="governance-nav" aria-label="治理區段">{NAV.map((item) => <button type="button" key={item.id} className={section === item.id ? 'is-active' : ''} onClick={() => changeSection(item.id)}>{item.label}</button>)}</nav><main className="governance-main">{mobileReadOnly && <div className="governance-readonly" role="status">手機僅供閱讀</div>}{failure && <div className="governance-error" role="alert"><span>{failure.message}</span>{failure.canReload && <button type="button" className="button" onClick={() => void refresh()}>重新載入</button>}</div>}{notice && <div className="governance-notice" role="status">{notice}</div>}{unconfirmedCommand && <div className="governance-readonly" role="status"><span>上一筆操作結果尚未確認，暫停新的變更。</span><button type="button" className="button" disabled={busy} onClick={() => { const pending = unconfirmedRef.current; if (!pending) return; setBusy(true); void confirmCommandResult(pending).finally(() => setBusy(false)) }}>查詢操作結果</button>{unconfirmedCommand.canRetry && <button type="button" className="button" disabled={busy} onClick={() => void retryUnconfirmedCommand()}>重送原操作</button>}</div>}{!draft && !failure && <div className="governance-loading" role="status">載入治理資料…</div>}
-{section === 'external' && <><button className="users-link" onClick={() => { setSection('users'); onSectionChange?.('users') }}>← 所有使用者</button><GovernanceProjedExternal canManage={workspaceMutationAllowed && !mobileReadOnly && !unconfirmedCommand} principalId={actorPrincipalId} /></>}
-{section === 'users' && <GovernanceUsers canManage={allows('orgmaster.governance.manage') && !mobileReadOnly && !unconfirmedCommand} principalId={actorPrincipalId} initialSystem={initialSection === 'projed-users' ? 'projed' : 'all'} onExternal={() => { setSection('external'); onSectionChange?.('external') }} onRoles={() => { setSection('assignments'); onSectionChange?.('assignments') }} />}
+{section === 'external' && <><button className="users-link" onClick={() => { setSection('users'); onSectionChange?.('users') }}>← 使用者與帳號</button><GovernanceProjedExternal canManage={workspaceMutationAllowed && !mobileReadOnly && !unconfirmedCommand} principalId={actorPrincipalId} /></>}
+{section === 'users' && <GovernanceUsers canManage={allows('orgmaster.governance.manage') && !mobileReadOnly && !unconfirmedCommand} principalId={actorPrincipalId} initialSystem={initialSection === 'projed-users' ? 'projed' : 'all'} identityLinks={userIdentityLinks} identityBusy={busy} onOpenEmployee={onOpenEmployee} onIdentityStatus={setIdentityStatus} onExternal={() => { setSection('external'); onSectionChange?.('external') }} onRoles={() => { setSection('assignments'); onSectionChange?.('assignments') }} />}
 {draft && section === 'assignments' && <div className="governance-assignment-tabs" role="tablist" aria-label="角色指派分頁" onKeyDown={event => {
   if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return
   event.preventDefault()
@@ -452,7 +466,7 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   <button id="assignment-changes-tab" role="tab" tabIndex={assignmentTab === 'changes' ? 0 : -1} aria-selected={assignmentTab === 'changes'} aria-controls="assignment-changes-panel" onClick={() => changeSection('audit')}>變更紀錄</button>
 </div>}
 {draft && section === 'administrators' && <GovernanceAdministrators context={adminContext} initialApplicationId={adminApplicationId} employees={employees} onChanged={() => void refresh(false)} />}
-{draft && section === 'identity' && <section className="governance-section"><SectionHeading eyebrow="Employee identity governance" title="帳號治理" count={`${identityLinks.length} 筆`} /><p className="governance-muted">這裡是跨員工檢視與異常定位；建立或管理登入身分請回到指定員工的「登入身分」明細。</p><div className="governance-table-wrap"><table className="governance-table"><thead><tr><th>登入身分</th><th>Employee</th><th>Issuer</th><th>帳號類型</th><th>狀態</th>{identityMutationAllowed && <th>操作</th>}</tr></thead><tbody>{identityLinks.map((link) => { const admission = draft.principalAdmissions?.find((candidate) => candidate.identityLinkId === link.id && candidate.status === 'active'); const isCurrent = link.principalId === actorPrincipalId; const canStatus = identityMutationAllowed && !admission && !isCurrent; return <tr key={link.id}><td>{link.subjectHint}<small>Principal {link.principalId}</small></td><td><button type="button" className="governance-employee-link" onClick={() => onOpenEmployee?.(link.employeeId)}>{employeeName(employees, link.employeeId)}</button></td><td>{link.issuer}</td><td>{accountTypeLabel(admission?.accountType)}</td><td>{link.status === 'active' ? '有效' : '停用'}</td>{identityMutationAllowed && <td>{canStatus ? <button type="button" className="button button--quiet" disabled={busy} onClick={() => void runCommand({ type: 'SET_IDENTITY_LINK_STATUS', commandId: crypto.randomUUID(), reason: link.status === 'active' ? '停用身分連結' : '重新啟用身分連結', id: link.id, status: link.status === 'active' ? 'inactive' : 'active' }, link.status === 'active' ? '身分連結已停用' : '身分連結已重新啟用')}>{link.status === 'active' ? '停用' : '重新啟用'}</button> : <small>{admission ? '已有帳號准入' : isCurrent ? '目前登入身分' : '唯讀'}</small>}</td>}</tr> })}</tbody></table></div>{!identityLinks.length && <p className="governance-empty">尚無已連結的登入身分；請從員工明細開始建立關係。</p>}</section>}
+
 {draft && section === 'assignments' && assignmentTab === 'assignments' && <section id="assignment-settings-panel" role="tabpanel" aria-labelledby="assignment-settings-tab" className="governance-section">
   {privilegedView ? <>
     <div className="governance-privileged__mode-switch"><button type="button" className="button button--quiet" onClick={() => { clearFeedback(); setPrivilegedView(false) }}>返回角色指派</button></div>

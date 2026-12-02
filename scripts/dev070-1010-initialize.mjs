@@ -210,6 +210,8 @@ async function installUserDirectory(db, verifyOnly) {
   const bindings = [
     ['071_dev057_all_user_directory', '1d62ade3e30a487d4b22439c10dd6a67db59291ccca2f1eefd5a8b9c1d55144d', 'da4bd59644f1bd66f71fe75f878bc08c274d74db451776915e2bba9fa5cfa9d4'],
     ['072_dev057_user_directory_optimized_grants', '30557828dc97ea11ac74a55dfd7b51dde01f7f09016bfca43a3c931164c246b9', 'c2d6d66989f23b9ce149fce104e985a4c31212e88b089d844d560f3fd1e6f08d'],
+    ['073_dev057_bulk_principal_mapping_counts', 'd50d40ac401b4cc0137d760374972c89f1da4383862ede9fd1f1c6d189dcbf45', 'e9d12647d530e3b7b8166fa95662b677a64b94afa474787240feb2ad85743ff9'],
+    ['074_dev057_materialize_active_principal_publication', '07edbcd4e68e8494c9c7a59ef25bc6b45c9f53ba6e632f6414e672e56bbc27a4', '747c54177b55d1e6135534059d35b75b8e3c06b226db67ab9da9dc74b04fef15'],
   ]
   const pending = []
   for (const [name, sourceSha256, appliedSha256] of bindings) {

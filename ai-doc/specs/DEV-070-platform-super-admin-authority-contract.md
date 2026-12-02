@@ -1,5 +1,15 @@
 # DEV-070：平台超級管理員權威與首次初始化
 
+## 2026-12-02：使用者與帳號整併
+
+「所有使用者」與「帳號治理」合併為「使用者與帳號」，保留獨立的角色指派。舊 identity 網址、保存的工作區設定及預設入口均導向 users。單一清單按精確 Principal 合併目錄與身分連結，Email 相同不合併帳號；僅有身分連結的帳號仍可查閱。使用者明細集中顯示登入帳號、員工綁定、帳號類型、連結狀態與各系統登入資格，從員工連結進入完整登入身分管理，從「查看角色」進入角色指派。Principal／Issuer 保留於收合的識別資訊。
+
+原身分連結操作沿既有命令、CAS、未知結果查詢及權限保護；目前登入帳號與已有 active admission 的連結不得從此直接切換。帳號連結與 ProJED 登入停用仍與角色撤銷分開，既有 ProJED 確認、撤權及同命令重送流程不變。
+
+本機載入失敗的第一個有效錯誤為 `read_user_directory_v1(jsonb)` 不存在；補齊後確認 shared-daily 沒有 ProJED V2 owner registry。新增 local/051 唯讀目錄 adapter，沿本機原生 Employee ownership reservations、verified session 及當前有效 OrgMaster 管理員授權讀取 metadata，不建立或改寫身分、任用及 sibling schema。SQL 與工具皆限定驗明的本機 1010／51870／shared-daily owner，來源以提交及雜湊綁定，經回滾演練後安裝。071、072 及既有 073、074 查詢最佳化均在本機依原始來源與 ledger 套用，未修改已套用 migration。local/051 不列入正式 migration profile。
+
+RD 自查：合併頁、原 ProJED 操作、原命令復原、工作區路由與狀態共 63 案例通過，使用者 service／API 另 8 案例通過；涵蓋舊連結、同 Email 不合併、僅有連結的帳號、來源失敗不捏造資格、自身連結保護與原狀態命令。TypeScript、前端／server 建置與 DB boundary 通過。本機真實登入 API 已回傳 19 筆，OrgMaster／AI-PDM／JF-FMS 為 READY，未安裝來源的 ProJED 為 UNAVAILABLE。畫面驗證期間本機 CPU 達 100%、可用實體記憶體約 536 MiB，另重現 Platform 登入 503 及 DB 新連線逾時；完整本機畫面驗證仍待環境可用後確認，未宣稱正式驗收或正式部署。
+
 ## 2026-12-02：角色指派即時發布與變更紀錄
 
 所有角色任用在確認變更時即發布。OrgMaster／AI-PDM 一般角色的新增、期限調整、撤銷、啟用、刪除及角色代理，透過 `POST /governance/changes` 在同一既有寫入交易完成。新生效版本只承接目前發布內容與這筆命令，其他草稿保留且不會一併發布；重送仍綁定原命令、操作者、revision、組織與角色目錄。沿用已發布權限、工作階段、發布連續性及先撤權再生效流程。舊 `/draft` 角色命令亦轉入相同流程，普通入口停用歷史版本切換及已初始化後的整份草稿手動發布。

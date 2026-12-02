@@ -2,7 +2,7 @@
 import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
-import {GovernanceUsers} from './GovernanceUsers'
+import {GovernanceUsers, type UserIdentityLink} from './GovernanceUsers'
 import {USER_SYSTEMS,type UsersSnapshot} from '../governance/users'
 import type {ProjedUserRecord} from '../governance/projedUsers'
 ;(globalThis as Record<string,unknown>).IS_REACT_ACT_ENVIRONMENT=true
@@ -29,3 +29,35 @@ it('suppresses mutations after permission loss while preserving read-only detail
 it('discards delayed results and account details after a principal switch',async()=>{let resolve!:(value:Response)=>void;const fetch=vi.fn().mockReturnValueOnce(new Promise<Response>(done=>{resolve=done})).mockResolvedValueOnce(Response.json({...data(),users:[]}));vi.stubGlobal('fetch',fetch);await render();await render(true,'different-admin');await act(async()=>resolve(response()));expect(host.textContent).not.toContain('same@example.invalid');expect(host.querySelector('dialog')!.open).toBe(false);expect(host.textContent).toContain('尚無使用者')})
 it('clears stale directory rows when refresh fails',async()=>{const fetch=vi.fn().mockResolvedValueOnce(response()).mockResolvedValueOnce(new Response('{}',{status:403}));vi.stubGlobal('fetch',fetch);await render();await click('重新載入');expect(host.querySelectorAll('tbody tr')).toHaveLength(0);expect(host.querySelector('[role=alert]')!.textContent).toContain('管理員權限')})
 it('does not retry a rejected CAS conflict or report it as a successful disable',async()=>{const fetch=vi.fn().mockResolvedValueOnce(response()).mockResolvedValueOnce(new Response('{}',{status:409}));vi.stubGlobal('fetch',fetch);await render();await click('查看',host.querySelector('tbody tr')!);await click('停用');await click('確認停用');expect(host.querySelector('[role=alert]')!.textContent).toContain('資料已更新');expect(host.textContent).not.toContain('操作結果尚未確認');expect(host.textContent).not.toContain('ProJED 已停用；');expect(fetch).toHaveBeenCalledTimes(2)})
+
+const link: UserIdentityLink = {id:'link-1',principalId:'person-1',employeeId:'employee-1',employeeName:'測試員工',employeeActive:true,subjectHint:'exact-account@example.invalid',issuer:'https://issuer.invalid',status:'active',accountType:'日常帳號',canChangeStatus:true}
+it('merges account governance into exact Principal details and leaves role editing at the role route',async()=>{
+ vi.stubGlobal('fetch',vi.fn().mockImplementation(response))
+ const onOpenEmployee=vi.fn(),onIdentityStatus=vi.fn()
+ await act(async()=>root.render(<GovernanceUsers canManage principalId="admin" {...callbacks} identityLinks={[link]} onOpenEmployee={onOpenEmployee} onIdentityStatus={onIdentityStatus}/>))
+ expect(host.querySelector('h2')?.textContent).toBe('使用者與帳號')
+ expect(host.querySelectorAll('tbody tr')).toHaveLength(2)
+ await click('查看',host.querySelector('tbody tr')!)
+ expect(host.querySelector('dialog')?.textContent).toContain('日常帳號')
+ await click('停用身分連結');expect(onIdentityStatus).toHaveBeenCalledWith(link)
+ expect(fetch).toHaveBeenCalledTimes(1)
+ await click('查看角色');expect(callbacks.onRoles).toHaveBeenCalledOnce()
+ await click('查看',host.querySelector('tbody tr')!)
+ await click('測試員工',host.querySelector('.users-account-detail')!);expect(onOpenEmployee).toHaveBeenCalledWith('employee-1')
+})
+it('retains identity-only accounts and protected read-only bindings in the same directory',async()=>{
+ vi.stubGlobal('fetch',vi.fn().mockImplementation(response));const protectedLink={...link,principalId:'identity-only',employeeName:'尚未准入員工',canChangeStatus:false,status:'inactive' as const}
+ await act(async()=>root.render(<GovernanceUsers canManage principalId="admin" {...callbacks} identityLinks={[protectedLink]} onIdentityStatus={vi.fn()}/>))
+ expect(host.querySelectorAll('tbody tr')).toHaveLength(3)
+ await click('查看',host.querySelectorAll('tbody tr')[2]);expect(host.querySelector('dialog')?.textContent).toContain('停用')
+ expect([...host.querySelectorAll('dialog button')].some(button=>button.textContent==='重新啟用身分連結')).toBe(false)
+ expect(host.querySelector('dialog')?.textContent).toContain('未登錄')
+})
+it('retains independently loaded account bindings when subsystem directory fails without inventing eligibility',async()=>{
+ vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response('{}',{status:503})))
+ await act(async()=>root.render(<GovernanceUsers canManage principalId="admin" {...callbacks} identityLinks={[link]}/>))
+ expect(host.querySelector('[role=alert]')?.textContent).toContain('無法讀取清單')
+ expect(host.querySelectorAll('tbody tr')).toHaveLength(1)
+ await click('查看',host.querySelector('tbody tr')!);expect(host.querySelector('dialog')?.textContent).toContain('無法取得')
+ expect([...host.querySelectorAll('dialog button')].some(button=>button.textContent==='查看角色')).toBe(false)
+})

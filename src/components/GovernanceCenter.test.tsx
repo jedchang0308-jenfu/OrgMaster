@@ -38,7 +38,7 @@ function withPublishedCatalog(snapshot: GovernanceApiSnapshot, catalog = readAiP
 }
 const mounted: Array<{ host: HTMLElement; root: ReturnType<typeof createRoot> }> = []
 
-async function render(snapshot: GovernanceApiSnapshot, canPublish = false, _runtimeMode = 'verified-session', initialSection: 'versions' | 'catalog' | 'assignments' = 'versions') {
+async function render(snapshot: GovernanceApiSnapshot, canPublish = false, _runtimeMode = 'verified-session', initialSection: 'versions' | 'catalog' | 'assignments' | 'identity' = 'versions') {
   mocks.loadGovernance.mockResolvedValue({ payload: snapshot, revision: snapshot.revision })
   mocks.allows.mockReturnValue(canPublish)
   const host = document.createElement('div')
@@ -284,5 +284,30 @@ describe('governance version presentation', () => {
     expect(host.querySelector('[role="alert"]')).toBeNull()
     expect(host.querySelector('.governance-matrix')).not.toBeNull()
     expect(mocks.loadGovernance).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('unified users and accounts', () => {
+  it('opens old identity links in the combined directory and preserves protected bindings', async () => {
+    const snapshot = fixture()
+    const link = { id:'identity-fixture', principalId:'principal-operator', issuer:'issuer', subjectHint:'account hint', subjectFingerprint:'fingerprint', employeeId:'employee-operator', status:'active' as const, validFrom:'2026-01-01T00:00:00Z', validTo:null }
+    snapshot.document.draft.identityLinks = [link, {...link,id:'another-link',principalId:'another-account',employeeId:'another-employee'}]
+    vi.stubGlobal('fetch',vi.fn().mockResolvedValue(Response.json({contractVersion:'orgmaster.users.v1',systems:[],users:[]})))
+    const host = await render(snapshot,true,'verified-session','identity')
+    expect(host.querySelector('nav')?.textContent).toContain('使用者與帳號')
+    expect(host.querySelector('nav')?.textContent).not.toContain('帳號治理')
+    expect(host.querySelector('nav')?.textContent).toContain('角色指派')
+    expect(host.querySelectorAll('.users-table tbody tr')).toHaveLength(2)
+    await act(async()=>host.querySelector<HTMLButtonElement>('.users-table tbody tr button')!.click())
+    expect(host.querySelector('.users-account-detail')?.textContent).toContain('有效')
+    expect(host.querySelector('.users-account-detail')?.textContent).not.toContain('停用身分連結')
+    await act(async()=>host.querySelector<HTMLButtonElement>('[aria-label="關閉使用者明細"]')!.click())
+    await act(async()=>host.querySelectorAll<HTMLButtonElement>('.users-table tbody tr button')[1].click())
+    mocks.patchGovernanceDraft.mockResolvedValue({payload:snapshot,revision:snapshot.revision})
+    const disable=[...host.querySelectorAll<HTMLButtonElement>('dialog button')].find(button=>button.textContent==='停用身分連結')!
+    expect(disable).toBeDefined()
+    await act(async()=>disable.click())
+    expect(mocks.patchGovernanceDraft.mock.calls[0].slice(0,2)).toEqual(['governance-revision',expect.objectContaining({type:'SET_IDENTITY_LINK_STATUS',id:'another-link',status:'inactive'})])
+    expect(mocks.publishGovernanceChange).not.toHaveBeenCalled()
   })
 })

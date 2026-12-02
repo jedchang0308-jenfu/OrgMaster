@@ -15,6 +15,14 @@ const state = {
 }
 
 describe('workspace route', () => {
+  it('normalizes the old account-governance bookmark and saved panel to users', () => {
+    const { route } = readWorkspaceRoute(new URL('/?panels=governance&governanceSection=identity', 'http://localhost'), state)
+    expect(route.contexts.governance?.section).toBe('users')
+    expect(writeWorkspaceRoute(route)).toContain('governanceSection=users')
+    expect(getWorkspaceModule('governance').sanitizeContext({ section: 'identity' }, state).section).toBe('users')
+    expect(getWorkspaceModule('governance').defaultContext.section).toBe('users')
+  })
+
   it.each(['grease-trap','catalog'] as const)('opens role assignments from an old %s bookmark or saved panel', section => {
     const url = new URL('/?panels=governance&governanceSection='+section, 'http://localhost')
     const { route } = readWorkspaceRoute(url, state)
