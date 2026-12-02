@@ -6,12 +6,11 @@ import { GovernanceUsers, type UserIdentityLink } from './GovernanceUsers'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { loadGovernance, loadGovernanceCommandResult, patchGovernanceDraft, publishGovernanceChange, validateGovernanceAssignment, type GovernanceApiSnapshot } from '../governance/apiClient'
 import { describeGovernanceFailure, formatGovernanceDateTime, type GovernanceFailureView } from '../governance/governancePresentation'
-import { aiPdmRoleSelectable, classifyAssignmentSurface, isRetiredAssignmentRole, isSystemAdminRoleIdentity } from '../governance/assignmentSurface'
+import { aiPdmRoleSelectable, isRetiredAssignmentRole, isSystemAdminRoleIdentity } from '../governance/assignmentSurface'
 import { historicalAiPdmRoleSnapshotMatches, ORGMASTER_WORKSPACE_VIEWER_ROLE } from '../governance/aiPdmCatalog'
 import type { GovernanceCommandV2, GovernanceRoleAssignmentV2, GovernanceRoleDelegationV2, ExternalRoleCatalogSnapshotV1 } from '../governance/types'
 import type { Department, Employee, Role } from '../types'
 import { GovernanceAssignmentCheck, type GovernanceAssignmentCheckResult } from './GovernanceAssignmentCheck'
-import { GovernancePrivilegedAssignments } from './GovernancePrivilegedAssignments'
 import { GovernanceEmployeeRecommendations } from './GovernanceEmployeeRecommendations'
 import { ADMINISTRATIVE_APPLICATION_IDS } from '../governance/administrationContract'
 import { GovernanceAdministratorDialog, GovernanceAdministratorRow, type AdministratorTarget } from './GovernanceAdministratorAssignments'
@@ -63,7 +62,6 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   const [mobileReadOnly, setMobileReadOnly] = useState(false)
   const [administratorTarget, setAdministratorTarget] = useState<AdministratorTarget | null>(null)
   const [expiryEdit, setExpiryEdit] = useState<{id: string; value: string} | null>(null)
-  const [privilegedView, setPrivilegedView] = useState(false)
   const [assignmentEmployeeId, setAssignmentEmployeeId] = useState('')
   const [assignmentApplicationId, setAssignmentApplicationId] = useState<'ai-pdm' | 'orgmaster'>('ai-pdm')
   const [assignmentRoleId, setAssignmentRoleId] = useState('')
@@ -91,7 +89,7 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   useEffect(() => { if (visibility === 'hidden') return; void refresh() }, [refresh, refreshToken, visibility])
   useEffect(() => { const media = window.matchMedia('(max-width: 767px)'); const update = () => setMobileReadOnly(media.matches); update(); media.addEventListener('change', update); return () => media.removeEventListener('change', update) }, [])
   useEffect(() => { if (!notice) return; const timer = window.setTimeout(() => setNotice(''), 3200); return () => window.clearTimeout(timer) }, [notice])
-  useEffect(() => { setSection(entrySection); setPrivilegedView(false); setAssignmentTab(initialSection === 'versions' || initialSection === 'audit' ? 'changes' : 'assignments') }, [entrySection, initialSection])
+  useEffect(() => { setSection(entrySection); setAssignmentTab(initialSection === 'versions' || initialSection === 'audit' ? 'changes' : 'assignments') }, [entrySection, initialSection])
   useEffect(() => { const timer = window.setInterval(() => setClockNow(Date.now()), 60_000); return () => window.clearInterval(timer) }, [])
   useEffect(() => { const dialog = assignmentDialogRef.current; if (assignmentDialog && dialog && !dialog.open) dialog.showModal(); else if (!assignmentDialog && dialog?.open) dialog.close() }, [assignmentDialog])
 
@@ -182,8 +180,6 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
       }
     })
   }, [catalogs, draft, effectivePolicy, ordinaryRoleAssignments])
-  const systemAdminRole = externalRoles.find((role) => isSystemAdminRoleIdentity(role))
-  const privilegedMode = Boolean(systemAdminRole && classifyAssignmentSurface('ai-pdm', systemAdminRole) === 'privileged_system_admin')
   const delegationSourceAssignments = roleAssignments.filter((assignment) => {
     if (assignment.applicationId !== 'ai-pdm' || !activeAt(assignment.status, assignment.validFrom, assignment.validTo)) return false
     const role = catalog?.roles.find((candidate) => candidate.stableRoleId === assignment.roleId)
@@ -381,7 +377,6 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   function changeSection(next: SectionId) {
     setSection(next === 'identity' ? 'users' : next === 'audit' || next === 'versions' || next === 'catalog' || next === 'administrators' ? 'assignments' : next)
     setAssignmentTab(next === 'audit' || next === 'versions' ? 'changes' : 'assignments')
-    if (next !== 'assignments') setPrivilegedView(false)
     onSectionChange?.(next); clearFeedback()
   }
   async function createWorkspaceViewer() {
@@ -448,11 +443,7 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
 
 
 {draft && section === 'assignments' && assignmentTab === 'assignments' && <section id="assignment-settings-panel" role="tabpanel" aria-labelledby="assignment-settings-tab" className="governance-section">
-  {privilegedView ? <>
-    <div className="governance-privileged__mode-switch"><button type="button" className="button button--quiet" onClick={() => { clearFeedback(); setPrivilegedView(false) }}>返回角色指派</button></div>
-    {privilegedMode ? <GovernancePrivilegedAssignments employees={employees} workspaceMutationAllowed={workspaceMutationAllowed && !mobileReadOnly && !unconfirmedCommand} onChanged={() => void refresh(false)} /> : <div className="governance-privileged__state" role="alert"><strong>特權設定目前僅供閱讀</strong><p>system_admin 角色契約未完整符合目前目錄；暫時無法管理特權指派。</p></div>}
-  </> : <>
-    <div className="governance-matrix-toolbar"><SectionHeading title="各系統角色指派" /><div className="governance-matrix-toolbar__tools"><AssignmentStatusLegend /><div className="governance-draft-shortcut"><button type="button" className="button button--quiet" onClick={() => { clearFeedback(); setPrivilegedView(true) }}>特權設定</button></div></div></div>
+    <div className="governance-matrix-toolbar"><SectionHeading title="各系統角色指派" /><div className="governance-matrix-toolbar__tools"><AssignmentStatusLegend /></div></div>
     <div className="governance-matrix-scroll" role="region" aria-label="各系統角色指派" tabIndex={0}>
       <table className="governance-matrix" aria-label="平台"><caption>平台</caption><thead><tr><th scope="col">角色</th><th scope="col">指派員工</th></tr></thead><tbody>{renderAdministratorRow('platform')}</tbody></table>
       {matrixApplications.map((application) => <table className="governance-matrix" key={application.id} aria-labelledby={`assignment-system-${application.id}`}>
@@ -474,7 +465,6 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
         <tbody>{app.retiredRoles.map(role => renderAssignmentRow({ ...role, assignable: false }))}</tbody>
       </table>)}
     </details>}
-  </>}
   {assignmentDialog && <dialog ref={assignmentDialogRef} className="governance-assignment-dialog" aria-labelledby="governance-assignment-dialog-title" onClose={() => setAssignmentDialog(null)} onClick={(event) => { if (event.target === event.currentTarget) closeAssignmentDialog() }}>
     <div className="governance-assignment-dialog__content">
       <header className="governance-assignment-dialog__header"><div><small>{applicationName(assignmentDialog.applicationId, draft.applications)} · {assignmentDialog.roleName}</small><h2 id="governance-assignment-dialog-title">{assignmentDialog.kind === 'add' ? '新增員工指派' : `${employeeName(employees, assignmentDialog.employeeId)} 的指派明細`}</h2></div><button type="button" className="governance-assignment-dialog__close" aria-label="關閉明細" onClick={closeAssignmentDialog}>×</button></header>
