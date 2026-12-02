@@ -82,9 +82,9 @@ export function hasFullOrgmasterAccess(policy: GovernancePolicyDataV3, principal
     && administrationPolicy(policy).grants.some(grant => isEffectiveFullAccessGrant(grant,'orgmaster',principalId,employeeId,at))
 }
 
-export function assertRecentAdministrativeAuthentication(actor: GovernanceActorContext, at: string) {
+export function assertAdministrativeAuthentication(actor: GovernanceActorContext, at: string) {
   const age = Date.parse(at) - Date.parse(actor.authenticatedAt ?? '')
-  if (!actor.sessionId || !['aal1', 'aal2'].includes(actor.assuranceLevel ?? '') || !Number.isFinite(age) || age < 0 || age > 300_000) throw new AdministrationError('AUTH_RECENT_REQUIRED')
+  if (!actor.sessionId || !['aal1', 'aal2'].includes(actor.assuranceLevel ?? '') || !Number.isFinite(age) || age < 0) throw new AdministrationError('IDENTITY_CONTEXT_REQUIRED')
 }
 export function assertPlatformAdministrator(policy: GovernancePolicyDataV3, source: GovernanceOrgSource, actor: GovernanceActorContext, at: string) {
   if (!actor.employeeId || !administrativeTargetEligible(policy, source, actor.principalId, actor.employeeId, at)

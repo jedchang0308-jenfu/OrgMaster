@@ -121,11 +121,11 @@ describe('root-only exact immutable FMS catalog adoption', () => {
     await expect(previewFinancialCatalogActivation(root, actor, release, request, { ...options, initializationOwnerReader: reader })).rejects.toMatchObject({ code: 'FINANCIAL_CATALOG_UNAVAILABLE' })
     expect((await readGovernanceStore(root)).raw).toBe(before.raw)
   })
-  it.each(['other-principal', 'stale-auth', 'revoked-root', 'inactive-human'])('rejects %s before owner IO', async change => {
+  it.each(['other-principal', 'future-auth', 'revoked-root', 'inactive-human'])('rejects %s before owner IO', async change => {
     const { root, actor, release, request, options } = await setup()
     let candidateActor = actor
     if (change === 'other-principal') candidateActor = { ...actor, principalId: 'same-employee-other-principal' }
-    if (change === 'stale-auth') candidateActor = { ...actor, authenticatedAt: new Date(Date.now() - 300001).toISOString() }
+    if (change === 'future-auth') candidateActor = { ...actor, authenticatedAt: new Date(Date.now() + 300001).toISOString() }
     if (change === 'revoked-root' || change === 'inactive-human') {
       const current = await readGovernanceStore(root)
       if (change === 'revoked-root') current.document.draft.administration!.grants[0].status = 'revoked'

@@ -3,7 +3,7 @@ import { buildOrganizationSnapshot, isActiveAt } from '../src/governance/validat
 import { canonicalJson, sha256, GOVERNANCE_PUBLICATION_HASH_FORMAT, publicationSnapshotHash } from '../src/governance/commands'
 import { currentPublishedPolicyV3 } from '../src/governance/evaluatePermission'
 import { hasCrossAppOverride } from '../src/governance/privilegedAssignments'
-import { hasAdministrativeGrant,administrationPolicy,assertRecentAdministrativeAuthentication } from '../src/governance/administration'
+import { hasAdministrativeGrant,administrationPolicy,assertAdministrativeAuthentication } from '../src/governance/administration'
 import { isEffectiveFullAccessGrant } from '../src/governance/administrativeDefinitions'
 import type { ExternalRoleCatalogSnapshotV1, GovernanceActorContext, GovernanceAssignmentVersionV3, GovernanceDocumentV3, GovernanceOrgSource, GovernancePolicyDataV3, GovernanceRoleAssignmentV3, ManagementGrantV1 } from '../src/governance/types'
 
@@ -148,7 +148,7 @@ export function canManageFinancialAssignments(document: GovernanceDocumentV3, ac
 export function assertPrivilegedAdmin(document: GovernanceDocumentV3, actor: GovernanceActorContext, at = new Date().toISOString()) {
   if (!hasCrossAppOverride(document, actor, at)) throw new ApplicationEntitlementError('PRIVILEGED_ADMIN_REQUIRED')
   const policy=currentPublishedPolicyV3(document)
-  if(policy&&administrationPolicy(policy).initializedByCommandId!==null)assertRecentAdministrativeAuthentication(actor,at)
+  if(policy&&administrationPolicy(policy).initializedByCommandId!==null)assertAdministrativeAuthentication(actor,at)
 }
 
 export function policyFromDraft(document: GovernanceDocumentV3): GovernancePolicyDataV3 {

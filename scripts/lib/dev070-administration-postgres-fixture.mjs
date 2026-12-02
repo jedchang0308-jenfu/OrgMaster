@@ -100,15 +100,15 @@ export async function drainAdministrationFixtureEvents(fixture,consumePlatformEv
   await worker.end()
  }
 }
-export async function createAdministrativeHumanFixture(fixture,{principalId='principal-legacy',assuranceLevel='aal1'}={}){
+export async function createAdministrativeHumanFixture(fixture,{principalId='principal-legacy',assuranceLevel='aal1',authenticatedAt=new Date().toISOString(),expiresAt=new Date(Date.now()+60*60*1000).toISOString()}={}){
  const {admin,connect,handle}=fixture,runtime=await connect('orgmaster-prod-runtime@jenfu-platform-prod.iam')
  const native=(await runtime.query('SELECT principal_issuer,principal_subject,employee_id FROM orgmaster_contract.v_active_principal_accounts_v1 WHERE principal_id=$1',[principalId])).rows
  if(!native.length||new Set(native.map(value=>value.employee_id)).size!==1)throw new Error('DEV070_HUMAN_FIXTURE_NATIVE_TARGET_INVALID')
  const epoch=(await runtime.query('SELECT * FROM platform_contract.read_principal_auth_state_v3($1)',[principalId])).rows[0]
  if(!epoch)throw new Error('DEV070_PLATFORM_OWNER_EPOCH_FIXTURE_REQUIRED')
- const sessionId=randomUUID(),authenticatedAt=new Date().toISOString(),actor={kind:'principal',sessionId,principalAuthEpoch:Number(epoch.auth_epoch),authenticatedAt,assuranceLevel}
+ const sessionId=randomUUID(),actor={kind:'principal',sessionId,principalAuthEpoch:Number(epoch.auth_epoch),authenticatedAt,assuranceLevel}
  await admin.query(`INSERT INTO orgmaster_core.app_sessions(id,session_id_hash,identity_issuer,identity_subject,principal_id,employee_id,app_id,auth_epoch,issued_at,expires_at,last_seen_at,assurance_level,created_at,updated_at,authenticated_at,session_schema_version,epoch_kind,principal_auth_epoch)
- VALUES($1::uuid,$9,$2,$3,$4,$5,'orgmaster',0,$6,clock_timestamp()+interval '1 hour',$6,$7,$6,$6,$6,2,'principal',$8)`,[sessionId,native[0].principal_issuer,native[0].principal_subject,principalId,native[0].employee_id,authenticatedAt,assuranceLevel,actor.principalAuthEpoch,'0'.repeat(32)+sessionId.replaceAll('-','')])
+ VALUES($1::uuid,$9,$2,$3,$4,$5,'orgmaster',0,$6,$10::timestamptz,$6,$7,$6,$6,$6,2,'principal',$8)`,[sessionId,native[0].principal_issuer,native[0].principal_subject,principalId,native[0].employee_id,authenticatedAt,assuranceLevel,actor.principalAuthEpoch,'0'.repeat(32)+sessionId.replaceAll('-',''),expiresAt])
  async function command(operation,options={}){
   const artifact=(await admin.query(`SELECT payload,trim(canonical_sha256) revision FROM orgmaster_core.persistence_artifacts artifact JOIN orgmaster_core.persistence_authority authority ON artifact.batch_id=authority.active_batch_id WHERE artifact_key='orgmaster-governance.v3.json'`)).rows[0]
   const publication=artifact.payload.publishedVersions.find(value=>value.id===artifact.payload.activePolicyVersionId),administration=publication.policy.administration

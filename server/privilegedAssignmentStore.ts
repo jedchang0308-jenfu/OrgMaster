@@ -4,7 +4,7 @@ import { readActiveAiPdmRoleCatalog } from './applicationRoleCatalogRegistry'
 import { buildOrganizationSnapshot } from '../src/governance/validation'
 import { canonicalJson, sha256, GOVERNANCE_PUBLICATION_HASH_FORMAT, publicationSnapshotHash } from '../src/governance/commands'
 import {
-  assertFreshPrivilegedSession,
+  assertPrivilegedSession,
   assertPrivilegedPreconditions,
   applyPrivilegedAssignment,
   buildPrivilegedPreview,
@@ -99,13 +99,13 @@ export async function publishPrivilegedAssignment(
   const observed = await readGovernanceStore(root)
   const replay = terminalReplay(observed.document, actor, request)
   if (replay) return replay
-  assertFreshPrivilegedSession(actor, session)
+  assertPrivilegedSession(actor, session)
 
   const committed = await commitGovernanceMutation(root, request.expected.governanceRevision, async (current, source) => {
     const now = new Date()
     const committedAt = now.toISOString()
     const catalog = await readActiveAiPdmRoleCatalog(root)
-    assertFreshPrivilegedSession(actor, session, now)
+    assertPrivilegedSession(actor, session, now)
     assertOverride(current.document, actor, committedAt)
     assertPrivilegedPreconditions(current.document, source, catalog, current.revision, request)
     const target = requestTarget(current.document, request, committedAt)
@@ -206,7 +206,7 @@ export async function publishPrivilegedAssignment(
       updatedBy: actor.principalId,
       entitlementChanges: [{ operationId: request.commandId, employeeId: target.employeeId, applicationId: 'ai-pdm' as const, eventKind: 'role_assignment_changed' as const, actor: actor.principalId, reasonCode: 'privileged_assignment_changed' }],
     }
-  }, actor, (document) => { assertFreshPrivilegedSession(actor, session); assertOverride(document, actor, new Date().toISOString()) },
+  }, actor, (document) => { assertPrivilegedSession(actor, session); assertOverride(document, actor, new Date().toISOString()) },
   { commandId: request.commandId, request })
   const receipt = committed.document.commandReceipts.find((value) => value.commandId === request.commandId)
   if (!receipt) throw new PrivilegedAssignmentError('COMMAND_NOT_OBSERVED')

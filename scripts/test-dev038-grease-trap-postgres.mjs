@@ -64,7 +64,7 @@ await withAdministrationPostgresFixture(
       handle: fixture.handle,
       principalId: "principal-legacy",
     });
-    const human = await createAdministrativeHumanFixture(fixture);
+    const human = await createAdministrativeHumanFixture(fixture,{authenticatedAt:new Date(Date.now()-20*60*1000).toISOString()});
     const actor = { ...human.actor, principalId: human.principalId };
     const runtime = await connect(
       "orgmaster-prod-runtime@jenfu-platform-prod.iam",
@@ -157,6 +157,33 @@ await withAdministrationPostgresFixture(
         );
       },
     );
+    await check("administrator appointments follow the active session lifetime instead of a five-minute authentication window", async () => {
+      const appointment = await command("active",{assignmentRole:"administrator"});
+      await assert.rejects(manage(appointment),/AUTH_RECENT_REQUIRED/);
+      await admin.query(await readFile("db/migrations/080_dev070_administration_session_lifetime.sql","utf8"));
+      await manage(appointment);
+      assert.equal((await manage()).administrators.find(row => row.principalId===target).eligible,true);
+      await manage({...appointment,commandId:randomUUID(),status:"retired",expectedRevision:"1"});
+      const noChange = await human.command("grant_application_administrator",{
+        target:{principalId:human.principalId,employeeId:human.employeeId,applicationId:"orgmaster",validFrom:"2026-01-01T00:00:00.000Z",validTo:null},
+        catalogBindings:initialization.plan.catalogBindings,
+      });
+      assert.ok(await human.commit(noChange));
+      for (const defect of ["expired","revoked","epoch","principal"]) {
+        await admin.query("BEGIN");
+        try {
+          let invalidActor = actor;
+          if(defect==="expired") {
+            const expired = await createAdministrativeHumanFixture(fixture,{authenticatedAt:actor.authenticatedAt,expiresAt:new Date(Date.now()-1000).toISOString()});
+            invalidActor={...actor,...expired.actor};
+          }
+          if(defect==="revoked") await admin.query("UPDATE orgmaster_core.app_sessions SET revoked_at=clock_timestamp() WHERE id=$1::uuid",[human.sessionId]);
+          if(defect==="epoch") invalidActor={...actor,principalAuthEpoch:actor.principalAuthEpoch+1};
+          if(defect==="principal") invalidActor={...actor,principalId:other.principalId};
+          await assert.rejects(admin.query("SELECT orgmaster_core.manage_grease_trap_qualification_v1($1,NULL)",[invalidActor]),/IDENTITY_CONTEXT_REQUIRED/);
+        } finally {await admin.query("ROLLBACK");}
+      }
+    });
     await check("platform administrator appoints an independent grease-trap administrator", async () => {
       const directory = await manage();
       assert.equal(directory.canAppointAdministrators,true);

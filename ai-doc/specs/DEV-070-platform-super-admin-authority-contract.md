@@ -66,7 +66,7 @@ OrgMaster 仍保有並操作自己的 owner-specific numeric Secret、對應 Git
 
 新增單一 batch command：一次 preview/commit 可對同一 exact Principal 授予或撤銷多個 app-admin grant。命令必須綁 environment、target Principal／Employee、governance／administration revision、每個 app definition tuple、reason、commandId、requestHash；CAS、idempotency、durable receipt、provider readback 及 unknown-outcome 規則沿既有 writer。某 app definition 未就緒時只拒絕該 batch，不得建立未知或 partial 隱式 grant；重送先讀原 receipt。
 
-preview/status 只要求有效的 Platform／OrgMaster session。commit 是高風險管理寫入，要求近期 Platform 核身所建立的真實 AAL1 session並接受 AAL2；OrgMaster 驗證該 Platform session／receipt，不直接向人類索取另一組密碼。不要求使用者在 FMS／PDM 另開 Google popup，也不把每個操作的 auth_time 小於五分鐘套到只讀查詢。首位超管仍由受控 owner recovery/bootstrap 建立，但建立後所有 app-admin 都走同一正常 batch command，不再重跑首次初始化。
+preview/status 只要求有效的 Platform／OrgMaster session。commit 依有效的 Platform／OrgMaster AAL1 或 AAL2 session 與當下任免權限判斷，登入有效期間內不再套用五分鐘核身限制；OrgMaster 驗證該 Platform session／receipt，不直接向人類索取另一組密碼。不要求使用者在 FMS／PDM 另開 Google popup，也不把每個操作的 auth_time 小於五分鐘套到只讀查詢。首位超管仍由受控 owner recovery/bootstrap 建立，但建立後所有 app-admin 都走同一正常 batch command，不再重跑首次初始化。
 
 若 commit 回傳 `AUTH_RECENT_REQUIRED`，UI 保存同一筆 pending command／preview hash 於目前 app session 的 sessionStorage，提供回 Platform 的一次性 reauthentication SSO 入口；Platform 以新 provider `auth_time` 完成 AAL1 核身後返回原頁。返回後仍由 OrgMaster 重新以現行 revision、CAS、preview hash 及 exact Principal／Employee 驗證，不能以保存的預覽直接繞過授權或改用新的 commandId 重送未知結果。
 
@@ -242,7 +242,7 @@ Named root/app/PDM/FMS/display views 內部讀 private publication 時必由各�
 
 新增 SQL interfaces（planned；不代表現存）：
 
-- `write_active_persistence_artifacts_with_identity_fence_v3(jsonb,text,text,text,text,jsonb,jsonb)`：原 v2 六參數＋verified actor context。ordinary human context `{kind:'principal',sessionId,principalAuthEpoch,authenticatedAt,assuranceLevel}` 必須對 app_sessions、current admission/provider canonical binding、epoch逐欄相等；freshness 依原操作規則，root mutation另要求0≤age≤300000ms且AAL1/2。既有合法 lifecycle worker 用 `{kind:'owner_workload'}`，須以 SESSION_USER 及現有 binding查得 identity，不接受呼叫者宣稱 actor_id。此普通 writer 拒絕任何 administration差異或初始化marker變更。
+- `write_active_persistence_artifacts_with_identity_fence_v3(jsonb,text,text,text,text,jsonb,jsonb)`：原 v2 六參數＋verified actor context。ordinary human context `{kind:'principal',sessionId,principalAuthEpoch,authenticatedAt,assuranceLevel}` 必須對 app_sessions、current admission/provider canonical binding、epoch逐欄相等；root mutation依080的有效工作階段檢查與AAL1/2判斷。既有合法 lifecycle worker 用 `{kind:'owner_workload'}`，須以 SESSION_USER 及現有 binding查得 identity，不接受呼叫者宣稱 actor_id。此普通 writer 拒絕任何 administration差異或初始化marker變更。
 - `apply_administration_command_v1(jsonb,jsonb)`：command envelope＋上述 human context；自己驗當前 root、session及同 snapshot revisions/catalog，構造只含 administration 的新 published policy，寫 publication/audit/outbox/ledger。runtime EXECUTE 只有此 human入口；不能傳 bootstrap=true 或 owner actor通過。
 - `prepare_administration_identity_owner_v1(jsonb)`、`initialize_administration_owner_v1(jsonb)`、`read_administration_command_owner_v1(uuid)`：只授確切 OrgMaster owner migration workload使用的DB IAM login；SESSION_USER、受控執行包 environment/command/plan hash及既有owner purpose必須匹配。prepare 只用當次真實核身結果沿 managed identity invariants追加缺少的 native mapping/admission，不能改已有衝突歸屬；initialize 共用純command驗證與private submit，但完全不要求已存在human app_session/root。
 
@@ -263,7 +263,7 @@ private提交鏈新增僅migrator可EXECUTE的 `write_active_persistence_artifac
 | 方法／路徑 | 內容與准入 |
 | --- | --- |
 | GET `/api/orgmaster/governance/administrators` | `{contractVersion:'orgmaster.administration-workspace.v1',governanceRevision,organizationRevision,administrationVersion,initialized,grants,catalogBindings,admission:{read,mutate},correlationId}`；既有governance read／exact OrgMaster app-admin可讀，mutate只current root；不返回provider subject/token |
-| POST `/api/orgmaster/governance/administrators/preview` | command payload（無previewHash）→`{contractVersion:'orgmaster.administration-preview.v1',commandId,requestHash,previewHash,expiresAt,diff,expected,catalogBindings,correlationId}`；fresh root；5分鐘preview上限不延長auth_time |
+| POST `/api/orgmaster/governance/administrators/preview` | command payload（無previewHash）→`{contractVersion:'orgmaster.administration-preview.v1',commandId,requestHash,previewHash,expiresAt,diff,expected,catalogBindings,correlationId}`；有效 root session；預覽有效期獨立於登入有效期 |
 | POST `/api/orgmaster/governance/administrators/commands` | command＋previewHash；fresh root，200 receipt：`{contractVersion:'orgmaster.administration-receipt.v1',commandId,result:'applied'|'no_change',administrationVersion,publishedPolicyId,grantIds,outboxIds,activation:'pending'|'acknowledged',correlationId}`；DBcommitted不等於跨owneractivation已ack |
 | GET `/api/orgmaster/governance/administrators/commands/:commandId` | current root或同一原humanactor的active session可讀自己的redacted terminal receipt；查不到已提交receipt一律`COMMAND_NOT_COMMITTED`409（包含尚在提交、未曾執行或已rollback，不猜測）；依賴不可用503；owner用privateCLI查自己的receipt |
 
@@ -704,7 +704,7 @@ Org 3d395ab 的正常 owner release 已套用048、正式 ledger44。AI-PDM 5d23
 
 ## 32. 角色目錄與管理授權治理精簡（2026-11-07）
 
-正常人員流程只保留兩個責任不同的動作：先在「發布版本」採用已驗證的應用角色目錄並發布，再於「平台管理員」授予該應用的 `application_system_admin`。目錄版本／內容雜湊／受保護角色定義雜湊仍是必要安全不變條件；管理授權仍須預覽、recent-auth、既有 root continuity 與 commit readback。不得把兩者合成無預覽的 allow-all，也不得讓 app-admin 取得財務業務角色。
+正常人員流程只保留兩個責任不同的動作：先在「發布版本」採用已驗證的應用角色目錄並發布，再於「平台管理員」授予該應用的 `application_system_admin`。目錄版本／內容雜湊／受保護角色定義雜湊仍是必要安全不變條件；管理授權須經預覽、有效工作階段、root continuity 與 commit readback。不得把兩者合成無預覽的 allow-all，也不得讓 app-admin 取得財務業務角色。
 
 目錄採用不再依賴 FMS 專屬的使用者「安裝」關卡。首次 FMS owner handoff／activation API 保留為既有環境 bootstrap 與收據相容路徑，由 owner／release workflow 負責，不再出現在一般平台管理員正常操作中；當中央尚未接受 FMS 目錄時，管理頁只明示「尚未由系統發布流程採用」，不把安裝工作轉交使用者。待所有受支援環境均由 owner workflow 自動產生 accepted binding、且沒有未完成的舊 handoff／receipt 後，刪除該相容 UI 與專屬 activation endpoint；在此之前不得建立第二套 binding 或重寫舊收據。
 
@@ -723,3 +723,9 @@ GitHub Actions 的 `cancelled` 不是 `failure`。若 owner run 在 `CANDIDATE_C
 通過 preflight 後僅以同一 owner workflow 的既有 OrgMaster deployer WIF 呼叫 `dev040-orgmaster-independent-release.mjs --stage rollback`。rollback 依既有 provider readback、etag、前版 revision、tag cleanup、entrypoint baseline、immutable receipt 與 control CAS 執行；migration 已套用時只記 forward-applied/readback，不 down migrate。此入口不得執行 prepare、build、migrate、candidate、decision、activate、canonical 或 finalize，也不新增 IAM、Secret、credential、資料權限或 sibling authority。既有 executor 在封存 terminal control 時會把 `ownerRunRef` 改綁執行復原的受信任 owner run；final verifier 因此分別驗原取消 run（preflight）與 terminal control 所指 recovery run（final readback），不能要求兩者相同。完成後必須讀回 control=`FINALIZED`、result=`PRE_ACTIVATION_ABORTED|ROLLED_BACK`、正式 traffic 仍為前版 100%。同 capsule 再 dispatch 時只做 finalized readback並跳過rollback及全部normal release jobs，再允許新 protected source 建立下一個 release。
 
 同次 master merge 的 native copy 依實際順序保留先前 DEV070073@620 receipt，再以原 owner executor 補 DEV057073/074；不重播 FMS073、不重grant，前後核對授權／映射／publication 等價。local status 只額外辨識精確68＋既有FMS073、或再加DEV057073的已知layout，pending回報尚缺DEV057筆，不放行缺列／錯hash／未知version。
+
+## 管理員任免依登入工作階段有效期判斷
+
+使用者於 2026-12-02 決定取消登入後五分鐘的管理員任免限制。正常平台超級管理員、OrgMaster／AI-PDM／JF-FMS 管理員與油脂截留器管理員任免，以目前已驗證的登入工作階段及任免權限判斷。080 forward migration 更新共用 `assert_administration_session_v1`，保留既有函式簽章供呼叫端使用，驗證工作階段到期、撤銷、Principal／Employee 綁定、auth epoch 與驗證等級。登入超過五分鐘且工作階段有效時可以操作。
+
+JS 的管理操作與特權操作檢查使用同一登入期間政策。正常登入有效期、命令預覽有效期及首次 owner 初始化的驗證套件期限各由原責任面管理。變更原因選填的規則另見 DEV-057 油脂截留器章節。

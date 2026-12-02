@@ -8,7 +8,6 @@ import type { ExternalRoleCatalogSnapshotV1, GovernanceActorContext, GovernanceD
 
 export const SYSTEM_ADMIN_APPLICATION_ID = 'ai-pdm' as const
 export const SYSTEM_ADMIN_ROLE_ID = 'role-system-admin' as const
-export const PRIVILEGED_REAUTH_WINDOW_MS = 5 * 60 * 1000
 
 export type PrivilegedAssignmentOperation =
   | { operation: 'grant_system_admin'; employeeId: string; principalAdmissionId: string }
@@ -87,11 +86,11 @@ export function assertPrivilegedRequestContract(request: PrivilegedAssignmentReq
   if (request.operation === 'revoke_system_admin' && !request.assignmentId.trim()) throw new PrivilegedAssignmentError('INVALID_COMMAND')
 }
 
-export function assertFreshPrivilegedSession(actor: GovernanceActorContext, session: PrivilegedSessionEvidence, now = new Date()) {
+export function assertPrivilegedSession(actor: GovernanceActorContext, session: PrivilegedSessionEvidence, now = new Date()) {
   const authenticatedAt = session.authenticatedAt ? Date.parse(session.authenticatedAt) : Number.NaN
   const commitAt = now.getTime()
   if (!['aal1', 'aal2'].includes(session.assuranceLevel) || session.principalId !== actor.principalId || !session.sessionId.trim()
-    || !Number.isFinite(authenticatedAt) || authenticatedAt > commitAt || commitAt - authenticatedAt > PRIVILEGED_REAUTH_WINDOW_MS) {
+    || !Number.isFinite(authenticatedAt) || authenticatedAt > commitAt) {
     throw new PrivilegedAssignmentError('STEP_UP_REQUIRED')
   }
 }

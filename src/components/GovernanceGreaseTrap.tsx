@@ -35,7 +35,7 @@ export async function requestGreaseTrapQualifications(
       response.status === 401
         ? '登入已失效，請重新登入。'
         : response.status === 403
-          ? '請確認任免權限；指定管理員須由近期登入的平台超級管理員操作。'
+          ? '請確認任免權限；指定管理員須由平台超級管理員操作。'
           : response.status === 409
             ? '資格或身分已變更，請重新載入。'
             : response.status < 500
