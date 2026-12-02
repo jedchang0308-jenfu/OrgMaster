@@ -124,6 +124,26 @@ it('keeps uncertain command immutable and reads back before an explicit replay',
   expect(fetch.mock.calls[2][1].method).toBeUndefined()
   expect(JSON.parse(fetch.mock.calls[3][1].body)).toEqual(sent)
 })
+it.each(['user', 'administrator'])('allows granting %s without a change reason', async role => {
+  const payload = {
+    ...snapshot(),
+    administrators: [row],
+    canAppointAdministrators: true,
+  }
+  const fetch = vi.fn().mockResolvedValue(Response.json(payload))
+  vi.stubGlobal('fetch', fetch)
+  await render()
+  const label = role === 'administrator' ? '管理員' : '使用者'
+  const add = host.querySelector<HTMLButtonElement>(`button[aria-label="新增 油脂截留器${label} 指派"]`)!
+  await act(async () => add.click())
+  await click('員工甲 · principal-one')
+  const input = host.querySelector<HTMLInputElement>('form input[maxlength="240"]')!
+  expect(input.required).toBe(false)
+  expect(input.closest('label')?.textContent).toContain('變更原因（選填）')
+  expect(host.querySelector<HTMLButtonElement>('form button[type="submit"]')!.disabled).toBe(false)
+  await act(async () => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({ reason: '', status: 'active' })
+})
 it('edits an assigned identity directly and revokes its grant immediately', async () => {
   const current = { ...row, status: 'active', eligible: true, revision: '4' }
   const fetch = vi.fn().mockResolvedValueOnce(Response.json(snapshot(current)))
@@ -133,8 +153,7 @@ it('edits an assigned identity directly and revokes its grant immediately', asyn
   await click(row.displayName)
   expect(host.querySelector('form input[type="datetime-local"]')).not.toBeNull()
   expect(host.querySelector('button[type="submit"]')?.textContent).toBe('更新期限並發布')
-  await reason()
   await click('撤銷並發布')
-  expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({ principalId: row.principalId, expectedRevision: '4', status: 'retired' })
+  expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({ principalId: row.principalId, expectedRevision: '4', status: 'retired', reason: '' })
   expect(host.querySelector('tbody')?.textContent).toContain('尚無指派員工')
 })

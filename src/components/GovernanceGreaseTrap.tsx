@@ -258,7 +258,7 @@ export function GovernanceGreaseTrap({
               {row.displayName} · {row.principalId}
             </button></li>)}</ul> : <p>沒有符合條件的登入身分。</p>}
         </> : <form className="governance-assignment-form" aria-label="管理油脂截留器資格"
-          onSubmit={event => { event.preventDefault(); if (!busy && !pending && selected.identityActive && reason.trim() &&
+          onSubmit={event => { event.preventDefault(); if (!busy && !pending && selected.identityActive &&
             (!validUntil || Date.parse(validUntil) > Date.now())) void publish(command(selected, 'active')) }}>
           <small>登入身分 · {selected.principalId}</small>
           <p>{role === 'administrator' && '可管理使用者資格。'}可存取新版全部案件，含永久刪除案件。確認後立即發布。</p>
@@ -272,9 +272,8 @@ export function GovernanceGreaseTrap({
             />
           </label>
           <label>
-            變更原因
+            變更原因（選填）
             <input
-              required
               maxLength={240}
               value={reason}
               onChange={(event) => setReason(event.target.value)}
@@ -288,7 +287,6 @@ export function GovernanceGreaseTrap({
               busy ||
               !!pending ||
               !selected.identityActive ||
-              !reason.trim() ||
               (!!validUntil && Date.parse(validUntil) <= Date.now())
             }
           >
@@ -298,7 +296,7 @@ export function GovernanceGreaseTrap({
             <button
               type="button"
               className="button"
-              disabled={busy || !!pending || !reason.trim()}
+              disabled={busy || !!pending}
               onClick={() => void publish(command(selected, 'retired'))}
             >
               撤銷並發布

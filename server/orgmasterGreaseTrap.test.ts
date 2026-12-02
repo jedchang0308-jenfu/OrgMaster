@@ -27,6 +27,19 @@ const command = {
   reason: '明示任用',
 }
 describe('grease-trap qualification verified session boundary', () => {
+  it.each([undefined, '', '   '])('accepts an omitted or blank reason and records that it was not supplied (%s)', async reason => {
+    const query = vi.fn().mockResolvedValue({ rows: [{ result: { users: [] } }] })
+    const service = createGreaseTrapQualificationService({ query })
+    for (const assignmentRole of [undefined, 'administrator']) {
+      for (const status of ['active', 'retired']) {
+        await service.manage(actor, { ...command, reason, assignmentRole, status })
+        const sent = JSON.parse(query.mock.calls.at(-1)![1][1])
+        expect(sent.reason).toBe('未填寫變更原因')
+        expect(sent.status).toBe(status)
+        expect(sent.assignmentRole).toBe(assignmentRole)
+      }
+    }
+  })
   it('passes the trusted actor separately and rejects browser-supplied actor fields before SQL', async () => {
     const query = vi
       .fn()
@@ -45,6 +58,8 @@ describe('grease-trap qualification verified session boundary', () => {
     expect(JSON.parse(query.mock.calls[0][1][1])).toEqual(command)
     for (const invalid of [
       { ...command, actor },
+      { ...command, reason: 'a'.repeat(241) },
+      { ...command, reason: 123 },
       { ...command, expectedRevision: '-1' },
       { ...command, status: 'administrator' },
       { ...command, validUntil: '2025-01-01T00:00:00.000Z' },

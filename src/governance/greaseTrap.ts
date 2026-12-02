@@ -27,5 +27,5 @@ export type GreaseTrapCommand = {
   status: 'active' | 'retired'
   validFrom: string
   validUntil: string | null
-  reason: string
+  reason?: string
 }

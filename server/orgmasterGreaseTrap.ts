@@ -14,7 +14,7 @@ const commandSchema = z
     status: z.enum(['active', 'retired']),
     validFrom: z.string().datetime(),
     validUntil: z.string().datetime().nullable(),
-    reason: z.string().trim().min(1).max(240),
+    reason: z.string().trim().max(240).optional().transform(value => value || '未填寫變更原因'),
   })
   .strict()
   .refine(
