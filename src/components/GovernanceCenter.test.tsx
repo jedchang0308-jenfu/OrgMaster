@@ -38,7 +38,7 @@ function withPublishedCatalog(snapshot: GovernanceApiSnapshot, catalog = readAiP
 }
 const mounted: Array<{ host: HTMLElement; root: ReturnType<typeof createRoot> }> = []
 
-async function render(snapshot: GovernanceApiSnapshot, canPublish = false, _runtimeMode = 'verified-session', initialSection: 'versions' | 'catalog' | 'assignments' | 'identity' = 'versions') {
+async function render(snapshot: GovernanceApiSnapshot, canPublish = false, _runtimeMode = 'verified-session', initialSection: 'versions' | 'catalog' | 'assignments' | 'identity' | 'administrators' = 'versions') {
   mocks.loadGovernance.mockResolvedValue({ payload: snapshot, revision: snapshot.revision })
   mocks.allows.mockReturnValue(canPublish)
   const host = document.createElement('div')
@@ -193,10 +193,11 @@ describe('governance version presentation', () => {
     const assignments = [...host.querySelectorAll<HTMLButtonElement>('nav button')].find(button => button.textContent === '角色指派')!
     await act(async () => assignments.click())
     const rows = [...host.querySelectorAll<HTMLTableRowElement>('table.governance-matrix tbody tr:first-child')]
-    expect(rows.map(row => row.cells[0].textContent)).toEqual(['管理員', '管理員', '管理員', '管理員'])
-    expect(rows[0].textContent).toContain('已指派員工')
+    expect(rows.map(row => row.cells[0].textContent)).toEqual(['平台超級管理員', '管理員', '管理員', '管理員', '管理員'])
+    expect(rows[0].textContent).toContain('平台測試員工')
+    expect(rows[1].textContent).toContain('已指派員工')
     expect(rows[0].querySelector('[role="status"]')).toBeNull()
-    for (const row of rows.slice(1, 3)) expect(row.querySelector('[role="status"]')?.textContent).toContain('請指定人選')
+    for (const row of rows.slice(2, 4)) expect(row.querySelector('[role="status"]')?.textContent).toContain('請指定人選')
     expect(rows.every(row => !row.querySelector('button[aria-label^="刪除"]'))).toBe(true)
     expect(host.querySelector('button[aria-label="新增 OrgMaster 管理者 指派"]')).toBeNull()
     expect(host.querySelector('details')?.textContent).toContain('OrgMaster 管理者')
@@ -220,10 +221,10 @@ describe('governance version presentation', () => {
     await act(async () => assignments.click())
     const tables = [...host.querySelectorAll<HTMLTableElement>('table.governance-matrix')]
     const title=(table:HTMLTableElement)=>table.querySelector('.governance-matrix__caption-title')?.textContent??table.caption?.textContent
-    expect(tables.map(title)).toEqual(['OrgMaster', 'AI-PDM', 'JF-FMS', '油脂截留器'])
+    expect(tables.map(title)).toEqual(['平台', 'OrgMaster', 'AI-PDM', 'JF-FMS', '油脂截留器'])
     const pdm = tables.find(table => title(table) === 'AI-PDM')!
     const org = tables.find(table => title(table) === 'OrgMaster')!
-    expect(tables[2].textContent).not.toContain('負責人')
+    expect(tables[3].textContent).not.toContain('負責人')
     expect(host.querySelector('details')?.textContent).toContain('負責人')
     expect(pdm.textContent).not.toContain(pdmRole.presentationName ?? pdmRole.displayName)
     expect(pdm.textContent).not.toContain('內部覆核')
@@ -310,4 +311,13 @@ describe('unified users and accounts', () => {
     expect(mocks.patchGovernanceDraft.mock.calls[0].slice(0,2)).toEqual(['governance-revision',expect.objectContaining({type:'SET_IDENTITY_LINK_STATUS',id:'another-link',status:'inactive'})])
     expect(mocks.publishGovernanceChange).not.toHaveBeenCalled()
   })
+})
+
+it('opens the old administrators section in assignments without a separate navigation item', async()=>{
+ const host=await render(fixture(),false,'verified-session','administrators')
+ expect(host.querySelector('nav')?.textContent).not.toContain('平台管理員')
+ expect(host.querySelector('table.governance-matrix caption')?.textContent).toBe('平台')
+ expect(host.querySelector('[role=tab][aria-selected=true]')?.textContent).toBe('指派設定')
+ expect(host.querySelector('table.governance-matrix')?.textContent).toContain('平台超級管理員')
+ expect(host.querySelector('table.governance-matrix')?.querySelector('button')).toBeNull()
 })

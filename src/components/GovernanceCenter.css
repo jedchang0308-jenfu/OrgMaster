@@ -546,11 +546,21 @@
   .governance-changes-table tbody tr:last-child { border-bottom: 0; }
   .governance-changes-table td { min-width: 0; padding: 0; border: 0; white-space: normal; overflow-wrap: anywhere; }
   .governance-changes-table td:nth-child(1) { grid-column: 1; font-size: 10px; color: #65738b; }
-  .governance-changes-table td:nth-child(4) { grid-column: 2; grid-row: 1; font-size: 11px; }
-  .governance-changes-table td:nth-child(2) { grid-column: 1 / -1; grid-row: 2; font-weight: 600; }
-  .governance-changes-table td:nth-child(3) { grid-column: 1 / -1; grid-row: 3; }
-  .governance-changes-table td:nth-child(5) { grid-column: 1 / -1; grid-row: 4; font-size: 10px; color: #65738b; }
-  .governance-changes-table td:nth-child(5)::before { content: '操作者：'; }
-  .governance-changes-table td:nth-child(6) { grid-column: 1 / -1; grid-row: 5; }
+  .governance-changes-table td:nth-child(5) { grid-column: 2; grid-row: 1; font-size: 11px; text-align: right; }
+  .governance-changes-table td:nth-child(2) { grid-column: 1; grid-row: 2; font-weight: 600; }
+  .governance-changes-table td:nth-child(2)::before { content: '系統：'; color: #65738b; font-weight: 400; }
+  .governance-changes-table td:nth-child(3) { grid-column: 2; grid-row: 2; text-align: right; }
+  .governance-changes-table td:nth-child(3)::before { content: '角色：'; color: #65738b; }
+  .governance-changes-table td:nth-child(4) { grid-column: 1 / -1; grid-row: 3; }
+  .governance-changes-table td:nth-child(4)::before { content: '指派對象：'; color: #65738b; }
+  .governance-changes-table td:nth-child(5)::before { content: '變更：'; color: #65738b; }
+  .governance-changes-table td:nth-child(6) { grid-column: 1 / -1; grid-row: 4; font-size: 10px; color: #65738b; }
+  .governance-changes-table td:nth-child(6)::before { content: '操作者：'; }
+  .governance-changes-table td:nth-child(7) { grid-column: 1 / -1; grid-row: 5; }
   .governance-changes-table details[open] { min-width: 0; max-width: none; }
 }
+
+.governance-administrator-dialog{width:min(820px,calc(100vw - 32px))}.governance-administrator-dialog .governance-section{min-width:0}.governance-administration-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.governance-administration-form label{display:grid;gap:6px;min-width:0}.governance-administration-form input,.governance-administration-form select{box-sizing:border-box;min-width:0;width:100%;min-height:38px;border:1px solid #d4ddec;border-radius:7px;padding:8px 10px;background:#fff;font:inherit}.governance-administration-form>button{align-self:end;min-height:38px}.governance-administrator-dialog .governance-table{min-width:620px}
+@media(max-width:767px){.governance-administration-form{grid-template-columns:minmax(0,1fr)}}
+
+.governance-administration-form__reason,.governance-administration-form>button[type=submit]{grid-column:1/-1}.governance-administration-form>button[type=submit]{justify-self:end}

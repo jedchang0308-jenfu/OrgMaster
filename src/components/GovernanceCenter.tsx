@@ -4,7 +4,6 @@ import { GovernanceGreaseTrap } from './GovernanceGreaseTrap'
 import { GovernanceProjedExternal } from './GovernanceProjedExternal'
 import { GovernanceUsers, type UserIdentityLink } from './GovernanceUsers'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle } from 'lucide-react'
 import { loadGovernance, loadGovernanceCommandResult, patchGovernanceDraft, publishGovernanceChange, validateGovernanceAssignment, type GovernanceApiSnapshot } from '../governance/apiClient'
 import { describeGovernanceFailure, formatGovernanceDateTime, type GovernanceFailureView } from '../governance/governancePresentation'
 import { aiPdmRoleSelectable, classifyAssignmentSurface, isRetiredAssignmentRole, isSystemAdminRoleIdentity } from '../governance/assignmentSurface'
@@ -15,7 +14,7 @@ import { GovernanceAssignmentCheck, type GovernanceAssignmentCheckResult } from 
 import { GovernancePrivilegedAssignments } from './GovernancePrivilegedAssignments'
 import { GovernanceEmployeeRecommendations } from './GovernanceEmployeeRecommendations'
 import { ADMINISTRATIVE_APPLICATION_IDS } from '../governance/administrationContract'
-import { GovernanceAdministrators } from './GovernanceAdministrators'
+import { GovernanceAdministratorDialog, GovernanceAdministratorRow, type AdministratorTarget } from './GovernanceAdministratorAssignments'
 import { employeeRecommendationAllowed, type EmployeeRecommendationRequest } from '../governance/employeeRecommendations'
 import './GovernanceCenter.css'
 import { useOrgMasterPermissions } from '../auth/OrgMasterPermissionProvider'
@@ -25,7 +24,6 @@ export type GovernanceSectionId = 'identity' | 'catalog' | 'assignments' | 'dele
 type Props = { employees: Employee[]; departments: Department[]; roles: Role[]; currentOrganizationVersionId: string | null; currentOrganizationRevision?: string | null; visibility?: 'active' | 'hidden'; initialSection?: GovernanceSectionId; onSectionChange?: (section: GovernanceSectionId) => void; workspaceMutationAllowed?: boolean; refreshToken?: number; onChanged?: () => void; onOpenEmployee?: (employeeId: string) => void }
 type SectionId = GovernanceSectionId
 const NAV: Array<{ id: SectionId; label: string }> = [
-  {id:'administrators',label:'平台管理員'},
   { id: 'users', label: '使用者與帳號' },
   { id: 'assignments', label: '角色指派' }, { id: 'delegation', label: '角色代理' }, { id: 'check', label: '指派檢查' },
 ]
@@ -56,15 +54,14 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   const auth = useAuthSession()
   const actor = auth?.session.user ?? { principalId: '', employeeId: '' }
   const [revision, setRevision] = useState('')
-  const entrySection = initialSection === 'grease-trap' || initialSection === 'catalog' ? 'assignments' : initialSection === 'projed-users' || initialSection === 'identity' ? 'users' : initialSection === 'versions' || initialSection === 'audit' ? 'assignments' : initialSection
+  const entrySection = initialSection === 'grease-trap' || initialSection === 'catalog' || initialSection === 'administrators' ? 'assignments' : initialSection === 'projed-users' || initialSection === 'identity' ? 'users' : initialSection === 'versions' || initialSection === 'audit' ? 'assignments' : initialSection
   const [assignmentTab, setAssignmentTab] = useState<'assignments' | 'changes'>(initialSection === 'versions' || initialSection === 'audit' ? 'changes' : 'assignments')
   const [section, setSection] = useState<SectionId>(entrySection)
   const [failure, setFailure] = useState<GovernanceFailureView | null>(null)
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [mobileReadOnly, setMobileReadOnly] = useState(false)
-  const [adminApplicationId, setAdminApplicationId] = useState<MatrixRoleTarget['applicationId']>('orgmaster')
-  const [adminContext, setAdminContext] = useState<{employeeId?: string} | null>(null)
+  const [administratorTarget, setAdministratorTarget] = useState<AdministratorTarget | null>(null)
   const [expiryEdit, setExpiryEdit] = useState<{id: string; value: string} | null>(null)
   const [privilegedView, setPrivilegedView] = useState(false)
   const [assignmentEmployeeId, setAssignmentEmployeeId] = useState('')
@@ -382,7 +379,7 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
     void runCommand({ type: 'UPSERT_ROLE_DELEGATION', commandId: crypto.randomUUID(), reason: '建立角色代理', value }, '角色代理已發布。')
   }
   function changeSection(next: SectionId) {
-    setAdminContext(null); setSection(next === 'identity' ? 'users' : next === 'audit' || next === 'versions' || next === 'catalog' ? 'assignments' : next)
+    setSection(next === 'identity' ? 'users' : next === 'audit' || next === 'versions' || next === 'catalog' || next === 'administrators' ? 'assignments' : next)
     setAssignmentTab(next === 'audit' || next === 'versions' ? 'changes' : 'assignments')
     if (next !== 'assignments') setPrivilegedView(false)
     onSectionChange?.(next); clearFeedback()
@@ -397,29 +394,11 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   }
   async function checkAssignment() { const value = assignmentValue(); if (!value) return; setBusy(true); clearFeedback(); try { const result = await validateGovernanceAssignment(value); setCheckResult(result.payload); if (result.payload.status === 'valid') setNotice('指派檢查通過，尚未寫入治理資料') } catch (error) { recordFailure(error) } finally { setBusy(false) } }
 
-  function renderAdministratorRow(applicationId: MatrixRoleTarget['applicationId']) {
-    const grants = publishedPolicy?.policy.administration?.grants ?? []
-    const at = new Date(clockNow).toISOString()
-    const assignees = new Set(grants.filter(grant =>
-      grant.roleCode === 'application_system_admin' && grant.applicationId === applicationId
-      && activeAt(grant.status, grant.validFrom, grant.validTo, at)
-    ).map(grant => grant.employeeId))
-    const canAppoint = workspaceMutationAllowed && !mobileReadOnly && !unconfirmedCommand && management?.administrationAccess === true
-    function openAdministrators(employeeId?: string) {
-      changeSection('administrators')
-      setAdminApplicationId(applicationId)
-      setAdminContext({ employeeId })
-    }
-    const missingVersion = Boolean(document.activePolicyVersionId && !publishedPolicy)
-    return <tr>
-      <th scope="row">管理員</th>
-      <td>
-        {missingVersion ? <span role="status">管理員名單尚未載入</span> : assignees.size > 0
-          ? <ul className="governance-matrix__people">{[...assignees].map(id => <li key={id}>{canAppoint ? <button type="button" className="governance-matrix__person-name" onClick={() => openAdministrators(id)}>{employeeName(employees, id)}</button> : employeeName(employees, id)}</li>)}</ul>
-          : <span className="governance-matrix__admin-warning" role="status"><AlertTriangle size={14} aria-hidden="true" />尚無有效管理員，請指定人選</span>}
-        {canAppoint && <button type="button" className="governance-matrix__add" aria-label={`新增 ${applicationName(applicationId, draft?.applications ?? [])} 管理員指派`} onClick={() => openAdministrators()}>＋ 新增</button>}
-      </td>
-    </tr>
+  const canAppointAdministrators = workspaceMutationAllowed && !mobileReadOnly && !unconfirmedCommand && management?.administrationAccess === true
+  function renderAdministratorRow(applicationId: AdministratorTarget['applicationId']) {
+    return <GovernanceAdministratorRow applicationId={applicationId} grants={publishedPolicy?.policy.administration?.grants ?? []}
+      employeeName={id => employeeName(employees, id)} at={clockNow} canManage={canAppointAdministrators}
+      unavailable={Boolean(document.activePolicyVersionId && !publishedPolicy)} onOpen={setAdministratorTarget} />
   }
 
   function renderAssignmentRow(targetRole: MatrixRoleTarget) {
@@ -452,6 +431,7 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   }
 
   const content = <section className="governance-center governance-center--workspace" role="region" aria-labelledby="governance-title"><h1 className="governance-visually-hidden" id="governance-title">角色指派治理</h1><div className="governance-center__body"><nav className="governance-nav" aria-label="治理區段">{NAV.map((item) => <button type="button" key={item.id} className={section === item.id ? 'is-active' : ''} onClick={() => changeSection(item.id)}>{item.label}</button>)}</nav><main className="governance-main">{mobileReadOnly && <div className="governance-readonly" role="status">手機僅供閱讀</div>}{failure && <div className="governance-error" role="alert"><span>{failure.message}</span>{failure.canReload && <button type="button" className="button" onClick={() => void refresh()}>重新載入</button>}</div>}{notice && <div className="governance-notice" role="status">{notice}</div>}{unconfirmedCommand && <div className="governance-readonly" role="status"><span>上一筆操作結果尚未確認，暫停新的變更。</span><button type="button" className="button" disabled={busy} onClick={() => { const pending = unconfirmedRef.current; if (!pending) return; setBusy(true); void confirmCommandResult(pending).finally(() => setBusy(false)) }}>查詢操作結果</button>{unconfirmedCommand.canRetry && <button type="button" className="button" disabled={busy} onClick={() => void retryUnconfirmedCommand()}>重送原操作</button>}</div>}{!draft && !failure && <div className="governance-loading" role="status">載入治理資料…</div>}
+{administratorTarget && <GovernanceAdministratorDialog key={administratorTarget.applicationId + ':' + administratorTarget.employeeId} target={administratorTarget} employees={employees} canManage={canAppointAdministrators} onChanged={() => void refresh(false)} onClose={() => setAdministratorTarget(null)} />}
 {section === 'external' && <><button className="users-link" onClick={() => { setSection('users'); onSectionChange?.('users') }}>← 使用者與帳號</button><GovernanceProjedExternal canManage={workspaceMutationAllowed && !mobileReadOnly && !unconfirmedCommand} principalId={actorPrincipalId} /></>}
 {section === 'users' && <GovernanceUsers canManage={allows('orgmaster.governance.manage') && !mobileReadOnly && !unconfirmedCommand} principalId={actorPrincipalId} initialSystem={initialSection === 'projed-users' ? 'projed' : 'all'} identityLinks={userIdentityLinks} identityBusy={busy} onOpenEmployee={onOpenEmployee} onIdentityStatus={setIdentityStatus} onExternal={() => { setSection('external'); onSectionChange?.('external') }} onRoles={() => { setSection('assignments'); onSectionChange?.('assignments') }} />}
 {draft && section === 'assignments' && <div className="governance-assignment-tabs" role="tablist" aria-label="角色指派分頁" onKeyDown={event => {
@@ -465,7 +445,7 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   <button id="assignment-settings-tab" role="tab" tabIndex={assignmentTab === 'assignments' ? 0 : -1} aria-selected={assignmentTab === 'assignments'} aria-controls="assignment-settings-panel" onClick={() => changeSection('assignments')}>指派設定</button>
   <button id="assignment-changes-tab" role="tab" tabIndex={assignmentTab === 'changes' ? 0 : -1} aria-selected={assignmentTab === 'changes'} aria-controls="assignment-changes-panel" onClick={() => changeSection('audit')}>變更紀錄</button>
 </div>}
-{draft && section === 'administrators' && <GovernanceAdministrators context={adminContext} initialApplicationId={adminApplicationId} employees={employees} onChanged={() => void refresh(false)} />}
+
 
 {draft && section === 'assignments' && assignmentTab === 'assignments' && <section id="assignment-settings-panel" role="tabpanel" aria-labelledby="assignment-settings-tab" className="governance-section">
   {privilegedView ? <>
@@ -474,6 +454,7 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   </> : <>
     <div className="governance-matrix-toolbar"><SectionHeading title="各系統角色指派" /><div className="governance-matrix-toolbar__tools"><AssignmentStatusLegend /><div className="governance-draft-shortcut"><button type="button" className="button button--quiet" onClick={() => { clearFeedback(); setPrivilegedView(true) }}>特權設定</button></div></div></div>
     <div className="governance-matrix-scroll" role="region" aria-label="各系統角色指派" tabIndex={0}>
+      <table className="governance-matrix" aria-label="平台"><caption>平台</caption><thead><tr><th scope="col">角色</th><th scope="col">指派員工</th></tr></thead><tbody>{renderAdministratorRow('platform')}</tbody></table>
       {matrixApplications.map((application) => <table className="governance-matrix" key={application.id} aria-labelledby={`assignment-system-${application.id}`}>
         <caption><span className="governance-matrix__caption-content">
           <span id={`assignment-system-${application.id}`} className="governance-matrix__caption-title">{application.id === 'financial-management-system' ? 'JF-FMS' : application.name}</span>

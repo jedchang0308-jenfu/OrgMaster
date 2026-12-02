@@ -7,12 +7,13 @@ type Event = { id: string; occurredAt: string; action: string; entityId?: string
   actorPrincipalId?: string; actorName?: string; employeeId?: string; employeeName?: string; applicationId?: string;
   roleName?: string; reason?: string; commandResult?: { versionId?: string; change?: {applicationId:string;employeeId:string;roleName:string} } }
 type Page = { items: Event[]; nextCursor: string | null }
-const applications: Record<string, string> = { orgmaster: 'OrgMaster', 'ai-pdm': 'AI-PDM', 'financial-management-system': 'JF-FMS', 'grease-trap': '油脂截留器' }
+const applications: Record<string, string> = { platform: '平台', orgmaster: 'OrgMaster', 'ai-pdm': 'AI-PDM', 'financial-management-system': 'JF-FMS', 'grease-trap': '油脂截留器' }
 const actions: Record<string, string> = {
   UPSERT_ROLE_ASSIGNMENT: '新增／調整指派', REVOKE_ROLE_ASSIGNMENT: '撤銷指派', RESTORE_ROLE_ASSIGNMENT: '啟用指派', REMOVE_ROLE_ASSIGNMENT: '刪除指派',
   UPSERT_ROLE_DELEGATION: '設定代理', REVOKE_ROLE_DELEGATION: '撤銷代理', ADOPT_ROLE_CATALOG: '更新角色目錄', UPSERT_APPLICATION_ROLE: '新增／調整角色',
   grant_application_administrator: '指定管理員', grant_application_administrators_batch: '指定管理員', revoke_application_administrator: '撤銷管理員',
   grant_platform_super_admin: '指定平台超級管理員', revoke_platform_super_admin: '撤銷平台超級管理員',
+  grant_platform_administrator: '指定平台超級管理員', revoke_platform_administrator: '撤銷平台超級管理員',
   PUBLISH_ASSIGNMENTS: '歷史發布', ACTIVATE_ASSIGNMENT_VERSION: '歷史版本啟用', GOVERNANCE_INITIALIZED: '初始化', ORGMASTER_SYSTEM_CATALOG_SYNCED: '更新系統角色目錄',
   financial_role_assignment_upsert:'新增／調整指派',financial_role_assignment_revoke:'撤銷指派',
 }
@@ -70,7 +71,7 @@ export function GovernanceChanges({ snapshot, employees, principalId }: { snapsh
     {busy && <p role="status">載入變更紀錄…</p>}
     {!busy && !records.length && !errors.length && <p className="governance-empty">尚無變更紀錄</p>}
     {!!records.length && <div className="governance-table-wrap"><table className="governance-table governance-changes-table">
-      <thead><tr><th>時間</th><th>系統／角色</th><th>指派對象</th><th>變更內容</th><th>操作者</th><th>明細</th></tr></thead>
+      <thead><tr><th>時間</th><th>系統</th><th>角色</th><th>指派對象</th><th>變更內容</th><th>操作者</th><th>明細</th></tr></thead>
       <tbody>{records.map(event => {
         const change = event.commandResult?.change
         const version = versions.find(version => version.id === (event.commandResult?.versionId ?? event.entityId))
@@ -81,11 +82,11 @@ export function GovernanceChanges({ snapshot, employees, principalId }: { snapsh
         const grants = policy?.administration?.grants.filter(grant => JSON.stringify(grant) !== JSON.stringify(previous?.policy.administration?.grants.find(old => old.id === grant.id))) ?? []
         const system = change ? applications[change.applicationId] : event.applicationId ? applications[event.applicationId] : assignment ? applications[assignment.applicationId]
           : grants.length ? [...new Set(grants.map(grant => grant.applicationId ? applications[grant.applicationId] : '平台'))].join('、') : '角色治理'
-        const role = change?.roleName ?? event.roleName ?? assignment?.roleNameSnapshot ?? (grants.length ? '管理員' : '')
+        const role = change?.roleName ?? event.roleName ?? assignment?.roleNameSnapshot ?? (grants.length ? [...new Set(grants.map(grant => grant.roleCode === 'platform_super_admin' ? '平台超級管理員' : '管理員'))].join('、') : '')
         const target = change ? employeeName(change.employeeId) : event.employeeName || (event.employeeId || assignment?.employeeId ? employeeName(event.employeeId ?? assignment?.employeeId)
           : grants.length ? [...new Set(grants.map(grant => employeeName(grant.employeeId)))].join('、') : '—')
         return <tr key={event.id}><td><time dateTime={event.occurredAt}>{formatGovernanceDateTime(event.occurredAt)}</time></td>
-          <td>{system}{role && <small>{role}</small>}</td><td>{target}</td><td>{actions[event.action] ?? (event.applicationId === 'grease-trap' ? event.action : '治理設定變更')}</td>
+          <td>{system}</td><td>{role || '—'}</td><td>{target}</td><td>{actions[event.action] ?? (event.applicationId === 'grease-trap' ? event.action : '治理設定變更')}</td>
           <td>{actorName(event)}</td><td><details><summary>查看明細</summary><p>{event.reason || '未填寫變更原因'}</p>
             {version && <><p>紀錄版本 {version.versionNumber}</p><ul>{version.policy.roleAssignments.map(value => <li key={value.id}>{employeeName(value.employeeId)} · {applications[value.applicationId]} · {value.roleNameSnapshot} · {value.status === 'active' ? '有效' : '已撤銷'}</li>)}</ul></>}
           </details></td></tr>
