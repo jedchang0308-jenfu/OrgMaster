@@ -18,9 +18,17 @@
 .governance-assignment-tabs [role="tab"] { border: 0; border-bottom: 2px solid transparent; padding: 10px 0; background: transparent; color: #65738b; font: inherit; font-size: 14px; cursor: pointer; }
 .governance-assignment-tabs [aria-selected="true"] { border-bottom-color: #315fda; color: #315fda; font-weight: 700; }
 .governance-assignment-tabs :focus-visible { outline: 2px solid #5483f2; outline-offset: 3px; }
-.governance-changes-table th { white-space: nowrap; }
-.governance-changes-table td { vertical-align: top; line-height: 1.6; }
-.governance-changes-table time { white-space: nowrap; }
+.governance-changes-table { min-width: 0; table-layout: fixed; }
+.governance-changes-table th, .governance-changes-table td { min-width: 0; padding: 9px 7px; white-space: normal; overflow-wrap: anywhere; }
+.governance-changes-table th { line-height: 1.35; }
+.governance-changes-table th:nth-child(1), .governance-changes-table td:nth-child(1) { width: 13%; }
+.governance-changes-table th:nth-child(2), .governance-changes-table td:nth-child(2) { width: 10%; }
+.governance-changes-table th:nth-child(3), .governance-changes-table td:nth-child(3) { width: 9%; }
+.governance-changes-table th:nth-child(4), .governance-changes-table td:nth-child(4) { width: 22%; }
+.governance-changes-table th:nth-child(5), .governance-changes-table td:nth-child(5) { width: 12%; }
+.governance-changes-table th:nth-child(6), .governance-changes-table td:nth-child(6) { width: 22%; }
+.governance-changes-table th:nth-child(7), .governance-changes-table td:nth-child(7) { width: 12%; }
+.governance-changes-table time { white-space: normal; overflow-wrap: anywhere; }
 .governance-changes-table small { display: block; color: #65738b; }
 .governance-change-details-button { border: 0; padding: 2px 4px; background: transparent; color: #315fda; font: inherit; white-space: nowrap; cursor: pointer; }
 .governance-change-details-button:hover { text-decoration: underline; }
@@ -555,7 +563,7 @@
   .governance-changes-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .governance-changes-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; padding: 14px; border-bottom: 1px solid #edf0f5; }
   .governance-changes-table tbody tr:last-child { border-bottom: 0; }
-  .governance-changes-table td { min-width: 0; padding: 0; border: 0; white-space: normal; overflow-wrap: anywhere; }
+  .governance-changes-table td { min-width: 0; width: auto; padding: 0; border: 0; white-space: normal; overflow-wrap: anywhere; }
   .governance-changes-table td:nth-child(1) { grid-column: 1; font-size: 10px; color: #65738b; }
   .governance-changes-table td:nth-child(5) { grid-column: 2; grid-row: 1; font-size: 11px; text-align: right; }
   .governance-changes-table td:nth-child(2) { grid-column: 1; grid-row: 2; font-weight: 600; }
