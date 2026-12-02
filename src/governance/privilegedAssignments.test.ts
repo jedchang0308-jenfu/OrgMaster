@@ -4,7 +4,7 @@ import { migrateGovernanceV2ToV3 } from './migrateGovernanceV2ToV3'
 import { readAiPdmRoleCatalog } from './aiPdmCatalog'
 import { administrationFixture } from './administration.fixtures'
 import {
-  assertFreshPrivilegedSession,
+  assertPrivilegedSession,
   buildPrivilegedPreview,
   hasCrossAppOverride,
   privilegedAssignmentWorkspace,
@@ -60,15 +60,15 @@ function request(employeeId = 'employee-b', principalAdmissionId = 'admission-ta
 }
 
 describe('DEV-009 privileged assignment policy', () => {
-  it('accepts AAL1 and AAL2 while enforcing the inclusive five-minute authentication window', () => {
+  it('accepts a bound AAL1 or AAL2 session without a five-minute freshness limit', () => {
     const session = { sessionId: 'session-1', principalId: actor.principalId, assuranceLevel: 'aal2' as const, authenticatedAt: '2026-09-02T11:55:00.000Z' }
-    expect(() => assertFreshPrivilegedSession(actor, session, new Date(now))).not.toThrow()
-    expect(() => assertFreshPrivilegedSession(actor, { ...session, authenticatedAt: '2026-09-02T11:54:59.999Z' }, new Date(now))).toThrowError(expect.objectContaining({ code: 'STEP_UP_REQUIRED' }))
-    expect(() => assertFreshPrivilegedSession(actor, { ...session, authenticatedAt: '2026-09-02T12:00:00.001Z' }, new Date(now))).toThrowError(expect.objectContaining({ code: 'STEP_UP_REQUIRED' }))
-    expect(() => assertFreshPrivilegedSession(actor, { ...session, assuranceLevel: 'aal1' }, new Date(now))).not.toThrow()
-    expect(() => assertFreshPrivilegedSession(actor, { ...session, sessionId: '' }, new Date(now))).toThrowError(expect.objectContaining({ code: 'STEP_UP_REQUIRED' }))
-    expect(() => assertFreshPrivilegedSession(actor, { ...session, authenticatedAt: null }, new Date(now))).toThrowError(expect.objectContaining({ code: 'STEP_UP_REQUIRED' }))
-    expect(() => assertFreshPrivilegedSession(actor, { ...session, principalId: 'principal-other' }, new Date(now))).toThrowError(expect.objectContaining({ code: 'STEP_UP_REQUIRED' }))
+    expect(() => assertPrivilegedSession(actor, session, new Date(now))).not.toThrow()
+    expect(() => assertPrivilegedSession(actor, { ...session, authenticatedAt: '2026-09-01T12:00:00.000Z' }, new Date(now))).not.toThrow()
+    expect(() => assertPrivilegedSession(actor, { ...session, authenticatedAt: '2026-09-02T12:00:00.001Z' }, new Date(now))).toThrowError(expect.objectContaining({ code: 'STEP_UP_REQUIRED' }))
+    expect(() => assertPrivilegedSession(actor, { ...session, assuranceLevel: 'aal1' }, new Date(now))).not.toThrow()
+    expect(() => assertPrivilegedSession(actor, { ...session, sessionId: '' }, new Date(now))).toThrowError(expect.objectContaining({ code: 'STEP_UP_REQUIRED' }))
+    expect(() => assertPrivilegedSession(actor, { ...session, authenticatedAt: null }, new Date(now))).toThrowError(expect.objectContaining({ code: 'STEP_UP_REQUIRED' }))
+    expect(() => assertPrivilegedSession(actor, { ...session, principalId: 'principal-other' }, new Date(now))).toThrowError(expect.objectContaining({ code: 'STEP_UP_REQUIRED' }))
   })
 
   it('binds cross-app override to the verified privileged principal, not the provider-pair snapshot or employee', () => {

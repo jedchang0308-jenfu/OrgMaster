@@ -1,0 +1,80 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, expect, it } from 'vitest'
+import { ensureGovernanceStore, getGovernancePaths, loadOrganizationSource, publishGovernanceChange, readGovernanceStore } from './orgmasterGovernanceStore'
+import { writeSyntheticWorkspaceFixture } from './syntheticWorkspaceFixture'
+import { readAiPdmRoleCatalog } from '../src/governance/aiPdmCatalog'
+import { buildOrganizationSnapshot, validateDocumentV3 } from '../src/governance/validation'
+import type { GovernanceActorContext, GovernanceRoleAssignmentV3 } from '../src/governance/types'
+import { issuerFingerprintSha256, principalFingerprintSha256 } from '../src/governance/identityAdmission'
+import { storedGovernanceCatalogs } from './governanceReduction'
+const roots: string[] = []
+afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }) })
+async function fixture() {
+  const root = await mkdtemp(join(tmpdir(), 'orgmaster-immediate-')); roots.push(root)
+  await writeSyntheticWorkspaceFixture(root)
+  const seeded = await ensureGovernanceStore(root), source = await loadOrganizationSource(root)
+  const [operator, target, other] = source.state.employees.filter(employee => employee.status === 'active')
+  const actor: GovernanceActorContext = { principalId:'principal-operator',employeeId:operator.id,issuer:'fixture',subject:'operator',bootstrap:false }
+  const draft = seeded.document.draft
+  draft.identityLinks = [{id:'operator-link',principalId:actor.principalId,employeeId:operator.id,issuer:actor.issuer,subject:actor.subject,status:'active',validFrom:'2026-01-01T00:00:00.000Z',validTo:null}]
+  draft.principalAdmissions = [{id:'operator-admission',identityLinkId:'operator-link',accountType:'human_personal',status:'active',sharedRetirementState:'not_applicable',principalFingerprintSha256:principalFingerprintSha256(actor.issuer,actor.subject),issuerFingerprintSha256:issuerFingerprintSha256(actor.issuer),evidenceRefSha256:'a'.repeat(64),recordedAt:new Date().toISOString()}]
+  const catalog = readAiPdmRoleCatalog(), role = catalog.roles.find(role => role.stableRoleId === 'role-rd')!
+  const assignment = (id: string, employeeId: string): GovernanceRoleAssignmentV3 => ({id,employeeId,applicationId:'ai-pdm',roleId:role.stableRoleId,roleCodeSnapshot:role.code,roleNameSnapshot:role.displayName,
+    catalogVersion:catalog.catalogVersion,scope:{kind:'workspace',value:'current'},status:'active',validFrom:'2026-01-01T00:00:00.000Z',validTo:null,effectState:'not-synchronized',basis:'manual',subjectKind:'employee',targetPrincipalId:null,sources:[],metadata:{sponsorEmployeeId:null,reviewDueAt:null},createdByPrincipalId:actor.principalId,createdReason:'fixture'})
+  const internal = draft.applicationRoles.find(role => role.id === 'role-orgmaster-admin')!
+  draft.roleAssignments = [{...assignment('operator-admin',operator.id),applicationId:'orgmaster',roleId:internal.id,roleCodeSnapshot:internal.code,roleNameSnapshot:internal.name,catalogVersion:null,scope:{kind:'global'},effectState:'orgmaster-enforced'}]
+  const {basePolicyVersionId: _base,updatedAt:_updated,...policy} = structuredClone(draft)
+  seeded.document.publishedVersions.push({kind:'assignment-governance-v3',id:'baseline',versionNumber:1,publishedAt:new Date().toISOString(),publishedByPrincipalId:actor.principalId,publishReason:'fixture',snapshotHash:'fixture',effectState:'not-synchronized',policy,externalRoleCatalogs:[catalog],organizationSnapshot:buildOrganizationSnapshot(source)})
+  seeded.document.activePolicyVersionId='baseline'
+  draft.roleAssignments.push(assignment('unrelated-draft',other.id))
+  expect(validateDocumentV3(seeded.document,source,[catalog])).toEqual([])
+  await writeFile(getGovernancePaths(root).current,JSON.stringify(seeded.document))
+  const {basis:_basis,subjectKind:_subject,targetPrincipalId:_principal,sources:_sources,metadata:_metadata,createdByPrincipalId:_creator,createdReason:_reason,...value}=assignment('target-assignment',target.id)
+  return {root,actor,value,current:await readGovernanceStore(root),source,catalog}
+}
+
+it('publishes only the selected appointment atomically, preserves unrelated drafts, and replays exactly once',async()=>{
+  const f=await fixture()
+  const command={type:'UPSERT_ROLE_ASSIGNMENT' as const,commandId:'immediate-grant',reason:'指定角色',value:f.value}
+  const result=await publishGovernanceChange(f.root,f.current.revision,command,f.actor)
+  const published=result.document.publishedVersions.at(-1)!
+  expect(result.document.activePolicyVersionId).toBe(published.id)
+  expect(published.policy.roleAssignments.map(row=>row.id)).toEqual(['operator-admin','target-assignment'])
+  expect(result.document.draft.roleAssignments.map(row=>row.id)).toEqual(['operator-admin','unrelated-draft','target-assignment'])
+  expect(result.document.auditEvents.at(-1)?.commandResult).toMatchObject({operation:'UPSERT_ROLE_ASSIGNMENT',outcome:'published',versionId:published.id})
+  expect(storedGovernanceCatalogs(result.document)).toEqual(published.externalRoleCatalogs)
+  const forged=structuredClone(result.document)
+  forged.auditEvents.at(-1)!.commandResult!.versionSnapshotHash='0'.repeat(64)
+  expect(storedGovernanceCatalogs(forged)).toBeNull()
+  const replay=await publishGovernanceChange(f.root,f.current.revision,command,f.actor)
+  expect(replay.status).toBe('replayed'); expect(replay.revision).toBe(result.revision)
+  await expect(publishGovernanceChange(f.root,f.current.revision,{...command,reason:'改寫重送'},f.actor)).rejects.toMatchObject({code:'COMMAND_ID_REUSED'})
+  await expect(publishGovernanceChange(f.root,f.current.revision,{...command,commandId:'stale'},f.actor)).rejects.toMatchObject({code:'REVISION_CONFLICT'})
+  expect((await readGovernanceStore(f.root)).revision).toBe(result.revision)
+})
+
+it('publishes expiry changes, revocation and restoration without a second publish command',async()=>{
+  const f=await fixture()
+  let result=await publishGovernanceChange(f.root,f.current.revision,{type:'UPSERT_ROLE_ASSIGNMENT',commandId:'grant',reason:'指定',value:f.value},f.actor)
+  result=await publishGovernanceChange(f.root,result.revision,{type:'UPSERT_ROLE_ASSIGNMENT',commandId:'expiry',reason:'改期限',value:{...f.value,validTo:'2040-01-01T00:00:00.000Z'}},f.actor)
+  expect(result.document.publishedVersions.at(-1)!.policy.roleAssignments.find(row=>row.id===f.value.id)?.validTo).toBe('2040-01-01T00:00:00.000Z')
+  result=await publishGovernanceChange(f.root,result.revision,{type:'REVOKE_ROLE_ASSIGNMENT',commandId:'revoke',reason:'撤銷',id:f.value.id},f.actor)
+  expect(result.document.publishedVersions.at(-1)!.policy.roleAssignments.find(row=>row.id===f.value.id)?.status).toBe('revoked')
+  result=await publishGovernanceChange(f.root,result.revision,{type:'RESTORE_ROLE_ASSIGNMENT',commandId:'restore',reason:'啟用',id:f.value.id},f.actor)
+  expect(result.document.publishedVersions.at(-1)!.policy.roleAssignments.find(row=>row.id===f.value.id)?.status).toBe('active')
+})
+
+it('rejects an unprivileged actor, invalid appointment, and catalog adoption without publishing unrelated assignments',async()=>{
+  const f=await fixture()
+  const command={type:'UPSERT_ROLE_ASSIGNMENT' as const,commandId:'grant',reason:'指定',value:f.value}
+  await expect(publishGovernanceChange(f.root,f.current.revision,command,{...f.actor,principalId:'other',issuer:'other',subject:'other',employeeId:f.value.employeeId})).rejects.toMatchObject({code:'GOVERNANCE_ADMIN_REQUIRED'})
+  await expect(publishGovernanceChange(f.root,f.current.revision,{...command,value:{...f.value,employeeId:'missing'}},f.actor)).rejects.toBeDefined()
+  expect((await readGovernanceStore(f.root)).revision).toBe(f.current.revision)
+  const commandId={type:'ADOPT_ROLE_CATALOG' as const,commandId:'catalog',reason:'採用更新'}
+  await expect(publishGovernanceChange(f.root,f.current.revision,commandId,f.actor,{expectedCatalog:{catalogVersion:f.catalog.catalogVersion,catalogSha256:'0'.repeat(64)}})).rejects.toMatchObject({code:'EXTERNAL_CATALOG_VERSION_CONFLICT'})
+  const adopted=await publishGovernanceChange(f.root,f.current.revision,commandId,f.actor,{expectedCatalog:{catalogVersion:f.catalog.catalogVersion,catalogSha256:f.catalog.catalogSha256??f.catalog.payloadHash}})
+  expect(adopted.document.publishedVersions.at(-1)!.policy.roleAssignments.map(row=>row.id)).toEqual(['operator-admin'])
+  expect(adopted.document.draft.roleAssignments).toHaveLength(2)
+})

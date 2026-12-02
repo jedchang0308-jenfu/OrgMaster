@@ -35,7 +35,7 @@ export async function requestGreaseTrapQualifications(
       response.status === 401
         ? '登入已失效，請重新登入。'
         : response.status === 403
-          ? '請確認任免權限；指定管理員須由近期登入的平台超級管理員操作。'
+          ? '請確認任免權限；指定管理員須由平台超級管理員操作。'
           : response.status === 409
             ? '資格或身分已變更，請重新載入。'
             : response.status < 500
@@ -187,7 +187,7 @@ export function GovernanceGreaseTrap({
     }
   }
   const candidates = (role === 'administrator' ? administrators : rows).filter(row => row.status !== 'active' && row.identityActive &&
-    [row.displayName, row.employeeId, row.principalId].some(value =>
+    [row.displayName, row.employeeId, row.email ?? ''].some(value =>
       value.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())))
   const dialog = useRef<HTMLDialogElement>(null)
   const editing = canManage && (adding || !!selected)
@@ -242,7 +242,7 @@ export function GovernanceGreaseTrap({
       </td></tr>
       })}</tbody>
     </table>
-    {editing && <dialog ref={dialog} className="governance-assignment-dialog" aria-labelledby="grease-trap-title"
+    {editing && <dialog ref={dialog} className="governance-assignment-dialog governance-grease-trap-dialog" aria-labelledby="grease-trap-title"
       onCancel={event => { if (busy || pending) event.preventDefault(); else closeEditor() }}>
       <div className="governance-assignment-dialog__content">
         <header className="governance-assignment-dialog__header">
@@ -252,16 +252,17 @@ export function GovernanceGreaseTrap({
         </header>
         {feedback}
         {!selected ? <>
-          <label>搜尋員工或登入身分<input type="search" value={search} onChange={event => setSearch(event.target.value)} /></label>
+          <label className="governance-grease-trap-dialog__search">搜尋員工或 Email<input type="search" value={search} onChange={event => setSearch(event.target.value)} /></label>
           {candidates.length ? <ul className="governance-matrix__people">{candidates.map(row =>
             <li key={row.principalId}><button type="button" className="button" onClick={() => selectPerson(row)}>
-              {row.displayName} · {row.principalId}
+              {row.displayName} · {row.email?.trim() || '未提供 Email'}
             </button></li>)}</ul> : <p>沒有符合條件的登入身分。</p>}
         </> : <form className="governance-assignment-form" aria-label="管理油脂截留器資格"
-          onSubmit={event => { event.preventDefault(); if (!busy && !pending && selected.identityActive && reason.trim() &&
+          onSubmit={event => { event.preventDefault(); if (!busy && !pending && selected.identityActive &&
             (!validUntil || Date.parse(validUntil) > Date.now())) void publish(command(selected, 'active')) }}>
-          <small>登入身分 · {selected.principalId}</small>
-          <p>{role === 'administrator' && '可管理使用者資格。'}可存取新版全部案件，含永久刪除案件。確認後立即發布。</p>
+          <div className="governance-grease-trap-dialog__account"><span>登入帳號</span><span>{selected.email?.trim() || '未提供 Email'}</span></div>
+          <p className="governance-grease-trap-dialog__scope">{role === 'administrator' && '可管理使用者資格。'}可存取新版全部案件，含永久刪除案件。確認後立即發布。</p>
+          <div className="governance-grease-trap-dialog__fields">
           <label>
             資格截止（可選）
             <input
@@ -272,33 +273,21 @@ export function GovernanceGreaseTrap({
             />
           </label>
           <label>
-            變更原因
+            變更原因（選填）
             <input
-              required
               maxLength={240}
               value={reason}
               onChange={(event) => setReason(event.target.value)}
               disabled={busy}
             />
           </label>
-          <button
-            type="submit"
-            className="button button--primary"
-            disabled={
-              busy ||
-              !!pending ||
-              !selected.identityActive ||
-              !reason.trim() ||
-              (!!validUntil && Date.parse(validUntil) <= Date.now())
-            }
-          >
-            {selected.status === 'active' ? '更新期限並發布' : '授予並發布'}
-          </button>
+          </div>
+          <footer className="governance-grease-trap-dialog__actions">
           {selected.status === 'active' && (
             <button
               type="button"
               className="button"
-              disabled={busy || !!pending || !reason.trim()}
+              disabled={busy || !!pending}
               onClick={() => void publish(command(selected, 'retired'))}
             >
               撤銷並發布
@@ -312,6 +301,19 @@ export function GovernanceGreaseTrap({
           >
             取消
           </button>
+          <button
+            type="submit"
+            className="button button--primary"
+            disabled={
+              busy ||
+              !!pending ||
+              !selected.identityActive ||
+              (!!validUntil && Date.parse(validUntil) <= Date.now())
+            }
+          >
+            {selected.status === 'active' ? '更新期限並發布' : '授予並發布'}
+          </button>
+          </footer>
         </form>}
       </div>
     </dialog>}

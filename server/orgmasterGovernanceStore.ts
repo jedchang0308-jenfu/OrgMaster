@@ -1,4 +1,5 @@
 import { isRetiredAssignmentRole } from '../src/governance/assignmentSurface'
+import { isImmediateGovernanceCommand, type ImmediateGovernanceCommand } from '../src/governance/immediateChanges'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
@@ -440,6 +441,70 @@ export async function applyDraftCommand(root: string, expectedRevision: string, 
       commandResult: { operation: command.type, outcome: applied.status, entityType: applied.entityType, entityId: applied.entityId } })
     return { ...await persistV3(root, current, audited, source, undefined, catalogs), status: applied.status }
   })
+}
+
+/** Publish one confirmed change from the active policy, preserving unrelated drafts. */
+export async function publishGovernanceChange(root: string, expectedRevision: string, command: ImmediateGovernanceCommand,
+  actor: GovernanceActorContext, context: GovernanceWriteContext = {}) {
+  if (!isImmediateGovernanceCommand(command)) throw new GovernanceStoreError('INVALID_COMMAND')
+  return withGovernancePdmPublication(root, actor.principalId, command.commandId, { expectedRevision, command, context }, () =>
+    withActorWrite(root, actor, async authorizeBeforeCommit => {
+      const current = await readV3Raw(root)
+      authorizeBeforeCommit(() => assertCurrentPublicationAuthority(current.document, actor))
+      assertCurrentPublicationAuthority(current.document, actor)
+      const bound = boundGovernanceCommand({ ...command, publication: 'immediate' }, expectedRevision, actor, context)
+      const existing = current.document.auditEvents.find(event => event.commandId === command.commandId)
+      if (existing) {
+        assertGovernanceReplay(existing, bound, null, actor)
+        return { status: 'replayed' as const, document: current.document, revision: current.revision }
+      }
+      if (current.revision !== expectedRevision) throw new GovernanceStoreError('REVISION_CONFLICT')
+      if (!command.commandId.trim() || !command.reason.trim() || command.reason.trim().length > 240) throw new GovernanceStoreError('GOVERNANCE_VALIDATION_FAILED')
+      const source = await loadOrganizationSource(root)
+      if (context.expectedOrganizationRevision && context.expectedOrganizationRevision !== source.workspaceRevision) throw new GovernanceStoreError('ORGANIZATION_REVISION_CONFLICT')
+      assertActorEmployeeActive(source, actor)
+      const active = current.document.publishedVersions.find(version => version.id === current.document.activePolicyVersionId)
+      if (active && active.kind !== 'assignment-governance-v3') throw new GovernanceStoreError('LEGACY_MIGRATION_UNRESOLVED')
+      if (!active && !actor.bootstrap) throw new GovernanceStoreError('POLICY_VERSION_NOT_FOUND')
+      const time = new Date().toISOString()
+      const base: GovernanceDocumentV3 = { ...current.document, draft: {
+        ...(active?.policy ?? current.document.draft), basePolicyVersionId: active?.id ?? null, updatedAt: time,
+      } }
+      const reducing = ['REVOKE_ROLE_ASSIGNMENT', 'REMOVE_ROLE_ASSIGNMENT', 'REVOKE_ROLE_DELEGATION'].includes(command.type)
+      const stored = reducing ? storedGovernanceCatalogs(current.document) : null
+      const catalogs = await governanceCatalogsWithHistory(current.document, stored ?? [await readActiveAiPdmRoleCatalog(root)], command.type === 'ADOPT_ROLE_CATALOG' ? ['ai-pdm'] : [])
+      const catalog = catalogs.find(value => value.applicationId === 'ai-pdm')
+      if (command.type === 'ADOPT_ROLE_CATALOG') {
+        if (!catalog) throw new GovernanceStoreError('EXTERNAL_CATALOG_UNAVAILABLE')
+        assertExactCatalogBinding(catalog, context)
+      }
+      if (catalog && (command.type === 'UPSERT_ROLE_DELEGATION'
+        || command.type === 'RESTORE_ROLE_ASSIGNMENT' || command.type === 'UPSERT_ROLE_ASSIGNMENT' && command.value.applicationId === 'ai-pdm')) assertDynamicCatalogBinding(catalog, context)
+      const applied = command.type === 'ADOPT_ROLE_CATALOG' ? null : applyGovernanceCommandV3(base, command, actor.principalId, validationSource(source), catalogs)
+      const publishedDraft = applied?.document.draft ?? base.draft
+      if (reducing && !isGovernanceReduction(base.draft, publishedDraft)) throw new GovernanceStoreError('GOVERNANCE_VALIDATION_FAILED')
+      const { basePolicyVersionId: _base, updatedAt: _updated, ...policy } = publishedDraft
+      const payload = { kind: 'assignment-governance-v3' as const, policy, externalRoleCatalogs: catalogs,
+        organizationSnapshot: buildOrganizationSnapshot(source), effectState: 'not-synchronized' as const }
+      const version = { ...payload, id: `assignment-policy-${randomUUID()}`, versionNumber: current.document.publishedVersions.length + 1,
+        publishedAt: time, publishedByPrincipalId: actor.principalId, publishReason: command.reason,
+        hashFormat: GOVERNANCE_PUBLICATION_HASH_FORMAT, snapshotHash: publicationSnapshotHash(payload) }
+      assertActivationContinuity(version, actor, time)
+      // Rebase only this command into the editable draft; never publish other pending changes.
+      const draftApplied = command.type === 'ADOPT_ROLE_CATALOG' ? current.document : applyGovernanceCommandV3(current.document, command, actor.principalId, validationSource(source), catalogs).document
+      const next: GovernanceDocumentV3 = { ...draftApplied, activePolicyVersionId: version.id,
+        publishedVersions: [...current.document.publishedVersions, version],
+        draft: { ...draftApplied.draft, basePolicyVersionId: version.id, updatedAt: time } }
+      const changedAssignment = [...publishedDraft.roleAssignments, ...base.draft.roleAssignments].find(row => row.id === applied?.entityId)
+      const audited = appendAudit(next, bound, actor, { action: command.type,
+        entityType: applied?.entityType ?? 'roleCatalog', entityId: applied?.entityId ?? 'ai-pdm',
+        beforeHash: applied?.beforeHash ?? active?.snapshotHash ?? null, afterHash: applied?.afterHash ?? version.snapshotHash,
+        commandHashFormat: GOVERNANCE_COMMAND_HASH_FORMAT,
+        commandResult: { operation: command.type, outcome: 'published', entityType: applied?.entityType ?? 'roleCatalog',
+          entityId: applied?.entityId ?? 'ai-pdm', versionId: version.id, versionSnapshotHash: version.snapshotHash,
+          ...(changedAssignment ? { change: {applicationId:changedAssignment.applicationId,employeeId:changedAssignment.employeeId,roleName:changedAssignment.roleNameSnapshot} } : {}) } }, time)
+      return { ...await persistV3(root, current, audited, source, undefined, catalogs), status: 'applied' as const }
+    }))
 }
 export function validateAssignmentCandidateWithCatalogs(
   document: GovernanceDocumentV3,

@@ -78,7 +78,7 @@ test('released owner consumers accept only exact reviewed complete generations a
     entries[index].appliedSha256 = '0'.repeat(64)
     assert.throws(() => assertReviewedOrgmasterMigrationEntries(entries))
   }
-  for (const index of [73, 74]) {
+  for (const index of [73, 74, 76, 77]) {
     const entries = structuredClone(completeSourceBundle.entries)
     entries[index].appliedSha256 = '0'.repeat(64)
     assert.throws(() => assertReviewedOrgmasterMigrationEntries(entries))

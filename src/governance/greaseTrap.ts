@@ -4,6 +4,7 @@ export type GreaseTrapQualification = {
   principalId: string
   employeeId: string
   displayName: string
+  email?: string | null
   identityActive: boolean
   eligible: boolean
   status: 'active' | 'retired' | 'unassigned'
@@ -27,5 +28,5 @@ export type GreaseTrapCommand = {
   status: 'active' | 'retired'
   validFrom: string
   validUntil: string | null
-  reason: string
+  reason?: string
 }

@@ -11,7 +11,7 @@ import type { GovernanceCommandQueryResultV1, GovernanceRoleAssignmentV2 } from 
 const mocks = vi.hoisted(() => ({
   loadGovernance: vi.fn(),
   actor: { principalId: 'principal-a', employeeId: 'employee-1' },
-  patchGovernanceDraft: vi.fn(),
+  publishGovernanceChange: vi.fn(),
   publishGovernancePolicy: vi.fn(),
   setActiveGovernanceVersion: vi.fn(),
   loadGovernanceCommandResult: vi.fn(),
@@ -104,19 +104,19 @@ afterEach(() => {
 })
 
 describe('governance command recovery', () => {
-  it('queries a committed lost PATCH once, then reloads fresh server state without a second write', async () => {
+  it('queries a committed lost immediate POST once, then reloads fresh server state without a second write', async () => {
     const initial = snapshot('revoked', 'r1')
     const fresh = snapshot('active', 'r2')
     queueLoad(initial)
     queueLoad(fresh)
-    mocks.patchGovernanceDraft.mockRejectedValueOnce(new TypeError('response lost after commit'))
+    mocks.publishGovernanceChange.mockRejectedValueOnce(new TypeError('response lost after commit'))
     mocks.loadGovernanceCommandResult.mockImplementation(async (commandId: string) => commandResponse(commandId, 'RESTORE_ROLE_ASSIGNMENT'))
 
     await mount()
     await startRestore()
 
-    const commandId = mocks.patchGovernanceDraft.mock.calls[0][1].commandId as string
-    expect(mocks.patchGovernanceDraft).toHaveBeenCalledTimes(1)
+    const commandId = mocks.publishGovernanceChange.mock.calls[0][1].commandId as string
+    expect(mocks.publishGovernanceChange).toHaveBeenCalledTimes(1)
     expect(mocks.loadGovernanceCommandResult).toHaveBeenCalledWith(commandId)
     expect(mocks.loadGovernanceCommandResult).toHaveBeenCalledTimes(1)
     expect(mocks.loadGovernance).toHaveBeenCalledTimes(2)
@@ -129,7 +129,7 @@ describe('governance command recovery', () => {
     const fresh = snapshot('active', 'r2')
     queueLoad(initial)
     queueLoad(fresh)
-    mocks.patchGovernanceDraft.mockRejectedValueOnce(new TypeError('response lost'))
+    mocks.publishGovernanceChange.mockRejectedValueOnce(new TypeError('response lost'))
     mocks.loadGovernanceCommandResult
       .mockImplementationOnce(async (commandId: string) => commandResponse(commandId, 'RESTORE_ROLE_ASSIGNMENT', 'not_observed'))
       .mockImplementationOnce(async (commandId: string) => commandResponse(commandId, 'RESTORE_ROLE_ASSIGNMENT'))
@@ -137,14 +137,14 @@ describe('governance command recovery', () => {
     await mount()
     await startRestore()
 
-    const commandId = mocks.patchGovernanceDraft.mock.calls[0][1].commandId as string
-    expect(mocks.patchGovernanceDraft).toHaveBeenCalledTimes(1)
+    const commandId = mocks.publishGovernanceChange.mock.calls[0][1].commandId as string
+    expect(mocks.publishGovernanceChange).toHaveBeenCalledTimes(1)
     expect(mocks.loadGovernanceCommandResult).toHaveBeenCalledTimes(1)
     expect(host.textContent).toContain('上一筆操作結果尚未確認，暫停新的變更。')
 
     await clickButton('查詢操作結果')
 
-    expect(mocks.patchGovernanceDraft).toHaveBeenCalledTimes(1)
+    expect(mocks.publishGovernanceChange).toHaveBeenCalledTimes(1)
     expect(mocks.loadGovernanceCommandResult).toHaveBeenCalledTimes(2)
     expect(mocks.loadGovernanceCommandResult.mock.calls[1][0]).toBe(commandId)
     expect(mocks.loadGovernance).toHaveBeenCalledTimes(2)
@@ -156,7 +156,7 @@ describe('governance command recovery', () => {
     const fresh = snapshot('active', 'r2')
     queueLoad(initial)
     queueLoad(fresh)
-    mocks.patchGovernanceDraft.mockRejectedValueOnce(new TypeError('response lost'))
+    mocks.publishGovernanceChange.mockRejectedValueOnce(new TypeError('response lost'))
     mocks.loadGovernanceCommandResult
       .mockRejectedValueOnce(Object.assign(new Error('command query unavailable'), { status: 503 }))
       .mockImplementationOnce(async (commandId: string) => commandResponse(commandId, 'RESTORE_ROLE_ASSIGNMENT'))
@@ -164,7 +164,7 @@ describe('governance command recovery', () => {
     await mount()
     await startRestore()
 
-    expect(mocks.patchGovernanceDraft).toHaveBeenCalledTimes(1)
+    expect(mocks.publishGovernanceChange).toHaveBeenCalledTimes(1)
     expect(mocks.loadGovernanceCommandResult).toHaveBeenCalledTimes(1)
     expect(host.textContent).toContain('上一筆操作結果尚未確認，暫停新的變更。')
     expect(host.textContent).toContain('目前無法查明操作結果')
@@ -172,17 +172,17 @@ describe('governance command recovery', () => {
 
     await clickButton('查詢操作結果')
 
-    expect(mocks.patchGovernanceDraft).toHaveBeenCalledTimes(1)
+    expect(mocks.publishGovernanceChange).toHaveBeenCalledTimes(1)
     expect(mocks.loadGovernanceCommandResult).toHaveBeenCalledTimes(2)
     expect(host.textContent).toContain('已查明原操作完成')
   })
 
-  it('resends the original not-observed PATCH with the identical bound request, then confirms and refreshes', async () => {
+  it('resends the original not-observed immediate POST with the identical bound request, then confirms and refreshes', async () => {
     const initial = snapshot('revoked', 'r1')
     const fresh = snapshot('active', 'r2')
     queueLoad(initial)
     queueLoad(fresh)
-    mocks.patchGovernanceDraft
+    mocks.publishGovernanceChange
       .mockRejectedValueOnce(new TypeError('request never reached server'))
       .mockResolvedValueOnce({ revision: fresh.revision, payload: { document: fresh.document, revision: fresh.revision, status: 'applied' } })
     mocks.loadGovernanceCommandResult
@@ -192,17 +192,17 @@ describe('governance command recovery', () => {
     await mount()
     await startRestore()
 
-    const originalCall = mocks.patchGovernanceDraft.mock.calls[0]
+    const originalCall = mocks.publishGovernanceChange.mock.calls[0]
     const commandId = originalCall[1].commandId as string
-    expect(mocks.patchGovernanceDraft).toHaveBeenCalledTimes(1)
+    expect(mocks.publishGovernanceChange).toHaveBeenCalledTimes(1)
     expect(mocks.loadGovernanceCommandResult).toHaveBeenCalledTimes(1)
     expect(host.textContent).toContain('重送原操作')
 
     await clickButton('重送原操作')
 
-    expect(mocks.patchGovernanceDraft).toHaveBeenCalledTimes(2)
-    expect(mocks.patchGovernanceDraft.mock.calls[1]).toEqual(originalCall)
-    expect(mocks.patchGovernanceDraft.mock.calls.map((call) => call[1].commandId)).toEqual([commandId, commandId])
+    expect(mocks.publishGovernanceChange).toHaveBeenCalledTimes(2)
+    expect(mocks.publishGovernanceChange.mock.calls[1]).toEqual(originalCall)
+    expect(mocks.publishGovernanceChange.mock.calls.map((call) => call[1].commandId)).toEqual([commandId, commandId])
     expect(mocks.loadGovernanceCommandResult).toHaveBeenCalledTimes(2)
     expect(mocks.loadGovernanceCommandResult.mock.calls.map((call) => call[0])).toEqual([commandId, commandId])
     expect(mocks.loadGovernance).toHaveBeenCalledTimes(2)
@@ -215,7 +215,7 @@ describe('governance command recovery', () => {
     const initial = snapshot('revoked', 'r1')
     const fresh = snapshot('active', 'r2')
     queueLoad(initial)
-    mocks.patchGovernanceDraft
+    mocks.publishGovernanceChange
       .mockRejectedValueOnce({ status: 409, code: 'REVISION_CONFLICT' })
       .mockResolvedValueOnce({ revision: fresh.revision, payload: { document: fresh.document, revision: fresh.revision, status: 'applied' } })
 
@@ -228,8 +228,8 @@ describe('governance command recovery', () => {
 
     await clickButton('啟用')
 
-    expect(mocks.patchGovernanceDraft).toHaveBeenCalledTimes(2)
-    expect(mocks.patchGovernanceDraft.mock.calls[0][1].commandId).not.toBe(mocks.patchGovernanceDraft.mock.calls[1][1].commandId)
+    expect(mocks.publishGovernanceChange).toHaveBeenCalledTimes(2)
+    expect(mocks.publishGovernanceChange.mock.calls[0][1].commandId).not.toBe(mocks.publishGovernanceChange.mock.calls[1][1].commandId)
     expect(mocks.loadGovernanceCommandResult).not.toHaveBeenCalled()
     expect(host.querySelector('.governance-matrix__person-statuses')?.textContent).toBe('有效')
   })
@@ -241,7 +241,7 @@ describe('governance command recovery', () => {
     queueLoad(initial)
     queueLoad(afterActorChange)
     mocks.loadGovernance.mockResolvedValueOnce({ payload: staleCommittedState, revision: staleCommittedState.revision })
-    mocks.patchGovernanceDraft.mockRejectedValueOnce(new TypeError('response lost'))
+    mocks.publishGovernanceChange.mockRejectedValueOnce(new TypeError('response lost'))
     let resolveQuery!: (value: GovernanceCommandQueryResultV1) => void
     mocks.loadGovernanceCommandResult.mockImplementation(() => new Promise<GovernanceCommandQueryResultV1>((resolve) => { resolveQuery = resolve }))
     const onChanged = vi.fn()
@@ -252,9 +252,9 @@ describe('governance command recovery', () => {
 
     mocks.actor.principalId = 'principal-b'
     await mount('assignments', 1)
-    await act(async () => resolveQuery(commandResponse(mocks.patchGovernanceDraft.mock.calls[0][1].commandId, 'RESTORE_ROLE_ASSIGNMENT').payload))
+    await act(async () => resolveQuery(commandResponse(mocks.publishGovernanceChange.mock.calls[0][1].commandId, 'RESTORE_ROLE_ASSIGNMENT').payload))
 
-    expect(mocks.patchGovernanceDraft).toHaveBeenCalledTimes(1)
+    expect(mocks.publishGovernanceChange).toHaveBeenCalledTimes(1)
     expect(mocks.loadGovernanceCommandResult).toHaveBeenCalledTimes(1)
     expect(mocks.loadGovernance).toHaveBeenCalledTimes(2)
     expect(onChanged).not.toHaveBeenCalled()
@@ -263,48 +263,16 @@ describe('governance command recovery', () => {
     expect(host.querySelector('.governance-matrix__person-statuses')?.textContent).toBe('已撤銷')
   })
 
-  it('matches the publish operation when a lost POST is confirmed by command lookup', async () => {
-    const initial = versionSnapshot('r1', 'version-7')
-    const fresh = versionSnapshot('r2', 'version-7')
-    queueLoad(initial)
-    queueLoad(fresh)
-    mocks.publishGovernancePolicy.mockRejectedValueOnce(new TypeError('response lost after publish'))
-    mocks.loadGovernanceCommandResult.mockImplementation(async (commandId: string) => commandResponse(commandId, 'PUBLISH_ASSIGNMENTS'))
-
-    await mount('versions')
-    const reason = host.querySelector<HTMLInputElement>('input[placeholder="說明這次角色指派或角色目錄變更"]')!
-    await act(async () => {
-      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
-      setValue?.call(reason, '測試發布')
-      reason.dispatchEvent(new Event('input', { bubbles: true }))
-    })
-    const publishButton = host.querySelector<HTMLButtonElement>('.governance-publish-box button')!
-    expect(publishButton.disabled).toBe(false)
-    await act(async () => publishButton.click())
-
-    const commandId = mocks.publishGovernancePolicy.mock.calls[0][1] as string
-    expect(mocks.publishGovernancePolicy).toHaveBeenCalledTimes(1)
-    expect(mocks.loadGovernanceCommandResult).toHaveBeenCalledWith(commandId)
-    expect(mocks.loadGovernance).toHaveBeenCalledTimes(2)
-    expect(host.textContent).toContain('已查明原操作完成')
-  })
-
-  it('matches the reactivate operation when a lost POST is confirmed by command lookup', async () => {
-    const initial = versionSnapshot('r1', 'version-7')
-    const fresh = versionSnapshot('r2', 'version-8')
-    queueLoad(initial)
-    queueLoad(fresh)
-    mocks.setActiveGovernanceVersion.mockRejectedValueOnce(new TypeError('response lost after reactivation'))
-    mocks.loadGovernanceCommandResult.mockImplementation(async (commandId: string) => commandResponse(commandId, 'ACTIVATE_ASSIGNMENT_VERSION'))
-
-    await mount('versions')
-    await clickButton('改用第8版')
-
-    const commandId = mocks.setActiveGovernanceVersion.mock.calls[0][1] as string
-    expect(mocks.setActiveGovernanceVersion).toHaveBeenCalledTimes(1)
-    expect(mocks.loadGovernanceCommandResult).toHaveBeenCalledWith(commandId)
-    expect(mocks.loadGovernanceCommandResult).toHaveBeenCalledTimes(1)
-    expect(mocks.loadGovernance).toHaveBeenCalledTimes(2)
+  it('recovers a lost catalog adoption using the same immutable immediate command', async () => {
+    queueLoad(versionSnapshot('r1')); queueLoad(versionSnapshot('r2'))
+    mocks.publishGovernanceChange.mockRejectedValueOnce(new TypeError('response lost'))
+    mocks.loadGovernanceCommandResult.mockImplementation(async(commandId:string)=>commandResponse(commandId,'ADOPT_ROLE_CATALOG'))
+    await mount('assignments')
+    await clickButton('更新角色目錄')
+    const command=mocks.publishGovernanceChange.mock.calls[0][1]
+    expect(command.type).toBe('ADOPT_ROLE_CATALOG')
+    expect(mocks.loadGovernanceCommandResult).toHaveBeenCalledWith(command.commandId)
+    expect(mocks.publishGovernanceChange).toHaveBeenCalledTimes(1)
     expect(host.textContent).toContain('已查明原操作完成')
   })
 })

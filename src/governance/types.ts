@@ -466,6 +466,8 @@ export interface GovernanceCommandResultV1 {
   entityType: string
   entityId: string | null
   versionId?: string | null
+  versionSnapshotHash?: string
+  change?: { applicationId: string; employeeId: string; roleName: string }
 }
 
 export interface GovernanceCommandQueryResultV1 {

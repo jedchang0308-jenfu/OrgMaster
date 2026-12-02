@@ -243,7 +243,7 @@ A failed full resume after the sealed 60→64→65 schema append keeps its truth
 
 本節屬油脂截留器計算系統 Grease-Trap 的 DEV-038 接入工作；不是 OrgMaster 歷史 DEV-038 流程工作台。新舊油脂截留器資料獨立，不搬移 Firebase 舊資料。
 
-OrgMaster 管理員在「角色指派」的「油脂截留器」表點選「使用者」列的「新增」，選取已存在的明確 Principal／Employee 登入身分，填寫原因與可選截止後「授予並發布」；點選已指派的人名可調整截止或撤銷並發布。單一資格涵蓋新版全部共享案件操作，包含永久刪除。管理員與既有員工預設均沒有此應用使用權。API 為 GET／POST `/api/orgmaster/grease-trap-qualifications/v1`，沿既有 verified request identity、本機 identity guard、資料庫 `assert_administration_session_v1` 與 OrgMaster exact-Principal administrator gate；客端不能指定 actor。POST 命令含 immutable commandId、target Principal／Employee、expectedRevision、active／retired、validFrom／validUntil 及原因。CAS、相同內容重送、異內容 commandId 衝突與 audit receipt 同交易處理。回應未知時 UI 保留原命令，先 GET 讀回，再由同一按鈕重送原命令；不新增另一個任用入口。
+OrgMaster 管理員在「角色指派」的「油脂截留器」表點選「使用者」列的「新增」，選取已存在的明確 Principal／Employee 登入身分，選填變更原因與截止後「授予並發布」；點選已指派的人名可調整截止或撤銷並發布。單一資格涵蓋新版全部共享案件操作，包含永久刪除。管理員與使用者資格的變更原因皆可選填，未填寫時由 API 記錄「未填寫變更原因」。管理員與既有員工預設均沒有此應用使用權。API 為 GET／POST `/api/orgmaster/grease-trap-qualifications/v1`，沿既有 verified request identity、本機 identity guard、資料庫 `assert_administration_session_v1` 與 OrgMaster exact-Principal administrator gate；客端不能指定 actor。POST 命令含 immutable commandId、target Principal／Employee、expectedRevision、active／retired、validFrom／validUntil 及原因。CAS、相同內容重送、異內容 commandId 衝突與 audit receipt 同交易處理。回應未知時 UI 保留原命令，先 GET 讀回，再由同一按鈕重送原命令；不新增另一個任用入口。
 
 Forward migration `076_dev038_grease_trap_qualification.sql`（正式 manifest order 73，version `dev038-orgmaster-076`）只擁有 OrgMaster 自有 schemas。`orgmaster_contract.read_grease_trap_grant_v1(principalId text,employeeId text)` 回傳 `principal_id text,employee_id text,assignment_version bigint,valid_until timestamptz`；無資格回傳零列。它與 `v_portal_app_visibility_v1` 的 `application_id='grease-trap'` 共用同一 explicit qualification 與 live typed identity projection、同一 assignment version，不繼承任何管理角色。截止取任用及已發布 identityLinks 的最早截止，consumer 必須用它約束 session 到期；到期時 contract 與 Portal 自動不再顯示。
 
@@ -265,7 +265,7 @@ UI／API 與既有 ProJED／治理導覽 targeted 31 項及另補 verified HTTP�
 
 角色表依序顯示 OrgMaster、AI-PDM、JF-FMS、油脂截留器。每張表第一列固定為管理員，缺少有效人選時顯示提醒。可指派的角色列以「＋ 新增」選人，點已指派的人名可查看任期、調整期限或撤銷。OrgMaster、AI-PDM 一般任用先存入草稿。JF-FMS 進入財務任用頁時帶入角色及所選員工，預覽後確認發布。各系統的管理員由平台超級管理員任免。
 
-油脂截留器自 079 起支援兩種獨立任用。管理員可使用全部新版案件功能並管理使用者資格。平台超級管理員以近期驗證的登入身分發布管理員任免。管理員與使用者任用各有期限和修訂號，撤銷其中一筆後，另一筆仍依自己的期限生效。指派時選取確切的員工及登入身分，沿用 076 的命令收據與消費端撤權契約。
+油脂截留器自 079 起支援兩種獨立任用。管理員可使用全部新版案件功能並管理使用者資格。平台超級管理員以有效登入工作階段發布管理員任免。管理員與使用者任用各有期限和修訂號，撤銷其中一筆後，另一筆仍依自己的期限生效。指派時選取確切的員工及登入身分，沿用 076 的命令收據與消費端撤權契約。
 
 本機 shared-daily 的設定入口為 `node --experimental-strip-types scripts/dev070-1010-initialize.mjs check-grease-trap`（交易回滾演練）及 `install-grease-trap`（套用）。工具驗證 1010 的 worktree、資料庫標記及叢集，套用油脂截留器自有 schema 與 OrgMaster 076、079。人員任命另由角色指派頁發布。
 

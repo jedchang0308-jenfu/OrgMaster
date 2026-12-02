@@ -789,6 +789,20 @@
         "path": "db/migrations/079_dev038_grease_trap_administrator.sql",
         "sourceSha256": "e913d7ccbacf8ee02b4a3bdc53cd373682267020740c5465e7a76199d37cd6cb",
         "appliedSha256": "a635e7b846c6e912679b7c80582b6ef533557985d933050ed79ed90559f758b8"
+      },
+      {
+        "order": 77,
+        "version": "dev070-orgmaster-080",
+        "path": "db/migrations/080_dev070_administration_session_lifetime.sql",
+        "sourceSha256": "6195a3f5522bf0694de86b596c16027cf35ce794a295a76b3c62e0da2f1da0b7",
+        "appliedSha256": "7bcd27eb3297a6139372fa2d5db9ae2e36b36defcde9d7619706a2d05d8697f6"
+      },
+      {
+        "order": 78,
+        "version": "dev070-orgmaster-081",
+        "path": "db/migrations/081_dev070_grease_trap_change_log.sql",
+        "sourceSha256": "925cfab3fd25dbb170dbfd899b7953a43f6dd6b459f3c11b58d99c37b824a26a",
+        "appliedSha256": "dc3e04efa6a2e01ed8e323a293986f24c7807998451d2551fcde1d6406e873a8"
       }
     ]
   },

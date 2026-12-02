@@ -1,3 +1,5 @@
+import {GOVERNANCE_UPDATE_TARGET} from './dev040-production-migration-runner.mjs'
+import {GOVERNANCE_UPDATE_MODE} from './lib/dev070-governance-update-migration.mjs'
 import {GREASE_ADMIN_TARGET} from './dev040-production-migration-runner.mjs'
 import {GREASE_ADMIN_MODE} from './lib/dev038-grease-admin-migration.mjs'
 import { DEV057_USERS_TARGET } from './dev040-production-migration-runner.mjs'
@@ -67,12 +69,13 @@ const environment = {
   CLOUD_RUN_JOB: TARGET.job,
 }
 
-function fixture({administration=false, projed=false, external=false, users=false, scoped=false, greaseTrap=false, fullAccess=false, canonicalWrite=false, greaseAdmin=false}={}) {
+function fixture({administration=false, projed=false, external=false, users=false, scoped=false, greaseTrap=false, fullAccess=false, canonicalWrite=false, greaseAdmin=false,governanceUpdate=false}={}) {
   const profile = JSON.parse(readFileSync(new URL('../config/release/dev040-orgmaster-independent-production-v3.json', import.meta.url), 'utf8'))
   const n1c = JSON.parse(readFileSync(new URL('../config/dev-010/n1c-orgmaster.json', import.meta.url), 'utf8'))
   const files = new Map(profile.migrations.entries.map((entry) => [entry.path, readFileSync(path.join(repositoryRoot, entry.path))]))
   const complete=buildDev040MigrationBundle(profile, buildOrgmasterPackage(n1c), files, H40)
-  if (greaseAdmin) return repackBundle(complete.bundle)
+  if (governanceUpdate) return repackBundle(complete.bundle)
+  if (greaseAdmin) return repackBundle({...complete.bundle,entries:complete.bundle.entries.slice(0,76)})
   if (canonicalWrite) return repackBundle({...complete.bundle,entries:complete.bundle.entries.slice(0,75)})
   if (fullAccess) return repackBundle({...complete.bundle,entries:complete.bundle.entries.slice(0,74)})
   if (greaseTrap) return repackBundle({...complete.bundle,entries:complete.bundle.entries.slice(0,73)})
@@ -384,7 +387,8 @@ test('schema runner rejects bootstrap arguments before credential, network or da
   await assert.rejects(() => runMain({ argv: ['--bootstrap-ref', 'gs://irrelevant'], fetchImpl: () => assert.fail('must not fetch credentials'), Client: class { constructor() { assert.fail('must not connect') } } }), /MIGRATION_ARGUMENT_INVALID/)
 })
 
-for(const mode of ['legacy', 'administration', 'projed', 'external', 'users', 'scoped', 'grease-trap', 'full-access', 'canonical-write', 'grease-admin'])test(`${mode} schema runner entrypoint migrates and publishes without business data`, async () => {
+for(const mode of ['legacy', 'administration', 'projed', 'external', 'users', 'scoped', 'grease-trap', 'full-access', 'canonical-write', 'grease-admin', 'governance-update'])test(`${mode} schema runner entrypoint migrates and publishes without business data`, async () => {
+  const governanceUpdate = mode === 'governance-update'
   const greaseAdmin = mode === 'grease-admin'
   const canonicalWrite = mode === 'canonical-write'
   const fullAccess = mode === 'full-access'
@@ -394,9 +398,9 @@ for(const mode of ['legacy', 'administration', 'projed', 'external', 'users', 's
   const administration = mode === 'administration'
   const projed = mode === 'projed'
   const scoped = mode === 'scoped'
-  const target=greaseAdmin ? GREASE_ADMIN_TARGET : canonicalWrite ? CANONICAL_WRITE_TARGET : fullAccess ? FULL_ACCESS_TARGET : greaseTrap ? GREASE_TRAP_TARGET : scoped ? ADMIN_SCOPE_TARGET : users ? DEV057_USERS_TARGET : external ? DEV057_EXTERNAL_TARGET : projed ? DEV057_PROJED_TARGET : administration?DEV070_TARGET:TARGET
-  const baselineCount = greaseAdmin ? 75 : canonicalWrite ? 74 : fullAccess ? 73 : greaseTrap ? 72 : scoped ? 71 : users ? 65 : external ? 64 : projed ? 60 : 31
-  const input = fixture({administration, projed, external, users, scoped, greaseTrap, fullAccess, canonicalWrite, greaseAdmin})
+  const target=governanceUpdate ? GOVERNANCE_UPDATE_TARGET : greaseAdmin ? GREASE_ADMIN_TARGET : canonicalWrite ? CANONICAL_WRITE_TARGET : fullAccess ? FULL_ACCESS_TARGET : greaseTrap ? GREASE_TRAP_TARGET : scoped ? ADMIN_SCOPE_TARGET : users ? DEV057_USERS_TARGET : external ? DEV057_EXTERNAL_TARGET : projed ? DEV057_PROJED_TARGET : administration?DEV070_TARGET:TARGET
+  const baselineCount = governanceUpdate ? 76 : greaseAdmin ? 75 : canonicalWrite ? 74 : fullAccess ? 73 : greaseTrap ? 72 : scoped ? 71 : users ? 65 : external ? 64 : projed ? 60 : 31
+  const input = fixture({administration, projed, external, users, scoped, greaseTrap, fullAccess, canonicalWrite, greaseAdmin, governanceUpdate})
   const requests = [], statements = []
   const ledger = ledgerFor(input.bundle, baselineCount)
   let published
@@ -426,6 +430,7 @@ for(const mode of ['legacy', 'administration', 'projed', 'external', 'users', 's
   if(users)argv.push('--migration-mode',DEV057_USERS_RELEASE_MODE)
   if(scoped)argv.push('--migration-mode',ADMIN_SCOPE_MODE)
   if(fullAccess)argv.push('--migration-mode',FULL_ACCESS_MODE)
+  if(governanceUpdate)argv.push('--migration-mode',GOVERNANCE_UPDATE_MODE)
   if(greaseAdmin)argv.push('--migration-mode',GREASE_ADMIN_MODE)
   if(canonicalWrite)argv.push('--migration-mode',CANONICAL_WRITE_MODE)
   if(greaseTrap)argv.push('--migration-mode',GREASE_TRAP_MODE)

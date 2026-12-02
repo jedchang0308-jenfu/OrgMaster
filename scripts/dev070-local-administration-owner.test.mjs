@@ -1,3 +1,4 @@
+import { GOVERNANCE_UPDATE_ENTRIES } from './lib/dev070-governance-update-migration.mjs'
 import { GREASE_ADMIN_ENTRY } from './lib/dev038-grease-admin-migration.mjs'
 import { DEV057_USERS_MIGRATIONS } from './lib/dev057-projed-users-migration.mjs'
 import {FULL_ACCESS_ENTRY,GREASE_TRAP_ENTRY,ADMIN_SCOPE_ENTRY,FMS_PROJECTION_CURRENT} from './lib/dev070-fms-projection-current-migration.mjs'
@@ -55,7 +56,7 @@ test('local CLI only admits bounded plan/status/commit arguments',()=>{
 
 test('current local status recognizes the pinned 073 suffix while historical generations remain exact',()=>{
  const historical=entries.slice(0,70),current=entries,ledger=current.map(row)
- assert.equal(validateLocalLedger(current,ledger,database).count,76)
+ assert.equal(validateLocalLedger(current,ledger,database).count,78)
  assert.deepEqual(validateLocalLedger(current,ledger,database).pending,[])
  assert.equal(validateLocalLedger(historical,historical.map(row),database).count,70)
  assert.throws(()=>validateLocalLedger(historical,ledger,database),/LEDGER_UNKNOWN/)
@@ -72,7 +73,7 @@ test('known local raw 042 genesis is preserved as its own exact ledger variant',
   'dev070-orgmaster-050','dev070-orgmaster-051','dev070-orgmaster-052','dev070-orgmaster-053','dev070-orgmaster-054','dev070-orgmaster-055',
   'dev057-orgmaster-056','dev057-orgmaster-057','dev059-orgmaster-058','dev059-orgmaster-059','dev059-orgmaster-060',
   'dev059-orgmaster-061','dev059-orgmaster-062','dev059-orgmaster-063','dev059-orgmaster-064',
-  ...DEV057_PROJED_MIGRATIONS.map(entry=>entry.version), DEV057_EXTERNAL_MIGRATION.version, ...DEV057_USERS_MIGRATIONS.map(entry=>entry.version),FMS_PROJECTION_CURRENT.version,ADMIN_SCOPE_ENTRY.version,GREASE_TRAP_ENTRY.version,FULL_ACCESS_ENTRY.version,CANONICAL_WRITE_ENTRY.version,GREASE_ADMIN_ENTRY.version,
+  ...DEV057_PROJED_MIGRATIONS.map(entry=>entry.version), DEV057_EXTERNAL_MIGRATION.version, ...DEV057_USERS_MIGRATIONS.map(entry=>entry.version),FMS_PROJECTION_CURRENT.version,ADMIN_SCOPE_ENTRY.version,GREASE_TRAP_ENTRY.version,FULL_ACCESS_ENTRY.version,CANONICAL_WRITE_ENTRY.version,GREASE_ADMIN_ENTRY.version,...GOVERNANCE_UPDATE_ENTRIES.map(entry=>entry.version),
  ])
  for(const change of [rows=>rows[39].checksum_sha256='0'.repeat(64),rows=>rows[39].source_revision='LOCAL_GENESIS:99999999-b7cd-4c7c-947d-c3203e59178c',rows=>rows[0].name='foreign',rows=>rows.push({...rows[0],version:'unknown'})]){const rows=structuredClone(f.state.ledger);change(rows);assert.throws(()=>validateLocalLedger(entries,rows,database),/LEDGER_UNKNOWN/)}
 })
@@ -216,16 +217,16 @@ test('local current ledger accepts exact installed rows and the known forward ap
  const installedThrough058=entries.findIndex(e=>e.version==='dev059-orgmaster-058')+1
  assert.deepEqual(validateLocalLedger(entries,current.slice(0,installedThrough058),database).pending.map(e=>e.version),[
   'dev059-orgmaster-059','dev059-orgmaster-060','dev059-orgmaster-061','dev059-orgmaster-062','dev059-orgmaster-063','dev059-orgmaster-064',
-  ...DEV057_PROJED_MIGRATIONS.map(entry=>entry.version), DEV057_EXTERNAL_MIGRATION.version, ...DEV057_USERS_MIGRATIONS.map(entry=>entry.version),FMS_PROJECTION_CURRENT.version,ADMIN_SCOPE_ENTRY.version,GREASE_TRAP_ENTRY.version,FULL_ACCESS_ENTRY.version,CANONICAL_WRITE_ENTRY.version,GREASE_ADMIN_ENTRY.version,
+  ...DEV057_PROJED_MIGRATIONS.map(entry=>entry.version), DEV057_EXTERNAL_MIGRATION.version, ...DEV057_USERS_MIGRATIONS.map(entry=>entry.version),FMS_PROJECTION_CURRENT.version,ADMIN_SCOPE_ENTRY.version,GREASE_TRAP_ENTRY.version,FULL_ACCESS_ENTRY.version,CANONICAL_WRITE_ENTRY.version,GREASE_ADMIN_ENTRY.version,...GOVERNANCE_UPDATE_ENTRIES.map(entry=>entry.version),
  ])
- assert.deepEqual(validateLocalLedger(entries,current.slice(0,-1),database).pending.map(e=>e.version),[GREASE_ADMIN_ENTRY.version])
- assert.deepEqual(validateLocalLedger(entries,current.slice(0,-2),database).pending.map(e=>e.version),[CANONICAL_WRITE_ENTRY.version,GREASE_ADMIN_ENTRY.version])
+ assert.deepEqual(validateLocalLedger(entries,current.slice(0,-1),database).pending.map(e=>e.version),[GOVERNANCE_UPDATE_ENTRIES.at(-1).version])
+ assert.deepEqual(validateLocalLedger(entries,current.slice(0,-2),database).pending.map(e=>e.version),GOVERNANCE_UPDATE_ENTRIES.map(entry=>entry.version))
  assert.throws(()=>validateLocalLedger(entries,[...current,{...current.at(-1),version:'unknown-049'}],database),/LEDGER_UNKNOWN/)
 })
 
 test('current local status accepts only the exact historical FMS-before-query-append layout',()=>{
  const current=entries.map(row),prior=[...current.slice(0,68),current[70]]
- assert.deepEqual(validateLocalLedger(entries,prior,database).pending.map(e=>e.version),['dev057-orgmaster-073','dev057-orgmaster-074',ADMIN_SCOPE_ENTRY.version,GREASE_TRAP_ENTRY.version,FULL_ACCESS_ENTRY.version,CANONICAL_WRITE_ENTRY.version,GREASE_ADMIN_ENTRY.version])
- assert.deepEqual(validateLocalLedger(entries,[...prior,current[68]],database).pending.map(e=>e.version),['dev057-orgmaster-074',ADMIN_SCOPE_ENTRY.version,GREASE_TRAP_ENTRY.version,FULL_ACCESS_ENTRY.version,CANONICAL_WRITE_ENTRY.version,GREASE_ADMIN_ENTRY.version])
+ assert.deepEqual(validateLocalLedger(entries,prior,database).pending.map(e=>e.version),['dev057-orgmaster-073','dev057-orgmaster-074',ADMIN_SCOPE_ENTRY.version,GREASE_TRAP_ENTRY.version,FULL_ACCESS_ENTRY.version,CANONICAL_WRITE_ENTRY.version,GREASE_ADMIN_ENTRY.version,...GOVERNANCE_UPDATE_ENTRIES.map(entry=>entry.version)])
+ assert.deepEqual(validateLocalLedger(entries,[...prior,current[68]],database).pending.map(e=>e.version),['dev057-orgmaster-074',ADMIN_SCOPE_ENTRY.version,GREASE_TRAP_ENTRY.version,FULL_ACCESS_ENTRY.version,CANONICAL_WRITE_ENTRY.version,GREASE_ADMIN_ENTRY.version,...GOVERNANCE_UPDATE_ENTRIES.map(entry=>entry.version)])
  for(const invalid of [[...prior.slice(1),current[69]],[...prior,{...current[68],checksum_sha256:'0'.repeat(64)}],[...prior,current[69]]])assert.throws(()=>validateLocalLedger(entries,invalid,database),/LEDGER_UNKNOWN/)
 })

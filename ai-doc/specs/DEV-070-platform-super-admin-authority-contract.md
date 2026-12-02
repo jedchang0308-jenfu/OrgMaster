@@ -1,5 +1,49 @@
 # DEV-070：平台超級管理員權威與首次初始化
 
+## 2026-12-02：本次治理介面發布準備
+
+本次發布包含此對話已提交的角色指派即時發布、使用者管理與管理員介面整併、變更紀錄彈窗與排版，以及舊入口移除。工作樹中另案情境草稿與職掌圖未提交內容不納入。本機合成身分與 local/051 adapter 不加入正式 migration 清單，也不執行初始化或任用轉移。
+
+正式 080、081 綁定原 SQL 來源與去除外層交易後的雜湊，清單順序為 77、78；前 76 筆保持不變。既有 `npm run deploy:production -- --dev070-governance-update-append` 只允許這兩筆 forward append，沿原 owner workflow、獨立 runtime／migrator、正式目標與收據邊界執行。runner 僅接受已核對的 76／77／78 筆 ledger，其他前綴拒絕；來源、runtime、跨資料庫拒絕證據及重播皆依原契約驗證。更新的 migration runner 映像須先經原 tool-image rotation 建置、封存與 live Job digest 讀回，不能使用未更新的舊工具執行新 mode。
+
+發布 QC 發現即時版本的稽核原本僅記任用 entity hash，無法作為 `storedGovernanceCatalogs` 所需的完整發布證明。改為在原命令稽核結果另記 `versionSnapshotHash`，離線來源同時核對版本 ID、完整快照雜湊、允許的即時命令、操作者與發布時間，保留原任用 before／after hash；未綁定或竄改的證明仍拒絕。治理離線撤權、立即發布與前端動作／代理共 29 案例及 TypeScript 通過，工具更新回歸 75 案例通過。歷史手動發布／切版 HTTP 測試改驗既定入口拒絕與零寫入，原命令重播及權限／CAS 保護沿即時發布驗證。
+
+## 2026-12-02：移除舊特權設定介面與撤權評估
+
+角色指派工具列的「特權設定」入口、舊 AI-PDM 管理操作元件及專用樣式已移除。各系統管理員沿既有直接任用介面管理；後端舊任用查詢、撤銷及收據機制保留，供相容窗口與尚待遷移的環境使用。本次未變更任用或授權資料。
+
+另移除「指派檢查」獨立分頁、專用元件與結果樣式；舊 `check` 網址及保存的頁面設定導向角色指派。一般角色提交仍先呼叫原候選驗證，無效結果就地顯示並停止發布。角色指派與路由回歸 39 案例及前端／server 建置通過。
+
+本機 1010 以既有 `audit` 工具及原生登入治理 API 唯讀查核：五筆舊 OrgMaster／AI-PDM／JF-FMS 管理員與負責人任用全為 revoked，有效或預約生效的舊任用為零，`orgmaster.cross_app_override` 管理授權為零；`local-active` 的平台超級管理員與三系統管理員仍有效。另兩個 AI-PDM 測試帳號的新任用已依先前單一管理員決定撤銷，不應因本次介面移除重新授予。本機無額外舊權限待撤銷；正式環境尚未查核，不能從本機結果推定可刪除跨環境相容機制。若其他環境仍有舊任用，須核對相同帳號、系統與期限的新任用生效後，沿原撤權及工作階段失效流程逐筆處理。
+
+RD 自查：角色指派與管理員元件 26 案例通過，TypeScript、前端與 server 建置通過。治理 API 原生登入讀取成功；無視窗 Edge 等待角色表載入 45 秒逾時，畫面驗證未完成。本次未執行正式環境發布或資料寫入。
+
+## 2026-12-02：使用者與帳號整併
+
+「所有使用者」與「帳號治理」合併為「使用者與帳號」，保留獨立的角色指派。舊 identity 網址、保存的工作區設定及預設入口均導向 users。單一清單按精確 Principal 合併目錄與身分連結，Email 相同不合併帳號；僅有身分連結的帳號仍可查閱。使用者明細集中顯示登入帳號、員工綁定、帳號類型、連結狀態與各系統登入資格，從員工連結進入完整登入身分管理，從「查看角色」進入角色指派。Principal／Issuer 保留於收合的識別資訊。
+
+原身分連結操作沿既有命令、CAS、未知結果查詢及權限保護；目前登入帳號與已有 active admission 的連結不得從此直接切換。帳號連結與 ProJED 登入停用仍與角色撤銷分開，既有 ProJED 確認、撤權及同命令重送流程不變。
+
+本機載入失敗的第一個有效錯誤為 `read_user_directory_v1(jsonb)` 不存在；補齊後確認 shared-daily 沒有 ProJED V2 owner registry。新增 local/051 唯讀目錄 adapter，沿本機原生 Employee ownership reservations、verified session 及當前有效 OrgMaster 管理員授權讀取 metadata，不建立或改寫身分、任用及 sibling schema。SQL 與工具皆限定驗明的本機 1010／51870／shared-daily owner，來源以提交及雜湊綁定，經回滾演練後安裝。071、072 及既有 073、074 查詢最佳化均在本機依原始來源與 ledger 套用，未修改已套用 migration。local/051 不列入正式 migration profile。
+
+RD 自查：合併頁、原 ProJED 操作、原命令復原、工作區路由與狀態共 63 案例通過，使用者 service／API 另 8 案例通過；涵蓋舊連結、同 Email 不合併、僅有連結的帳號、來源失敗不捏造資格、自身連結保護與原狀態命令。TypeScript、前端／server 建置與 DB boundary 通過。本機真實登入 API 已回傳 19 筆，OrgMaster／AI-PDM／JF-FMS 為 READY，未安裝來源的 ProJED 為 UNAVAILABLE。畫面驗證期間本機 CPU 達 100%、可用實體記憶體約 536 MiB，另重現 Platform 登入 503 及 DB 新連線逾時；完整本機畫面驗證仍待環境可用後確認，未宣稱正式驗收或正式部署。
+
+## 2026-12-02：角色指派即時發布與變更紀錄
+
+所有角色任用在確認變更時即發布。OrgMaster／AI-PDM 一般角色的新增、期限調整、撤銷、啟用、刪除及角色代理，透過 `POST /governance/changes` 在同一既有寫入交易完成。新生效版本只承接目前發布內容與這筆命令，其他草稿保留且不會一併發布；重送仍綁定原命令、操作者、revision、組織與角色目錄。沿用已發布權限、工作階段、發布連續性及先撤權再生效流程。舊 `/draft` 角色命令亦轉入相同流程，普通入口停用歷史版本切換及已初始化後的整份草稿手動發布。
+
+角色指派頁內設「指派設定／變更紀錄」分頁，舊發布版本與稽核連結開啟變更紀錄。平台超級管理員改列角色指派表首表，各應用系統管理員留在各自系統表；撤銷、期限及新增均開啟鎖定系統範圍的設定視窗。舊平台管理員網址導向角色指派。移除側欄兩個舊入口、待發布區、發布原因輸入與版本切換；歷史發布快照及稽核保留唯讀。另移除「應用角色目錄」獨立頁，舊 catalog 網址與保存的頁面設定導向指派設定。「新增工作區唯讀角色」僅在目前發布內容尚未定義該角色時，顯示於 OrgMaster 表頭；AI-PDM 的「更新角色目錄」僅在有待採用更新時顯示於其表頭，仍綁定已確認的版本與雜湊，不發布其他任用草稿。兩項操作均要求可編輯與管理／發布權限，唯讀及手機模式不顯示，處理中停用；完成後按目前發布狀態移除已無需要的按鈕。
+
+本次頁面精簡的 RD 自查：40 項角色指派、命令復原與路由測試通過，涵蓋舊連結、權限、手機、角色僅存在草稿、單次即時發布及成功後隱藏操作。前端與 server 建置通過。無視窗 Edge 實測本機登入與舊目錄網址，確認真實 OrgMaster 操作及已更新 PDM 不顯示操作；另以純顯示資料模擬 PDM 待更新狀態，兩個按鈕均位於各自表頭範圍內。驗證沒有送出角色設定，治理 revision 未變。
+
+變更紀錄整合原治理稽核、歷史發布與油脂截留器任用紀錄，系統與角色各自獨立成欄，另顯示時間、人選、變更、操作者與可展開明細。新增 081 唯讀查詢函式，沿既有 verified session 與油脂任用管理權限，僅對 runtime 開放執行；分頁不刪除歷史紀錄。使用 `check-change-log`／`install-change-log` 經固定本機 owner 工具演練及安裝，不代表正式發布。
+
+RD 自查沿原測試：受影響回歸 99 案例通過；即時發布驗證未發布草稿不外溢、任期／撤銷／啟用、CAS／命令重送、拒絕與目錄綁定，後續目錄綁定補驗 32 案例通過。原未知結果復原案例改驗即時命令。油脂截留器隔離 PostgreSQL 12 案例通過，包含 081 的身分／撤權與分頁檢查。081 已經固定本機工具演練後安裝至 1010，未修改任用。
+
+本機無視窗 Edge 經真實 1000→1010 登入，讀到 28 筆整合紀錄及 4 筆油脂任用紀錄。指派設定與變更紀錄、舊 versions 連結、鍵盤方向鍵／Home、桌面及手機畫面均已驗證。實際即時發布端點以錯誤 CAS 拒絕於寫入前（409）；手動發布與歷史切換普通入口均拒絕（400），前後治理 revision 相同。正常成功發布的資料與交易性由隔離測試查證，本機瀏覽器驗證沒有替使用者新增或撤銷任用。前端與 server 建置通過；尚未發布本批修改至正式環境。
+
+2026-12-02 管理員整併與變更紀錄欄位調整 RD 自查：角色指派、管理員命令復原、路由及變更紀錄共 73 案例通過，TypeScript 與前端／server 建置通過。無視窗 Edge 本機畫面檢查因 Platform 1000 登入 API 逾時而未完成；未提交任用變更，亦未發布正式環境。
+
 ## 本機 1010 首次任命與舊任用轉移
 
 `node scripts/dev070-1010-initialize.mjs plan` 從目前發布版列出舊任用，逐筆顯示系統、任用識別碼、對應帳號與到期日。`verify` 透過本機 Portal 登入，核對「1010 本機合成登入身分」的員工與帳號，於同一筆資料庫交易演練首次任命並回滾。`initialize` 使用相同驗證提交一次性任命。三者都限定本機 1010 的 shared-daily 合成環境。
@@ -66,7 +110,7 @@ OrgMaster 仍保有並操作自己的 owner-specific numeric Secret、對應 Git
 
 新增單一 batch command：一次 preview/commit 可對同一 exact Principal 授予或撤銷多個 app-admin grant。命令必須綁 environment、target Principal／Employee、governance／administration revision、每個 app definition tuple、reason、commandId、requestHash；CAS、idempotency、durable receipt、provider readback 及 unknown-outcome 規則沿既有 writer。某 app definition 未就緒時只拒絕該 batch，不得建立未知或 partial 隱式 grant；重送先讀原 receipt。
 
-preview/status 只要求有效的 Platform／OrgMaster session。commit 是高風險管理寫入，要求近期 Platform 核身所建立的真實 AAL1 session並接受 AAL2；OrgMaster 驗證該 Platform session／receipt，不直接向人類索取另一組密碼。不要求使用者在 FMS／PDM 另開 Google popup，也不把每個操作的 auth_time 小於五分鐘套到只讀查詢。首位超管仍由受控 owner recovery/bootstrap 建立，但建立後所有 app-admin 都走同一正常 batch command，不再重跑首次初始化。
+preview/status 只要求有效的 Platform／OrgMaster session。commit 依有效的 Platform／OrgMaster AAL1 或 AAL2 session 與當下任免權限判斷，登入有效期間內不再套用五分鐘核身限制；OrgMaster 驗證該 Platform session／receipt，不直接向人類索取另一組密碼。不要求使用者在 FMS／PDM 另開 Google popup，也不把每個操作的 auth_time 小於五分鐘套到只讀查詢。首位超管仍由受控 owner recovery/bootstrap 建立，但建立後所有 app-admin 都走同一正常 batch command，不再重跑首次初始化。
 
 若 commit 回傳 `AUTH_RECENT_REQUIRED`，UI 保存同一筆 pending command／preview hash 於目前 app session 的 sessionStorage，提供回 Platform 的一次性 reauthentication SSO 入口；Platform 以新 provider `auth_time` 完成 AAL1 核身後返回原頁。返回後仍由 OrgMaster 重新以現行 revision、CAS、preview hash 及 exact Principal／Employee 驗證，不能以保存的預覽直接繞過授權或改用新的 commandId 重送未知結果。
 
@@ -242,7 +286,7 @@ Named root/app/PDM/FMS/display views 內部讀 private publication 時必由各�
 
 新增 SQL interfaces（planned；不代表現存）：
 
-- `write_active_persistence_artifacts_with_identity_fence_v3(jsonb,text,text,text,text,jsonb,jsonb)`：原 v2 六參數＋verified actor context。ordinary human context `{kind:'principal',sessionId,principalAuthEpoch,authenticatedAt,assuranceLevel}` 必須對 app_sessions、current admission/provider canonical binding、epoch逐欄相等；freshness 依原操作規則，root mutation另要求0≤age≤300000ms且AAL1/2。既有合法 lifecycle worker 用 `{kind:'owner_workload'}`，須以 SESSION_USER 及現有 binding查得 identity，不接受呼叫者宣稱 actor_id。此普通 writer 拒絕任何 administration差異或初始化marker變更。
+- `write_active_persistence_artifacts_with_identity_fence_v3(jsonb,text,text,text,text,jsonb,jsonb)`：原 v2 六參數＋verified actor context。ordinary human context `{kind:'principal',sessionId,principalAuthEpoch,authenticatedAt,assuranceLevel}` 必須對 app_sessions、current admission/provider canonical binding、epoch逐欄相等；root mutation依080的有效工作階段檢查與AAL1/2判斷。既有合法 lifecycle worker 用 `{kind:'owner_workload'}`，須以 SESSION_USER 及現有 binding查得 identity，不接受呼叫者宣稱 actor_id。此普通 writer 拒絕任何 administration差異或初始化marker變更。
 - `apply_administration_command_v1(jsonb,jsonb)`：command envelope＋上述 human context；自己驗當前 root、session及同 snapshot revisions/catalog，構造只含 administration 的新 published policy，寫 publication/audit/outbox/ledger。runtime EXECUTE 只有此 human入口；不能傳 bootstrap=true 或 owner actor通過。
 - `prepare_administration_identity_owner_v1(jsonb)`、`initialize_administration_owner_v1(jsonb)`、`read_administration_command_owner_v1(uuid)`：只授確切 OrgMaster owner migration workload使用的DB IAM login；SESSION_USER、受控執行包 environment/command/plan hash及既有owner purpose必須匹配。prepare 只用當次真實核身結果沿 managed identity invariants追加缺少的 native mapping/admission，不能改已有衝突歸屬；initialize 共用純command驗證與private submit，但完全不要求已存在human app_session/root。
 
@@ -263,7 +307,7 @@ private提交鏈新增僅migrator可EXECUTE的 `write_active_persistence_artifac
 | 方法／路徑 | 內容與准入 |
 | --- | --- |
 | GET `/api/orgmaster/governance/administrators` | `{contractVersion:'orgmaster.administration-workspace.v1',governanceRevision,organizationRevision,administrationVersion,initialized,grants,catalogBindings,admission:{read,mutate},correlationId}`；既有governance read／exact OrgMaster app-admin可讀，mutate只current root；不返回provider subject/token |
-| POST `/api/orgmaster/governance/administrators/preview` | command payload（無previewHash）→`{contractVersion:'orgmaster.administration-preview.v1',commandId,requestHash,previewHash,expiresAt,diff,expected,catalogBindings,correlationId}`；fresh root；5分鐘preview上限不延長auth_time |
+| POST `/api/orgmaster/governance/administrators/preview` | command payload（無previewHash）→`{contractVersion:'orgmaster.administration-preview.v1',commandId,requestHash,previewHash,expiresAt,diff,expected,catalogBindings,correlationId}`；有效 root session；預覽有效期獨立於登入有效期 |
 | POST `/api/orgmaster/governance/administrators/commands` | command＋previewHash；fresh root，200 receipt：`{contractVersion:'orgmaster.administration-receipt.v1',commandId,result:'applied'|'no_change',administrationVersion,publishedPolicyId,grantIds,outboxIds,activation:'pending'|'acknowledged',correlationId}`；DBcommitted不等於跨owneractivation已ack |
 | GET `/api/orgmaster/governance/administrators/commands/:commandId` | current root或同一原humanactor的active session可讀自己的redacted terminal receipt；查不到已提交receipt一律`COMMAND_NOT_COMMITTED`409（包含尚在提交、未曾執行或已rollback，不猜測）；依賴不可用503；owner用privateCLI查自己的receipt |
 
@@ -704,7 +748,7 @@ Org 3d395ab 的正常 owner release 已套用048、正式 ledger44。AI-PDM 5d23
 
 ## 32. 角色目錄與管理授權治理精簡（2026-11-07）
 
-正常人員流程只保留兩個責任不同的動作：先在「發布版本」採用已驗證的應用角色目錄並發布，再於「平台管理員」授予該應用的 `application_system_admin`。目錄版本／內容雜湊／受保護角色定義雜湊仍是必要安全不變條件；管理授權仍須預覽、recent-auth、既有 root continuity 與 commit readback。不得把兩者合成無預覽的 allow-all，也不得讓 app-admin 取得財務業務角色。
+正常人員流程只保留兩個責任不同的動作：先在「發布版本」採用已驗證的應用角色目錄並發布，再於「平台管理員」授予該應用的 `application_system_admin`。目錄版本／內容雜湊／受保護角色定義雜湊仍是必要安全不變條件；管理授權須經預覽、有效工作階段、root continuity 與 commit readback。不得把兩者合成無預覽的 allow-all，也不得讓 app-admin 取得財務業務角色。
 
 目錄採用不再依賴 FMS 專屬的使用者「安裝」關卡。首次 FMS owner handoff／activation API 保留為既有環境 bootstrap 與收據相容路徑，由 owner／release workflow 負責，不再出現在一般平台管理員正常操作中；當中央尚未接受 FMS 目錄時，管理頁只明示「尚未由系統發布流程採用」，不把安裝工作轉交使用者。待所有受支援環境均由 owner workflow 自動產生 accepted binding、且沒有未完成的舊 handoff／receipt 後，刪除該相容 UI 與專屬 activation endpoint；在此之前不得建立第二套 binding 或重寫舊收據。
 
@@ -723,3 +767,11 @@ GitHub Actions 的 `cancelled` 不是 `failure`。若 owner run 在 `CANDIDATE_C
 通過 preflight 後僅以同一 owner workflow 的既有 OrgMaster deployer WIF 呼叫 `dev040-orgmaster-independent-release.mjs --stage rollback`。rollback 依既有 provider readback、etag、前版 revision、tag cleanup、entrypoint baseline、immutable receipt 與 control CAS 執行；migration 已套用時只記 forward-applied/readback，不 down migrate。此入口不得執行 prepare、build、migrate、candidate、decision、activate、canonical 或 finalize，也不新增 IAM、Secret、credential、資料權限或 sibling authority。既有 executor 在封存 terminal control 時會把 `ownerRunRef` 改綁執行復原的受信任 owner run；final verifier 因此分別驗原取消 run（preflight）與 terminal control 所指 recovery run（final readback），不能要求兩者相同。完成後必須讀回 control=`FINALIZED`、result=`PRE_ACTIVATION_ABORTED|ROLLED_BACK`、正式 traffic 仍為前版 100%。同 capsule 再 dispatch 時只做 finalized readback並跳過rollback及全部normal release jobs，再允許新 protected source 建立下一個 release。
 
 同次 master merge 的 native copy 依實際順序保留先前 DEV070073@620 receipt，再以原 owner executor 補 DEV057073/074；不重播 FMS073、不重grant，前後核對授權／映射／publication 等價。local status 只額外辨識精確68＋既有FMS073、或再加DEV057073的已知layout，pending回報尚缺DEV057筆，不放行缺列／錯hash／未知version。
+
+## 管理員任免依登入工作階段有效期判斷
+
+本機 1010 使用既有初始化工具的 `check-session-policy` 演練 080、`install-session-policy` 寫入既有 migration ledger，兩者均保留固定 shared-daily 目標及 owner 身分檢查。`verify-session-policy` 使用既有超過五分鐘且仍有效的登入，對「1010 權限測試身分（不同公司）」演練油脂截留器管理員授予、生效與撤銷，再驗證錯誤 Principal／epoch 被拒絕；所有任用與命令寫入均回滾並比對原資料。2026-12-02 已在本機套用 080，349 秒登入的演練通過。先前只驗證登入與任免頁可開啟，未驗證發布路徑，因此未發現資料庫仍有舊限制；本機結果不代表正式環境已更新。
+
+使用者於 2026-12-02 決定取消登入後五分鐘的管理員任免限制。正常平台超級管理員、OrgMaster／AI-PDM／JF-FMS 管理員與油脂截留器管理員任免，以目前已驗證的登入工作階段及任免權限判斷。080 forward migration 更新共用 `assert_administration_session_v1`，保留既有函式簽章供呼叫端使用，驗證工作階段到期、撤銷、Principal／Employee 綁定、auth epoch 與驗證等級。登入超過五分鐘且工作階段有效時可以操作。
+
+JS 的管理操作與特權操作檢查使用同一登入期間政策。正常登入有效期、命令預覽有效期及首次 owner 初始化的驗證套件期限各由原責任面管理。變更原因選填的規則另見 DEV-057 油脂截留器章節。

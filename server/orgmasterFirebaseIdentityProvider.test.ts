@@ -1,5 +1,17 @@
 import {describe,expect,it,vi} from 'vitest'
-import {readFirebaseAccountWithUserAdc} from './orgmasterFirebaseIdentityProvider'
+import {readFirebaseAccountWithUserAdc,readFirebaseAccountEmails} from './orgmasterFirebaseIdentityProvider'
+
+it('reads display emails by exact issuer and UID in bounded batches', async () => {
+  const lookup = vi.fn(async (uids: string[]) => [...uids.map(uid => ({ uid, email: `${uid}@example.test` })), { uid: 'unrequested', email: 'wrong@example.test' }])
+  const identities = Array.from({ length: 101 }, (_, index) => ({ issuer: 'expected', subject: `uid-${index}` }))
+  const emails = await readFirebaseAccountEmails('expected', [...identities, { issuer: 'foreign', subject: 'uid-0' }, { issuer: 'expected', subject: 'uid-0' }], lookup)
+  expect(lookup.mock.calls.map(([uids]) => uids.length)).toEqual([100, 1])
+  expect(emails[0]).toBe('uid-0@example.test')
+  expect(emails[100]).toBe('uid-100@example.test')
+  expect(emails[101]).toBeNull()
+  expect(emails[102]).toBe('uid-0@example.test')
+  expect(await readFirebaseAccountEmails('expected', [{ issuer: 'expected', subject: 'missing' }], async () => [])).toEqual([null])
+})
 
 describe('OrgMaster local Firebase user ADC account lookup',()=>{
   it('uses the matching project quota header and exact localId without exposing the access token',async()=>{

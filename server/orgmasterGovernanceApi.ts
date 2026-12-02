@@ -4,12 +4,14 @@ import { readFinancialEmployeeDirectory } from './fmsEmployeeDirectory'
 import { financialWorkspaceReturnUrl } from './fmsWorkspaceNavigation'
 import { ORGMASTER_PERMISSIONS } from '../src/governance/aiPdmCatalog'
 import type { Connect, Plugin, PreviewServer, ViteDevServer } from 'vite'
-import { applyDraftCommand, publishGovernance, readGovernanceAudit, readGovernanceCommandResult, readGovernanceStore, setActivePolicy, validateAssignmentCandidate, GovernanceStoreError } from './orgmasterGovernanceStore'
+import { applyDraftCommand, publishGovernance, readGovernanceAudit, readGovernanceCommandResult, readGovernanceStore, validateAssignmentCandidate, GovernanceStoreError } from './orgmasterGovernanceStore'
 import { developmentPermissionForActor, resolveDevelopmentIdentity } from './orgmasterGovernanceIdentity'
 import { withGovernanceSessionReadDiagnostic } from './orgmasterGovernanceReadDiagnostic'
 import { evaluateVerifiedPrincipalPermission, hasEffectiveOrgmasterWorkspaceRole } from '../src/governance/evaluatePermission'
 import { hasPlatformAppointment, publishedAdministrationPolicy } from '../src/governance/administration'
 import { GovernanceValidationError } from '../src/governance/validation'
+import { isImmediateGovernanceCommand } from '../src/governance/immediateChanges'
+import { publishGovernanceChange } from './orgmasterGovernanceStore'
 import { ensureCommandShape } from '../src/governance/commands'
 import type { GovernanceActorContext, GovernanceCommandReceiptV2, GovernanceCommandV2, GovernanceDocumentV3, GovernanceExpectedCatalogV1, GovernanceIdentityLinkV1 } from '../src/governance/types'
 import { createHash, randomUUID } from 'node:crypto'
@@ -329,7 +331,7 @@ async function handle(request: IncomingMessage, response: ServerResponse, root: 
   const policy = publishedAdministrationPolicy(document)
   const administrationAccess = Boolean(policy && actor.employeeId && hasPlatformAppointment(policy, actor.principalId, actor.employeeId, at))
   if (path !== '/session' && administrationAccess && !workspaceAccess && !independentlyAuthorizedFinancialRoute(path)) throw new GovernanceStoreError('GOVERNANCE_ADMIN_REQUIRED')
-  if (['/', '/audit', '/draft', '/versions', '/active-version', '/employee-recommendations', '/validate/assignment'].includes(path)
+  if (['/', '/audit', '/draft', '/changes', '/versions', '/active-version', '/employee-recommendations', '/validate/assignment'].includes(path)
     || path.startsWith('/versions/') || path.startsWith('/commands/') || path.startsWith('/identity-links/') || path.startsWith('/privileged-assignments')) {
     if (policy?.administration?.initializedByCommandId && !workspaceAccess && actor.issuer !== LOCAL_IDENTITY_ISSUER) throw new GovernanceStoreError('GOVERNANCE_ADMIN_REQUIRED')
   }
@@ -492,6 +494,16 @@ async function handle(request: IncomingMessage, response: ServerResponse, root: 
     sendJson(response, 200, { status: result.status, document: sanitizedDocument(result.document), revision: result.revision }, result.revision)
     return
   }
+  if (path === '/changes' && request.method === 'POST') {
+    const body = await parseBody(request)
+    const command = body.command as any
+    if (!command || !isImmediateGovernanceCommand(command)
+      || (command.type !== 'ADOPT_ROLE_CATALOG' && !ensureCommandShape(command))
+      || typeof command.commandId !== 'string' || typeof command.reason !== 'string') throw new GovernanceStoreError('INVALID_COMMAND')
+    const result = await publishGovernanceChange(root, String(body.expectedRevision ?? ''), command, actor, governanceWriteContext(body))
+    sendJson(response, 200, { status: result.status, document: sanitizedDocument(result.document), revision: result.revision }, result.revision)
+    return
+  }
   if (path === '/draft' && request.method === 'PATCH') {
     const body = await parseBody(request)
     if (!canManage(document, actor)) throw new GovernanceStoreError('GOVERNANCE_ADMIN_REQUIRED')
@@ -502,12 +514,15 @@ async function handle(request: IncomingMessage, response: ServerResponse, root: 
     if (!(V2_COMMANDS as readonly string[]).includes(String(candidate.type))) throw new GovernanceStoreError('INVALID_JSON')
     if (accountEnrollmentEnabled && (candidate.type === 'UPSERT_IDENTITY_LINK' || candidate.type === 'SET_IDENTITY_LINK_STATUS')) throw new GovernanceStoreError('IDENTITY_ACCOUNT_FLOW_REQUIRED')
     if (candidate.type === 'SET_IDENTITY_LINK_STATUS') assertIdentityLinkStatusMutationAllowed(document, actor, String(candidate.id ?? ''), candidate.status === 'inactive' ? 'inactive' : 'active')
-    const result = await applyDraftCommand(root, expected, candidate as GovernanceCommandV2, actor, undefined, governanceWriteContext(body))
+    const result = isImmediateGovernanceCommand(candidate)
+      ? await publishGovernanceChange(root, expected, candidate as GovernanceCommandV2, actor, governanceWriteContext(body))
+      : await applyDraftCommand(root, expected, candidate as GovernanceCommandV2, actor, undefined, governanceWriteContext(body))
     sendJson(response, 200, { status: result.status, document: sanitizedDocument(result.document), revision: result.revision }, result.revision)
     return
   }
   if (path === '/validate/assignment' && request.method === 'POST') { const body = await parseBody(request); if (!canPermission(document, actor, 'orgmaster.governance.simulate')) throw new GovernanceStoreError('GOVERNANCE_ADMIN_REQUIRED'); const result = await validateAssignmentCandidate(root, body as any); sendJson(response, 200, result, current.revision); return }
   if (path === '/versions' && request.method === 'POST') {
+    if (document.activePolicyVersionId) throw new GovernanceStoreError('INVALID_COMMAND')
     const body = await parseBody(request)
     if (!canManage(document, actor)) throw new GovernanceStoreError('GOVERNANCE_ADMIN_REQUIRED')
     if (!canPermission(document, actor, 'orgmaster.governance.publish')) throw new GovernanceStoreError('GOVERNANCE_PUBLISH_REQUIRED')
@@ -521,7 +536,7 @@ async function handle(request: IncomingMessage, response: ServerResponse, root: 
     } : null, revision: result.revision }, result.revision)
     return
   }
-  if (path === '/active-version' && request.method === 'POST') { const body = await parseBody(request); if (!canManage(document, actor)) throw new GovernanceStoreError('GOVERNANCE_ADMIN_REQUIRED'); if (!canPermission(document, actor, 'orgmaster.governance.publish')) throw new GovernanceStoreError('GOVERNANCE_PUBLISH_REQUIRED'); const expected = String(body.expectedRevision ?? request.headers['x-orgmaster-governance-revision'] ?? ''); const result = await setActivePolicy(root, expected, String(body.commandId ?? ''), String(body.reason ?? ''), body.versionId === null ? null : String(body.versionId ?? ''), actor, governanceWriteContext(body)); sendJson(response, 200, { activePolicyVersionId: result.document.activePolicyVersionId, revision: result.revision }, result.revision); return }
+  if (path === '/active-version' && request.method === 'POST') throw new GovernanceStoreError('INVALID_COMMAND')
   if ((path === '/evaluate/permission' || path === '/evaluate/reviewers') && request.method === 'POST') { sendJson(response, 410, { error: 'LEGACY_GOVERNANCE_EVALUATOR_RETIRED' }); return }
   sendJson(response, 404, { error: 'ROUTE_NOT_FOUND' })
 }

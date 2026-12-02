@@ -1,4 +1,4 @@
-import { administrationPolicy, assertPlatformAdministrator, assertRecentAdministrativeAuthentication, publishedAdministrationPolicy } from '../src/governance/administration'
+import { administrationPolicy, assertPlatformAdministrator, assertAdministrativeAuthentication, publishedAdministrationPolicy } from '../src/governance/administration'
 import { FINANCIAL_ADMINISTRATIVE_DEFINITION_HASH, FINANCIAL_ROLE_IDS } from '../src/governance/financialCatalog'
 import type { ExternalRoleCatalogSnapshotV1, GovernanceActorContext, GovernanceDocumentV3, GovernanceOrgSource } from '../src/governance/types'
 import { ApplicationEntitlementError, commandRequestHash } from './applicationEntitlementCommon'
@@ -27,7 +27,7 @@ export function catalogInitializationRoot(document: GovernanceDocumentV3, source
   const policy = publishedAdministrationPolicy(document)
   try {
     if (!policy || actor.bootstrap || !Number.isSafeInteger(actor.principalAuthEpoch) || Number(actor.principalAuthEpoch) < 0) unavailable()
-    assertRecentAdministrativeAuthentication(actor, at)
+    assertAdministrativeAuthentication(actor, at)
     assertPlatformAdministrator(policy!, source, actor, at)
   } catch { throw new ApplicationEntitlementError('APP_MANAGEMENT_GRANT_REQUIRED') }
   const administration = administrationPolicy(policy!)

@@ -1,3 +1,4 @@
+import {GOVERNANCE_UPDATE_MODE,GOVERNANCE_UPDATE_SLICE,GOVERNANCE_UPDATE_REMEDIATION} from './lib/dev070-governance-update-migration.mjs'
 import {GREASE_ADMIN_MODE,GREASE_ADMIN_SLICE,GREASE_ADMIN_REMEDIATION} from './lib/dev038-grease-admin-migration.mjs'
 import { DEV057_USERS_REMEDIATION, DEV057_USERS_RELEASE_MODE } from './lib/dev057-projed-users-migration.mjs'
 import {FULL_ACCESS_MODE,FULL_ACCESS_SLICE,FULL_ACCESS_REMEDIATION,GREASE_TRAP_MODE,GREASE_TRAP_REMEDIATION,GREASE_TRAP_SLICE,ADMIN_SCOPE_MODE,ADMIN_SCOPE_REMEDIATION,ADMIN_SCOPE_SLICE,FMS_PROJECTION_CURRENT_RELEASE_MODE,FMS_PROJECTION_CURRENT_REMEDIATION} from './lib/dev070-fms-projection-current-migration.mjs'
@@ -3374,7 +3375,7 @@ test('DEV-070 canonical writer repair admits only the sealed 74-to-75 forward', 
 })
 
 test('Grease administrator release admits only the pinned 75-to-76 forward', async () => {
- const h = harness({baselineBundle:prefixBundle(oldBundle.bundle,75),currentBundle:newBundle})
+ const h = harness({baselineBundle:prefixBundle(oldBundle.bundle,75),currentBundle:{...newBundle,bundle:prefixBundle(newBundle.bundle,76)}})
  const common = {devId:'DEV-038',slice:GREASE_ADMIN_SLICE,remediation:GREASE_ADMIN_REMEDIATION}
  Object.assign(h.input.values.authorization,common,{schemaVersion:'orgmaster.routine-release-authorization.v1',authorizationBasis:'OPERATOR_INVOKED_DEPLOY_PRODUCTION'})
  Object.assign(h.input.values.readiness,common,{schemaVersion:'orgmaster.routine-release-readiness.v1'})
@@ -3382,6 +3383,19 @@ test('Grease administrator release admits only the pinned 75-to-76 forward', asy
  const plan = await verifyRoutineRelease(h.input)
  assert.equal(plan.releaseMode,GREASE_ADMIN_MODE)
  assert.equal(plan.pendingMigrationCount,1)
+ h.input.values.readiness.remediation = FULL_ACCESS_REMEDIATION
+ await assert.rejects(verifyRoutineRelease(h.input),/AUTHORITY_INVALID/)
+})
+
+test('Governance update admits only the pinned 76-to-78 forward', async () => {
+ const h = harness({baselineBundle:prefixBundle(oldBundle.bundle,76),currentBundle:newBundle})
+ const common = {devId:'DEV-070',slice:GOVERNANCE_UPDATE_SLICE,remediation:GOVERNANCE_UPDATE_REMEDIATION}
+ Object.assign(h.input.values.authorization,common,{schemaVersion:'orgmaster.routine-release-authorization.v1',authorizationBasis:'OPERATOR_INVOKED_DEPLOY_PRODUCTION'})
+ Object.assign(h.input.values.readiness,common,{schemaVersion:'orgmaster.routine-release-readiness.v1'})
+ attachForwardInfra(h)
+ const plan = await verifyRoutineRelease(h.input)
+ assert.equal(plan.releaseMode,GOVERNANCE_UPDATE_MODE)
+ assert.equal(plan.pendingMigrationCount,2)
  h.input.values.readiness.remediation = FULL_ACCESS_REMEDIATION
  await assert.rejects(verifyRoutineRelease(h.input),/AUTHORITY_INVALID/)
 })

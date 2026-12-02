@@ -1,6 +1,6 @@
 import { createOrgmasterDatabase, type OrgmasterDatabase } from './orgmasterDatabase'
 import { readGovernanceStore } from './orgmasterGovernanceStore'
-import { assertFreshPrivilegedSession, hasCrossAppOverride } from '../src/governance/privilegedAssignments'
+import { assertPrivilegedSession, hasCrossAppOverride } from '../src/governance/privilegedAssignments'
 import { isActiveAt } from '../src/governance/validation'
 import type { GovernanceActorContext, GovernanceDocumentV3 } from '../src/governance/types'
 
@@ -82,7 +82,7 @@ export function assertEmployeeAuthoritySwitchAccess(document: GovernanceDocument
   const current = activePolicyDocument(document)
   if (!hasCrossAppOverride(current.document, actor, now)) throw new EmployeeAuthoritySwitchError('ENTITLEMENT_AUTHORITY_SWITCH_FORBIDDEN')
   try {
-    assertFreshPrivilegedSession(actor, {
+    assertPrivilegedSession(actor, {
       sessionId: actor.sessionId ?? '',
       principalId: actor.principalId,
       assuranceLevel: actor.assuranceLevel ?? 'aal1',

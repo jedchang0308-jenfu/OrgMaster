@@ -14,8 +14,16 @@ async function requestDirectory(): Promise<UsersSnapshot> {
 }
 const externalLabels = { NONE: '無', PENDING: '待核准', ACTIVE: '有效', INACTIVE: '已停用', REJECTED: '已拒絕', WITHDRAWN: '已撤回' }
 const identityLabels = { UNREGISTERED: '尚未首次登入', ACTIVE: '有效', INACTIVE: '已停用' }
-type Props = { canManage: boolean; principalId: string; initialSystem?: 'all' | UserSystemId; onExternal: () => void; onRoles: () => void }
-export function GovernanceUsers({ canManage, principalId, initialSystem = 'all', onExternal, onRoles }: Props) {
+export type UserIdentityLink = {
+  id: string; principalId: string; employeeId: string; employeeName: string; employeeActive: boolean
+  subjectHint: string; issuer: string; status: 'active' | 'inactive'; accountType: string; canChangeStatus: boolean
+}
+type Props = {
+  canManage: boolean; principalId: string; initialSystem?: 'all' | UserSystemId; onExternal: () => void; onRoles: () => void
+  identityLinks?: UserIdentityLink[]; identityBusy?: boolean; onOpenEmployee?: (id: string) => void
+  onIdentityStatus?: (link: UserIdentityLink) => void
+}
+export function GovernanceUsers({ canManage, principalId, initialSystem = 'all', onExternal, onRoles, identityLinks = [], identityBusy = false, onOpenEmployee, onIdentityStatus }: Props) {
   const [snapshot, setSnapshot] = useState<UsersSnapshot | null>(null)
   const [system, setSystem] = useState<'all' | UserSystemId>(initialSystem)
   const [search, setSearch] = useState(''), [kind, setKind] = useState('all'), [status, setStatus] = useState('all')
@@ -43,7 +51,15 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
   }, [principalId])
   useEffect(() => { if (!canManage) setConfirm(null) }, [canManage])
   useEffect(() => { if (notice) { const timer = window.setTimeout(() => setNotice(''), 4000); return () => window.clearTimeout(timer) } }, [notice])
-  const current = snapshot?.users.find(row => row.id === selected)
+  // Match only exact Principals; an equal email never joins two accounts.
+  const users: DirectoryUser[] = [...(snapshot?.users ?? [])]
+  for (const link of identityLinks) {
+    if (users.some(row => row.principalId === link.principalId)) continue
+    users.push({ id: 'principal:' + link.principalId, principalId: link.principalId,
+      displayName: link.employeeName, email: null, kind: link.employeeActive ? 'employee' : 'nonemployee', systems: [] })
+  }
+  const current = users.find(row => row.id === selected)
+  const currentLinks = current ? identityLinks.filter(link => link.principalId === current.principalId) : []
   useEffect(() => {
     const node = dialog.current
     if (current && node && !node.open) node.showModal()
@@ -86,17 +102,19 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
   const ready = (id: UserSystemId) => !unavailable.some(app => app.id === id)
   const query = search.trim().toLocaleLowerCase()
   const relevant = (row: DirectoryUser) => row.systems.filter(app => ready(app.applicationId) && (system === 'all' || system === app.applicationId))
-  const rows = (snapshot?.users ?? []).filter(row => (kind === 'all' || row.kind === kind)
+  const rows = users.filter(row => (kind === 'all' || row.kind === kind)
     && (system === 'all' || relevant(row).length > 0)
     && (status === 'all' || relevant(row).some(app => app.status === status))
-    && (!query || [row.displayName, row.email, row.principalId, row.id].some(value => value?.toLocaleLowerCase().includes(query))))
+    && (!query || [row.displayName, row.email, row.principalId, row.id,
+      ...identityLinks.filter(link => link.principalId === row.principalId).flatMap(link => [link.subjectHint, link.employeeName])
+    ].some(value => value?.toLocaleLowerCase().includes(query))))
   const tabs = [{ id: 'all' as const, name: '全部' }, ...USER_SYSTEMS]
   function open(row: DirectoryUser) { focusBefore.current = document.activeElement as HTMLElement; setSelected(row.id); setConfirm(null) }
   function close() { setSelected(null); setConfirm(null) }
   const feedback = <>{error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     {pending && !busy && <p role="status">ProJED 操作結果尚未確認。{canManage && <button className="button" onClick={() => void decide(pending, true)}>查詢並重送原操作</button>}</p>}</>
-  return <section className="governance-section governance-users" aria-label="所有使用者" aria-busy={busy}>
-    <div className="governance-section-heading"><h2>所有使用者</h2><button className="button" disabled={busy} onClick={() => void load()}>重新載入</button></div>
+  return <section className="governance-section governance-users" aria-label="使用者管理" aria-busy={busy || identityBusy || (!snapshot && !error)}>
+    <div className="governance-section-heading"><h2>使用者管理</h2><button className="button" disabled={busy || identityBusy} onClick={() => void load()}>重新載入</button></div>
     <div className="users-tabs" role="tablist" aria-label="子系統">{tabs.map((tab, index) => <button key={tab.id} role="tab" aria-selected={system === tab.id} tabIndex={system === tab.id ? 0 : -1} onClick={() => setSystem(tab.id)} onKeyDown={event => {
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
       event.preventDefault()
@@ -112,16 +130,28 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
     {snapshot && unavailable.filter(app => system === 'all' || system === app.id).map(app => <p role="status" key={app.id}>{app.name}：無法取得資格資料。<button className="users-link" disabled={busy} onClick={() => void load()}>重新載入</button></p>)}
     {!current && feedback}
     {!snapshot && !error && <p role="status">載入中…</p>}
-    {snapshot && !rows.length && <p>{snapshot.users.length ? '沒有符合條件的使用者。' : '尚無使用者。'}</p>}
-    {!!rows.length && <div className="users-table"><table><thead><tr><th scope="col">使用者</th><th scope="col">身分類型</th><th scope="col">{system === 'all' ? '子系統資格' : '登入資格'}</th><th scope="col"><span className="users-sr-only">操作</span></th></tr></thead><tbody>{rows.map(row => <tr key={row.id}>
+    {snapshot && !rows.length && <p>{users.length ? '沒有符合條件的使用者。' : '尚無使用者。'}</p>}
+    {!!rows.length && <div className="users-table"><table><thead><tr><th scope="col">使用者</th><th scope="col">身分類型</th><th scope="col">身分連結</th><th scope="col">{system === 'all' ? '子系統資格' : '登入資格'}</th><th scope="col"><span className="users-sr-only">操作</span></th></tr></thead><tbody>{rows.map(row => <tr key={row.id}>
       <td><strong>{directoryUserLabel(row)}</strong>{row.email && row.email !== directoryUserLabel(row) && <small>{row.email}</small>}{!row.email && row.principalId && row.principalId !== directoryUserLabel(row) && <small>{row.principalId}</small>}</td>
       <td>{row.kind === 'employee' ? '員工' : '非員工'}</td>
+      <td>{[...new Set(identityLinks.filter(link => link.principalId === row.principalId).map(link => link.status === 'active' ? '有效' : '停用'))].join('、') || '未連結'}</td>
       <td>{system === 'all' ? <div className="users-apps">{relevant(row).filter(app => app.status === 'ELIGIBLE' || app.applicationId === 'projed').map(app => <button className="users-link" key={app.applicationId} onClick={() => { setSystem(app.applicationId); setStatus('all') }}>{userSystemName(app.applicationId)}{app.status === 'DISABLED' ? '（已停用）' : app.status === 'INELIGIBLE' ? '（不具資格）' : ''}</button>)}{!relevant(row).some(app => app.status === 'ELIGIBLE' || app.applicationId === 'projed') && '無已確認資格'}</div> : relevant(row).map(app => <span key={app.applicationId}>{userStatusLabel(app.status)}</span>)}</td>
       <td><button className="users-link" aria-label={`查看 ${directoryUserLabel(row)}`} onClick={() => open(row)}>查看</button></td>
     </tr>)}</tbody></table></div>}
     <dialog ref={dialog} className="users-dialog" aria-labelledby="users-detail-title" onCancel={event => { event.preventDefault(); close() }}>
       {current && <><div className="users-detail-heading"><div><h2 id="users-detail-title">{directoryUserLabel(current)}</h2><small>{current.email}</small></div><button className="users-link" aria-label="關閉使用者明細" onClick={close}>關閉</button></div>
-        <p>{current.kind === 'employee' ? '員工' : '非員工'}{current.principalId && <small>{current.principalId}</small>}</p>
+        <p>{current.kind === 'employee' ? '員工' : '非員工'}</p>
+        <h3>帳號與員工綁定</h3>
+        {currentLinks.map(link => <div className="users-account-detail" key={link.id}>
+          <dl>
+            <div><dt>登入帳號</dt><dd>{current.email || '未提供 Email'}</dd></div>
+            <div><dt>綁定員工</dt><dd>{onOpenEmployee ? <button className="users-link" onClick={() => { close(); onOpenEmployee(link.employeeId) }}>{link.employeeName}</button> : link.employeeName}</dd></div>
+            <div><dt>帳號類型</dt><dd>{link.accountType}</dd></div>
+            <div><dt>身分連結</dt><dd>{link.status === 'active' ? '有效' : '停用'}{link.canChangeStatus && onIdentityStatus && <button className="users-link" disabled={busy || identityBusy || !!pending} onClick={() => onIdentityStatus(link)}>{link.status === 'active' ? '停用身分連結' : '重新啟用身分連結'}</button>}</dd></div>
+          </dl>
+        </div>)}
+        {!currentLinks.length && <p>尚無員工身分連結。</p>}
+        {current.principalId && <details className="users-account-identifiers"><summary>帳號識別資訊</summary><small>Principal · {current.principalId}</small>{currentLinks.map(link => <small key={link.id}>Issuer · {link.issuer}</small>)}</details>}
         <h3>子系統登入資格</h3>
         {USER_SYSTEMS.map(app => {
           const entry = current.systems.find(item => item.applicationId === app.id), account = entry?.projed
