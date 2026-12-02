@@ -205,6 +205,48 @@ async function installFullAccess(db, verifyOnly) {
   return pending.map(row => row.version)
 }
 
+async function installUserDirectory(db, verifyOnly) {
+  const sourceRevision = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+  const bindings = [
+    ['071_dev057_all_user_directory', '1d62ade3e30a487d4b22439c10dd6a67db59291ccca2f1eefd5a8b9c1d55144d', 'da4bd59644f1bd66f71fe75f878bc08c274d74db451776915e2bba9fa5cfa9d4'],
+    ['072_dev057_user_directory_optimized_grants', '30557828dc97ea11ac74a55dfd7b51dde01f7f09016bfca43a3c931164c246b9', 'c2d6d66989f23b9ce149fce104e985a4c31212e88b089d844d560f3fd1e6f08d'],
+  ]
+  const pending = []
+  for (const [name, sourceSha256, appliedSha256] of bindings) {
+    const migrationPath = 'db/migrations/' + name + '.sql', version = 'dev057-orgmaster-' + name.slice(0, 3)
+    const bytes = execFileSync('git', ['-C', root, 'show', sourceRevision + ':' + migrationPath])
+    const sql = unwrapMigrationTransaction(bytes)
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), sourceSha256)
+    assert.equal(createHash('sha256').update(sql).digest('hex'), appliedSha256)
+    const existing = await db.query('SELECT checksum_sha256 FROM orgmaster_core.schema_migrations WHERE version=$1', [version])
+    if (existing.rowCount) { assert.equal(existing.rows[0].checksum_sha256, appliedSha256); continue }
+    pending.push({ owner: 'orgmaster', version, path: migrationPath, name: name.slice(4), sql, appliedSha256 })
+  }
+  await db.query('BEGIN')
+  try {
+    await db.query('SET LOCAL ROLE jenfu_orgmaster_migrator')
+    for (const entry of pending) await db.query(entry.sql)
+  } finally { await db.query('ROLLBACK') }
+  if (!verifyOnly) for (const entry of pending) await executeMigration(db, entry, sourceRevision)
+  // The fixed shared-daily profile predates ProJED's V2 ownership registry.
+  // Keep its Employee-only metadata source local; never install sibling schema.
+  if (!(await db.query("SELECT to_regclass('orgmaster_core.principal_owners_v2') IS NOT NULL AS present")).rows[0].present) {
+    const migrationPath = 'db/migrations/local/051_dev057_1010_user_directory.sql'
+    const sql = unwrapMigrationTransaction(execFileSync('git', ['-C', root, 'show', sourceRevision + ':' + migrationPath]))
+    const entry = { owner: 'orgmaster', version: 'local-dev057-orgmaster-051', name: 'dev057_1010_user_directory', path: migrationPath, sql,
+      appliedSha256: createHash('sha256').update(sql).digest('hex') }
+    const existing = await db.query('SELECT checksum_sha256 FROM orgmaster_core.schema_migrations WHERE version=$1', [entry.version])
+    if (existing.rowCount) assert.equal(existing.rows[0].checksum_sha256, entry.appliedSha256)
+    else {
+      await db.query('BEGIN')
+      try { await db.query('SET LOCAL ROLE jenfu_orgmaster_migrator'); await db.query(sql) } finally { await db.query('ROLLBACK') }
+      if (!verifyOnly) await executeMigration(db, entry, sourceRevision)
+      pending.push(entry)
+    }
+  }
+  return { versions: pending.map(entry => entry.version), applied: !verifyOnly, rehearsal: 'passed' }
+}
+
 async function installGovernanceMigration(db, verifyOnly, changeLog = false) {
   const sourceRevision = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
   const migrationPath = changeLog ? 'db/migrations/081_dev070_grease_trap_change_log.sql' : 'db/migrations/080_dev070_administration_session_lifetime.sql'
@@ -515,12 +557,16 @@ async function transfer(client, db, owner, profile, ids) {
 async function main() {
   const [action, ...extra] = process.argv.slice(2)
   const recovering = action === 'deliver' && extra.length === 1 && /^[0-9a-f-]{36}$/.test(extra[0])
-  assert.ok(recovering || action==='transfer' && extra.every(id=>transfers.some(([key])=>key===id)) || ['check-change-log', 'install-change-log', 'verify-session-policy', 'check-session-policy', 'install-session-policy', 'check-grease-trap', 'install-grease-trap', 'status', 'audit', 'verify-transfer', 'plan', 'relay-status', 'install-event-reader', 'install-root-entry', 'schema-status', 'verify-definition', 'install-definition', 'verify', 'initialize'].includes(action) && !extra.length)
+  assert.ok(recovering || action==='transfer' && extra.every(id=>transfers.some(([key])=>key===id)) || ['check-user-directory', 'install-user-directory', 'check-change-log', 'install-change-log', 'verify-session-policy', 'check-session-policy', 'install-session-policy', 'check-grease-trap', 'install-grease-trap', 'status', 'audit', 'verify-transfer', 'plan', 'relay-status', 'install-event-reader', 'install-root-entry', 'schema-status', 'verify-definition', 'install-definition', 'verify', 'initialize'].includes(action) && !extra.length)
   const { config, target, profile } = await readTarget()
   const client = await request.newContext({ timeout: 30000 })
   const db = new pg.Client({ connectionString: config.databaseUrl })
   try {
     await db.connect()
+    if (action === 'check-user-directory' || action === 'install-user-directory') {
+      console.log(await withOwner(target, profile, owner => installUserDirectory(owner, action.startsWith('check-'))))
+      return
+    }
     if (action === 'verify-session-policy') {
       console.log(await withOwner(target, profile, verifySessionPolicy))
       return
