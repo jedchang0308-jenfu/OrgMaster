@@ -14,6 +14,16 @@
 .governance-nav button:hover, .governance-nav button.is-active { background: #fff; color: #315fda; box-shadow: 0 2px 7px rgba(49, 95, 218, .08); font-weight: 700; }
 .governance-main { min-width: 0; min-height: 0; overflow: auto; padding: 24px 26px 34px; }
 .governance-section { display: grid; gap: 14px; }
+.governance-assignment-tabs { display: flex; gap: 24px; margin-bottom: 20px; border-bottom: 1px solid #dce3ef; }
+.governance-assignment-tabs [role="tab"] { border: 0; border-bottom: 2px solid transparent; padding: 10px 0; background: transparent; color: #65738b; font: inherit; font-size: 14px; cursor: pointer; }
+.governance-assignment-tabs [aria-selected="true"] { border-bottom-color: #315fda; color: #315fda; font-weight: 700; }
+.governance-assignment-tabs :focus-visible { outline: 2px solid #5483f2; outline-offset: 3px; }
+.governance-changes-table th { white-space: nowrap; }
+.governance-changes-table td { vertical-align: top; line-height: 1.6; }
+.governance-changes-table time { white-space: nowrap; }
+.governance-changes-table small { display: block; color: #65738b; }
+.governance-changes-table summary { cursor: pointer; white-space: nowrap; color: #315fda; }
+.governance-changes-table details[open] { min-width: 180px; max-width: 320px; overflow-wrap: anywhere; }
 .governance-section-heading { display: flex; align-items: end; justify-content: space-between; gap: 14px; }
 .governance-section-heading h2 { margin-top: 2px; font-size: 18px; }
 .governance-section-heading > span { color: #7b8495; font-size: 11px; }

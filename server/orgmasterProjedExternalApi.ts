@@ -45,10 +45,11 @@ function ownerFailure(error: unknown) {
 export function createProjedExternalMiddleware(service?: ProjedExternalService | ReturnType<typeof createProjedUsersService> | ReturnType<typeof createGreaseTrapQualificationService>, verifier?: ManagedLoginCallerVerifier, mode: 'internal' | 'management' | 'users' | 'grease-trap' = 'management'): Connect.NextHandleFunction {
   return (request, response, next) => {
     const url = new URL(request.url ?? '/', 'http://orgmaster.local')
-    if (url.pathname !== (mode === 'internal' ? PROJED_EXTERNAL_NOTIFICATION_PATH : mode === 'grease-trap' ? GREASE_TRAP_MANAGEMENT_PATH : mode === 'users' ? PROJED_USERS_MANAGEMENT_PATH : PROJED_EXTERNAL_MANAGEMENT_PATH)) return next()
+    const history = mode === 'grease-trap' && url.pathname === GREASE_TRAP_MANAGEMENT_PATH + '/changes'
+    if (!history && url.pathname !== (mode === 'internal' ? PROJED_EXTERNAL_NOTIFICATION_PATH : mode === 'grease-trap' ? GREASE_TRAP_MANAGEMENT_PATH : mode === 'users' ? PROJED_USERS_MANAGEMENT_PATH : PROJED_EXTERNAL_MANAGEMENT_PATH)) return next()
     const handle = async () => {
       if (!service) throw new ProjedExternalError(503, 'EXTERNAL_QUALIFICATION_UNAVAILABLE')
-      if (url.search) throw new ProjedExternalError(400, 'EXTERNAL_REQUEST_INVALID')
+      if (url.search && (!history || [...url.searchParams.keys()].some(key => key !== 'cursor') || url.searchParams.getAll('cursor').length !== 1 || !/^[0-9]{1,7}$/.test(url.searchParams.get('cursor') ?? ''))) throw new ProjedExternalError(400, 'EXTERNAL_REQUEST_INVALID')
       if (url.pathname === PROJED_EXTERNAL_NOTIFICATION_PATH) {
         if (request.method !== 'POST' || request.headers.cookie || request.headers.origin) throw new ProjedExternalError(400, 'EXTERNAL_REQUEST_INVALID')
         if (!verifier) throw new ProjedExternalError(503, 'EXTERNAL_QUALIFICATION_UNAVAILABLE')
@@ -60,6 +61,11 @@ export function createProjedExternalMiddleware(service?: ProjedExternalService |
       }
       const actor = verifiedGovernanceActor(request)
       if (!actor) throw new ProjedExternalError(401, 'IDENTITY_CONTEXT_REQUIRED')
+      if (history) {
+        if (request.method !== 'GET') throw new ProjedExternalError(405, 'METHOD_NOT_ALLOWED')
+        if (!('history' in service)) throw new ProjedExternalError(503, 'EXTERNAL_QUALIFICATION_UNAVAILABLE')
+        return service.history(actor, Number(url.searchParams.get('cursor') ?? 0))
+      }
       if (request.method === 'GET') return service.manage(actor)
       if (request.method !== 'POST') throw new ProjedExternalError(405, 'METHOD_NOT_ALLOWED')
       try {

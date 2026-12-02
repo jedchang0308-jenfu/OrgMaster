@@ -221,7 +221,10 @@ export async function publishFinancialRoleAssignment(root: string, actor: Govern
     const nextRoleAssignments = applyAssignment(current.document, request, catalog, actor, new Date().toISOString())
     const nextDraft = { ...current.document.draft, roleAssignments: nextRoleAssignments, updatedAt: new Date().toISOString() }
     let document = publishFinancialPolicy(current.document, nextDraft, catalogs, source, actor, request.reason, new Date().toISOString())
-    document = appendGovernanceAudit(document, { commandId: request.commandId, reason: request.reason.trim(), type: request.operation }, actor, { action: `financial_role_assignment_${request.operation}`, entityType: 'applicationRoleAssignment', entityId: request.assignmentId ?? null, beforeHash: commandRequestHash(preview.beforeAssignments), afterHash: commandRequestHash(preview.afterAssignments) })
+    const changedRole = catalog.roles.find(role => role.stableRoleId === (request.stableRoleId ?? assignmentTarget(current.document, request)?.roleId))
+    document = appendGovernanceAudit(document, { commandId: request.commandId, reason: request.reason.trim(), type: request.operation }, actor, { action: `financial_role_assignment_${request.operation}`, entityType: 'applicationRoleAssignment', entityId: request.assignmentId ?? null, beforeHash: commandRequestHash(preview.beforeAssignments), afterHash: commandRequestHash(preview.afterAssignments),
+      commandResult: {operation:request.operation,outcome:'published',entityType:'applicationRoleAssignment',entityId:request.assignmentId??null,versionId:document.publishedVersions.at(-1)?.id,
+        change:{applicationId:FINANCIAL_APPLICATION_ID,employeeId:request.employeeId,roleName:changedRole?.displayName??'財務角色'}} })
     const auditReference = document.auditEvents.at(-1)?.id ?? null
     const publishedVersion = document.publishedVersions.at(-1)!
     document = appendGovernanceAudit(document, { commandId: randomUUID(), reason: request.reason.trim(), type: 'PUBLISH_ASSIGNMENTS' }, actor,

@@ -48,6 +48,21 @@ export function createGreaseTrapQualificationService(
   readAccountEmails?: FirebaseIdentityProvider['readAccountEmails'],
 ) {
   return {
+    async history(actor: GovernanceActorContext, cursor = 0) {
+      try {
+        await beforeQuery?.()
+        const target = typeof database === 'function' ? database() : database
+        const result = await target.query('SELECT orgmaster_core.read_grease_trap_changes_v1($1::jsonb,$2::integer) AS result', [
+          JSON.stringify({ ...persistenceActorContext(actor), principalId: actor.principalId }), cursor,
+        ])
+        if (!result.rows[0]?.result) throw new Error('missing_result')
+        return result.rows[0].result
+      } catch (error) {
+        const code = error instanceof Error ? error.message : ''
+        throw new GreaseTrapQualificationError(Object.hasOwn(errors, code) ? errors[code] : 503,
+          Object.hasOwn(errors, code) ? code : 'GREASE_TRAP_QUALIFICATION_UNAVAILABLE')
+      }
+    },
     async manage(actor: GovernanceActorContext, value?: unknown) {
       const parsed = value === undefined ? null : commandSchema.safeParse(value)
       if (parsed && !parsed.success)

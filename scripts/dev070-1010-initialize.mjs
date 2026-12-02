@@ -205,15 +205,15 @@ async function installFullAccess(db, verifyOnly) {
   return pending.map(row => row.version)
 }
 
-async function installSessionPolicy(db, verifyOnly) {
+async function installGovernanceMigration(db, verifyOnly, changeLog = false) {
   const sourceRevision = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
-  const migrationPath = 'db/migrations/080_dev070_administration_session_lifetime.sql'
+  const migrationPath = changeLog ? 'db/migrations/081_dev070_grease_trap_change_log.sql' : 'db/migrations/080_dev070_administration_session_lifetime.sql'
   const sql = unwrapMigrationTransaction(execFileSync('git', ['-C', root, 'show', sourceRevision + ':' + migrationPath]))
-  const entry = { owner: 'orgmaster', version: 'dev070-orgmaster-080', name: 'dev070_administration_session_lifetime',
+  const entry = { owner: 'orgmaster', version: changeLog ? 'dev070-orgmaster-081' : 'dev070-orgmaster-080', name: changeLog ? 'dev070_grease_trap_change_log' : 'dev070_administration_session_lifetime',
     path: migrationPath, sql, appliedSha256: createHash('sha256').update(sql).digest('hex') }
   const existing = await db.query('SELECT checksum_sha256 FROM orgmaster_core.schema_migrations WHERE version=$1', [entry.version])
   if (existing.rowCount) {
-    assert.equal(existing.rows[0].checksum_sha256, entry.appliedSha256, 'session policy migration changed')
+    assert.equal(existing.rows[0].checksum_sha256, entry.appliedSha256, 'governance migration changed')
     return { version: entry.version, applied: true }
   }
   await db.query('BEGIN')
@@ -515,7 +515,7 @@ async function transfer(client, db, owner, profile, ids) {
 async function main() {
   const [action, ...extra] = process.argv.slice(2)
   const recovering = action === 'deliver' && extra.length === 1 && /^[0-9a-f-]{36}$/.test(extra[0])
-  assert.ok(recovering || action==='transfer' && extra.every(id=>transfers.some(([key])=>key===id)) || ['verify-session-policy', 'check-session-policy', 'install-session-policy', 'check-grease-trap', 'install-grease-trap', 'status', 'audit', 'verify-transfer', 'plan', 'relay-status', 'install-event-reader', 'install-root-entry', 'schema-status', 'verify-definition', 'install-definition', 'verify', 'initialize'].includes(action) && !extra.length)
+  assert.ok(recovering || action==='transfer' && extra.every(id=>transfers.some(([key])=>key===id)) || ['check-change-log', 'install-change-log', 'verify-session-policy', 'check-session-policy', 'install-session-policy', 'check-grease-trap', 'install-grease-trap', 'status', 'audit', 'verify-transfer', 'plan', 'relay-status', 'install-event-reader', 'install-root-entry', 'schema-status', 'verify-definition', 'install-definition', 'verify', 'initialize'].includes(action) && !extra.length)
   const { config, target, profile } = await readTarget()
   const client = await request.newContext({ timeout: 30000 })
   const db = new pg.Client({ connectionString: config.databaseUrl })
@@ -525,8 +525,8 @@ async function main() {
       console.log(await withOwner(target, profile, verifySessionPolicy))
       return
     }
-    if (action === 'check-session-policy' || action === 'install-session-policy') {
-      console.log(await withOwner(target, profile, owner => installSessionPolicy(owner, action === 'check-session-policy')))
+    if (['check-session-policy','install-session-policy','check-change-log','install-change-log'].includes(action)) {
+      console.log(await withOwner(target, profile, owner => installGovernanceMigration(owner, action.startsWith('check-'), action.endsWith('change-log'))))
       return
     }
     if (action === 'check-grease-trap' || action === 'install-grease-trap') {

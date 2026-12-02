@@ -10,7 +10,7 @@ import { fullAccessDefinitionBindings } from '../governance/administrativeDefini
 import { GovernanceCenter } from './GovernanceCenter'
 
 ;(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
-const mocks = vi.hoisted(() => ({ loadGovernance: vi.fn(), allows: vi.fn(), validateGovernanceAssignment: vi.fn(), patchGovernanceDraft: vi.fn(), setActiveGovernanceVersion: vi.fn() }))
+const mocks = vi.hoisted(() => ({ loadGovernance: vi.fn(), allows: vi.fn(), validateGovernanceAssignment: vi.fn(), patchGovernanceDraft: vi.fn(), publishGovernanceChange: vi.fn(), loadGovernanceAudit: vi.fn(), setActiveGovernanceVersion: vi.fn() }))
 vi.mock('../auth/OrgMasterPermissionProvider', () => ({ useOrgMasterPermissions: () => ({ state: { kind: 'ready', projection: { management: { crossAppOverride: false } } }, allows: mocks.allows }) }))
 vi.mock('../auth/AuthGate', () => ({ useAuthSession: () => ({ session: { user: { principalId: 'principal-operator', employeeId: 'employee-operator' } } }) }))
 vi.mock('../governance/apiClient', async (importOriginal) => ({ ...await importOriginal<typeof import('../governance/apiClient')>(), ...mocks }))
@@ -50,6 +50,8 @@ async function render(snapshot: GovernanceApiSnapshot, canPublish = false, _runt
 }
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.loadGovernanceAudit.mockResolvedValue({payload:{items:[],nextCursor:null}})
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({contractVersion:'orgmaster.grease-trap-changes.v1',users:[],items:[],nextCursor:null})))
   Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) })
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value() { this.open = true } })
   Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value() { this.open = false } })
@@ -97,76 +99,31 @@ describe('ProJED users management in a read-only organization workspace', () => 
 })
 
 describe('governance version presentation', () => {
-  it('shows a catalog-only update as a pending change instead of zero assignment changes', async () => {
-    const oldCatalog = structuredClone(readAiPdmRoleCatalog())
-    oldCatalog.catalogVersion = 'ai-pdm.role-catalog.previous'
-    oldCatalog.payloadHash = '1'.repeat(64)
-    oldCatalog.catalogSha256 = '1'.repeat(64)
-    const host = await render(withPublishedCatalog(fixture(), oldCatalog), true)
-    const pending = host.querySelector('[aria-label="待發布變更"]')
-    expect(pending?.textContent).toContain('1 項')
-    expect(pending?.textContent).toContain('AI-PDM 角色目錄待採用更新')
-    expect(pending?.textContent).toContain(`${oldCatalog.catalogVersion} → ${readAiPdmRoleCatalog().catalogVersion}`)
-    expect(pending?.textContent).not.toContain('角色指派與角色目錄皆和目前使用的版本相同')
-    expect([...host.querySelectorAll('button')].some(node => node.textContent === '採用目錄並發布')).toBe(true)
-  })
-
-  it('shows one source of truth when assignments and catalog are both unchanged', async () => {
-    const host = await render(withPublishedCatalog(fixture()), true)
-    const pending = host.querySelector('[aria-label="待發布變更"]')
-    expect(pending?.textContent).toContain('0 項')
-    expect(pending?.textContent).toContain('角色指派與角色目錄皆和目前使用的版本相同')
-  })
-
-  it('does not hide withdrawal publication merely because the external catalog is unavailable', async () => {
+  it('opens old version links inside assignment change history without publishing or switching versions', async () => {
     const snapshot = fixture()
-    snapshot.catalogs[0].validationState = 'unavailable'
     const host = await render(snapshot, true)
-    expect([...host.querySelectorAll('button')].some(node => node.textContent === '發布新版本')).toBe(true)
-    expect([...host.querySelectorAll('button')].some(node => /改用第/.test(node.textContent ?? ''))).toBe(false)
-  })
-  it('shows the exact selected older version first, meaningful reasons and Taipei dates without mutating history', async () => {
-    const snapshot = fixture()
-    const host = await render(snapshot)
-    expect(host.querySelector('[aria-label="OrgMaster 目前使用的版本"]')?.textContent).toContain('第7版')
-    expect([...host.querySelectorAll('.governance-version-record h4')].map((node) => node.textContent)).toEqual(['第7版', '第9版', '第8版', '第6版'])
-    expect(snapshot.versions.map((entry) => entry.versionNumber)).toEqual([6, 7, 9, 8])
+    expect(host.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('變更紀錄')
+    expect(host.querySelector('nav')?.textContent).not.toContain('發布版本')
+    expect(host.querySelector('nav')?.textContent).not.toContain('稽核')
     expect(host.textContent).toContain('第7次角色調整')
     expect(host.textContent).toContain('2026/10/05 07:06')
-    expect(host.textContent).not.toContain('草稿更新 2026/10/06 16:05')
-    for (const text of ['current-unreadable-machine-id', 'V3 指派治理', '尚未同步至外部系統', '本機治理沙盒', '目前生效']) expect(host.textContent).not.toContain(text)
-    expect([...host.querySelectorAll('button')].some((node) => /改用|發布新版本/.test(node.textContent ?? ''))).toBe(false)
-    expect(host.querySelector('.governance-publish-readiness')).toBeNull()
+    expect(snapshot.versions.map(version=>version.versionNumber)).toEqual([6,7,9,8])
+    expect([...host.querySelectorAll('button')].some(button=>/改用第|發布新版本|查看待發布/.test(button.textContent??''))).toBe(false)
+    expect(host.querySelector('.governance-publish-box')).toBeNull()
   })
-
-  it('does not guess a current version when its record is missing and offers reload', async () => {
-    const host = await render(fixture('missing-current'))
-    expect(host.querySelector('[role="alert"]')?.textContent).toContain('目前使用的版本資料未載入')
-    expect(host.querySelector('.governance-version-current')).toBeNull()
-    const reload = [...host.querySelectorAll('button')].find((node) => node.textContent === '重新載入')!
-    await act(async () => reload.click())
-    expect(mocks.loadGovernance).toHaveBeenCalledTimes(2)
+  it('offers catalog adoption only in the catalog section and never publishes assignment drafts from history', async () => {
+    const old = structuredClone(readAiPdmRoleCatalog()); old.catalogVersion='old';old.payloadHash='1'.repeat(64)
+    const host = await render(withPublishedCatalog(fixture(),old),true)
+    expect(host.textContent).not.toContain('套用角色目錄更新')
+    const catalog=[...host.querySelectorAll('nav button')].find(button=>button.textContent==='應用角色目錄') as HTMLButtonElement
+    await act(async()=>catalog.click())
+    expect(host.textContent).toContain('套用角色目錄更新')
+    expect(host.querySelector('[aria-label="待發布變更"]')).toBeNull()
   })
-
-  it('keeps unselected history and an empty history distinct', async () => {
-    const snapshot = fixture(null)
-    const host = await render(snapshot)
-    expect(host.textContent).toContain('尚未選用發布版本')
-    expect(host.querySelector('.governance-version-current')).toBeNull()
-    const empty = await render({ ...snapshot, versions: [] })
-    expect(empty.textContent).toContain('尚無發布紀錄')
-    expect(empty.querySelector('.governance-version-history')).toBeNull()
-  })
-
-  it('keeps existing publish gates and exact-version reactivation with no action on older schemas', async () => {
-    mocks.setActiveGovernanceVersion.mockResolvedValue({ payload: { activePolicyVersionId: 'version-8' } })
-    const host = await render(fixture(), true)
-    const publish = host.querySelector<HTMLButtonElement>('.governance-publish-box button')!
-    expect(publish.disabled).toBe(true)
-    expect([...host.querySelectorAll('button')].some((node) => node.textContent === '改用第6版')).toBe(false)
-    const switchVersion = [...host.querySelectorAll('button')].find((node) => node.textContent === '改用第8版')!
-    await act(async () => switchVersion.click())
-    expect(mocks.setActiveGovernanceVersion).toHaveBeenCalledWith('governance-revision', expect.any(String), '重新啟用角色指派版本', 'version-8', undefined, undefined)
+  it('shows an empty history only after its sources return successfully', async () => {
+    const host=await render({...fixture(null),versions:[]})
+    expect(host.textContent).toContain('尚無變更紀錄')
+    expect(host.querySelector('[role="alert"]')).toBeNull()
   })
 
   it('omits the removed governance heading in a local development session', async () => {
@@ -231,7 +188,7 @@ describe('governance version presentation', () => {
     expect(host.querySelector('dialog header small')?.textContent).toBe('OrgMaster · 內部覆核')
   })
 
-  it('edits the selected appointment expiry as a draft without publishing or changing the subject', async () => {
+  it('publishes the selected appointment expiry immediately without changing its subject', async () => {
     const snapshot = fixture()
     const role = {id: 'internal-review', applicationId: 'orgmaster' as const, name: '內部覆核', code: 'reviewer', status: 'active' as const, systemDefined: false}
     snapshot.document.draft.applicationRoles.push(role)
@@ -239,7 +196,7 @@ describe('governance version presentation', () => {
       roleNameSnapshot: role.name, roleCodeSnapshot: role.code, basis: 'manual', subjectKind: 'employee', targetPrincipalId: null}
     snapshot.document.draft.roleAssignments.push(grant)
     mocks.validateGovernanceAssignment.mockResolvedValue({payload: {status: 'valid'}})
-    mocks.patchGovernanceDraft.mockResolvedValue({payload: {document: snapshot.document}, revision: 'updated'})
+    mocks.publishGovernanceChange.mockResolvedValue({payload: {document: snapshot.document}, revision: 'updated'})
     const host = await render(snapshot, true)
     const button = (label: string) => [...host.querySelectorAll('button')].find(node => node.textContent === label)!
     await act(async () => button('角色指派').click())
@@ -250,27 +207,18 @@ describe('governance version presentation', () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(field,'2030-06-15T12:00')
       field.dispatchEvent(new Event('input',{bubbles:true}))
     })
-    await act(async () => button('儲存草稿').click())
-    const saved = mocks.patchGovernanceDraft.mock.calls[0][1].value
+    await act(async () => button('確認並發布').click())
+    const saved = mocks.publishGovernanceChange.mock.calls[0][1].value
+    expect(mocks.patchGovernanceDraft).not.toHaveBeenCalled()
     expect(saved).toMatchObject({id: grant.id, roleId: role.id, employeeId: grant.employeeId, scope: grant.scope,
       validFrom: grant.validFrom, validTo: new Date('2030-06-15T12:00').toISOString()})
     expect(saved).not.toHaveProperty('basis')
   })
 
-  it('lets the appointed OrgMaster administrator publish when both other administrator seats are vacant', async () => {
-    const snapshot = withPublishedCatalog(fixture())
-    const { grant, policy } = administrationFixture()
-    const appointment = grant('principal-operator','employee-operator',false,'a0000000-0000-4000-8000-000000000002')
-    appointment.catalogBinding = fullAccessDefinitionBindings.orgmaster
-    snapshot.document.draft.administration = { ...policy.administration!, grants: [appointment] }
-    snapshot.document.draft.roleAssignments = []
-    const host = await render(snapshot,true)
-    const input = host.querySelector<HTMLInputElement>('.governance-publish-box input')!
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,'更新角色指派')
-      input.dispatchEvent(new Event('input',{bubbles:true}))
-    })
-    expect(host.querySelector<HTMLButtonElement>('.governance-publish-box button')?.disabled).toBe(false)
+  it('keeps manual publication controls removed even when administrator seats are vacant', async () => {
+    const host=await render(withPublishedCatalog(fixture()),true)
+    expect(host.querySelector('.governance-publish-box')).toBeNull()
+    expect(mocks.setActiveGovernanceVersion).not.toHaveBeenCalled()
   })
 
   it('shows a visible initial network failure without an assignment matrix, then reloads on refresh', async () => {

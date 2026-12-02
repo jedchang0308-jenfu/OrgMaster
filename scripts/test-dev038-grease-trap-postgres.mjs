@@ -44,6 +44,7 @@ await withAdministrationPostgresFixture(
       ),
     );
     await admin.query(await readFile("db/migrations/079_dev038_grease_trap_administrator.sql","utf8"));
+    await admin.query(await readFile("db/migrations/081_dev070_grease_trap_change_log.sql","utf8"));
     const initialization =
       await prepareAdministrationInitializationFixture(fixture);
     await initialization.initialize();
@@ -205,6 +206,17 @@ await withAdministrationPostgresFixture(
       assert.equal((await get(other.principalId,other.employeeId)).length,1);
       await manage(await command("retired",{principalId:other.principalId}));
       assert.equal((await get(other.principalId,other.employeeId)).length,0);
+    });
+    await check("appointment history is identity-fenced, role-aware and paginated", async () => {
+      const readHistory = async (context = actor, cursor = 0, db = runtime) =>
+        (await db.query("SELECT orgmaster_core.read_grease_trap_changes_v1($1::jsonb,$2::integer) result",[context,cursor])).rows[0].result;
+      const history = await readHistory();
+      assert.equal(history.contractVersion,"orgmaster.grease-trap-changes.v1");
+      assert.ok(history.items.some(item => item.roleName === "管理員" && item.action === "撤銷"));
+      assert.ok(history.items.every(item => item.applicationId === "grease-trap" && !Object.hasOwn(item,"sessionId")));
+      assert.deepEqual((await readHistory(actor,10000)).items,[]);
+      await assert.rejects(readHistory({...actor,principalAuthEpoch:actor.principalAuthEpoch+1}),/IDENTITY_CONTEXT_REQUIRED/);
+      await assert.rejects(readHistory(actor,0,application),/permission denied/);
     });
     let first;
     await check(

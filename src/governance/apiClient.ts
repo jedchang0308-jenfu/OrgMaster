@@ -115,7 +115,7 @@ async function request<T>(path: string, init: RequestInit = {}) {
     else if (response.status === 403) invalidate('forbidden')
     throw new GovernanceApiError(code, response.status, payload.issues)
   }
-  if (init.method === 'POST' && (path === '/versions' || path === '/active-version')) invalidate('permissions-changed')
+  if (init.method === 'POST' && (path === '/versions' || path === '/active-version' || path === '/changes')) invalidate('permissions-changed')
   return { payload: payload as T, revision: response.headers.get('X-OrgMaster-Governance-Revision') ?? '' }
 }
 export async function loadGovernance() { return request<GovernanceApiSnapshot>('/') }
@@ -135,6 +135,11 @@ export async function linkCurrentGovernanceIdentity(revision: string, commandId:
 export async function patchGovernanceDraft(revision: string, command: GovernanceCommandV2, expectedOrganizationRevision?: string, expectedCatalog?: GovernanceExpectedCatalogV1) { return request<{ status: string; document: GovernanceDocumentViewV2; revision: string }>('/draft', { method: 'PATCH', body: JSON.stringify({ expectedRevision: revision, command, expectedOrganizationRevision, expectedCatalog }) }) }
 export async function validateGovernanceAssignment(value: Partial<GovernanceRoleAssignmentV2>) { return request<{ status: 'valid' | 'invalid'; issues: Array<{ code: string; path: string; message: string }>; catalogVersion: string; payloadHash: string; effectState: string; checkedAt: string }>('/validate/assignment', { method: 'POST', body: JSON.stringify(value) }) }
 export async function publishGovernancePolicy(revision: string, commandId: string, reason: string, organizationVersionId: string, expectedOrganizationRevision?: string, expectedCatalog?: GovernanceExpectedCatalogV1) { return request<{ versionSummary: GovernanceVersionSummary; revision: string }>('/versions', { method: 'POST', body: JSON.stringify({ expectedRevision: revision, commandId, reason, organizationVersionId, expectedOrganizationRevision, expectedCatalog }) }) }
+export async function publishGovernanceChange(revision: string, command: import('./immediateChanges').ImmediateGovernanceCommand, expectedOrganizationRevision?: string, expectedCatalog?: GovernanceExpectedCatalogV1) {
+  return request<{ status: string; document: GovernanceDocumentViewV2; revision: string }>('/changes', {
+    method: 'POST', body: JSON.stringify({ expectedRevision: revision, command, expectedOrganizationRevision, expectedCatalog }),
+  })
+}
 export async function setActiveGovernanceVersion(revision: string, commandId: string, reason: string, versionId: string | null, expectedOrganizationRevision?: string, expectedCatalog?: GovernanceExpectedCatalogV1) { return request<{ activePolicyVersionId: string | null; revision: string }>('/active-version', { method: 'POST', body: JSON.stringify({ expectedRevision: revision, commandId, reason, versionId, expectedOrganizationRevision, expectedCatalog }) }) }
 export async function loadGovernanceVersion(id: string) { return request<{ version: GovernanceDocumentV2['publishedVersions'][number] }>(`/versions/${encodeURIComponent(id)}`) }
 export async function loadGovernanceAudit(limit = 50, cursor?: string | null) { return request<{ items: unknown[]; nextCursor: string | null }>(`/audit?limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`) }

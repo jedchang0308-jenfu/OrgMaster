@@ -138,8 +138,9 @@ it('binds the new HTTP route to verified server identity and same-origin writes'
       users: [],
     })
   let authenticated = false
+  const history = vi.fn().mockResolvedValue({ contractVersion: 'orgmaster.grease-trap-changes.v1', items: [], nextCursor: null })
   const middleware = createProjedExternalMiddleware(
-    { manage },
+    { manage, history },
     undefined,
     'grease-trap',
   )
@@ -171,6 +172,10 @@ it('binds the new HTTP route to verified server identity and same-origin writes'
     ).toBe(401)
     expect(manage).not.toHaveBeenCalled()
     authenticated = true
+    expect((await fetch(url + '/changes?cursor=100')).status).toBe(200)
+    expect(history).toHaveBeenCalledWith(expect.objectContaining({principalId:'server-principal',sessionId:'session-from-server'}),100)
+    expect((await fetch(url + '/changes?cursor=bad')).status).toBe(400)
+    expect((await fetch(url + '/changes',{method:'POST'})).status).toBe(405)
     expect(
       (
         await fetch(url, {
