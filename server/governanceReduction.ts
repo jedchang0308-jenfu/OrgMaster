@@ -1,5 +1,6 @@
 import { canonicalJson, sha256, GOVERNANCE_PUBLICATION_HASH_FORMAT, publicationSnapshotHash } from '../src/governance/commands'
 import { GovernanceValidationError } from '../src/governance/validation'
+import { isImmediateGovernanceCommand } from '../src/governance/immediateChanges'
 import type { ExternalRoleCatalogSnapshotV1, GovernanceDocumentV3, GovernancePolicyDataV3, GovernanceRoleAssignmentV3 } from '../src/governance/types'
 
 const same = (left: unknown, right: unknown) => canonicalJson(left) === canonicalJson(right)
@@ -20,7 +21,12 @@ export function storedGovernanceCatalogs(document: GovernanceDocumentV3, version
   const expectedHash = version.hashFormat === GOVERNANCE_PUBLICATION_HASH_FORMAT
     ? publicationSnapshotHash(payload) : sha256(canonicalJson(payload))
   if (expectedHash !== version.snapshotHash) return null
-  if (!document.auditEvents.some(event => event.entityId === version.id && event.afterHash === version.snapshotHash)) {
+  const confirmedImmediate = document.auditEvents.some(event =>
+    isImmediateGovernanceCommand({ type: event.action }) && event.commandResult?.operation === event.action
+    && event.commandResult.outcome === 'published' && event.commandResult.versionId === version.id
+    && event.commandResult.versionSnapshotHash === version.snapshotHash
+    && event.actorPrincipalId === version.publishedByPrincipalId && event.occurredAt === version.publishedAt)
+  if (!confirmedImmediate && !document.auditEvents.some(event => event.entityId === version.id && event.afterHash === version.snapshotHash)) {
     // Administrative commands audit the changed grants. Their catalog bytes
     // must still match a previous publication with a full snapshot audit.
     if (version.hashFormat !== GOVERNANCE_PUBLICATION_HASH_FORMAT || !version.policy.administration ||

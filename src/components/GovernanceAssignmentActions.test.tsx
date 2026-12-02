@@ -8,7 +8,7 @@ import { readAiPdmRoleCatalog } from '../governance/aiPdmCatalog'
 import type { GovernanceApiSnapshot } from '../governance/apiClient'
 import type { GovernanceCommandV2 } from '../governance/types'
 
-const mocks = vi.hoisted(() => ({ loadGovernance: vi.fn(), allows: vi.fn(), patchGovernanceDraft: vi.fn() }))
+const mocks = vi.hoisted(() => ({ loadGovernance: vi.fn(), allows: vi.fn(), publishGovernanceChange: vi.fn() }))
 vi.mock('../auth/OrgMasterPermissionProvider', () => ({ useOrgMasterPermissions: () => ({ state: { kind: 'ready', projection: { management: { crossAppOverride: false } } }, allows: mocks.allows }) }))
 vi.mock('../auth/AuthGate', () => ({ useAuthSession: () => ({ session: { user: { principalId: 'operator', employeeId: 'employee-1' } } }) }))
 vi.mock('../governance/apiClient', async original => ({ ...await original<typeof import('../governance/apiClient')>(), ...mocks }))
@@ -24,7 +24,7 @@ async function render(snapshot = fixture(), manage = true, mobile = false) {
   mocks.loadGovernance.mockResolvedValue({ payload: snapshot, revision: 'r1' })
   mocks.allows.mockReturnValue(manage)
   Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: mobile, addEventListener: vi.fn(), removeEventListener: vi.fn() }) })
-  mocks.patchGovernanceDraft.mockImplementation(async (_revision, command: GovernanceCommandV2) => {
+  mocks.publishGovernanceChange.mockImplementation(async (_revision, command: GovernanceCommandV2) => {
     const document = structuredClone(snapshot.document)
     if (command.type === 'RESTORE_ROLE_ASSIGNMENT') document.draft.roleAssignments = document.draft.roleAssignments.map(v => v.id === command.id ? { ...v, status: 'active' } : v)
     if (command.type === 'REVOKE_ROLE_ASSIGNMENT') document.draft.roleAssignments = document.draft.roleAssignments.map(v => v.id === command.id ? { ...v, status: 'revoked' } : v)
@@ -39,19 +39,20 @@ const textButton = (text: string) => [...host.querySelectorAll('button')].find(v
 const click = async (button: HTMLButtonElement) => { await act(async () => button.click()) }
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({contractVersion:'orgmaster.grease-trap-qualifications.v1',users:[]})))
   ;(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
   HTMLDialogElement.prototype.showModal = function () { this.open = true }
   HTMLDialogElement.prototype.close = function () { this.open = false }
   host = document.createElement('div'); document.body.append(host); root = createRoot(host)
 })
-afterEach(() => { act(() => root.unmount()); host.remove() })
+afterEach(() => { act(() => root.unmount()); host.remove(); vi.unstubAllGlobals() })
 
 it('restores the exact revoked row with a status-only ID command', async () => {
   await render()
   await click(textButton('啟用此筆指派'))
-  expect(mocks.patchGovernanceDraft).toHaveBeenCalledWith('r1', expect.objectContaining({ type: 'RESTORE_ROLE_ASSIGNMENT', id: 'revoked-0' }), undefined, undefined)
+  expect(mocks.publishGovernanceChange).toHaveBeenCalledWith('r1', expect.objectContaining({ type: 'RESTORE_ROLE_ASSIGNMENT', id: 'revoked-0' }), undefined, undefined)
   expect(host.querySelector('.governance-matrix__person-statuses')?.textContent).toBe('有效')
-  expect(host.textContent).toContain('尚未發布')
+  expect(host.textContent).not.toContain('尚未發布')
 })
 it('keeps withdrawal and removal available while an unavailable catalog still disables new/restore grants', async () => {
   const snapshot = fixture()
@@ -62,35 +63,35 @@ it('keeps withdrawal and removal available while an unavailable catalog still di
   assignment.scope = { kind: 'workspace', value: 'company-test' }; assignment.effectState = 'not-synchronized'
   assignment.status = 'active'
   await render(snapshot)
-  const remove = textButton('撤銷並儲存草稿')
+  const remove = textButton('撤銷並發布')
   expect(remove).not.toBeNull()
   expect(remove.disabled).toBe(false)
   await click(remove)
-  expect(mocks.patchGovernanceDraft).toHaveBeenCalledWith('r1', expect.objectContaining({ type: 'REVOKE_ROLE_ASSIGNMENT', id: assignment.id }), undefined, undefined)
+  expect(mocks.publishGovernanceChange).toHaveBeenCalledWith('r1', expect.objectContaining({ type: 'REVOKE_ROLE_ASSIGNMENT', id: assignment.id }), undefined, undefined)
   await openDetails()
   expect(textButton('啟用此筆指派').disabled).toBe(true)
   expect(textButton('刪除').disabled).toBe(false)
-  expect([...host.querySelectorAll<HTMLButtonElement>('table.governance-matrix:nth-of-type(2) .governance-matrix__add')].every(button => button.disabled)).toBe(true)
+  expect([...host.querySelectorAll<HTMLButtonElement>('table[aria-labelledby="assignment-system-ai-pdm"] .governance-matrix__add')].every(button => button.disabled)).toBe(true)
 })
 it('requires confirmation, supports cancellation, then removes exactly one row', async () => {
   await render()
   await click(textButton('刪除'))
   expect(host.querySelector('dialog')?.textContent).toContain('發布歷史與稽核紀錄仍會保留')
-  expect(mocks.patchGovernanceDraft).not.toHaveBeenCalled()
+  expect(mocks.publishGovernanceChange).not.toHaveBeenCalled()
   await click(textButton('取消刪除'))
-  expect(mocks.patchGovernanceDraft).not.toHaveBeenCalled()
+  expect(mocks.publishGovernanceChange).not.toHaveBeenCalled()
   await click([...host.querySelectorAll('dialog button')].find(v => v.textContent === '刪除')! as HTMLButtonElement)
   await click(textButton('刪除此筆指派'))
-  expect(mocks.patchGovernanceDraft).toHaveBeenCalledWith('r1', expect.objectContaining({ type: 'REMOVE_ROLE_ASSIGNMENT', id: 'revoked-0' }), undefined, undefined)
+  expect(mocks.publishGovernanceChange).toHaveBeenCalledWith('r1', expect.objectContaining({ type: 'REMOVE_ROLE_ASSIGNMENT', id: 'revoked-0' }), undefined, undefined)
   expect(host.querySelector('.governance-matrix__person')).toBeNull()
 })
 it('opens per-assignment details for multiple records and never sends a bulk restore', async () => {
   await render(fixture(2))
   expect(host.querySelectorAll('.governance-assignment-details__item')).toHaveLength(2)
-  expect(mocks.patchGovernanceDraft).not.toHaveBeenCalled()
+  expect(mocks.publishGovernanceChange).not.toHaveBeenCalled()
   await click(textButton('啟用此筆指派'))
-  expect(mocks.patchGovernanceDraft).toHaveBeenCalledTimes(1)
-  expect(mocks.patchGovernanceDraft.mock.calls[0][1].id).toBe('revoked-0')
+  expect(mocks.publishGovernanceChange).toHaveBeenCalledTimes(1)
+  expect(mocks.publishGovernanceChange.mock.calls[0][1].id).toBe('revoked-0')
 })
 it.each([[false, false], [true, true]])('keeps actions absent when manage=%s mobile=%s', async (manage, mobile) => {
   await render(fixture(), manage, mobile)
@@ -104,20 +105,20 @@ it('disables expired restore while allowing confirmed deletion', async () => {
 })
 it('retains the revoked record after a failure and allows retry', async () => {
   await render()
-  mocks.patchGovernanceDraft.mockRejectedValueOnce({ code: 'REVISION_CONFLICT' })
+  mocks.publishGovernanceChange.mockRejectedValueOnce({ code: 'REVISION_CONFLICT' })
   await click(textButton('啟用此筆指派'))
   expect(host.querySelector('[role=alert]')?.textContent).toContain('重新載入')
   expect(host.querySelector('.governance-matrix__person-statuses')?.textContent).toBe('已撤銷')
   await click(textButton('啟用此筆指派'))
-  expect(mocks.patchGovernanceDraft).toHaveBeenCalledTimes(2)
+  expect(mocks.publishGovernanceChange).toHaveBeenCalledTimes(2)
   expect(host.querySelector('.governance-matrix__person-statuses')?.textContent).toBe('有效')
 })
 it('serializes duplicate clicks while the mutation is pending', async () => {
   await render()
   let resolve!: (value: unknown) => void
-  mocks.patchGovernanceDraft.mockImplementation(() => new Promise(r => { resolve = r }))
+  mocks.publishGovernanceChange.mockImplementation(() => new Promise(r => { resolve = r }))
   await act(async () => { textButton('啟用此筆指派').click(); textButton('啟用此筆指派').click() })
-  expect(mocks.patchGovernanceDraft).toHaveBeenCalledTimes(1)
+  expect(mocks.publishGovernanceChange).toHaveBeenCalledTimes(1)
   expect(textButton('刪除').disabled).toBe(true)
   await act(async () => resolve({ revision: 'r2', payload: { document: fixture().document, status: 'noop' } }))
 })

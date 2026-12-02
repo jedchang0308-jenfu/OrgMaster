@@ -8,6 +8,7 @@ import { readAiPdmRoleCatalog } from '../src/governance/aiPdmCatalog'
 import { buildOrganizationSnapshot, validateDocumentV3 } from '../src/governance/validation'
 import type { GovernanceActorContext, GovernanceRoleAssignmentV3 } from '../src/governance/types'
 import { issuerFingerprintSha256, principalFingerprintSha256 } from '../src/governance/identityAdmission'
+import { storedGovernanceCatalogs } from './governanceReduction'
 const roots: string[] = []
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }) })
 async function fixture() {
@@ -43,6 +44,10 @@ it('publishes only the selected appointment atomically, preserves unrelated draf
   expect(published.policy.roleAssignments.map(row=>row.id)).toEqual(['operator-admin','target-assignment'])
   expect(result.document.draft.roleAssignments.map(row=>row.id)).toEqual(['operator-admin','unrelated-draft','target-assignment'])
   expect(result.document.auditEvents.at(-1)?.commandResult).toMatchObject({operation:'UPSERT_ROLE_ASSIGNMENT',outcome:'published',versionId:published.id})
+  expect(storedGovernanceCatalogs(result.document)).toEqual(published.externalRoleCatalogs)
+  const forged=structuredClone(result.document)
+  forged.auditEvents.at(-1)!.commandResult!.versionSnapshotHash='0'.repeat(64)
+  expect(storedGovernanceCatalogs(forged)).toBeNull()
   const replay=await publishGovernanceChange(f.root,f.current.revision,command,f.actor)
   expect(replay.status).toBe('replayed'); expect(replay.revision).toBe(result.revision)
   await expect(publishGovernanceChange(f.root,f.current.revision,{...command,reason:'改寫重送'},f.actor)).rejects.toMatchObject({code:'COMMAND_ID_REUSED'})

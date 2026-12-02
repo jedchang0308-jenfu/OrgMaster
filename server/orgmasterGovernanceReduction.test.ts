@@ -242,68 +242,36 @@ describe('DEV-058 catalog-independent reduction', () => {
       fault.reads = 0
       const command = { type: 'REVOKE_ROLE_ASSIGNMENT', id: 'rd', commandId: 'http-revoke', reason: 'withdraw' }
       const withdrawn = await call('PATCH', '/draft', { expectedRevision: published.revision, command })
-      expect(withdrawn.status).toBe(200)
+      expect(withdrawn.status,JSON.stringify(withdrawn.body)).toBe(200)
       expect((await call('PATCH', '/draft', { expectedRevision: published.revision, command })).body.status).toBe('replayed')
-      const result = await call('POST', '/versions', { expectedRevision: withdrawn.body.revision,
-        commandId: 'http-publish', reason: 'publish withdrawal', organizationVersionId: source.workspaceVersionId })
-      expect(result.status).toBe(201)
-      const versionId = result.body.versionSummary.id
-      const later = await call('POST', '/versions', { expectedRevision: result.body.revision,
-        commandId: 'http-later', reason: 'later version', organizationVersionId: source.workspaceVersionId })
-      expect(later.status).toBe(201)
-      const replayed = await call('POST', '/versions', { expectedRevision: withdrawn.body.revision,
-        commandId: 'http-publish', reason: 'publish withdrawal', organizationVersionId: source.workspaceVersionId })
-      expect(replayed.status).toBe(200)
-      expect(replayed.body.versionSummary.id).toBe(versionId)
+      const active=withdrawn.body.document.publishedVersions.find((version:{id:string})=>version.id===withdrawn.body.document.activePolicyVersionId)
+      expect(active.policy.roleAssignments.find((row:{id:string})=>row.id==='rd').status).toBe('revoked')
+      expect(withdrawn.body.document.publishedVersions.length).toBe(published.document.publishedVersions.length+1)
+      const retired=await call('POST','/versions',{expectedRevision:withdrawn.body.revision,commandId:'http-publish',reason:'manual publication retired',organizationVersionId:source.workspaceVersionId})
+      expect(retired.status).toBe(400)
+      expect((await readGovernanceStore(root)).revision).toBe(withdrawn.body.revision)
       expect(fault.reads).toBe(0)
     } finally { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())) }
   })
-  it('replays active-version over HTTP with the original CAS and rejects command, CAS, context and actor rewrites', async () => {
-    const { root, source, actor, published } = await fixture()
-    let requestActor = actor
-    const middleware = createOrgmasterGovernanceMiddleware(root, false)
-    const server = createServer((request, response) => {
-      setVerifiedRequestIdentity(request, { principalId: requestActor.principalId, employeeId: requestActor.employeeId,
-        identityIssuer: requestActor.issuer, identitySubject: requestActor.subject } as OrgmasterSession)
-      middleware(request, response, () => { response.statusCode = 404; response.end() })
+  it('rejects the retired HTTP active-version path without writes or replay commands', async () => {
+    const {root,actor,published}=await fixture()
+    const middleware=createOrgmasterGovernanceMiddleware(root,false)
+    const server=createServer((request,response)=>{
+      setVerifiedRequestIdentity(request,{principalId:actor.principalId,employeeId:actor.employeeId,identityIssuer:actor.issuer,identitySubject:actor.subject} as OrgmasterSession)
+      middleware(request,response,()=>{response.statusCode=404;response.end()})
     })
-    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
-    const port = (server.address() as { port: number }).port
-    const call = async (method: string, path: string, body?: unknown) => {
-      const response = await fetch(`http://127.0.0.1:${port}/api/orgmaster/governance${path}`, { method,
-        headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
-      return { status: response.status, body: await response.json() }
-    }
-    const publication = await call('POST', '/versions', { expectedRevision: published.revision,
-      commandId: 'http-active-publish', reason: 'prepare active-version replay', organizationVersionId: source.workspaceVersionId })
-    expect(publication.status).toBe(201)
-    const versionId = publication.body.versionSummary.id
-    const catalog = readAiPdmRoleCatalog('valid')
-    const original = {
-      expectedRevision: publication.body.revision,
-      commandId: 'http-active-activate', reason: 'activate published policy', versionId,
-      expectedOrganizationRevision: source.workspaceRevision,
-      expectedCatalog: { catalogVersion: catalog.catalogVersion, catalogSha256: catalog.catalogSha256 ?? catalog.payloadHash },
-    }
-    try {
-      const applied = await call('POST', '/active-version', original)
-      expect(applied.status).toBe(200)
-      expect(applied.body.activePolicyVersionId).toBe(versionId)
-      const replayed = await call('POST', '/active-version', original)
-      expect(replayed.status).toBe(200)
-      expect(replayed.body).toEqual(applied.body)
-      const commandResult = await call('GET', '/commands/http-active-activate')
-      expect(commandResult.status).toBe(200)
-      expect(commandResult.body).toMatchObject({
-        status: 'committed', commandId: original.commandId,
-        result: { operation: 'ACTIVATE_ASSIGNMENT_VERSION', outcome: 'activated', entityType: 'assignmentVersion', entityId: versionId, versionId },
-      })
-      await expect(call('POST', '/active-version', { ...original, reason: 'rewritten payload' })).resolves.toMatchObject({ status: 409, body: { error: 'COMMAND_ID_REUSED' } })
-      await expect(call('POST', '/active-version', { ...original, expectedRevision: applied.body.revision })).resolves.toMatchObject({ status: 409, body: { error: 'COMMAND_ID_REUSED' } })
-      await expect(call('POST', '/active-version', { ...original, expectedOrganizationRevision: 'rewritten-organization-revision' })).resolves.toMatchObject({ status: 409, body: { error: 'COMMAND_ID_REUSED' } })
-      requestActor = { ...actor, principalId: 'rewritten-principal', subject: 'rewritten-subject' }
-      await expect(call('POST', '/active-version', original)).resolves.toMatchObject({ status: 409, body: { error: 'COMMAND_ID_REUSED' } })
-    } finally { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())) }
+    await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve))
+    const port=(server.address() as {port:number}).port
+    const before=await readGovernanceStore(root)
+    try{
+      for(const expectedRevision of [published.revision,'stale']){
+        const response=await fetch(`http://127.0.0.1:${port}/api/orgmaster/governance/active-version`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({expectedRevision,commandId:'retired-switch',reason:'legacy request',versionId:published.versionId})})
+        expect(response.status).toBe(400)
+        expect(await response.json()).toMatchObject({error:'INVALID_COMMAND'})
+      }
+      expect((await readGovernanceStore(root)).revision).toBe(before.revision)
+      expect((await readGovernanceStore(root)).document.auditEvents.some(event=>event.commandId==='retired-switch')).toBe(false)
+    }finally{await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()))}
   })
   it('reads, revokes, publishes and replays with zero current-catalog reads during an outage', async () => {
     const { root, source, actor, published } = await fixture(true)

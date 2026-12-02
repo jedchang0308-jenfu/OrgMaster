@@ -6,6 +6,8 @@
 
 正式 080、081 綁定原 SQL 來源與去除外層交易後的雜湊，清單順序為 77、78；前 76 筆保持不變。既有 `npm run deploy:production -- --dev070-governance-update-append` 只允許這兩筆 forward append，沿原 owner workflow、獨立 runtime／migrator、正式目標與收據邊界執行。runner 僅接受已核對的 76／77／78 筆 ledger，其他前綴拒絕；來源、runtime、跨資料庫拒絕證據及重播皆依原契約驗證。更新的 migration runner 映像須先經原 tool-image rotation 建置、封存與 live Job digest 讀回，不能使用未更新的舊工具執行新 mode。
 
+發布 QC 發現即時版本的稽核原本僅記任用 entity hash，無法作為 `storedGovernanceCatalogs` 所需的完整發布證明。改為在原命令稽核結果另記 `versionSnapshotHash`，離線來源同時核對版本 ID、完整快照雜湊、允許的即時命令、操作者與發布時間，保留原任用 before／after hash；未綁定或竄改的證明仍拒絕。治理離線撤權、立即發布與前端動作／代理共 29 案例及 TypeScript 通過，工具更新回歸 75 案例通過。歷史手動發布／切版 HTTP 測試改驗既定入口拒絕與零寫入，原命令重播及權限／CAS 保護沿即時發布驗證。
+
 ## 2026-12-02：移除舊特權設定介面與撤權評估
 
 角色指派工具列的「特權設定」入口、舊 AI-PDM 管理操作元件及專用樣式已移除。各系統管理員沿既有直接任用介面管理；後端舊任用查詢、撤銷及收據機制保留，供相容窗口與尚待遷移的環境使用。本次未變更任用或授權資料。

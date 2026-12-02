@@ -501,7 +501,7 @@ export async function publishGovernanceChange(root: string, expectedRevision: st
         beforeHash: applied?.beforeHash ?? active?.snapshotHash ?? null, afterHash: applied?.afterHash ?? version.snapshotHash,
         commandHashFormat: GOVERNANCE_COMMAND_HASH_FORMAT,
         commandResult: { operation: command.type, outcome: 'published', entityType: applied?.entityType ?? 'roleCatalog',
-          entityId: applied?.entityId ?? 'ai-pdm', versionId: version.id,
+          entityId: applied?.entityId ?? 'ai-pdm', versionId: version.id, versionSnapshotHash: version.snapshotHash,
           ...(changedAssignment ? { change: {applicationId:changedAssignment.applicationId,employeeId:changedAssignment.employeeId,roleName:changedAssignment.roleNameSnapshot} } : {}) } }, time)
       return { ...await persistV3(root, current, audited, source, undefined, catalogs), status: 'applied' as const }
     }))

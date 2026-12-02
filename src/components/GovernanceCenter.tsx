@@ -499,7 +499,7 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
                 const end = assignment.validTo && new Date(assignment.validTo)
                 setExpiryEdit({id: assignment.id, value: end ? new Date(end.getTime() - end.getTimezoneOffset() * 60000).toISOString().slice(0, -1) : ''})
               }}>調整期限</button>)}
-            {identityMutationAllowed && assignment.applicationId !== 'financial-management-system' && assignment.status === 'active' && <button type="button" className="button button--quiet" disabled={busy} onClick={() => void revokeAssignment(assignment)}>撤銷並確認並發布</button>}
+            {identityMutationAllowed && assignment.applicationId !== 'financial-management-system' && assignment.status === 'active' && <button type="button" className="button button--quiet" disabled={busy} onClick={() => void revokeAssignment(assignment)}>撤銷並發布</button>}
             {publishMutationAllowed && assignment.status === 'revoked' && assignmentLifecycleEditable(assignment) && <div className="governance-assignment-details__actions">
               {assignmentRemovalId === assignment.id ? <>
                 <p>刪除此筆指派？發布歷史與稽核紀錄仍會保留。</p>
