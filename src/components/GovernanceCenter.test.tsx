@@ -295,7 +295,7 @@ describe('unified users and accounts', () => {
     snapshot.document.draft.identityLinks = [link, {...link,id:'another-link',principalId:'another-account',employeeId:'another-employee'}]
     vi.stubGlobal('fetch',vi.fn().mockResolvedValue(Response.json({contractVersion:'orgmaster.users.v1',systems:[],users:[]})))
     const host = await render(snapshot,true,'verified-session','identity')
-    expect(host.querySelector('nav')?.textContent).toContain('使用者與帳號')
+    expect(host.querySelector('nav')?.textContent).toContain('使用者管理')
     expect(host.querySelector('nav')?.textContent).not.toContain('帳號治理')
     expect(host.querySelector('nav')?.textContent).toContain('角色指派')
     expect(host.querySelectorAll('.users-table tbody tr')).toHaveLength(2)

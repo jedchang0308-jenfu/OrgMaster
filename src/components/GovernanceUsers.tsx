@@ -113,8 +113,8 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
   function close() { setSelected(null); setConfirm(null) }
   const feedback = <>{error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     {pending && !busy && <p role="status">ProJED 操作結果尚未確認。{canManage && <button className="button" onClick={() => void decide(pending, true)}>查詢並重送原操作</button>}</p>}</>
-  return <section className="governance-section governance-users" aria-label="使用者與帳號" aria-busy={busy || identityBusy || (!snapshot && !error)}>
-    <div className="governance-section-heading"><h2>使用者與帳號</h2><button className="button" disabled={busy || identityBusy} onClick={() => void load()}>重新載入</button></div>
+  return <section className="governance-section governance-users" aria-label="使用者管理" aria-busy={busy || identityBusy || (!snapshot && !error)}>
+    <div className="governance-section-heading"><h2>使用者管理</h2><button className="button" disabled={busy || identityBusy} onClick={() => void load()}>重新載入</button></div>
     <div className="users-tabs" role="tablist" aria-label="子系統">{tabs.map((tab, index) => <button key={tab.id} role="tab" aria-selected={system === tab.id} tabIndex={system === tab.id ? 0 : -1} onClick={() => setSystem(tab.id)} onKeyDown={event => {
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
       event.preventDefault()

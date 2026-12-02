@@ -35,7 +35,7 @@ it('merges account governance into exact Principal details and leaves role editi
  vi.stubGlobal('fetch',vi.fn().mockImplementation(response))
  const onOpenEmployee=vi.fn(),onIdentityStatus=vi.fn()
  await act(async()=>root.render(<GovernanceUsers canManage principalId="admin" {...callbacks} identityLinks={[link]} onOpenEmployee={onOpenEmployee} onIdentityStatus={onIdentityStatus}/>))
- expect(host.querySelector('h2')?.textContent).toBe('使用者與帳號')
+ expect(host.querySelector('h2')?.textContent).toBe('使用者管理')
  expect(host.querySelectorAll('tbody tr')).toHaveLength(2)
  await click('查看',host.querySelector('tbody tr')!)
  expect(host.querySelector('dialog')?.textContent).toContain('日常帳號')
