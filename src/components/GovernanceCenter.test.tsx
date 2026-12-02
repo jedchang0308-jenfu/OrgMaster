@@ -38,7 +38,7 @@ function withPublishedCatalog(snapshot: GovernanceApiSnapshot, catalog = readAiP
 }
 const mounted: Array<{ host: HTMLElement; root: ReturnType<typeof createRoot> }> = []
 
-async function render(snapshot: GovernanceApiSnapshot, canPublish = false, _runtimeMode = 'verified-session', initialSection: 'versions' | 'catalog' | 'assignments' | 'identity' | 'administrators' = 'versions') {
+async function render(snapshot: GovernanceApiSnapshot, canPublish = false, _runtimeMode = 'verified-session', initialSection: 'versions' | 'catalog' | 'assignments' | 'identity' | 'administrators' | 'check' = 'versions') {
   mocks.loadGovernance.mockResolvedValue({ payload: snapshot, revision: snapshot.revision })
   mocks.allows.mockReturnValue(canPublish)
   const host = document.createElement('div')
@@ -317,9 +317,10 @@ describe('unified users and accounts', () => {
   })
 })
 
-it('opens the old administrators section in assignments without a separate navigation item', async()=>{
- const host=await render(fixture(),false,'verified-session','administrators')
+it.each(['administrators','check'] as const)('opens the old %s section in assignments without a separate navigation item', async(section)=>{
+ const host=await render(fixture(),false,'verified-session',section)
  expect(host.querySelector('nav')?.textContent).not.toContain('平台管理員')
+ expect(host.querySelector('nav')?.textContent).not.toContain('指派檢查')
  expect(host.querySelector('table.governance-matrix caption')?.textContent).toBe('平台')
  expect(host.querySelector('[role=tab][aria-selected=true]')?.textContent).toBe('指派設定')
  expect(host.querySelector('table.governance-matrix')?.textContent).toContain('平台超級管理員')

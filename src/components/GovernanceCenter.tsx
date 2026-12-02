@@ -10,7 +10,6 @@ import { aiPdmRoleSelectable, isRetiredAssignmentRole, isSystemAdminRoleIdentity
 import { historicalAiPdmRoleSnapshotMatches, ORGMASTER_WORKSPACE_VIEWER_ROLE } from '../governance/aiPdmCatalog'
 import type { GovernanceCommandV2, GovernanceRoleAssignmentV2, GovernanceRoleDelegationV2, ExternalRoleCatalogSnapshotV1 } from '../governance/types'
 import type { Department, Employee, Role } from '../types'
-import { GovernanceAssignmentCheck, type GovernanceAssignmentCheckResult } from './GovernanceAssignmentCheck'
 import { GovernanceEmployeeRecommendations } from './GovernanceEmployeeRecommendations'
 import { ADMINISTRATIVE_APPLICATION_IDS } from '../governance/administrationContract'
 import { GovernanceAdministratorDialog, GovernanceAdministratorRow, type AdministratorTarget } from './GovernanceAdministratorAssignments'
@@ -24,7 +23,7 @@ type Props = { employees: Employee[]; departments: Department[]; roles: Role[]; 
 type SectionId = GovernanceSectionId
 const NAV: Array<{ id: SectionId; label: string }> = [
   { id: 'users', label: '使用者管理' },
-  { id: 'assignments', label: '角色指派' }, { id: 'delegation', label: '角色代理' }, { id: 'check', label: '指派檢查' },
+  { id: 'assignments', label: '角色指派' }, { id: 'delegation', label: '角色代理' },
 ]
 const now = () => new Date().toISOString()
 const activeAt = (status: string, from: string, to: string | null, at = now()) => status === 'active' && Date.parse(from) <= Date.parse(at) && (to === null || Date.parse(at) < Date.parse(to))
@@ -53,7 +52,7 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   const auth = useAuthSession()
   const actor = auth?.session.user ?? { principalId: '', employeeId: '' }
   const [revision, setRevision] = useState('')
-  const entrySection = initialSection === 'grease-trap' || initialSection === 'catalog' || initialSection === 'administrators' ? 'assignments' : initialSection === 'projed-users' || initialSection === 'identity' ? 'users' : initialSection === 'versions' || initialSection === 'audit' ? 'assignments' : initialSection
+  const entrySection = initialSection === 'grease-trap' || initialSection === 'catalog' || initialSection === 'administrators' || initialSection === 'check' ? 'assignments' : initialSection === 'projed-users' || initialSection === 'identity' ? 'users' : initialSection === 'versions' || initialSection === 'audit' ? 'assignments' : initialSection
   const [assignmentTab, setAssignmentTab] = useState<'assignments' | 'changes'>(initialSection === 'versions' || initialSection === 'audit' ? 'changes' : 'assignments')
   const [section, setSection] = useState<SectionId>(entrySection)
   const [failure, setFailure] = useState<GovernanceFailureView | null>(null)
@@ -81,7 +80,6 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   const [delegationToEmployeeId, setDelegationToEmployeeId] = useState('')
   const [delegationValidTo, setDelegationValidTo] = useState('')
   const [delegationReason, setDelegationReason] = useState('')
-  const [checkResult, setCheckResult] = useState<GovernanceAssignmentCheckResult | null>(null)
 
   const clearFeedback = useCallback(() => { setFailure(null); setNotice('') }, [])
   const recordFailure = useCallback((error: unknown) => { setNotice(''); setFailure(describeGovernanceFailure(error)) }, [])
@@ -190,7 +188,6 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   const delegationSource = delegationSourceAssignments.find((assignment) => assignment.id === delegationSourceId)
   const delegationRecipients = employees.filter((employee) => employee.status === 'active' && employee.id !== delegationSource?.employeeId)
   const publishMutationAllowed = identityMutationAllowed && allows('orgmaster.governance.publish')
-  const simulationAllowed = allows('orgmaster.governance.simulate')
   const publishedAiPdmCatalog = publishedPolicy && publishedPolicy.kind !== 'legacy-policy-v1'
     ? (publishedPolicy as typeof publishedPolicy & { externalRoleCatalogs: ExternalRoleCatalogSnapshotV1[] })
       .externalRoleCatalogs.find((entry) => entry.applicationId === 'ai-pdm')
@@ -343,7 +340,7 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   }
   async function saveAssignment(value: GovernanceRoleAssignmentV2, reason: string) {
     if (!publishMutationAllowed || (value.applicationId === 'ai-pdm' && !catalogReady)) return
-    setBusy(true); clearFeedback(); try { const checked = await validateGovernanceAssignment(value); if (checked.payload.status !== 'valid') { recordFailure({ code: 'GOVERNANCE_VALIDATION_FAILED', issues: checked.payload.issues }); return } const ok = await runCommand({ type: 'UPSERT_ROLE_ASSIGNMENT', commandId: crypto.randomUUID(), reason, value }, '角色指派已發布。'); if (ok) { setCheckResult(checked.payload); setAssignmentDialog(null) } } catch (error) { recordFailure(error) } finally { setBusy(false) }
+    setBusy(true); clearFeedback(); try { const checked = await validateGovernanceAssignment(value); if (checked.payload.status !== 'valid') { recordFailure({ code: 'GOVERNANCE_VALIDATION_FAILED', issues: checked.payload.issues }); return } const ok = await runCommand({ type: 'UPSERT_ROLE_ASSIGNMENT', commandId: crypto.randomUUID(), reason, value }, '角色指派已發布。'); if (ok) { setAssignmentDialog(null) } } catch (error) { recordFailure(error) } finally { setBusy(false) }
   }
   async function revokeAssignment(value: GovernanceRoleAssignmentV2) { if (!publishMutationAllowed || value.status !== 'active') return false; const ok = await runCommand({ type: 'REVOKE_ROLE_ASSIGNMENT', commandId: crypto.randomUUID(), reason: '撤銷角色指派', id: value.id }, '角色指派已撤銷。'); if (ok) setAssignmentDialog(null); return ok }
   function assignmentRestoreBlocked(assignment: GovernanceRoleAssignmentV2) {
@@ -375,7 +372,7 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
     void runCommand({ type: 'UPSERT_ROLE_DELEGATION', commandId: crypto.randomUUID(), reason: '建立角色代理', value }, '角色代理已發布。')
   }
   function changeSection(next: SectionId) {
-    setSection(next === 'identity' ? 'users' : next === 'audit' || next === 'versions' || next === 'catalog' || next === 'administrators' ? 'assignments' : next)
+    setSection(next === 'identity' ? 'users' : next === 'audit' || next === 'versions' || next === 'catalog' || next === 'administrators' || next === 'check' ? 'assignments' : next)
     setAssignmentTab(next === 'audit' || next === 'versions' ? 'changes' : 'assignments')
     onSectionChange?.(next); clearFeedback()
   }
@@ -387,7 +384,6 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
     if (!publishMutationAllowed || !catalogReady || !catalogUpdatePending) return
     await runCommand({ type: 'ADOPT_ROLE_CATALOG', commandId: crypto.randomUUID(), reason: '採用應用角色目錄更新' }, '應用角色目錄已更新。')
   }
-  async function checkAssignment() { const value = assignmentValue(); if (!value) return; setBusy(true); clearFeedback(); try { const result = await validateGovernanceAssignment(value); setCheckResult(result.payload); if (result.payload.status === 'valid') setNotice('指派檢查通過，尚未寫入治理資料') } catch (error) { recordFailure(error) } finally { setBusy(false) } }
 
   const canAppointAdministrators = workspaceMutationAllowed && !mobileReadOnly && !unconfirmedCommand && management?.administrationAccess === true
   function renderAdministratorRow(applicationId: AdministratorTarget['applicationId']) {
@@ -523,7 +519,6 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
 </section>}
 {draft && section === 'delegation' && <section className="governance-section"><SectionHeading eyebrow="Role delegation" title="角色代理" count={`${draft.roleDelegations.length} 筆`} />{mutationAllowed && <div className="governance-assignment-form"><label>來源指派<select value={delegationSourceId} onChange={(event) => { setDelegationSourceId(event.target.value); setDelegationToEmployeeId('') }} disabled={busy}><option value="">選擇外部角色指派</option>{delegationSourceAssignments.map((assignment) => <option key={assignment.id} value={assignment.id}>{employeeName(employees, assignment.employeeId)} · {roleLabel(catalogs, draft, assignment)}</option>)}</select></label><label>代理員工<select value={delegationToEmployeeId} onChange={(event) => setDelegationToEmployeeId(event.target.value)} disabled={busy || !delegationSource}><option value="">選擇員工</option>{delegationRecipients.map((employee) => <option key={employee.id} value={employee.id}>{employee.name}</option>)}</select></label><label>代理截止<input type="datetime-local" value={delegationValidTo} onChange={(event) => setDelegationValidTo(event.target.value)} disabled={busy || !delegationSource} /></label><label>原因<input value={delegationReason} onChange={(event) => setDelegationReason(event.target.value)} maxLength={240} disabled={busy || !delegationSource} /></label><button type="button" className="button button--primary" onClick={submitDelegation} disabled={busy || !delegationSource}>建立代理</button></div>}{draft.roleDelegations.length ? <div className="governance-card-grid">{draft.roleDelegations.map((delegation) => <article className="governance-card" key={delegation.id}><strong>{employeeName(employees, delegation.fromEmployeeId)} → {employeeName(employees, delegation.toEmployeeId)}</strong><small>{roleLabel(catalogs, draft, { ...delegation, roleCodeSnapshot: '', roleNameSnapshot: '', employeeId: delegation.fromEmployeeId, status: delegation.status } as GovernanceRoleAssignmentV2)} · {scopeLabel(delegation.scope)}</small><span>{delegation.validFrom.slice(0, 10)} ～ {delegation.validTo.slice(0, 10)} · 尚未同步</span></article>)}</div> : <p className="governance-empty">尚無角色代理</p>}</section>}
 {draft && section === 'assignments' && assignmentTab === 'changes' && <div id="assignment-changes-panel" role="tabpanel" aria-labelledby="assignment-changes-tab"><GovernanceChanges snapshot={snapshot!} employees={employees} principalId={actorPrincipalId} /></div>}
-{draft && section === 'check' && <section className="governance-section"><SectionHeading eyebrow="Candidate validation" title="指派檢查" count="不寫入" /><GovernanceAssignmentCheck result={checkResult} busy={busy} canCheck={simulationAllowed && Boolean(assignmentValue())} onCheck={() => void checkAssignment()} /></section>}
             </main></div></section>
   return content
 }

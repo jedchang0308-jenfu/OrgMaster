@@ -75,10 +75,6 @@
 .governance-risk { color: #3d6dce !important; font-weight: 700; }
 .governance-risk--high { color: #b46425 !important; }
 .governance-notice { margin-bottom: 14px; border-radius: 8px; padding: 10px 12px; background: #ebf8ee; color: #2b7b45; font-size: 12px; }
-.governance-check-result { display: flex; gap: 9px; align-items: flex-start; border-radius: 9px; padding: 12px; background: #fff0f0; color: #b13d3d; }
-.governance-check-result.is-valid { background: #ebf8ee; color: #2b7b45; }
-.governance-check-result p { margin: 5px 0 0; color: inherit; font-size: 11px; }
-.governance-check-result small { display: block; margin-top: 8px; opacity: .8; }
 .governance-muted { margin: 0; color: #687487; font-size: 12px; line-height: 1.6; }
 .governance-publish-readiness { display: inline-flex; align-items: center; gap: 5px; width: fit-content; border: 0; padding: 0; background: transparent; color: #a45c18; font: inherit; font-size: 12px; cursor: pointer; }
 .governance-readonly { width: fit-content; margin: 0 0 14px auto; border-radius: 999px; padding: 5px 9px; background: #eef2f8; color: #687487; font-size: 11px; font-weight: 700; }

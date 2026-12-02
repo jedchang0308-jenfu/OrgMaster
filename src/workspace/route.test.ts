@@ -23,7 +23,7 @@ describe('workspace route', () => {
     expect(getWorkspaceModule('governance').defaultContext.section).toBe('users')
   })
 
-  it.each(['grease-trap','catalog','administrators'] as const)('opens role assignments from an old %s bookmark or saved panel', section => {
+  it.each(['grease-trap','catalog','administrators','check'] as const)('opens role assignments from an old %s bookmark or saved panel', section => {
     const url = new URL('/?panels=governance&governanceSection='+section, 'http://localhost')
     const { route } = readWorkspaceRoute(url, state)
     expect(route.contexts.governance?.section).toBe('assignments')
