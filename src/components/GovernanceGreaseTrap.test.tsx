@@ -8,6 +8,7 @@ const row = {
   principalId: 'principal-one',
   employeeId: 'employee-one',
   displayName: '員工甲',
+  email: 'person@example.test',
   identityActive: true,
   eligible: false,
   status: 'unassigned',
@@ -77,7 +78,7 @@ it('publishes a single qualification through the exact CAS endpoint and refreshe
   vi.stubGlobal('fetch', fetch)
   await render()
   await click('＋ 新增')
-  await click('員工甲 · principal-one')
+  await click('員工甲 · person@example.test')
   expect(host.querySelector('form')!.textContent).toContain('永久刪除案件')
   await reason()
   await act(async () =>
@@ -112,7 +113,7 @@ it('keeps uncertain command immutable and reads back before an explicit replay',
   vi.stubGlobal('fetch', fetch)
   await render()
   await click('＋ 新增')
-  await click('員工甲 · principal-one')
+  await click('員工甲 · person@example.test')
   await reason()
   await act(async () =>
     host
@@ -136,7 +137,7 @@ it.each(['user', 'administrator'])('allows granting %s without a change reason',
   const label = role === 'administrator' ? '管理員' : '使用者'
   const add = host.querySelector<HTMLButtonElement>(`button[aria-label="新增 油脂截留器${label} 指派"]`)!
   await act(async () => add.click())
-  await click('員工甲 · principal-one')
+  await click('員工甲 · person@example.test')
   const input = host.querySelector<HTMLInputElement>('form input[maxlength="240"]')!
   expect(input.required).toBe(false)
   expect(input.closest('label')?.textContent).toContain('變更原因（選填）')
@@ -156,4 +157,27 @@ it('edits an assigned identity directly and revokes its grant immediately', asyn
   await click('撤銷並發布')
   expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({ principalId: row.principalId, expectedRevision: '4', status: 'retired', reason: '' })
   expect(host.querySelector('tbody')?.textContent).toContain('尚無指派員工')
+})
+
+it('searches by email and displays the selected account without revealing its internal Principal ID', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(snapshot())))
+  await render()
+  await click('＋ 新增')
+  const input = host.querySelector('input[type="search"]')!
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'person@example.test')
+  await act(async () => input.dispatchEvent(new Event('input', { bubbles: true })))
+  await click('員工甲 · person@example.test')
+  const dialog = host.querySelector('dialog')!
+  expect(dialog.textContent).toContain('登入帳號person@example.test')
+  expect(dialog.textContent).not.toContain(row.principalId)
+  expect(dialog.querySelectorAll('.governance-grease-trap-dialog__fields label')).toHaveLength(2)
+})
+
+it('marks missing account email explicitly without inventing one from the Principal ID', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(snapshot({ ...row, email: '' }))))
+  await render()
+  await click('＋ 新增')
+  await click('員工甲 · 未提供 Email')
+  expect(host.querySelector('dialog')!.textContent).toContain('登入帳號未提供 Email')
+  expect(host.querySelector('dialog')!.textContent).not.toContain(row.principalId)
 })

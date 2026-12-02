@@ -27,6 +27,34 @@ const command = {
   reason: '明示任用',
 }
 describe('grease-trap qualification verified session boundary', () => {
+  it('enriches only authorized exact Principal/Employee pairs and keeps email out of the command', async () => {
+    const person = { principalId: 'daily', employeeId: 'same-employee' }
+    const privileged = { principalId: 'privileged', employeeId: 'same-employee' }
+    const stale = { principalId: 'daily', employeeId: 'former-employee' }
+    const query = vi.fn().mockResolvedValueOnce({ rows: [{ result: { users: [person, stale], administrators: [privileged] } }] })
+      .mockResolvedValueOnce({ rows: [
+        { ...person, issuer: 'issuer', subject: 'uid-daily' },
+        { ...privileged, issuer: 'issuer', subject: 'uid-privileged' },
+      ] })
+    const readEmails = vi.fn(async () => ['daily@example.test', 'privileged@example.test'])
+    const result = await createGreaseTrapQualificationService({ query }, undefined, readEmails).manage(actor, command)
+    expect(result.users.map(person => person.email)).toEqual(['daily@example.test', null])
+    expect(result.administrators![0].email).toBe('privileged@example.test')
+    expect(JSON.parse(query.mock.calls[0][1][1])).toEqual(command)
+    expect(query.mock.calls[1][1]).toEqual([['daily', 'privileged']])
+    expect(readEmails).toHaveBeenCalledOnce()
+  })
+  it('does not perform account lookups after authorization failure or fail a completed write for missing email metadata', async () => {
+    const readEmails = vi.fn().mockRejectedValue(new Error('metadata unavailable'))
+    const query = vi.fn().mockRejectedValueOnce(new Error('GREASE_TRAP_ADMIN_REQUIRED'))
+    const service = createGreaseTrapQualificationService({ query }, undefined, readEmails)
+    await expect(service.manage(actor, command)).rejects.toMatchObject({ status: 403 })
+    expect(readEmails).not.toHaveBeenCalled()
+    expect(query).toHaveBeenCalledOnce()
+    query.mockResolvedValueOnce({ rows: [{ result: { users: [{ principalId: 'p', employeeId: 'e' }] } }] })
+      .mockResolvedValueOnce({ rows: [{ principalId: 'p', employeeId: 'e', issuer: 'issuer', subject: 'uid' }] })
+    expect((await service.manage(actor, command)).users[0].email).toBeNull()
+  })
   it.each([undefined, '', '   '])('accepts an omitted or blank reason and records that it was not supplied (%s)', async reason => {
     const query = vi.fn().mockResolvedValue({ rows: [{ result: { users: [] } }] })
     const service = createGreaseTrapQualificationService({ query })

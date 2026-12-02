@@ -15,6 +15,24 @@ export type VerifiedFirebaseIdentity = {
 
 export type FirebaseIdentityProvider = {
   verifyIdToken(idToken: string): Promise<VerifiedFirebaseIdentity>
+  readAccountEmails?: (identities: Array<{ issuer: string; subject: string }>) => Promise<Array<string | null>>
+}
+
+// Display metadata only. Match the configured issuer and exact UID, never email aliases.
+export async function readFirebaseAccountEmails(
+  expectedIssuer: string,
+  identities: Array<{ issuer: string; subject: string }>,
+  lookup: (uids: string[]) => Promise<Array<{ uid: string; email?: string }>>,
+): Promise<Array<string | null>> {
+  const subjects = [...new Set(identities.filter(identity => identity.issuer === expectedIssuer).map(identity => identity.subject))]
+  const emails = new Map<string, string>()
+  for (let start = 0; start < subjects.length; start += 100) {
+    const batch = subjects.slice(start, start + 100)
+    for (const user of await lookup(batch)) {
+      if (batch.includes(user.uid) && user.email?.trim()) emails.set(user.uid, user.email.trim())
+    }
+  }
+  return identities.map(identity => identity.issuer === expectedIssuer ? emails.get(identity.subject) ?? null : null)
 }
 
 type UserAdcAccount = { disabled: boolean; email: string | null; emailVerified: boolean; validSinceSeconds: number }
@@ -39,6 +57,8 @@ export function createFirebaseIdentityProvider(expectedIssuer: string, expectedA
     ? getApps().find(app=>app.name===local.appName)??initializeApp({credential:local.credential,projectId:expectedAudience},local.appName)
     : getApps()[0] ?? initializeApp({ credential: applicationDefault(), projectId: expectedAudience })
   return {
+    readAccountEmails: identities => readFirebaseAccountEmails(expectedIssuer, identities, async uids =>
+      (await getAuth(app).getUsers(uids.map(uid => ({ uid })))).users),
     async verifyIdToken(idToken) {
       const decoded = await getAuth(app).verifyIdToken(idToken, !local?.userAdc)
       if (decoded.iss !== expectedIssuer || decoded.aud !== expectedAudience || !decoded.sub || decoded.sub !== decoded.uid) {

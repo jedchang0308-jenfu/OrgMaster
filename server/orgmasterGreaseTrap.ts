@@ -2,6 +2,8 @@ import { z } from 'zod'
 import type { GovernanceActorContext } from '../src/governance/types'
 import type { OrgmasterDatabase } from './orgmasterDatabase'
 import { persistenceActorContext } from './orgmasterPersistenceRepository'
+import type { GreaseTrapQualifications } from '../src/governance/greaseTrap'
+import type { FirebaseIdentityProvider } from './orgmasterFirebaseIdentityProvider'
 
 const commandSchema = z
   .object({
@@ -43,6 +45,7 @@ export function createGreaseTrapQualificationService(
     | Pick<OrgmasterDatabase, 'query'>
     | (() => Pick<OrgmasterDatabase, 'query'>),
   beforeQuery?: () => Promise<void>,
+  readAccountEmails?: FirebaseIdentityProvider['readAccountEmails'],
 ) {
   return {
     async manage(actor: GovernanceActorContext, value?: unknown) {
@@ -67,7 +70,33 @@ export function createGreaseTrapQualificationService(
         )
         if (result.rows.length !== 1 || !result.rows[0].result)
           throw new Error('missing_result')
-        return result.rows[0].result
+        const directory = result.rows[0].result as GreaseTrapQualifications
+        const people = [...directory.users, ...(directory.administrators ?? [])]
+        // Enrich only an already-authorized directory. Metadata failures must not
+        // turn a successful appointment into an apparent failed/uncertain write.
+        if (readAccountEmails && people.length) {
+          try {
+            const accounts = await target.query<{ principalId: string; employeeId: string; issuer: string; subject: string }>(
+              `SELECT principal_id AS "principalId", min(employee_id) AS "employeeId",
+                min(principal_issuer) AS issuer, min(principal_subject) AS subject
+               FROM orgmaster_contract.v_active_principal_accounts_v1
+               WHERE principal_id = ANY($1::text[]) AND employee_status = 'active'
+                 AND account_type IN ('human_personal', 'human_privileged')
+               GROUP BY principal_id
+               HAVING count(DISTINCT employee_id) = 1
+                 AND count(DISTINCT (principal_issuer, principal_subject)) = 1`,
+              [[...new Set(people.map(person => person.principalId))]],
+            )
+            const emails = await readAccountEmails(accounts.rows)
+            for (const person of people) {
+              const index = accounts.rows.findIndex(account => account.principalId === person.principalId && account.employeeId === person.employeeId)
+              person.email = index >= 0 ? emails[index] ?? null : null
+            }
+          } catch {
+            for (const person of people) person.email = null
+          }
+        }
+        return directory
       } catch (error) {
         const code = error instanceof Error ? error.message : ''
         throw new GreaseTrapQualificationError(
