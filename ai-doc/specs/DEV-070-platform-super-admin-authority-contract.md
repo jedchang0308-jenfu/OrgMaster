@@ -726,6 +726,8 @@ GitHub Actions 的 `cancelled` 不是 `failure`。若 owner run 在 `CANDIDATE_C
 
 ## 管理員任免依登入工作階段有效期判斷
 
+本機 1010 使用既有初始化工具的 `check-session-policy` 演練 080、`install-session-policy` 寫入既有 migration ledger，兩者均保留固定 shared-daily 目標及 owner 身分檢查。`verify-session-policy` 使用既有超過五分鐘且仍有效的登入，對「1010 權限測試身分（不同公司）」演練油脂截留器管理員授予、生效與撤銷，再驗證錯誤 Principal／epoch 被拒絕；所有任用與命令寫入均回滾並比對原資料。2026-12-02 已在本機套用 080，349 秒登入的演練通過。先前只驗證登入與任免頁可開啟，未驗證發布路徑，因此未發現資料庫仍有舊限制；本機結果不代表正式環境已更新。
+
 使用者於 2026-12-02 決定取消登入後五分鐘的管理員任免限制。正常平台超級管理員、OrgMaster／AI-PDM／JF-FMS 管理員與油脂截留器管理員任免，以目前已驗證的登入工作階段及任免權限判斷。080 forward migration 更新共用 `assert_administration_session_v1`，保留既有函式簽章供呼叫端使用，驗證工作階段到期、撤銷、Principal／Employee 綁定、auth epoch 與驗證等級。登入超過五分鐘且工作階段有效時可以操作。
 
 JS 的管理操作與特權操作檢查使用同一登入期間政策。正常登入有效期、命令預覽有效期及首次 owner 初始化的驗證套件期限各由原責任面管理。變更原因選填的規則另見 DEV-057 油脂截留器章節。

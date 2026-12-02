@@ -205,6 +205,66 @@ async function installFullAccess(db, verifyOnly) {
   return pending.map(row => row.version)
 }
 
+async function installSessionPolicy(db, verifyOnly) {
+  const sourceRevision = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+  const migrationPath = 'db/migrations/080_dev070_administration_session_lifetime.sql'
+  const sql = unwrapMigrationTransaction(execFileSync('git', ['-C', root, 'show', sourceRevision + ':' + migrationPath]))
+  const entry = { owner: 'orgmaster', version: 'dev070-orgmaster-080', name: 'dev070_administration_session_lifetime',
+    path: migrationPath, sql, appliedSha256: createHash('sha256').update(sql).digest('hex') }
+  const existing = await db.query('SELECT checksum_sha256 FROM orgmaster_core.schema_migrations WHERE version=$1', [entry.version])
+  if (existing.rowCount) {
+    assert.equal(existing.rows[0].checksum_sha256, entry.appliedSha256, 'session policy migration changed')
+    return { version: entry.version, applied: true }
+  }
+  await db.query('BEGIN')
+  try {
+    await db.query('SET LOCAL ROLE jenfu_orgmaster_migrator')
+    await db.query(sql)
+  } finally { await db.query('ROLLBACK') }
+  if (!verifyOnly) await executeMigration(db, entry, sourceRevision)
+  return { version: entry.version, applied: !verifyOnly, rehearsal: 'passed' }
+}
+
+async function verifySessionPolicy(db) {
+  const { rows: [session] } = await db.query(`SELECT id,principal_auth_epoch,authenticated_at,assurance_level,
+    floor(extract(epoch FROM clock_timestamp()-authenticated_at))::int AS age_seconds
+    FROM orgmaster_core.app_sessions WHERE app_id='orgmaster' AND principal_id=$1 AND employee_id=$2
+      AND revoked_at IS NULL AND expires_at>clock_timestamp() AND authenticated_at<clock_timestamp()-interval '5 minutes'
+    ORDER BY authenticated_at DESC LIMIT 1`, [principalId, employeeId])
+  assert.ok(session, 'an existing active session older than five minutes is required')
+  const actor = {kind:'principal',principalId,sessionId:session.id,principalAuthEpoch:Number(session.principal_auth_epoch),
+    authenticatedAt:session.authenticated_at.toISOString(),assuranceLevel:session.assurance_level}
+  const manage = async command => (await db.query('SELECT orgmaster_core.manage_grease_trap_qualification_v1($1::jsonb,$2::jsonb) AS result',
+    [actor,command])).rows[0].result
+  const readData = async () => (await db.query(`SELECT
+    (SELECT coalesce(jsonb_agg(to_jsonb(q) ORDER BY principal_id,assignment_role),'[]') FROM orgmaster_core.grease_trap_qualifications_v1 q) AS qualifications,
+    (SELECT count(*)::text FROM orgmaster_core.grease_trap_commands_v1) AS commands`)).rows[0]
+  const before = await readData()
+  let outcome
+  await db.query('BEGIN')
+  try {
+    const directory = await manage(null)
+    const person = directory.administrators.find(row => row.displayName === '1010 權限測試身分（不同公司）' && row.identityActive && row.status !== 'active')
+    assert.ok(person, 'the screenshot target must be an active, currently unassigned synthetic identity')
+    const {rows:[clock]} = await db.query('SELECT CURRENT_TIMESTAMP AS starts_at')
+    const command = {contractVersion:'orgmaster.grease-trap-command.v1',assignmentRole:'administrator',commandId:randomUUID(),
+      principalId:person.principalId,employeeId:person.employeeId,expectedRevision:person.revision,status:'active',
+      validFrom:clock.starts_at.toISOString(),validUntil:null,reason:'本機 1010 發布路徑驗證；交易回滾'}
+    const granted = (await manage(command)).administrators.find(row => row.principalId === person.principalId)
+    assert.ok(granted?.eligible && granted.status === 'active', 'appointment did not take effect')
+    const retired = (await manage({...command,commandId:randomUUID(),status:'retired',expectedRevision:granted.revision})).administrators.find(row => row.principalId === person.principalId)
+    assert.ok(retired && !retired.eligible && retired.status === 'retired', 'revocation did not take effect')
+    for (const invalid of [{...actor,principalAuthEpoch:actor.principalAuthEpoch+1},{...actor,principalId:person.principalId}]) {
+      await db.query('SAVEPOINT invalid_session')
+      await assert.rejects(db.query('SELECT orgmaster_core.manage_grease_trap_qualification_v1($1::jsonb,$2::jsonb)',[invalid,command]), /IDENTITY_CONTEXT_REQUIRED/)
+      await db.query('ROLLBACK TO SAVEPOINT invalid_session')
+    }
+    outcome = {sessionAgeSeconds:session.age_seconds,grant:'effective',revoke:'effective',invalidSessions:'denied'}
+  } finally { await db.query('ROLLBACK') }
+  assert.deepEqual(await readData(), before, 'appointment or command data changed after rollback')
+  return {...outcome,rollback:'verified',persistedAppointmentChanges:0}
+}
+
 // Only a local cluster operator can enter this transaction. The HTTP runtime
 // never imports it. The human proof is from this invocation's own SSO flow.
 async function initialize(db, profile, sessionHash, workspace, commit) {
@@ -455,12 +515,20 @@ async function transfer(client, db, owner, profile, ids) {
 async function main() {
   const [action, ...extra] = process.argv.slice(2)
   const recovering = action === 'deliver' && extra.length === 1 && /^[0-9a-f-]{36}$/.test(extra[0])
-  assert.ok(recovering || action==='transfer' && extra.every(id=>transfers.some(([key])=>key===id)) || ['check-grease-trap', 'install-grease-trap', 'status', 'audit', 'verify-transfer', 'plan', 'relay-status', 'install-event-reader', 'install-root-entry', 'schema-status', 'verify-definition', 'install-definition', 'verify', 'initialize'].includes(action) && !extra.length)
+  assert.ok(recovering || action==='transfer' && extra.every(id=>transfers.some(([key])=>key===id)) || ['verify-session-policy', 'check-session-policy', 'install-session-policy', 'check-grease-trap', 'install-grease-trap', 'status', 'audit', 'verify-transfer', 'plan', 'relay-status', 'install-event-reader', 'install-root-entry', 'schema-status', 'verify-definition', 'install-definition', 'verify', 'initialize'].includes(action) && !extra.length)
   const { config, target, profile } = await readTarget()
   const client = await request.newContext({ timeout: 30000 })
   const db = new pg.Client({ connectionString: config.databaseUrl })
   try {
     await db.connect()
+    if (action === 'verify-session-policy') {
+      console.log(await withOwner(target, profile, verifySessionPolicy))
+      return
+    }
+    if (action === 'check-session-policy' || action === 'install-session-policy') {
+      console.log(await withOwner(target, profile, owner => installSessionPolicy(owner, action === 'check-session-policy')))
+      return
+    }
     if (action === 'check-grease-trap' || action === 'install-grease-trap') {
       await withOwner(target, profile, owner => installGreaseTrap(owner, action === 'check-grease-trap'))
       return
