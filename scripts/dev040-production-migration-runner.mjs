@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { APP_ADMIN_FULL_ENTRIES, APP_ADMIN_FULL_MODE, APP_ADMIN_FULL_SLICE, APP_ADMIN_FULL_REMEDIATION, assertAppAdminFullEntries, assertAppAdminFullAppend, assertAppAdminFullReleaseAuthority } from './lib/dev070-app-admin-full-migration.mjs'
 import { GOVERNANCE_UPDATE_ENTRIES, GOVERNANCE_UPDATE_MODE, GOVERNANCE_UPDATE_SLICE, GOVERNANCE_UPDATE_REMEDIATION, assertGovernanceUpdateEntries, assertGovernanceUpdateAppend, assertGovernanceUpdateReleaseAuthority } from './lib/dev070-governance-update-migration.mjs'
 import { GREASE_ADMIN_ENTRY, GREASE_ADMIN_MODE, GREASE_ADMIN_SLICE, GREASE_ADMIN_REMEDIATION, assertGreaseAdminEntries, assertGreaseAdminAppend, assertGreaseAdminReleaseAuthority } from './lib/dev038-grease-admin-migration.mjs'
 import {FULL_ACCESS_MODE,assertFullAccessEntries,GREASE_TRAP_MODE,assertGreaseTrapEntries,ADMIN_SCOPE_MODE,assertAdminScopeEntries,FMS_PROJECTION_CURRENT_RELEASE_MODE,assertFmsProjectionCurrentEntries} from './lib/dev070-fms-projection-current-migration.mjs'
@@ -53,6 +54,7 @@ export const DEV057_PROJED_TARGET = Object.freeze({
 })
 
 export const FULL_ACCESS_TARGET = Object.freeze({...TARGET,entryCount:74,allowedExistingLedgerCounts:Object.freeze([73,74])})
+export const APP_ADMIN_FULL_TARGET = Object.freeze({...TARGET,entryCount:82,allowedExistingLedgerCounts:Object.freeze([78,79,80,81,82])})
 export const GOVERNANCE_UPDATE_TARGET = Object.freeze({...TARGET,entryCount:78,allowedExistingLedgerCounts:Object.freeze([76,77,78])})
 export const GREASE_ADMIN_TARGET = Object.freeze({...TARGET,entryCount:76,allowedExistingLedgerCounts:Object.freeze([75,76])})
 export const CANONICAL_WRITE_TARGET = Object.freeze({...TARGET,entryCount:CANONICAL_WRITE_ENTRY.order,allowedExistingLedgerCounts:Object.freeze([74,75])})
@@ -70,7 +72,7 @@ export function parseOrgmasterRunnerArgs(argv) {
     const key = argv[index]
     const value = argv[index + 1]
     if (key === '--migration-mode') {
-      if (migrationMode !== null || ![DEV060_RELEASE_MODE,DEV070_RELEASE_MODE, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE, DEV057_USERS_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE,FULL_ACCESS_MODE,CANONICAL_WRITE_MODE,GREASE_ADMIN_MODE,GOVERNANCE_UPDATE_MODE].includes(value)) throw new ProductionMigrationError('MIGRATION_ARGUMENT_INVALID', key)
+      if (migrationMode !== null || ![DEV060_RELEASE_MODE,DEV070_RELEASE_MODE, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE, DEV057_USERS_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE,FULL_ACCESS_MODE,CANONICAL_WRITE_MODE,GREASE_ADMIN_MODE,GOVERNANCE_UPDATE_MODE,APP_ADMIN_FULL_MODE].includes(value)) throw new ProductionMigrationError('MIGRATION_ARGUMENT_INVALID', key)
       migrationMode = value
     } else {
       baseArgs.push(key, value)
@@ -86,7 +88,7 @@ export async function runMain({ argv = process.argv.slice(2), environment = proc
   }
   if(argv.includes('--operation-mode'))return (await import('./dev070-production-enrollment-intent-runner.mjs')).runEnrollmentIntentJob({argv,environment,fetchImpl,Client})
   const args = parseOrgmasterRunnerArgs(argv)
-  const target = args.migrationMode === GOVERNANCE_UPDATE_MODE ? GOVERNANCE_UPDATE_TARGET : args.migrationMode === GREASE_ADMIN_MODE ? GREASE_ADMIN_TARGET : args.migrationMode === CANONICAL_WRITE_MODE ? CANONICAL_WRITE_TARGET : args.migrationMode === FULL_ACCESS_MODE ? FULL_ACCESS_TARGET : args.migrationMode === GREASE_TRAP_MODE ? GREASE_TRAP_TARGET : args.migrationMode === ADMIN_SCOPE_MODE ? ADMIN_SCOPE_TARGET : args.migrationMode === FMS_PROJECTION_CURRENT_RELEASE_MODE ? FMS_PROJECTION_CURRENT_TARGET : args.migrationMode === DEV057_USERS_RELEASE_MODE ? DEV057_USERS_TARGET : args.migrationMode === DEV057_EXTERNAL_RELEASE_MODE ? DEV057_EXTERNAL_TARGET : args.migrationMode === DEV057_PROJED_RELEASE_MODE ? DEV057_PROJED_TARGET : args.migrationMode === DEV070_RELEASE_MODE ? DEV070_TARGET : args.migrationMode === DEV060_RELEASE_MODE ? DEV060_TARGET : TARGET
+  const target = args.migrationMode === APP_ADMIN_FULL_MODE ? APP_ADMIN_FULL_TARGET : args.migrationMode === GOVERNANCE_UPDATE_MODE ? GOVERNANCE_UPDATE_TARGET : args.migrationMode === GREASE_ADMIN_MODE ? GREASE_ADMIN_TARGET : args.migrationMode === CANONICAL_WRITE_MODE ? CANONICAL_WRITE_TARGET : args.migrationMode === FULL_ACCESS_MODE ? FULL_ACCESS_TARGET : args.migrationMode === GREASE_TRAP_MODE ? GREASE_TRAP_TARGET : args.migrationMode === ADMIN_SCOPE_MODE ? ADMIN_SCOPE_TARGET : args.migrationMode === FMS_PROJECTION_CURRENT_RELEASE_MODE ? FMS_PROJECTION_CURRENT_TARGET : args.migrationMode === DEV057_USERS_RELEASE_MODE ? DEV057_USERS_TARGET : args.migrationMode === DEV057_EXTERNAL_RELEASE_MODE ? DEV057_EXTERNAL_TARGET : args.migrationMode === DEV057_PROJED_RELEASE_MODE ? DEV057_PROJED_TARGET : args.migrationMode === DEV070_RELEASE_MODE ? DEV070_TARGET : args.migrationMode === DEV060_RELEASE_MODE ? DEV060_TARGET : TARGET
   assertRunnerTarget(environment, target)
   parseGsUri(args.bundleRef, target.releaseBucket, 'source/migration-bundles')
   parseGsUri(args.outputRef, target.releaseBucket, 'receipts')
@@ -97,7 +99,8 @@ export async function runMain({ argv = process.argv.slice(2), environment = proc
     value = JSON.parse(object.bytes.toString('utf8'))
   } catch { throw new Error('MIGRATION_INPUT_JSON_INVALID') }
   const bundle = assertMigrationBundle(value, { target, sourceRevision: args.sourceRevision, bundleSha256: args.bundleSha256, bytes: object.bytes })
-  if (args.migrationMode === GOVERNANCE_UPDATE_MODE) assertGovernanceUpdateEntries(bundle.entries)
+  if (args.migrationMode === APP_ADMIN_FULL_MODE) assertAppAdminFullEntries(bundle.entries)
+  else if (args.migrationMode === GOVERNANCE_UPDATE_MODE) assertGovernanceUpdateEntries(bundle.entries)
   else if (args.migrationMode === GREASE_ADMIN_MODE) assertGreaseAdminEntries(bundle.entries)
   else if (args.migrationMode === CANONICAL_WRITE_MODE) assertCanonicalWriteEntries(bundle.entries)
   else if (args.migrationMode === FULL_ACCESS_MODE) assertFullAccessEntries(bundle.entries)

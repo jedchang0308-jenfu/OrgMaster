@@ -1,0 +1,36 @@
+{
+  "contractVersion": "orgmaster.administration-manifest.v4",
+  "owner": "orgmaster",
+  "definitions": {
+    "path": "administrative-definitions.json",
+    "sha256": "f8eb0b0ab9bd5d151e3b23f70928ea32731ff3e10478c65823fdaa38cd2ce33c"
+  },
+  "files": {
+    "policy.schema.json": "c570d939cc8852b981a296c1a4a1a5ea99a2e9a8e9eea3666102af041cca8e81",
+    "command.schema.json": "e91b70011c26b7c30ef673613a8a0df81d5110546f1b9f649097c9d775dcfe0e",
+    "batch-command.schema.json": "33d704c7aa7b6b5a09628ea80317b2f846169c122a1f1ce4c838713ee2e798cb"
+  },
+  "rights": {
+    "applicationSystemAdmin": "all-own-application-capabilities",
+    "platformSuperAdminImpliesOtherAppBusiness": false
+  },
+  "compatibility": {
+    "legacyGrantSourceBindingsPreserved": true,
+    "effectiveDefinitions": "current-full-access",
+    "activation": "consumer-first, then owner forward migration and native lifecycle acknowledgement"
+  },
+  "projections": {
+    "applicationAdministrators": "orgmaster_contract.v_application_administrator_effective_grants_v2",
+    "projed": "orgmaster_contract.v_projed_application_administrators_v1",
+    "greaseTrap": "orgmaster_contract.read_grease_trap_grant_v2(text,text)",
+    "fms": "orgmaster_contract.read_fms_authority_for_principal_v5(text,text)",
+    "fmsHandoffMetadata": "orgmaster_contract.read_fms_handoff_binding_v1(text,bigint)",
+    "pdm": "orgmaster_contract.read_ai_pdm_principal_effective_grants_v6(text,text)"
+  },
+  "ddl": [
+    "082_dev070_application_admin_full_compatibility.sql",
+    "083_dev070_scoped_administration_admission.sql",
+    "084_dev070_fms_scoped_lifecycle_targets.sql",
+    "085_dev070_platform_scoped_identity_reader_acl.sql"
+  ]
+}

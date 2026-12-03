@@ -12,7 +12,8 @@ import { GOVERNANCE_UPDATE_TARGET, parseOrgmasterRunnerArgs } from './dev040-pro
 const readJson = path => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'))
 const profile = readJson('config/release/dev040-orgmaster-independent-production-v3.json')
 const files = new Map(profile.migrations.entries.map(entry => [entry.path, readFileSync(new URL(`../${entry.path}`, import.meta.url))]))
-const complete = buildDev040MigrationBundle(profile, buildOrgmasterPackage(readJson('config/dev-010/n1c-orgmaster.json')), files, 'a'.repeat(40), {releaseMode:GOVERNANCE_UPDATE_MODE}).bundle
+const current = buildDev040MigrationBundle(profile, buildOrgmasterPackage(readJson('config/dev-010/n1c-orgmaster.json')), files, 'a'.repeat(40)).bundle
+const complete = {...current,entries:current.entries.slice(0,78)}
 const previous = {...complete, sourceRevision:'b'.repeat(40),entries:complete.entries.slice(0,76)}
 
 test('080 and 081 append only their reviewed SQL after immutable 079',()=>{

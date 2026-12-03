@@ -3,6 +3,17 @@ import { readFile, mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
+// Published v1/v2 schemas keep their original application enum during the additive v4 rollout.
+function historicalSchema(value) {
+  if (Array.isArray(value)) return value.map(historicalSchema)
+  if (!value || typeof value !== 'object') return value
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => {
+    if (key === 'enum' && Array.isArray(item) && item.includes('projed') && item.includes('grease-trap')) {
+      return [key, item.filter(id => id !== 'projed' && id !== 'grease-trap')]
+    }
+    return [key, key === 'maxItems' && item === 5 ? 3 : historicalSchema(item)]
+  }))
+}
 const columns = (names, nullable = []) => names.split(',').map(name => ({ name, type: name === 'grant_id' || name === 'initialized_by_command_id' ? 'uuid' : /version$|count$/.test(name) && !['contract_version', 'catalog_version'].includes(name) ? 'bigint' : /^(valid_from|valid_until|published_at)$/.test(name) ? 'timestamptz' : name === 'recovery_required' ? 'boolean' : 'text', nullable: nullable.includes(name) }))
 export const projections = {
   state: { contractVersion: 'orgmaster.administration-state.v1', function: 'orgmaster_contract.read_administration_state_v1()', columns: columns('contract_version,administration_version,initialized_by_command_id,published_policy_id,published_at,effective_root_count,recovery_required', ['initialized_by_command_id', 'published_policy_id', 'published_at']), readers: ['orgmaster', 'platform', 'orgmaster-owner-verifier'] },
@@ -19,8 +30,8 @@ export async function generateAdministrationContracts(root, check = false) {
   const { z } = await import('zod')
   const runtime = await import('../../src/governance/administration.ts')
   const payloads = {
-    'policy.schema.json': z.toJSONSchema(runtime.administrationPolicySchema),
-    'command.schema.json': z.toJSONSchema(runtime.administrationCommandV1Schema),
+    'policy.schema.json': historicalSchema(z.toJSONSchema(runtime.administrationPolicySchema)),
+    'command.schema.json': historicalSchema(z.toJSONSchema(runtime.administrationCommandV1Schema)),
     'errors.json': errors,
     'projection-signatures.json': projections,
     'conformance-vectors.json': { contractVersion: 'orgmaster.administration-conformance.v1', rootScope: 'platform', rootValidUntil: null, appScope: 'global', subjectKind: 'principal', basis: 'manual', allowedHumanAccountTypes: ['human_personal', 'human_privileged'], minimumAal: 'aal1', aliasSemantics: 'same-principal-only', ordinaryWriterMayChangeAdministration: false },
@@ -43,7 +54,7 @@ export async function generateAdministrationContracts(root, check = false) {
     administrativeDefinitions:definitions,
   }
   const v2Payloads={
-    'batch-command.schema.json':z.toJSONSchema(runtime.administrationBatchCommandSchema),
+    'batch-command.schema.json':historicalSchema(z.toJSONSchema(runtime.administrationBatchCommandSchema)),
     'projection-signatures.json':v2Projections,
     'conformance-vectors.json':{contractVersion:'orgmaster.administration-conformance.v2',minimumAal:'aal1',previewRequiresRecentAuthentication:false,commitRequiresRecentAuthentication:true,subjectKind:'principal',batchAtomicity:'single-orgmaster-transaction',businessRoleImplication:false},
   }
@@ -63,5 +74,34 @@ export async function generateAdministrationContracts(root, check = false) {
   const fmsBytes=`${JSON.stringify(fmsManifest,null,2)}\n`,fmsPath=resolve(root,'contracts/orgmaster-fms-authority/v3/contract-manifest.json')
   if(check){if(normalizeLineEndings(await readFile(fmsPath,'utf8'))!==fmsBytes)throw new Error('FMS_V3_MANIFEST_DRIFT')}
   else {await mkdir(resolve(root,'contracts/orgmaster-fms-authority/v3'),{recursive:true});await writeFile(fmsPath,fmsBytes)}
-  return { path: destination, manifestSha256: sha256(bytes['contract-manifest.json']),v2ManifestSha256:sha256(v2Bytes['contract-manifest.json']),fmsManifestSha256:sha256(fmsBytes) }
+  const fullDefinitions = normalizeLineEndings(await readFile(resolve(root, 'contracts/orgmaster-administration/v4/administrative-definitions.json'), 'utf8'))
+  const currentPayloads = {
+    'policy.schema.json': z.toJSONSchema(runtime.administrationPolicySchema),
+    'command.schema.json': z.toJSONSchema(runtime.administrationCommandV1Schema),
+    'batch-command.schema.json': z.toJSONSchema(runtime.administrationBatchCommandSchema),
+  }
+  const currentBytes = Object.fromEntries(Object.entries(currentPayloads).map(([name, value]) => [name, JSON.stringify(value, null, 2) + '\n']))
+  currentBytes['contract-manifest.json'] = JSON.stringify({
+    contractVersion: 'orgmaster.administration-manifest.v4', owner: 'orgmaster',
+    definitions: { path: 'administrative-definitions.json', sha256: sha256(fullDefinitions) },
+    files: Object.fromEntries(Object.entries(currentBytes).map(([name, value]) => [name, sha256(value)])),
+    rights: { applicationSystemAdmin: 'all-own-application-capabilities', platformSuperAdminImpliesOtherAppBusiness: false },
+    compatibility: { legacyGrantSourceBindingsPreserved: true, effectiveDefinitions: 'current-full-access', activation: 'consumer-first, then owner forward migration and native lifecycle acknowledgement' },
+    projections: { applicationAdministrators: 'orgmaster_contract.v_application_administrator_effective_grants_v2',
+      projed: 'orgmaster_contract.v_projed_application_administrators_v1',
+      greaseTrap: 'orgmaster_contract.read_grease_trap_grant_v2(text,text)',
+      fms: 'orgmaster_contract.read_fms_authority_for_principal_v5(text,text)',
+      fmsHandoffMetadata: 'orgmaster_contract.read_fms_handoff_binding_v1(text,bigint)',
+      pdm: 'orgmaster_contract.read_ai_pdm_principal_effective_grants_v6(text,text)' },
+    ddl: ['082_dev070_application_admin_full_compatibility.sql', '083_dev070_scoped_administration_admission.sql', '084_dev070_fms_scoped_lifecycle_targets.sql', '085_dev070_platform_scoped_identity_reader_acl.sql'],
+  }, null, 2) + '\n'
+  const currentDestination = resolve(root, 'contracts/orgmaster-administration/v4')
+  if (!check) await mkdir(currentDestination, { recursive: true })
+  for (const [name, value] of Object.entries(currentBytes)) {
+    const filename = resolve(currentDestination, name)
+    if (check) {
+      if (normalizeLineEndings(await readFile(filename, 'utf8')) !== value) throw new Error('ADMINISTRATION_V4_CONTRACT_DRIFT:' + name)
+    } else await writeFile(filename, value)
+  }
+  return { path: destination, manifestSha256: sha256(bytes['contract-manifest.json']),v2ManifestSha256:sha256(v2Bytes['contract-manifest.json']),fmsManifestSha256:sha256(fmsBytes), v4ManifestSha256: sha256(currentBytes['contract-manifest.json']) }
 }

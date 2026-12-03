@@ -5,7 +5,7 @@ import type {AdministrationCommand} from '../governance/administration'
 import { matchesFullAccessDefinition } from '../governance/administrativeDefinitions'
 import type {Employee} from '../types'
 import type {AdministrativeGrantV1} from '../governance/types'
-const labels={orgmaster:'OrgMaster 管理員','ai-pdm':'AI-PDM 管理員','financial-management-system':'JF-FMS 管理員',platform:'平台超級管理員'}
+const labels={orgmaster:'OrgMaster 管理員','ai-pdm':'AI-PDM 管理員','financial-management-system':'JF-FMS 管理員',platform:'平台超級管理員',projed:'ProJED 管理員','grease-trap':'油脂截留器管理員'}
 const REAUTH_RESUME_KEY='orgmaster.governance.administration.reauth.v1'
 const localDateTime=(value:string)=>value?new Date(Date.parse(value)-new Date(value).getTimezoneOffset()*60000).toISOString().slice(0,-1):''
 export function GovernanceAdministrators({employees,onChanged,initialApplicationId='orgmaster',context=null,canMutate=true,onCloseBlocked}:{employees:Employee[];onChanged?:()=>void;initialApplicationId?:keyof typeof labels;context?:{employeeId?:string}|null;canMutate?:boolean;onCloseBlocked?:(blocked:boolean)=>void}) {

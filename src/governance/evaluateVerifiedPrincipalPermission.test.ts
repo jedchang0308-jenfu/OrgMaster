@@ -101,7 +101,7 @@ describe('verified principal runtime permission', () => {
     expect(evaluateVerifiedPrincipalPermission(document, actor, 'orgmaster.governance.manage', options).status).toBe('allowed')
   })
 
-  it('only accepts a current full-access definition for all OrgMaster capabilities', () => {
+  it('accepts approved current and legacy App admin appointments for all OrgMaster capabilities', () => {
     const doc = publishedFixture()
     const publication = doc.publishedVersions[0]
     if (publication.kind !== 'assignment-governance-v3') throw new Error('missing v3 fixture')
@@ -123,7 +123,16 @@ describe('verified principal runtime permission', () => {
     expect(decide(nextPermission.code, { ...actor, principalId: 'other-principal' })).toBe('denied')
     expect(decide(nextPermission.code, { ...actor, employeeId: 'other-employee' })).toBe('denied')
     appointment.catalogBinding = administrativeDefinitionBindings.orgmaster
-    expect(decide(nextPermission.code)).toBe('denied')
+    expect(decide(nextPermission.code)).toBe('allowed')
+    appointment.catalogBinding = {
+      catalogVersion: 'orgmaster.administration.2026-11-08.v1',
+      contentSha256: 'aa36accdbe620b9cc8f11db51fa8fde94417b33ac4007c436d2dc7b20201737b',
+      stableRoleId: 'role-orgmaster-admin',
+      roleDefinitionHash: 'aa36accdbe620b9cc8f11db51fa8fde94417b33ac4007c436d2dc7b20201737b',
+    }
+    for (const permission of [...ORGMASTER_PERMISSIONS, ...ORGMASTER_BUSINESS_PERMISSIONS, nextPermission]) {
+      expect(decide(permission.code), permission.code).toBe('allowed')
+    }
     appointment.catalogBinding = { ...fullAccessDefinitionBindings.orgmaster, roleDefinitionHash: '0'.repeat(64) }
     expect(decide(nextPermission.code)).toBe('denied')
     appointment.catalogBinding = fullAccessDefinitionBindings.orgmaster

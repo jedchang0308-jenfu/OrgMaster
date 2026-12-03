@@ -115,7 +115,7 @@ export const administrationCommandV1Schema = z.strictObject({
 export const administrationBatchCommandSchema = z.strictObject({
   contractVersion: z.literal(ADMINISTRATION_BATCH_COMMAND_CONTRACT), commandId: z.uuid(),
   operation: z.literal('grant_application_administrators_batch'), target: targetSchema,
-  grantId: z.null(), applications: z.array(app).min(1).max(3), reason, expected: administrationExpectedSchema,
+  grantId: z.null(), applications: z.array(app).min(1).max(ADMINISTRATIVE_APPLICATION_IDS.length), reason, expected: administrationExpectedSchema,
   catalogBindings: z.partialRecord(app, administrativeCatalogBindingSchema), previewHash: hash.optional(),
 }).superRefine((value, context) => {
   if (value.target.applicationId !== null || new Set(value.applications).size !== value.applications.length) context.addIssue({ code: 'custom', message: 'ADMIN_TARGET_INVALID' })
