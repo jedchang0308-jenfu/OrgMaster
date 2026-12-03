@@ -34,7 +34,7 @@ async function fillReason() {
 
 it('keeps a root-only entry independent of organization and business reads', async () => {
   await act(async () => root.render(<GovernanceAdministrationAssignments />))
-  expect([...host.querySelectorAll('caption')].map(node => node.textContent)).toEqual(['平台', 'OrgMaster', 'AI-PDM', 'JF-FMS'])
+  expect([...host.querySelectorAll('caption')].map(node => node.textContent)).toEqual(['平台', 'OrgMaster', 'AI-PDM', 'JF-FMS', 'ProJED', '油脂截留器'])
   expect(host.querySelector('table')?.textContent).toContain('平台超級管理員')
   expect(host.querySelector('table')?.textContent).not.toContain('OrgMaster')
   expect(fetch).not.toHaveBeenCalled()
