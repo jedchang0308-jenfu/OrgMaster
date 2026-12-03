@@ -148,7 +148,7 @@
 
 ## DEV-060：OrgMaster 應用內單一前端權限投影
 
-- 2026-12-03 同 PR #306 後續：父 fork IPC `shutdown` 正常等待子樹及 lease release 已驗；local056 additive operator/super-only 初始化與 native publication/identity/administration ACK 閉合，PDM/FMS owner transition 均 enabled revision1。operator 正常中央登入、Org session、受保護讀取與 typed revoke preview PASS；C 尚未撤回，先保留 role-owner 退役後不可正常 RESTORE 的恢復限制交主控。精確人物、收據、入口、runtime 與首敗見[同段後續交接](specs/DEV-060-app-scoped-frontend-permission-projection.md#dev021-owner-handoff)，不冒充財務 C 或真人 Google 驗收。
+- 2026-12-03 同 PR #306 後續：父 fork IPC等待子樹／lease release、local056 additive operator/super-only初始化與原生ACK閉合。主控改用可正常恢復的staff新target，C由真prepare→舊session/write拒絕＋舊版新登入拒絕→published純超管無財務資格拒絕→正常RESTORE／新session/read/save200完成，原local-active退休任用及session非干擾PASS。code `4ac3380` required CI `47106436203` SUCCESS；owner12010已正常IPC停機交中央，53461／12111保留。精確API／版本／事件／收據與首敗見[同輪交接](specs/DEV-060-app-scoped-frontend-permission-projection.md#dev021-owner-handoff)。central-test實證不冒充真人Google；PR保持draft／禁止正式發布。
 
 - 2026-12-03 DEV-021 雙入口開發與整合候選見[獨立開發與中央任用交接](specs/DEV-060-app-scoped-frontend-permission-projection.md#dev021-owner-handoff)。`codex/dev021-orgmaster-local-host` 已有自有 local:host、單機 native session／產品權限／v3 writer、central v1 單次 callback、relay、native 測試超管初始化與 workload bootstrap。103 項 Vitest、22 項 Node、隔離 HTTP 儲存／唯讀拒絕／最後 root 員工停用 rollback、無視窗 Edge 登入重整已驗。中央初始化 applied 的 activation 尚待 lifecycle ack，雙模式／各 App 撤權與真人 Google 仍待主控驗收。基線 `754dcae`，跨系統驗收前保留候選，不合併或發布。
 
