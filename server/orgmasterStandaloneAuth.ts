@@ -59,6 +59,16 @@ export function createStandaloneAuth(environment = process.env) {
   const path = new URL(request.url!,config.origin).pathname
   if (!path.startsWith('/api/')) return next()
   await listener({ origin: config.origin })
+  const target = await pool.query(`SELECT current_database() database_name,session_user,host(inet_server_addr()) host,
+    (SELECT shobj_description(oid,'pg_database') FROM pg_database WHERE datname=current_database()) marker,
+    rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls OR rolreplication elevated,
+    pg_has_role(rolname,'jenfu_orgmaster_migrator','MEMBER') migrator,
+    pg_has_role(rolname,'jenfu_orgmaster_runtime','MEMBER') runtime
+    FROM pg_roles WHERE rolname=session_user`)
+  const row = target.rows[0]
+  if (!row || row.elevated || row.migrator || !row.runtime || row.host !== '127.0.0.1' ||
+    row.database_name !== new URL(config.databaseUrl).pathname.slice(1) ||
+    !row.marker?.startsWith('jenfu.local-principal-bootstrap.v1:')) throw new Error('STANDALONE_DATABASE_INVALID')
   if (request.headers.host !== new URL(config.origin).host || request.headers.forwarded || request.headers['x-forwarded-host']) throw Object.assign(new Error('auth_origin_invalid'), { status: 403 })
   if (!['GET','HEAD'].includes(request.method!) && request.headers.origin !== config.origin) throw Object.assign(new Error('auth_origin_invalid'), { status: 403 })
   if (path === '/api/auth/development/profiles' && request.method === 'GET') return json(response,200,{ authMode: 'local_development', profiles })

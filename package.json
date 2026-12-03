@@ -138,7 +138,7 @@
     "zod": "4.6.6"
   },
   "devDependencies": {
-    "@jenfu/local-data-service": "file:vendor/jenfu-local-data-service-1.0.0.tgz",
+    "@jenfu/local-data-service": "file:vendor/jenfu-local-data-service-1.0.1.tgz",
     "@types/jsdom": "^30.0.0",
     "@types/node": "^26.2.0",
     "@types/pg": "^8.23.1",

@@ -387,7 +387,7 @@ DEV-060 runner mode 只接受 production ledger 已完整驗證的 38 筆（040�
 }
 ```
 
-資料服務使用專案自己的 `@jenfu/local-data-service` 1.0.0，封裝於 `vendor/jenfu-local-data-service-1.0.0.tgz`，npm lock 鎖定 SHA-512 integrity。無相鄰 Platform 原始碼載入。binding 依中央 v1 契約，managed 綁 clusterRoot／sandboxId，external 綁 stateRoot／loopback host／port。啟動以 App／模式／工作樹 hash 登記 consumer，保存 lease，正常結束後釋放自己的需求。未提供 binding 表示資料服務由外部管理。兩模式的 databaseUrl 指向同一個本機業務 DB。
+資料服務使用專案自己的 `@jenfu/local-data-service` 1.0.1，封裝於 `vendor/jenfu-local-data-service-1.0.1.tgz`，SHA-256 為 `527f48b9c89d409579a0886557b91f0d5054513c30d712e138a5076408635854`，npm lock 另鎖定 SHA-512 integrity。無相鄰 Platform 原始碼載入。binding 依中央 v1 契約，managed 綁 clusterRoot／sandboxId，external 綁 stateRoot／loopback host／port。啟動以 App／模式／工作樹 hash 登記 consumer，保存 lease，正常結束後釋放自己的需求。未提供 binding 表示資料服務由外部管理。兩模式的 databaseUrl 指向同一個本機業務 DB，啟動與單機 API 均核對 loopback／DB 標記／受限 runtime role。
 
 整合配置增加 `environment`，供原生 auth runtime 使用。至少包含 `ORGMASTER_PUBLIC_BASE_URL`（須等於 origin）、`ORGMASTER_JENFU_SSO_BROKER_ORIGIN`、`ORGMASTER_JENFU_SSO_HANDOFF_MODE=on`、`ORGMASTER_SESSION_HASH_PEPPER`、`JENFU_FIREBASE_PROJECT_ID`、`JENFU_IDENTITY_ISSUER`、`JENFU_IDENTITY_AUDIENCE` 與既有四個 `VITE_JENFU_FIREBASE_*` 公開配置。Google 限非正式專案，沿既有產品 v2。另保存 `ORGMASTER_LOCAL_HOST_CALLER_TOKEN`，須為只屬 OrgMaster client 的 43 字元 base64url。明確 local integrated runtime 兩種 code 都只交換一次，Portal 依 code 來源回 v2 或 `jenfu.local-host-handoff.v1`。中央測試須精確核對 source、issuer、audience、provider pair、mappingRevision、epoch、任用版次形狀、60 秒期限與原生 Principal admission，禁止來源 fallback。
 
@@ -413,7 +413,10 @@ OrgMaster → Platform 的 PDM／FMS 撤權沿原 dispatch/readback/reconcile �
 - `node scripts/qc-dev060-standalone-http.mjs --config <absolute standalone config> --last-admin-employee <isolated last-admin employee ID>` 已由正常 HTTP 登入、儲存及讀回測試職掌，舊 cookie 切換後 401、唯讀讀取 200／寫入 403、登出後 401。中央 root 任用仍 pending 時純職掌更新 200，嘗試停用最後 root 所屬員工仍被 native continuity 拒絕，revision／員工狀態完整回復。
 - 根因是共同 writer 對每次 artifact 寫入無條件呼叫 continuity。051 保留原生鎖、前後 intrinsic lifecycle facts 與員工狀態快照。只有治理文件／身分 facts／員工狀態變更才呼叫最後管理員檢查，適用兩個本機模式，沒有更改 pending 狀態或 formal SQL。
 - 無視窗 Edge 經測試選單登入及重整 PASS，pageerror 0。證據在 `output/dev060-local-host/ui-result.json`、`standalone-login.png`、`standalone-reload.png`、`standalone-http-result.json`。
+- 1.0.1 external lease 已由正常入口啟動 12112、核對工作樹與 HTTP200，測試結束後需求數為零，外部 PG 保留運作。結果在 `data-service-v101-result.json`。1.0.0 本輪舊測試 state 的摘要與 1.0.1 正規化摘要不同，原檔保留，1.0.1 另用新隔離 stateRoot，未切換日常叢集。單機任用停用另驗舊 session 401／新登入 403／恢復任用後新登入 200，結果在 `standalone-revocation-result.json`。
 - 真實 native 中央初始化為 `applied`，administrationVersion 1，收據 `.codex-tmp/central-receipt.json`，activation 仍待中央 lifecycle ack。052 workload bootstrap command 為 `42dc8877-045d-4ffc-96d8-f65bbc70f127`，兩個實際 runtime 為 `local_orgmaster_runtime_d060_20261029`／`local_platform_runtime_d021_20261029`，bindingVersion 2。
 - 首敗保留，包含 sandbox HTTP EACCES、runtime row lock 權限不足、冷載入健康逾時、舊 schema 的 LAST_PLATFORM_ADMIN、076 缺油脂 role、中央 pending 使無關職掌寫入 500。修正後上述聚焦範圍依實跑結果記錄。UI 編輯職掌的額外 locator 探索尚未納入 PASS。
 
 中央真實雙登入、跨模式同一職位說明讀回、中央改權後各 App session 撤銷、兩 cookie 同時共存、v3 fixture 逐站實際任用與完整 Google 非正式真人證據，仍由待合併候選的主控隔離整合驗收完成。單站合成／本機 PASS 不結案跨系統驗收。跨系統驗收前保留 PR，不 merge、不執行正式發布。
+
+2026-12-03 新增人類規格要求正式與本機 App 管理員均具該 App 全部權限。現有 v2 定義已是 allApplicationCapabilities，但 077 保留 legacy v1 權利且預設 binding 仍為 v1。此相容範圍須隨 Platform DEV-022 權威改版及 consumer 接入順序一併收斂，不能僅給測試人物加業務角色宣稱完成。

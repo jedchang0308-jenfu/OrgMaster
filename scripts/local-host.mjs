@@ -3,9 +3,18 @@ import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readBinding, acquireDataService, releaseDataService } from '@jenfu/local-data-service'
+import pg from 'pg'
 const root = fileURLToPath(new URL('../',import.meta.url))
 if (process.env.K_SERVICE || process.env.K_REVISION || process.env.NODE_ENV === 'production') throw new Error('LOCAL_HOST_DEVELOPMENT_ONLY')
 const args = process.argv.slice(2)
+for (let index = 0; index < args.length; index++) {
+ if (args[index] === '--config') {
+  if (!args[index + 1] || args[index + 1].startsWith('--')) throw new Error('--config requires a JSON path')
+  index++
+ } else if (!['--integrated', '--help', '--no-browser'].includes(args[index])) {
+  throw new Error('Unknown local:host option ' + args[index])
+ }
+}
 const configIndex = args.indexOf('--config')
 const integrated = args.includes('--integrated')
 const filename = path.resolve(configIndex >= 0 ? args[configIndex+1] : process.env.ORGMASTER_LOCAL_HOST_CONFIG ||
@@ -17,6 +26,10 @@ if (!['standalone','integrated'].includes(mode)) throw new Error('LOCAL_HOST_MOD
 if (integrated && mode !== 'integrated') throw new Error('LOCAL_HOST_INTEGRATED_BINDING_INVALID')
 const origin = new URL(config.origin)
 if (config.format !== 'orgmaster.local-host.v1' || config.origin !== origin.origin || origin.protocol !== 'http:' || !['localhost','127.0.0.1'].includes(origin.hostname)) throw new Error('LOCAL_HOST_CONFIG_INVALID')
+const runtimeDatabase = new URL(config.databaseUrl)
+if (!['postgres:', 'postgresql:'].includes(runtimeDatabase.protocol) || runtimeDatabase.hostname !== '127.0.0.1' ||
+ !/^\/jenfu_local_[a-z0-9_]+$/.test(runtimeDatabase.pathname) || !runtimeDatabase.username || !runtimeDatabase.password ||
+ runtimeDatabase.search || runtimeDatabase.hash) throw new Error('LOCAL_HOST_DATABASE_INVALID')
 const environment = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ORGMASTER_|JENFU_|GOOGLE_|FIREBASE_|K_SERVICE|K_REVISION|VITE_JENFU_)/.test(name)))
 if (mode === 'integrated') {
  if (!config.environment || config.environment.ORGMASTER_PUBLIC_BASE_URL !== config.origin ||
@@ -44,6 +57,23 @@ try {
   if (Number(database.port || 5432) !== lease.port || !['localhost', '127.0.0.1'].includes(database.hostname)) {
    throw new Error('LOCAL_DATA_SERVICE_TARGET_MISMATCH')
   }
+ }
+ const database = new pg.Client({ connectionString: config.databaseUrl, connectionTimeoutMillis: 5000 })
+ try {
+  await database.connect()
+  const result = await database.query(`SELECT current_database() name,host(inet_server_addr()) host,
+    (SELECT shobj_description(oid,'pg_database') FROM pg_database WHERE datname=current_database()) marker,
+    rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls OR rolreplication elevated,
+    pg_has_role(rolname,'jenfu_orgmaster_migrator','MEMBER') migrator,
+    pg_has_role(rolname,'jenfu_orgmaster_runtime','MEMBER') runtime
+    FROM pg_roles WHERE rolname=session_user`)
+  const target = result.rows[0]
+  if (!target || target.elevated || target.migrator || !target.runtime || target.host !== '127.0.0.1' ||
+    target.name !== runtimeDatabase.pathname.slice(1) || !target.marker?.startsWith('jenfu.local-principal-bootstrap.v1:')) {
+   throw new Error('LOCAL_HOST_RUNTIME_ROLE_INVALID')
+  }
+ } finally {
+  await database.end()
  }
  process.exitCode = await run(['--port',origin.port,'--no-browser'], {
   inspectPortOwnership: input => inspectPortOwnership({
