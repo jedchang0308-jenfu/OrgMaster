@@ -29,6 +29,13 @@ export const APP_ADMIN_FULL_ENTRIES = Object.freeze([
     "path": "db/migrations/085_dev070_platform_scoped_identity_reader_acl.sql",
     "sourceSha256": "9e2294548345f4eabf2d42f1bdc5386db0303a415f195ed20574754a91d0c264",
     "appliedSha256": "a891fc9dbafa2a0134684b09ccf70140e156d95c0472d5ca569fa8a32c9f8d02"
+  },
+  {
+    "order": 83,
+    "version": "dev070-orgmaster-086",
+    "path": "db/migrations/086_dev070_grease_admin_qualification_writer.sql",
+    "sourceSha256": "94d4a2bbd318d6a429a078383dd05b635a93f51147d479ccbec74a8782bbdc33",
+    "appliedSha256": "d087ae91a28d3cf94b27780fd9894d5e8928d401cbaead5940e9e3bd08790220"
   }
 ])
 export const APP_ADMIN_FULL_MODE = 'DEV070_APP_ADMIN_FULL_APPEND'
@@ -43,9 +50,9 @@ const identity = ({ order, version, path, sourceSha256, appliedSha256 }) =>
   ({ order, version, path, sourceSha256, appliedSha256 })
 
 export function assertAppAdminFullEntries(entries) {
-  if (entries?.length !== 82) fail('MIGRATION_SET_DRIFT')
-  assertGovernanceUpdateEntries(entries.slice(0, -4))
-  if (canonicalize(entries.slice(-4).map(identity)) !== canonicalize(APP_ADMIN_FULL_ENTRIES))
+  if (entries?.length !== 83) fail('MIGRATION_SET_DRIFT')
+  assertGovernanceUpdateEntries(entries.slice(0, -5))
+  if (canonicalize(entries.slice(-5).map(identity)) !== canonicalize(APP_ADMIN_FULL_ENTRIES))
     fail('APP_ADMIN_FULL_MIGRATION_SET_INVALID')
   return entries
 }
@@ -55,10 +62,10 @@ export function assertAppAdminFullAppend(before, after) {
   assertAppAdminFullEntries(after?.entries)
   const inputs = ({ sourceRevision, manifestSha256, entries, ...rest }) => rest
   if (before.baselineCount !== 10 || canonicalize(inputs(before)) !== canonicalize(inputs(after))
-    || canonicalize(before.entries) !== canonicalize(after.entries.slice(0, -4)))
+    || canonicalize(before.entries) !== canonicalize(after.entries.slice(0, -5)))
     fail('APP_ADMIN_FULL_APPEND_INVALID')
   const { sourceRevision, manifestSha256, ...body } = after
-  return { migrationDisposition: 'FORWARD_APPLY', pendingMigrationCount: 4,
+  return { migrationDisposition: 'FORWARD_APPLY', pendingMigrationCount: 5,
     migrationInputsSha256: sha256(canonicalize(body)) }
 }
 

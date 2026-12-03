@@ -2,7 +2,7 @@
 import { act, StrictMode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ORGMASTER_PERMISSIONS, ORGMASTER_BUSINESS_PERMISSIONS } from '../governance/aiPdmCatalog'
+import { ORGMASTER_PERMISSIONS } from '../governance/aiPdmCatalog'
 const identity = vi.hoisted(() => ({ principalId: 'principal-a', phase: 'active' }))
 vi.mock('./AuthGate', () => ({ useAuthSession: () => ({ phase: identity.phase, session: { user: { principalId: identity.principalId, employeeId: 'employee-a' } } }) }))
 import { OrgMasterPermissionProvider, useOrgMasterPermissions } from './OrgMasterPermissionProvider'
@@ -13,7 +13,7 @@ import { patchGovernanceDraft, publishGovernancePolicy, setActiveGovernanceVersi
 const projection = (principalId = identity.principalId, allow = true) => ({
   contractVersion: 'orgmaster.frontend-permission-projection.v1', applicationId: 'orgmaster',
   principalId, generatedAt: new Date().toISOString(), governanceRevision: 'revision-1',
-  permissions: Object.fromEntries([...ORGMASTER_PERMISSIONS, ...ORGMASTER_BUSINESS_PERMISSIONS].map(({ code }) => [code, allow])),
+  permissions: Object.fromEntries(ORGMASTER_PERMISSIONS.map(({ code }) => [code, allow])),
   management: { crossAppOverride: false, administrationAccess: false, workspaceAccess: true }
 })
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
@@ -33,14 +33,14 @@ async function render(page = 'governance') {
   await act(async () => root.render(<StrictMode><OrgMasterPermissionProvider><Probe page={page} /><Probe page="action" /></OrgMasterPermissionProvider></StrictMode>))
 }
 describe('OrgMaster app permission shell', () => {
-  it('accepts the complete native projection including business actions, while rejecting missing, extra or malformed permissions', () => {
+  it('requires the exact frozen native v1 keys and boolean values', () => {
     const native = projection()
     expect(isOrgMasterPermissionProjection(native, identity.principalId)).toBe(true)
     const missing = { ...native, permissions: { ...native.permissions } }
-    delete missing.permissions['orgmaster.duty_map.review']
+    delete missing.permissions['orgmaster.governance.manage']
     expect(isOrgMasterPermissionProjection(missing, identity.principalId)).toBe(false)
     expect(isOrgMasterPermissionProjection({ ...native, permissions: { ...native.permissions, unexpected: true } }, identity.principalId)).toBe(false)
-    expect(isOrgMasterPermissionProjection({ ...native, permissions: { ...native.permissions, 'orgmaster.duty_map.review': 'true' } }, identity.principalId)).toBe(false)
+    expect(isOrgMasterPermissionProjection({ ...native, permissions: { ...native.permissions, 'orgmaster.governance.manage': 'true' } }, identity.principalId)).toBe(false)
     expect(isOrgMasterPermissionProjection(projection(identity.principalId, false), identity.principalId)).toBe(true)
   })
   it('accepts the existing v1 session shape and validates new routing fields when present', () => {

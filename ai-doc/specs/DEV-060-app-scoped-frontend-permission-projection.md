@@ -501,6 +501,16 @@ OrgMaster §4 舊 standalone HTTP 證據可沿用登入／讀寫／唯讀403／l
 
 `9a93c3a` 的 required Production Source QC `47117263555` SUCCESS（包含runtime/tool images與PG18）。後續準備職掌UI時發現實際畫面「目前無法確認操作權限」：正常 native auth/me、governance/session、workspace 都200，server投影有15個管理權限＋既有duty_map.review共16欄，前端permissionContract卻只認管理15欄，造成PERMISSION_CONTRACT_MISMATCH。不是資料庫／任用失效，不重建人物或放寬guard。
 
-本PR改以 `ORGMASTER_SESSION_PERMISSIONS` 作兩端共同投影欄位；管理seed仍是原15欄，業務權限仍依原evaluator／全權Appadmin判斷。前端型別與validator納入完整16欄，缺欄／多欄／非boolean／錯Principal仍拒絕。新增原生16欄回歸，先red後green；provider／AuthGate恢復24項與API24項通過、TypeScript通過。首輪API5項因sandbox loopback EACCES失敗，保留 `frontend-business-projection-focused.log`，相同檔在可連線環境重驗24 PASS（`frontend-business-projection-http-recheck.log`）。
+第一個修法 `0690811` 把前端也擴成16欄，局部provider／AuthGate恢復24項與API24項通過，UI可讀；required CI `47118539897` 完整應用2027 PASS／1 FAIL／10 skip，指出既有v1明文固定15管理欄位。保留此CI首敗 `frontend-business-projection-ci-first-failure.log`。最終收斂為server恢復原v1的15欄；前端原validator／seed不改語意，仍拒missing／unknown／非boolean／錯Principal，業務操作沿原server evaluator及明示Appadmin全權。API真response直接交前端validator新增roundtrip斷言；provider／AuthGate／API／business guard四檔57 PASS、TypeScript PASS。沒有另造權限wire或刪掉業務全權。首輪API5項因sandbox loopback EACCES失敗保留 `frontend-business-projection-focused.log`，同檔在可連線環境24 PASS；後續完整相容結果為 `frontend-v1-compatibility-focused.log`。
 
-無視窗Edge於原12111正常選管理員登入，修前投影200但畫面拒絕，記 `ui-duty-readonly-inspection.log`；修後正常導覽／工作職掌頁可讀，pageerror=0、攔截到的業務寫入=0，記 `ui-duty-readonly-after-projection-fix.log`／`ui-duty-readonly-inspection.json`／png。這是正常UI登入／讀取回歸；目前職掌尚無部門關係，不能冒充同職位說明UI保存或跨模式業務驗收，後者仍等主控窗口。
+無視窗Edge於原12111正常選管理員登入，修前投影200但畫面拒絕，記 `ui-duty-readonly-inspection.log`；第一修法UI可讀另留 `ui-duty-readonly-after-projection-fix.log`。最終v1相容來源於正常wrapper／新本機runtime密碼啟動後，auth/me／session／workspace皆200，投影15欄；正常Edge導覽／工作職掌可讀、pageerror=0、業務寫入=0，記 `standalone-after-rotation-readback.json`、`ui-duty-v1-compatible-after-rotation-ready.log`、`ui-duty-readonly-inspection.json`／png。這是正常UI登入／讀取回歸；目前職掌尚無部門關係，不能冒充同職位說明UI保存或跨模式業務驗收，後者仍等主控窗口。
+
+### 隔離測試秘密處置與086交付續點
+
+本輪一次錯誤的單行private JSON文字篩選輸出了本機秘密；不把原含密工具輸出轉貼、保存至公開log或提交。脫密影響盤點在 `private-exposure-sanitized-inventory.json`／`task-secret-rotation-scope.json`。最初auto-review拒絕，未執行；之後本聊天真人直接回答「核准本任務範圍輪換」，才於2026-12-03T14:04:54.180Z沿已備妥task-only guarded腳本一次執行。只改既有53461副本的postgres／Org runtime密碼及實際同值Org session/caller秘密；兩舊密碼fresh connect均28P01、新密碼成功、角色屬性及postmaster start不變，未global logout／升epoch／改日常51870或正式。已知日常source密碼與控制值相同的關係只在內存比對，未試登或修改日常；其任務外責任另交主控。
+
+rotationId=`0a2b46b5-781f-457a-b549-3c2f77492194`；六份owner私有配置原子替換，Platform只需刷新其OrgMaster runtime／caller pin再正常重啟12010。12111現用sessionKey與暴露值不同，保留；其DB binding已換新密碼。prepared metadata在fresh-auth結果確認後刪除多餘新舊秘密副本，只留檔案／phase／file-hash，canonical秘密仍只在原私有bindings。脫密結果 `task-secret-rotation-sanitized.json`，Platform的caller／舊native cookie拒絕與12010新登入仍待owner readback，不冒充全部完成。
+
+12111原PID9784經原終端SIGINT停止（exit1，port釋放）；三次正常wrapper冷啟後第二次HTTP health失敗，自清理各自子樹、未動未知PID，首敗與其後獨立失敗保留。診斷只補HTTP狀態，未放寬45秒啟動／15秒所有權health期限。以正常fork wrapper保留私有IPC後，HTTP200／exact worktree成功，現Vite PID33224、wrapper20764、父15408／exec77192。只讀probe顯示配置的localhost原生API200；127.0.0.1別名auth mode403的origin pin保留。冷啟首敗原因尚未完全證實，不能把後來成功改寫成原先通過。證據 `standalone-rotation-restart.log`、`standalone-rotation-restart-after-source-checks.log`、`standalone-readiness-diagnostic.json`／runtime.log。該standalone仍保留供主控後續；結束時父只送自身ChildProcess shutdown、等子樹與原lease release後退出。
+
+086油脂資格manager的正常grant／typed ACK隔離實證與範圍見[DEV070](DEV-070-platform-super-admin-authority-contract.md#app-admin-full-access)。精確profile改為78→83共五SQL，保持歷史78-prefix及082～085 bytes／receipts；已跑192項release／receipt／local ledger source自查PASS、DB boundary90檔PASS、型別PASS。新086僅在全新task-owned測試cluster驗證、測後清理；共用53461未apply或改任用。required CI續同PR306，不merge、不正式發布。

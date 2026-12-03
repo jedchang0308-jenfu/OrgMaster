@@ -2,7 +2,7 @@ import { PdmPublicationError } from './orgmasterPdmPublication'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { readFinancialEmployeeDirectory } from './fmsEmployeeDirectory'
 import { financialWorkspaceReturnUrl } from './fmsWorkspaceNavigation'
-import { ORGMASTER_SESSION_PERMISSIONS } from '../src/governance/aiPdmCatalog'
+import { ORGMASTER_PERMISSIONS } from '../src/governance/aiPdmCatalog'
 import type { Connect, Plugin, PreviewServer, ViteDevServer } from 'vite'
 import { applyDraftCommand, publishGovernance, readGovernanceAudit, readGovernanceCommandResult, readGovernanceStore, validateAssignmentCandidate, GovernanceStoreError } from './orgmasterGovernanceStore'
 import { developmentPermissionForActor, resolveDevelopmentIdentity } from './orgmasterGovernanceIdentity'
@@ -357,7 +357,9 @@ async function handle(request: IncomingMessage, response: ServerResponse, root: 
     sendJson(response, 200, {
       contractVersion: 'orgmaster.frontend-permission-projection.v1', applicationId: 'orgmaster',
       principalId: actor.principalId, generatedAt: new Date().toISOString(), governanceRevision: current.revision,
-      permissions: Object.fromEntries(ORGMASTER_SESSION_PERMISSIONS.map(({ code }) => [code, canPermission(document, actor, code)])),
+      // v1 is the frozen 15-key administration projection. Business guards
+      // evaluate their registered actions separately, including App full access.
+      permissions: Object.fromEntries(ORGMASTER_PERMISSIONS.map(({ code }) => [code, canPermission(document, actor, code)])),
       management: { crossAppOverride: hasCrossAppOverride(document, actor), administrationAccess, workspaceAccess, financialAssignmentAccess: canManageFinancialAssignments(document, actor, at) }
     }, current.revision)
     return

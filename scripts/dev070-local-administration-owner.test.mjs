@@ -57,7 +57,7 @@ test('local CLI only admits bounded plan/status/commit arguments',()=>{
 
 test('current local status recognizes the pinned 073 suffix while historical generations remain exact',()=>{
  const historical=entries.slice(0,70),current=entries,ledger=current.map(row)
- assert.equal(validateLocalLedger(current,ledger,database).count,82)
+ assert.equal(validateLocalLedger(current,ledger,database).count,83)
  assert.deepEqual(validateLocalLedger(current,ledger,database).pending,[])
  assert.equal(validateLocalLedger(historical,historical.map(row),database).count,70)
  assert.throws(()=>validateLocalLedger(historical,ledger,database),/LEDGER_UNKNOWN/)

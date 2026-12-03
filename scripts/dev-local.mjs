@@ -65,7 +65,7 @@ export function formatStatus(result, projectRoot) {
     return `RUNNING: ${address}, PID ${result.owner.pid} (${result.owner.name}); worktree verified: ${projectRoot}; HTTP ${result.health.status}.`
   }
   if (result.state === 'unhealthy') {
-    return `BLOCKED: ${address}, PID ${result.owner.pid} (${result.owner.name}) matches this worktree, but HTTP health failed; no process was stopped.`
+    return `BLOCKED: ${address}, PID ${result.owner.pid} (${result.owner.name}) matches this worktree, but HTTP health failed (HTTP ${result.health?.status ?? 'unreachable'}); no process was stopped.`
   }
   const pids = result.owners?.map((owner) => `PID ${owner.pid} (${owner.name})`).join(', ')
   const ownerSummary = pids ? ` Listener: ${pids}.` : ''

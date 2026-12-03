@@ -52,7 +52,7 @@ function fail(code) { throw Object.assign(new Error(code), { code }) }
 // Released owner operations may consume either reviewed complete generation.
 // This does not admit partial bundles or change either append recipe's bounds.
 export function assertReviewedOrgmasterMigrationEntries(entries) {
-  if (entries?.length === 82) return assertAppAdminFullEntries(entries)
+  if (entries?.length === 83) return assertAppAdminFullEntries(entries)
   if (entries?.length === GOVERNANCE_UPDATE_ENTRIES.at(-1).order) return assertGovernanceUpdateEntries(entries)
   if (entries?.length === GREASE_ADMIN_ENTRY.order) return assertGreaseAdminEntries(entries)
   if (entries?.length === CANONICAL_WRITE_ENTRY.order) return assertCanonicalWriteEntries(entries)

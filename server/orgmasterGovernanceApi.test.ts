@@ -7,7 +7,8 @@ import { assertIdentityLinkStatusMutationAllowed, createOrgmasterGovernanceMiddl
 import { DEV_ISSUER, DEV_SUBJECT, resolveDevelopmentIdentity } from './orgmasterGovernanceIdentity'
 import { migrateGovernanceV2ToV3 } from '../src/governance/migrateGovernanceV2ToV3'
 import { createSeedDocumentV2 } from '../src/governance/migrateGovernanceV1ToV2'
-import { ORGMASTER_PERMISSIONS, ORGMASTER_BUSINESS_PERMISSIONS, readAiPdmRoleCatalog } from '../src/governance/aiPdmCatalog'
+import { ORGMASTER_PERMISSIONS, readAiPdmRoleCatalog } from '../src/governance/aiPdmCatalog'
+import { isOrgMasterPermissionProjection } from '../src/auth/permissionContract'
 import { GovernanceStoreError } from './orgmasterGovernanceStore'
 import { ensureGovernanceStore, getGovernancePaths, readGovernanceStore } from './orgmasterGovernanceStore'
 import { setVerifiedRequestIdentity } from './orgmasterRequestIdentity'
@@ -409,7 +410,8 @@ describe('DEV-060 app permission projection HTTP contract', () => {
       expect(response.status).toBe(200)
       expect(response.headers.get('cache-control')).toBe('no-store')
       expect(body).toMatchObject({ contractVersion: 'orgmaster.frontend-permission-projection.v1', applicationId: 'orgmaster', principalId: 'dev-principal-local-admin' })
-      expect(Object.keys(body.permissions).sort()).toEqual([...ORGMASTER_PERMISSIONS, ...ORGMASTER_BUSINESS_PERMISSIONS].map(({ code }) => code).sort())
+      expect(Object.keys(body.permissions).sort()).toEqual(ORGMASTER_PERMISSIONS.map(({ code }) => code).sort())
+      expect(isOrgMasterPermissionProjection(body, 'dev-principal-local-admin')).toBe(true)
       expect(Object.values(body.permissions).every(value => typeof value === 'boolean')).toBe(true)
       expect(body).not.toHaveProperty('capabilities')
       expect(body).not.toHaveProperty('actor')
