@@ -31,6 +31,7 @@
     "082_dev070_application_admin_full_compatibility.sql",
     "083_dev070_scoped_administration_admission.sql",
     "084_dev070_fms_scoped_lifecycle_targets.sql",
-    "085_dev070_platform_scoped_identity_reader_acl.sql"
+    "085_dev070_platform_scoped_identity_reader_acl.sql",
+    "086_dev070_grease_admin_qualification_writer.sql"
   ]
 }
