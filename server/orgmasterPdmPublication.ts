@@ -32,10 +32,10 @@ export async function readOrgmasterFmsPublicationControl(database: Database) {
 
 export function publishAfterOrgmasterPdmRevocation<T>(options: PdmPublicationOptions<T>) {
   const client = options.client ?? configuredClient.getStore() ??
-    (options.enabled && process.env.ORGMASTER_DEPLOYMENT_ENV === 'production' ? createOrgmasterPdmRevocationClient() : undefined)
+    (options.enabled && (process.env.ORGMASTER_DEPLOYMENT_ENV === 'production' || process.env.JENFU_LOCAL_HOST_MODE === 'integrated') ? createOrgmasterPdmRevocationClient() : undefined)
   const fms = options.fms ?? (orgmasterFmsPublicationConfigured() ? {
     enabled: readOrgmasterFmsPublicationControl,
-    client: process.env.ORGMASTER_DEPLOYMENT_ENV === 'production' ? createOrgmasterFmsRevocationClient() : undefined,
+    client: process.env.ORGMASTER_DEPLOYMENT_ENV === 'production' || process.env.JENFU_LOCAL_HOST_MODE === 'integrated' ? createOrgmasterFmsRevocationClient() : undefined,
   } : undefined)
   return publish({ ...options, client, fms })
 }

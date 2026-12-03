@@ -40,7 +40,7 @@ import { createProjedPrincipalService, type ProjedPrincipalService } from './org
 import {createAdministrationEnrollment,type AdministrationEnrollmentService} from './orgmasterAdministrationEnrollment'
 import {createAdministrationLifecycleDispatcher,productionAdministrationLifecycle,type AdministrationLifecycleDispatcher} from './orgmasterAdministrationLifecycle'
 import {createOrgmasterLocalAdministrationRuntime,localAdministrationPeer,localAdministrationProviders,localAdministrationServiceToken} from './orgmasterLocalAdministrationRuntime'
-import {createOrgmasterLocalAdministrationLifecycleClient} from './orgmasterPrincipalLifecycleClient'
+import {createOrgmasterLocalAdministrationLifecycleClient, createOrgmasterLocalHostLifecycleClient} from './orgmasterPrincipalLifecycleClient'
 import {createLocalFinancialCatalogInitializationOwnerReader} from './financialCatalogInitializationOwnerHttp'
 import type {FinancialCatalogInitializationOwnerReader} from './financialCatalogInitializationAdoption'
 import {createAdministrationEnrollmentMiddleware} from './orgmasterAdministrationEnrollmentApi'
@@ -77,6 +77,7 @@ export class OrgmasterAuthError extends Error {
 }
 
 export type OrgmasterAuthRuntime = {
+  standalone?: ReturnType<typeof createStandaloneAuth>
   configResult: OrgmasterAuthConfigResult
   localSandbox?: OrgmasterLocalPrincipalSandbox
   firebase?: FirebaseIdentityProvider
@@ -419,6 +420,10 @@ function createRateLimiter() {
 }
 
 export function createOrgmasterAuthRuntime(environment: NodeJS.ProcessEnv = process.env): OrgmasterAuthRuntime {
+  if (environment.JENFU_LOCAL_HOST_MODE === 'standalone') return {
+    configResult: { configured: false, missing: [], reason: 'App-local standalone identity source.' },
+    standalone: createStandaloneAuth(environment),
+  }
   if (environment.JENFU_LOCAL_SANDBOX_ENABLED === '1') {
     return {
       configResult: { configured: false, missing: [], reason: 'Local principal sandbox runtime is active.' },
@@ -436,7 +441,9 @@ export function createOrgmasterAuthRuntime(environment: NodeJS.ProcessEnv = proc
   if(localAdministration&&(configResult.config.publicBaseUrl.origin!==localAdministrationPeer(localAdministration).audience||configResult.config.identityAudience!=='jenfu-platform-nonprod'||configResult.config.identityIssuer!=='https://securetoken.google.com/jenfu-platform-nonprod'))throw new Error('DEV070_LOCAL_ADMINISTRATION_UNAVAILABLE')
   const administrationLifecycle=localAdministration
     ? createAdministrationLifecycleDispatcher({database,beforeQuery:localAdministration.verify,dispatch:createOrgmasterLocalAdministrationLifecycleClient(localAdministration).dispatch})
-    : productionAdministrationLifecycle(environment)
+    : environment.JENFU_LOCAL_HOST_MODE === 'integrated' && environment.JENFU_LOCAL_HOST_RELAY_FILE
+      ? createAdministrationLifecycleDispatcher({ database, dispatch: createOrgmasterLocalHostLifecycleClient(environment).dispatch })
+      : productionAdministrationLifecycle(environment)
   const directoryConfig = readGoogleDirectoryRuntimeConfig(environment)
   if(localProviders&&directoryConfig.enabled&&['customerId','domain','delegatedSubject','serviceAccountEmail'].some(key=>directoryConfig[key as keyof typeof directoryConfig]!==localProviders.directory[key]))throw new Error('DEV070_LOCAL_ADMINISTRATION_UNAVAILABLE')
   const managedDirectory = directoryConfig.enabled
@@ -511,6 +518,7 @@ export function createOrgmasterAuthMiddleware(runtimeFactory: RuntimeFactory = (
     })
   const rateLimit = createRateLimiter()
   return (request, response, next) => {
+    if (runtime.standalone) return runtime.standalone.middleware(request, response, next)
     const pathname = new URL(request.url ?? '/', 'http://orgmaster.local').pathname
     if (!pathname.startsWith('/api/')) return next()
     const id = correlationId(request)
@@ -615,7 +623,7 @@ export function createOrgmasterAuthMiddleware(runtimeFactory: RuntimeFactory = (
       }
       if (pathname === `${ORGMASTER_AUTH_API_PATH}/mode` && request.method === 'GET') {
         if (!runtime.configResult.configured) throw new OrgmasterAuthError(503, 'auth_server_not_configured')
-        sendJson(response, 200, { authMode: 'jenfu_firebase_bff', firebase: runtime.configResult.config.firebasePublicConfig, managedLoginEnabled: runtime.managedLoginEnabled === true, employeeNumberManagementEnabled: runtime.employeeNumberManagementEnabled === true && Boolean(runtime.managedIdentity), ssoHandoffEnabled: runtime.ssoHandoffEnabled === true, correlationId: id }, id)
+        sendJson(response, 200, { authMode: 'jenfu_firebase_bff', firebase: runtime.configResult.config.firebasePublicConfig, managedLoginEnabled: runtime.managedLoginEnabled === true, employeeNumberManagementEnabled: runtime.employeeNumberManagementEnabled === true && Boolean(runtime.managedIdentity), ssoHandoffEnabled: runtime.ssoHandoffEnabled === true, localHostIntegrated: process.env.JENFU_LOCAL_HOST_MODE === 'integrated', correlationId: id }, id)
         return
       }
       if (pathname === `${ORGMASTER_AUTH_API_PATH}/managed/alias` && request.method === 'POST') {
@@ -655,7 +663,7 @@ export function createOrgmasterAuthMiddleware(runtimeFactory: RuntimeFactory = (
         if (development) setVerifiedRequestIdentity(request, session)
         const payload = publicSession(session, id, development?.profile ?? undefined)
         // Display-only own email; optional directory metadata never decides session authority.
-        const email = !development && runtime.readSessionEmail
+        const email = !development && session.identityIssuer !== 'urn:jenfu:local-principal-sandbox' && runtime.readSessionEmail
           ? await runtime.readSessionEmail(session.employeeId).catch(() => null)
           : null
         sendJson(response, 200, { ...payload, user: { ...payload.user, email } }, id)
@@ -704,7 +712,7 @@ export function orgmasterAuthApiPlugin(runtimeFactory:RuntimeFactory=()=>createO
       server.middlewares.use(createAdministrationEnrollmentMiddleware(runtime.administrationEnrollment,runtime.managedLoginCallerVerifier))
       server.middlewares.use(createAdministrationLifecycleMiddleware(runtime.administrationLifecycle,runtime.managedLoginCallerVerifier))
       server.middlewares.use(createOrgmasterAuthMiddleware(() => runtime, server.config.command === 'serve' && server.config.mode === 'development'))
-      server.httpServer?.once('close', () => { runtime.administrationLifecycle?.close();void runtime.localSandbox?.close() })
+      server.httpServer?.once('close', () => { runtime.administrationLifecycle?.close();void runtime.localSandbox?.close();void runtime.standalone?.close() })
     },
     configurePreviewServer(server: PreviewServer) {
       const runtime = runtimeFactory()
@@ -715,3 +723,4 @@ export function orgmasterAuthApiPlugin(runtimeFactory:RuntimeFactory=()=>createO
     },
   }
 }
+import { createStandaloneAuth } from './orgmasterStandaloneAuth'

@@ -15,12 +15,22 @@ import {
   LOCAL_SANDBOX_WORKSPACE_REF,
   buildLocalPrincipalSandboxFixture,
   buildLocalPrincipalSandboxFixtureV2,
+  buildLocalPrincipalSandboxFixtureV3,
   readAiPdmRoleCatalogV7,
   validateAiPdmRoleCatalogV7,
   validateLocalPrincipalSandboxFixture,
 } from './localPrincipalSandboxFixture.mjs'
 
 const BASE_TIME = Date.parse('2026-10-29T00:00:00.000Z')
+
+test('v3 central people stay distinct and receive no inferred administration authority', () => {
+  const fixture = buildLocalPrincipalSandboxFixtureV3({ createdAt: '2026-12-03T01:00:00.000Z' })
+  const people = ['app-administrator', 'platform-administrator', 'orgmaster-viewer'].map(id => fixture.scenarios.find(row => row.scenarioId === id))
+  assert.equal(new Set(people.map(row => row.principalId)).size, 3)
+  assert.equal(new Set(people.map(row => row.employeeId)).size, 3)
+  assert.ok(people.every(row => row.identityIssuer === 'urn:jenfu:local-principal-sandbox' && row.grants.length === 0))
+  assert.ok(people.every(row => !row.principalId.startsWith('orgmaster-standalone-')))
+})
 
 function errorCode(code) {
   return (error) => error?.code === code

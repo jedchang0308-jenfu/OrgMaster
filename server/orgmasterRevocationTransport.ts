@@ -16,15 +16,20 @@ export function createOrgmasterRevocationTransport<Command, Receipt>(options: {
   parseReceipt: (value: unknown, command: Command) => Receipt
 }, dependencies: RevocationTransportDependencies) {
   const { path, invalidReceipt, unavailable, conflict, parseReceipt } = options
+  const localHost = process.env.JENFU_LOCAL_HOST_MODE === 'integrated' && Boolean(process.env.JENFU_LOCAL_HOST_RELAY_FILE)
   if ((dependencies.local || dependencies.localRuntime) && !dependencies.tokenProvider) throw new Error(unavailable)
-  const origin = dependencies.localRuntime ? localAdministrationOrigins(dependencies.localRuntime).platform
+  const origin = localHost ? process.env.ORGMASTER_JENFU_SSO_BROKER_ORIGIN!
+    : dependencies.localRuntime ? localAdministrationOrigins(dependencies.localRuntime).platform
     : dependencies.local ? 'http://localhost:1000' : PLATFORM_PRINCIPAL_LIFECYCLE_ORIGIN
   const tokenProvider = dependencies.tokenProvider ?? defaultIdTokenProvider
   const fetchImpl = dependencies.fetch ?? fetch
 
   async function post(endpoint: string, body?: string) {
     const signal = AbortSignal.timeout(5_000)
-    const token = await new Promise<string>((resolve, reject) => {
+    const token = localHost ? relayToken({
+      sourceApp: 'orgmaster', sourceOrigin: process.env.ORGMASTER_PUBLIC_BASE_URL!,
+      targetOrigin: origin, path: endpoint,
+    }) : await new Promise<string>((resolve, reject) => {
       const onAbort = () => reject(new Error(unavailable))
       signal.addEventListener('abort', onAbort, { once: true })
       void Promise.resolve().then(() => tokenProvider(origin)).then(resolve, reject)
@@ -33,7 +38,8 @@ export function createOrgmasterRevocationTransport<Command, Receipt>(options: {
     if (!/^[A-Za-z0-9._~-]+$/u.test(token)) throw new Error(unavailable)
     return fetchImpl(origin + endpoint, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json',
+        ...(localHost ? { 'X-Jenfu-Local-Relay': 'jenfu.local-host-relay.v1' } : {}) },
       body,
       redirect: 'error',
       signal,
@@ -95,3 +101,4 @@ export function createOrgmasterRevocationTransport<Command, Receipt>(options: {
     },
   }
 }
+import { relayToken } from '../contracts/local-host-handoff/v1/relay.mjs'

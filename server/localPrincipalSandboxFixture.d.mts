@@ -4,6 +4,7 @@ export const AI_PDM_ROLE_CATALOG_V7_VERSION: 'ai-pdm.role-catalog.2026-10-10.v7'
 export const AI_PDM_ROLE_CATALOG_V7_SHA256: '4d624b16a58299a78bc3bac4b7f39f261ec2ba34ae604f06ed7cdb7a078e01f9'
 export const LOCAL_PRINCIPAL_FIXTURE_VERSION: 'orgmaster.local-principal-fixtures.2026-10-29.v1'
 export const LOCAL_PRINCIPAL_FIXTURE_V2_VERSION: 'orgmaster.local-principal-fixtures.2026-10-30.v2'
+export const LOCAL_PRINCIPAL_FIXTURE_V3_VERSION: 'orgmaster.local-principal-fixtures.2026-12-03.v3'
 export const LOCAL_EXTERNAL_SPECIALIST_TERM_DAYS: 90
 export const LOCAL_SANDBOX_COMPANY_ID: 'company-jenfu'
 export const LOCAL_SANDBOX_WORKSPACE_REF: 'company-jenfu'
@@ -104,6 +105,7 @@ export function validateAiPdmRoleCatalogV7(
 ): AiPdmV7CatalogSource
 export function buildLocalPrincipalSandboxFixture(options?: BuildLocalPrincipalSandboxFixtureOptions): LocalFixture
 export function buildLocalPrincipalSandboxFixtureV2(options: BuildLocalPrincipalSandboxFixtureV2Options): LocalFixture
+export function buildLocalPrincipalSandboxFixtureV3(options: BuildLocalPrincipalSandboxFixtureV2Options): LocalFixture
 export function validateLocalPrincipalSandboxFixture(
   fixture: unknown,
   options?: ValidateLocalPrincipalSandboxFixtureOptions,

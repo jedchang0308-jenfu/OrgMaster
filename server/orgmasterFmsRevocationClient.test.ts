@@ -1,4 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createHash } from 'node:crypto'
 import { fmsRevocationCommand, parseFmsRevocationReceipt } from '../scripts/lib/orgmaster-fms-revocation-wire.mts'
 import { createOrgmasterFmsRevocationClient } from './orgmasterFmsRevocationClient'
 
@@ -13,6 +17,43 @@ const receipt = { contractVersion: 'jf-fms.session-revocation-receipt.v1', recei
   appliedAt: '2026-11-15T00:00:00.000Z' }
 
 describe('OrgMaster FMS revocation client', () => {
+  it('pins each local relay path and preserves typed receipt readback', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'orgmaster-local-relay-'))
+    const filename = join(directory, 'relay.json')
+    const token = 't'.repeat(43)
+    const tokenHash = createHash('sha256').update(token).digest('hex')
+    writeFileSync(filename, JSON.stringify({
+      contractVersion: 'jenfu.local-host-relay.v1',
+      bindings: [path, path + '/readback'].map(endpoint => ({
+        sourceApp: 'orgmaster', sourceOrigin: 'http://localhost:12010', targetApp: 'platform',
+        targetOrigin: 'http://localhost:12000', path: endpoint, token, tokenHash,
+      })),
+    }))
+    vi.stubEnv('NODE_ENV', 'development')
+    vi.stubEnv('JENFU_LOCAL_HOST_MODE', 'integrated')
+    vi.stubEnv('JENFU_LOCAL_HOST_RELAY_FILE', filename)
+    vi.stubEnv('ORGMASTER_PUBLIC_BASE_URL', 'http://localhost:12010')
+    vi.stubEnv('ORGMASTER_JENFU_SSO_BROKER_ORIGIN', 'http://localhost:12000')
+    const request = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(Response.json(receipt))
+    const google = vi.fn(async () => { throw new Error('unexpected Google caller') })
+    try {
+      const client = createOrgmasterFmsRevocationClient({ fetch: request, tokenProvider: google })
+      await expect(client.dispatch(command)).resolves.toEqual(receipt)
+      expect(google).not.toHaveBeenCalled()
+      expect(request.mock.calls[1][0]).toBe('http://localhost:12000' + path)
+      expect(request.mock.calls[1][1]?.headers).toMatchObject({
+        Authorization: 'Bearer ' + token, 'X-Jenfu-Local-Relay': 'jenfu.local-host-relay.v1',
+      })
+      vi.stubEnv('NODE_ENV', 'production')
+      await expect(client.readback(command)).rejects.toThrow()
+      expect(request).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.unstubAllEnvs()
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
   it('recovers the original receipt after a lost dispatch response without another dispatch', async () => {
     const request = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(null, { status: 404 }))
       .mockRejectedValueOnce(new Error('response lost')).mockResolvedValueOnce(Response.json(receipt))

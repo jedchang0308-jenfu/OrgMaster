@@ -31,14 +31,14 @@ export function getGovernancePaths(rootDirectory = process.cwd()) { const data =
 export function documentRevision(raw: string) { return sha256(raw) }
 
 /** Read the current stored policy without bootstrapping or syncing governance. */
-export async function readStoredGovernanceDocument(root: string) {
+export async function readStoredGovernanceDocument(root: string, projectStandalone = true) {
   const stored = await readPersistenceArtifact({ localPath: getGovernancePaths(root).current,
     artifactKey: 'orgmaster-governance.v3.json', artifactKind: 'governance' })
   const document = stored.payload as unknown as GovernanceDocumentV3
   if (document.schemaVersion !== 3 || !Array.isArray(document.publishedVersions)) {
     throw new GovernanceStoreError('GOVERNANCE_READ_FAILED')
   }
-  return { ...stored, document }
+  return { ...stored, document: projectStandalone ? standalonePolicy(document) : document }
 }
 const locks = new Map<string, Promise<void>>()
 const heldPublicationLock = new AsyncLocalStorage<string>()
@@ -206,7 +206,7 @@ async function readV2Raw(root: string) { const path = getGovernancePaths(root).l
 async function readV3Raw(root: string): Promise<GovernanceStoreRead> {
   let stage: OrgmasterLocalPersistenceDiagnosticStage & GovernanceSessionReadStage = 'governance_v3_artifact_read'
   try {
-    const stored = await readStoredGovernanceDocument(root)
+    const stored = await readStoredGovernanceDocument(root, false)
     const { document } = stored
     stage = 'governance_v3_audit_chain_validate'
     validateAuditChain(document)
@@ -358,7 +358,10 @@ export async function ensureGovernanceStore(root = process.cwd()) {
     }
   })
 }
-export async function readGovernanceStore(root = process.cwd()) { return ensureGovernanceStore(root) }
+export async function readGovernanceStore(root = process.cwd()) {
+  const current = await ensureGovernanceStore(root)
+  return { ...current, document: standalonePolicy(current.document) }
+}
 /** Additive pure read used by account enrollment. Never seeds or migrates a missing store. */
 export async function readExistingGovernanceStore(root = process.cwd()) { return readV3Raw(root) }
 type GovernanceWriteContext = { expectedOrganizationRevision?: string; expectedCatalog?: GovernanceExpectedCatalogV1 }
@@ -658,3 +661,4 @@ export async function setActivePolicy(root: string, expectedRevision: string, co
   }))
 }
 export async function readGovernanceAudit(root = process.cwd(), limit = 50, cursor = 0) { const current = await readV3Raw(root); const items = [...current.document.auditEvents].reverse(); const start = Math.max(0, Number(cursor) || 0); const page = items.slice(start, start + Math.max(1, Math.min(100, limit))); return { items: page, nextCursor: start + page.length < items.length ? String(start + page.length) : null, revision: current.revision } }
+import { standalonePolicy } from './orgmasterStandalonePolicy'

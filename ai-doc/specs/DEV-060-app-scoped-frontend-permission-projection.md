@@ -356,3 +356,64 @@ DEV-060 runner mode 只接受 production ledger 已完整驗證的 38 筆（040�
 
 - 後續依使用者授權，`jf-fms-daily` 的 `active` 合成測試身分新增 `role-orgmaster-admin` 任用，發布版本為 `assignment-policy-local-jf-fms-daily-orgmaster-r2`。從 Platform 日常登入點 OrgMaster 卡片可進入 `http://localhost:1010/`，原生 session 及重整後均回 `200`，訪客回 `401`。此變更沿用原工作樹、資料庫與設定路徑。
 - 2026-11-16 後續由同一 Platform 日常入口驗證 OrgMaster `1010`、AI-PDM `1020`、FMS `1030` 均可進入，三個 native session 首次及重整後均回 `200`，訪客三端均回 `401`。1020 由 `AI_PDM-formal-runtime` 的獨立程序交回固定 Platform 啟動器後，四個日常埠以已綁定工作樹啟動。FMS 的 207 個業務資料關聯指紋保持 `1eff95bb7468a109bfef29d056aa8e253874c14c3a8935efe675882450e9c742`，1,007 筆原始應收、付款任務、資金群組和銀行帳戶讀回通過。
+<a id="dev021-owner-handoff"></a>
+
+## DEV-021 獨立開發與中央任用交接（2026-12-03）
+
+1011 的操作者與任用由 OrgMaster 管理，資料服務應提供兩個入口都能使用的同一個本機 DB 及受限 OrgMaster runtime 帳號。1010 的正常 callback 是 `/api/auth/jenfu-sso/callback`。Portal 負責核身、交接與中央撤銷，OrgMaster 提供已發布任用與各版本讀取介面。下列是候選整合前的原始碼盤點。
+
+| App | 現有交接與權限責任 | 需共同驗證 |
+|---|---|---|
+| OrgMaster | `jenfu.sso-handoff.v2`；既有 local-principal sandbox 另用登記及 introspect。產品 writer v3 綁原生 session、Principal、Employee、epoch。 | 1000 兩種登入交接到 1010；中央合成與非正式 Google 個別綁定 issuer、subject、Principal、Employee。一般請求不得繼續逐次呼叫中央 introspection。 |
+| AI-PDM | v2；既有 OrgMaster PDM publication client 使用 `/api/internal/pdm-session-revocation/v1`，權限依任用以及 workspace／project。 | 以實際候選驗撤銷確認後發布及其他 Principal 不受影響。 |
+| JF-FMS | v3；`/api/internal/fms-session-revocation/v1` 與 `/readback`，財務能力從公司範圍任用取得。 | 依 FMS owner 的角色目錄、公司、穩定角色及版本綁定，驗未明示財務任用時的拒絕。 |
+| ProJED | v4；main／quick 有各自精確 origin 及 callback。OrgMaster 出版 Principal 資訊，成員、工作區、產品註冊屬 ProJED。 | 由 owner 提供隔離 callback 與原生 session 撤銷證據；入口或同名員工均不產生成員資格。 |
+| grease-trap | v5；`/api/auth/jenfu-sso/callback`，既有後端讀取 `platform_contract.read_grease_trap_principal_auth_state_v1`，資格由 OrgMaster 管理。 | owner 綁新版資料來源、兩個 origin 及本機 session 撤銷確認。舊 Firebase 埠繼續由原產品使用。 |
+
+既有 `server/localPrincipalSandboxFixture.mjs` 的 envelope v1、v2 builder 保留原內容與 hash。新增 `buildLocalPrincipalSandboxFixtureV3({createdAt, ownerRoleDefinitions, ownerDirectGrants})`，fixtureVersion 為 `orgmaster.local-principal-fixtures.2026-12-03.v3`，沿同一 envelope 與 native materializer。新增三個不同人物 `app-administrator`、`platform-administrator`、`orgmaster-viewer`，Principal 為 `local-<scenarioId>`，Employee 為 `employee-local-<scenarioId>`，issuer 為 `urn:jenfu:local-principal-sandbox`。名稱本身不賦權，owner 必須明示提供 grant。PDM／FMS 角色仍由各 App 的有效目錄與公司範圍決定。ProJED／grease-trap 沿原註冊／資格，Google 按真實 provider pair 另行任用。
+
+### 正常入口及配置
+
+在 App 工作樹安裝依賴後，單機執行 `npm run local:host`，讀本工作樹忽略版控的 `.local-host.local.json`。整合執行 `npm run local:host -- --integrated`，讀 `.local-host.integrated.local.json`。兩者皆可用 `--config <absolute-json>` 或伺服器環境變數 `ORGMASTER_LOCAL_HOST_CONFIG` 指定私有配置。啟動器使用呼叫所在工作樹，預設不開瀏覽器，沿既有 PID／port 所有權與 cleanup 機制。配置示意如下，日常 origin 分別為 1011／1010，隔離測試用不同埠。
+
+```json
+{
+  "format": "orgmaster.local-host.v1",
+  "mode": "standalone",
+  "origin": "http://localhost:1011",
+  "databaseUrl": "<restricted OrgMaster loopback runtime PostgreSQL URL>",
+  "sessionKey": "<stable random 32-byte hex>",
+  "dataServiceBinding": "<absolute local-data-service binding JSON>"
+}
+```
+
+資料服務使用專案自己的 `@jenfu/local-data-service` 1.0.0，封裝於 `vendor/jenfu-local-data-service-1.0.0.tgz`，npm lock 鎖定 SHA-512 integrity。無相鄰 Platform 原始碼載入。binding 依中央 v1 契約，managed 綁 clusterRoot／sandboxId，external 綁 stateRoot／loopback host／port。啟動以 App／模式／工作樹 hash 登記 consumer，保存 lease，正常結束後釋放自己的需求。未提供 binding 表示資料服務由外部管理。兩模式的 databaseUrl 指向同一個本機業務 DB。
+
+整合配置增加 `environment`，供原生 auth runtime 使用。至少包含 `ORGMASTER_PUBLIC_BASE_URL`（須等於 origin）、`ORGMASTER_JENFU_SSO_BROKER_ORIGIN`、`ORGMASTER_JENFU_SSO_HANDOFF_MODE=on`、`ORGMASTER_SESSION_HASH_PEPPER`、`JENFU_FIREBASE_PROJECT_ID`、`JENFU_IDENTITY_ISSUER`、`JENFU_IDENTITY_AUDIENCE` 與既有四個 `VITE_JENFU_FIREBASE_*` 公開配置。Google 限非正式專案，沿既有產品 v2。另保存 `ORGMASTER_LOCAL_HOST_CALLER_TOKEN`，須為只屬 OrgMaster client 的 43 字元 base64url。明確 local integrated runtime 兩種 code 都只交換一次，Portal 依 code 來源回 v2 或 `jenfu.local-host-handoff.v1`。中央測試須精確核對 source、issuer、audience、provider pair、mappingRevision、epoch、任用版次形狀、60 秒期限與原生 Principal admission，禁止來源 fallback。
+
+單機 issuer 為 `urn:orgmaster:standalone`，兩個 profile 為 `administrator`、`employee`，使用固定且互異的 `orgmaster-standalone-<profile>` Principal 與 `employee-orgmaster-standalone-<profile>` Employee。任用在 `orgmaster_core.local_standalone_appointments`，權限在已驗明 request 內投影到同一產品 evaluator，中央治理文件仍以原資料儲存。單機 HTTP 不接受中央治理發布命令。切換／登出撤銷該 cookie 對應的原生 session，任用變更增加 epoch，v3 writer 在交易內核對 session／epoch／任用。單機 cookie 為 `orgmaster_standalone_session`，整合為原生 `orgmaster_session`，不共用 cookie。
+
+### 隔離 PG 初始化與中央任用
+
+1. 準備 owner 已有的 native PG 基線、受限 runtime login、versioned catalogs 與合成人員。油脂 owner 的 `npm run local:prepare` 先建立其 roles／兩 schema／001～003 與 exact invalidate EXECUTE，之後 OrgMaster 沿原生 migration 執行器補至 081。每個 owner 僅安裝自己的來源。
+2. 在本機 DB 標記 `jenfu.local-principal-bootstrap.v1:<sandbox>:<generation>`、loopback host 與 restricted role 下，安裝 local 048～053。048 建單機任用與 session fence，049 建中央測試初始化 adapter，050 在原生 080 後重接單機 session fence，051 修正共同 writer 的 continuity 影響範圍，052 建可追溯 workload bootstrap，053 將任用變更與 session 建立序列化。這些 local SQL 均不在普通正式 release profile。
+3. 中央測試初始化命令為 `node scripts/dev060-central-test-initialize.mjs --config <absolute setup JSON> --command <absolute command JSON> --receipt <absolute output JSON>`。setup JSON 沿上述 format，`mode=integrated` 並額外提供獨立的 `migratorUrl`。此 setup 配置與 App runtime 配置分開保存。命令沿 `orgmaster.administration-command.v1`，operation 固定 `initialize_platform_administrator`，environmentKey 為本機 DB 名，expected 保留治理 revision／組織 revision／administrationVersion CAS。target 為已發布 P/E，directoryKey 固定 `{"source":"central-test","issuer":"urn:jenfu:local-principal-sandbox"}`。adapter 由當下 native facts 產生來源 hash 與 previewHash，呼叫原生交易。Google proof／Directory observation 均不由此 adapter 產生。
+4. 原生初始化目前要求首位 root 同時具有一筆明示 OrgMaster administration grant。兩筆 grant 分別記錄，沒有角色繼承。其他 App 管理員及業務角色各自明示任用。初始化收據的 `activation=pending` 仍須經原 lifecycle outbox／Platform receipt／producer completion，不能直接更新狀態。未知結果先以同命令加 `--status` 讀回。
+5. migrator 以 `SELECT orgmaster_core.configure_local_lifecycle_workloads_v1(<command UUID>, <OrgMaster runtime role>, <Platform runtime role>)` 建本機 typed workloads，roles 須為已有受限 login，並具各自 owner runtime membership。它寫不可變 before／after receipt。producer Principal 為 `principal-workload:orgmaster-managed-identity-lifecycle`、provider subject 為 `local-orgmaster-lifecycle-relay`。consumer 為 `principal-workload:platform-principal-lifecycle-invalidation`、subject 為 `local-platform-lifecycle-invalidation`。兩者 issuer 均為 `urn:jenfu:local-principal-sandbox`，DB SESSION_USER 按這次命令精確綁定。
+
+OrgMaster → Platform 的 PDM／FMS 撤權沿原 dispatch/readback/reconcile 與 typed receipt。整合 environment 加 `JENFU_LOCAL_HOST_RELAY_FILE`，私有檔按中央 `jenfu.local-host-relay.v1`，每一方向及精確 path 保存 caller token／hash，sender 增加 `X-Jenfu-Local-Relay`。PDM 開 `ORGMASTER_PDM_SESSION_REVOCATION_ENABLED=true`，FMS 開 `ORGMASTER_FMS_SESSION_REVOCATION_ENABLED=true`，其 DB publication control 仍由原 owner 設定。正式 OIDC transport 保留。油脂已有 `grease_trap_contract.invalidate_principal_sessions_v1(text)` 同交易 hook；ProJED Google 有 `projed_contract.invalidate_google_sessions_v1(text)`，中央測試精確 tuple hook 由 ProJED owner 提供。
+
+中央 lifecycle 另登錄 OrgMaster → Platform 的精確 `/api/internal/principal-lifecycle/v2` relay binding。正常 App 整合 runtime 使用原 `createAdministrationLifecycleDispatcher`。初始化後可由 owner 執行 `node scripts/dev060-local-lifecycle.mjs --config <absolute integrated JSON>` 跑一個原生 cycle，必要時明確加 `--resume-blocked`，沿原生 claim／dispatch／receipt／complete／retry，最多兩筆 claim。此命令使用配置中的受限 runtime SESSION_USER，沒有直接更改 delivery 狀態。sender 的 15 項聚焦回歸通過，含本機方向 pin 與 production 拒絕。
+
+### 本輪 RD 自查
+
+受測工作樹為 `C:/Users/user/.codex/worktrees/eab6/OrgMaster`，分支 `codex/dev021-orgmaster-local-host`，基線 `754dcae`。隔離 DB 是日常已關閉 PG 的本任務副本，data directory 為本工作樹 `.codex-tmp/dev021-pg`，port 53461；API／UI 用 12111，沒有占用 1000～1065 或 51870。業務資料只在此副本寫入。
+
+- auth／Google SSO／central callback／relay／native fixture／permission 六檔 103／103 PASS；lifecycle sender 15／15 PASS；Node fixture／native bootstrap 22／22 PASS。TypeScript 與 client/server build PASS，build 保留既有大 bundle 提示。
+- `node scripts/qc-dev060-standalone-http.mjs --config <absolute standalone config> --last-admin-employee <isolated last-admin employee ID>` 已由正常 HTTP 登入、儲存及讀回測試職掌，舊 cookie 切換後 401、唯讀讀取 200／寫入 403、登出後 401。中央 root 任用仍 pending 時純職掌更新 200，嘗試停用最後 root 所屬員工仍被 native continuity 拒絕，revision／員工狀態完整回復。
+- 根因是共同 writer 對每次 artifact 寫入無條件呼叫 continuity。051 保留原生鎖、前後 intrinsic lifecycle facts 與員工狀態快照。只有治理文件／身分 facts／員工狀態變更才呼叫最後管理員檢查，適用兩個本機模式，沒有更改 pending 狀態或 formal SQL。
+- 無視窗 Edge 經測試選單登入及重整 PASS，pageerror 0。證據在 `output/dev060-local-host/ui-result.json`、`standalone-login.png`、`standalone-reload.png`、`standalone-http-result.json`。
+- 真實 native 中央初始化為 `applied`，administrationVersion 1，收據 `.codex-tmp/central-receipt.json`，activation 仍待中央 lifecycle ack。052 workload bootstrap command 為 `42dc8877-045d-4ffc-96d8-f65bbc70f127`，兩個實際 runtime 為 `local_orgmaster_runtime_d060_20261029`／`local_platform_runtime_d021_20261029`，bindingVersion 2。
+- 首敗保留，包含 sandbox HTTP EACCES、runtime row lock 權限不足、冷載入健康逾時、舊 schema 的 LAST_PLATFORM_ADMIN、076 缺油脂 role、中央 pending 使無關職掌寫入 500。修正後上述聚焦範圍依實跑結果記錄。UI 編輯職掌的額外 locator 探索尚未納入 PASS。
+
+中央真實雙登入、跨模式同一職位說明讀回、中央改權後各 App session 撤銷、兩 cookie 同時共存、v3 fixture 逐站實際任用與完整 Google 非正式真人證據，仍由待合併候選的主控隔離整合驗收完成。單站合成／本機 PASS 不結案跨系統驗收。跨系統驗收前保留 PR，不 merge、不執行正式發布。

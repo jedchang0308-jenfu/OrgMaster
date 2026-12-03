@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { LifecycleClaimV2, LifecycleCycleControl } from './orgmasterManagedIdentitySync'
-import { createOrgmasterPrincipalLifecycleClient, PLATFORM_PRINCIPAL_LIFECYCLE_ORIGIN, PrincipalLifecycleClientError } from './orgmasterPrincipalLifecycleClient'
+import { createOrgmasterPrincipalLifecycleClient, createOrgmasterLocalHostLifecycleClient, PLATFORM_PRINCIPAL_LIFECYCLE_ORIGIN, PrincipalLifecycleClientError } from './orgmasterPrincipalLifecycleClient'
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createHash } from 'node:crypto'
 
 const claim: LifecycleClaimV2 = {
   eventId: '123e4567-e89b-42d3-a456-426614174000',
@@ -17,6 +21,41 @@ const receipt = {
 const endpoint = `${PLATFORM_PRINCIPAL_LIFECYCLE_ORIGIN}/api/internal/principal-lifecycle/v2`
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
+
+it('dispatches a typed local lifecycle claim through the pinned relay without OIDC substitution', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'orgmaster-lifecycle-relay-'))
+  const filename = join(directory, 'relay.json')
+  const token = 'l'.repeat(43)
+  const origin = 'http://localhost:12000'
+  writeFileSync(filename, JSON.stringify({
+    contractVersion: 'jenfu.local-host-relay.v1',
+    bindings: [{ sourceApp: 'orgmaster', targetApp: 'platform', sourceOrigin: 'http://localhost:12010',
+      targetOrigin: origin, path: '/api/internal/principal-lifecycle/v2', token,
+      tokenHash: createHash('sha256').update(token).digest('hex') }],
+  }))
+  const environment = { NODE_ENV: 'development', JENFU_LOCAL_HOST_MODE: 'integrated',
+    JENFU_LOCAL_HOST_RELAY_FILE: filename, ORGMASTER_JENFU_SSO_BROKER_ORIGIN: origin,
+    ORGMASTER_PUBLIC_BASE_URL: 'http://localhost:12010' }
+  const request = vi.fn(async () => Response.json(receipt))
+  vi.stubGlobal('fetch', request)
+  try {
+    const local = createOrgmasterLocalHostLifecycleClient(environment)
+    await expect(local.dispatch(claim, control())).resolves.toMatchObject({
+      receiptId: receipt.receiptId, eventId: claim.eventId, snapshotHash: claim.snapshotHash,
+      deliveryPrincipalId: receipt.deliveryPrincipalId, executorPrincipalId: receipt.executorPrincipalId,
+    })
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(request.mock.calls[0]).toEqual([origin + '/api/internal/principal-lifecycle/v2', expect.objectContaining({
+      redirect: 'error', headers: expect.objectContaining({
+        Authorization: 'Bearer ' + token, 'X-Jenfu-Local-Relay': 'jenfu.local-host-relay.v1',
+      }),
+    })])
+    expect(() => createOrgmasterLocalHostLifecycleClient({ ...environment, NODE_ENV: 'production' })).toThrow()
+  } finally {
+    vi.unstubAllGlobals()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
 
 function control(signal = new AbortController().signal, deadlineAt = performance.now() + 20_000): LifecycleCycleControl {
   return { signal, deadlineAt }

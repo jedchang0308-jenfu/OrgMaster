@@ -1,0 +1,55 @@
+import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { readBinding, acquireDataService, releaseDataService } from '@jenfu/local-data-service'
+const root = fileURLToPath(new URL('../',import.meta.url))
+if (process.env.K_SERVICE || process.env.K_REVISION || process.env.NODE_ENV === 'production') throw new Error('LOCAL_HOST_DEVELOPMENT_ONLY')
+const args = process.argv.slice(2)
+const configIndex = args.indexOf('--config')
+const integrated = args.includes('--integrated')
+const filename = path.resolve(configIndex >= 0 ? args[configIndex+1] : process.env.ORGMASTER_LOCAL_HOST_CONFIG ||
+ path.join(root, integrated ? '.local-host.integrated.local.json' : '.local-host.local.json'))
+if (args.includes('--help')) { console.log('npm run local:host -- [--integrated] [--config absolute-json]'); process.exit(0) }
+const config = JSON.parse(readFileSync(filename,'utf8'))
+const mode = config.mode ?? 'standalone'
+if (!['standalone','integrated'].includes(mode)) throw new Error('LOCAL_HOST_MODE_INVALID')
+if (integrated && mode !== 'integrated') throw new Error('LOCAL_HOST_INTEGRATED_BINDING_INVALID')
+const origin = new URL(config.origin)
+if (config.format !== 'orgmaster.local-host.v1' || config.origin !== origin.origin || origin.protocol !== 'http:' || !['localhost','127.0.0.1'].includes(origin.hostname)) throw new Error('LOCAL_HOST_CONFIG_INVALID')
+const environment = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ORGMASTER_|JENFU_|GOOGLE_|FIREBASE_|K_SERVICE|K_REVISION|VITE_JENFU_)/.test(name)))
+if (mode === 'integrated') {
+ if (!config.environment || config.environment.ORGMASTER_PUBLIC_BASE_URL !== config.origin ||
+     config.environment.ORGMASTER_JENFU_SSO_HANDOFF_MODE !== 'on') throw new Error('LOCAL_HOST_INTEGRATED_BINDING_INVALID')
+ Object.assign(environment,config.environment)
+}
+Object.assign(environment,{ NODE_ENV: 'development', JENFU_LOCAL_HOST_MODE: mode, ORGMASTER_LOCAL_HOST_CONFIG: filename,
+ ORGMASTER_POSTGRES_URL: config.databaseUrl, ORGMASTER_PERSISTENCE_MODE: 'cloud-sql' })
+for (const name of Object.keys(process.env)) {
+ if (!Object.hasOwn(environment,name)) delete process.env[name]
+}
+Object.assign(process.env,environment)
+const { run } = await import('./dev-local.mjs')
+const { inspectPortOwnership, checkLoopbackHealth } = await import('./dev-local-processes.mjs')
+const worktreeHash = createHash('sha256').update(root.toLowerCase()).digest('hex').slice(0, 16)
+const consumer = 'orgmaster:' + mode + ':' + worktreeHash
+let binding
+let lease
+try {
+ if (config.dataServiceBinding) {
+  if (!path.isAbsolute(config.dataServiceBinding)) throw new Error('LOCAL_DATA_BINDING_PATH_INVALID')
+  binding = await readBinding(config.dataServiceBinding)
+  lease = await acquireDataService(binding, { consumer, worktree: root })
+  const database = new URL(config.databaseUrl)
+  if (Number(database.port || 5432) !== lease.port || !['localhost', '127.0.0.1'].includes(database.hostname)) {
+   throw new Error('LOCAL_DATA_SERVICE_TARGET_MISMATCH')
+  }
+ }
+ process.exitCode = await run(['--port',origin.port,'--no-browser'], {
+  inspectPortOwnership: input => inspectPortOwnership({
+   ...input, health: port => checkLoopbackHealth(port, { timeoutMs: 15000 }),
+  }),
+ })
+} finally {
+ if (lease) await releaseDataService(binding, { consumer, worktree: root, lease: lease.lease })
+}
