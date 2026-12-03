@@ -495,7 +495,7 @@ OrgMaster §4 舊 standalone HTTP 證據可沿用登入／讀寫／唯讀403／l
 
 2026-12-03T13:26:26.777Z 開啟，期限15:26:26.777Z（台北21:26～23:26），原值 none／source=default、無有效 auto.conf override；ALTER SYSTEM SET 後只 pg_reload_conf，實際讀回 all／configuration file／同 root postgresql.auto.conf 第3行、pending_restart=false。首次 pg_file_settings 路徑比對因 Windows 斜線差異漏列 autoEntries，原快照保留；修正為 normalize 後補讀 `function-measurement-normalized-readback.json` 明示唯一 applied all 條目，沒有第二次設定或 reload。管理讀回只證明配置；各 worker 尚須 hook-ready、實際 backend all、同來源 positive control 與 before/after deltas。SQL inline／無法計數的覆蓋限制必須明列，不能把未覆蓋當零查詢。
 
-此窗口由 OrgMaster owner 負責，在後續需要的 PDM／grease／ProJED／fullsuite 量測完成或期限前恢復。原值 source=default，原無 override，故沿入口 ALTER SYSTEM RESET track_functions 再 reload，讀回 none／default 及 autoEntries=[]，保存 restoredAt；不停止 PG 或其他 owner runtime。窗口目前 active，還原證據待閉合，不宣稱已清理。
+此窗口由 OrgMaster owner 負責，在後續需要的 PDM／grease／ProJED／fullsuite 量測完成或期限前恢復。2026-12-03T15:21:04.915Z 因目前測量已結束、共享資格包仍待真人批准，沿原入口 ALTER SYSTEM RESET track_functions 再 reload，讀回 none／source=default、autoEntries=[]／fileEntries=[]、pending_restart=false；同一 postmaster start 保持08:50:59.371Z。`function-measurement-window.json` 的 phase=restored／restoredAt 已閉合，早於原15:26:26.777Z期限；沒有重啟PG、reset counter或停止其他owner runtime。未來實際有需測phase才另開有界窗口，不延長原窗口等待人類。
 
 ### 單機正常 UI 投影契約補正
 
@@ -528,3 +528,11 @@ rotationId=`0a2b46b5-781f-457a-b549-3c2f77492194`；六份owner私有配置原�
 local058只建立固定P=`local-dev021-google-suite`／E=`employee-local-dev021-google-suite`的本機預授權與human_personal admission，issuer/UID保持真非正式pair；不建Google帳號／Directory觀測、無email猜身分、無synthetic URN替換，也無root／App／業務grant。保留原資料、draft／歷史／任用，經原native artifact writer／PDM-FMS publication wrapper／frozen lifecycle，ACK前canonical仍拒絕。local049／057的synthetic URN限制不改。後續獨立root actor正常任用FMS finance-staff（company-jenfu，無FMS Appadmin）及Org／PDM／ProJED／grease四App current direct admin；各App owner仍建精確native映射，平台超管維持0。只在主控setup窗口持久寫入；清理沿正常撤回、身分停用及稽核，不刪immutable reservation或動Google provider。
 
 `qc-dev060-local-google-person-postgres.mjs --config <owner admin082c QC JSON> --provider-proof <owner private normalized record>`在專用副本完整rollback 8 PASS：精確receipt重播／非登入聲明、歷史與所有舊grant保留／零新grant、真issuer/UID與固定P/E、唯一新target與ACK前拒絕、其他員工與組織資料保留、錯project/issuer/UID／停用未驗證及extra欄位拒絕、未來記錄時間／同command換來源／重複人拒絕、實際runtime ACL拒絕。首輪fixture誤用postgres SESSION_USER（superuser被runtime membership guard拒絕）保留；改沿CLI原org migrator session後PASS，未放寬guard。證據 `google-person-native-rollback.json`。CLI錯來源SHA的預期拒絕是 `google-preauthorization-b47ba1c1-eb2a-46bd-af10-7fe465cb09c3-provider-record.json`，寫入0；正確record `google-preauthorization-9b5cd249-fcc6-4255-b293-308f5057b49a-provider-record.json`。此處尚非shared publication／真人Google UI驗收。
+
+`9ae4fc7` required Production Source QC `47132168748` SUCCESS。其後實際 shared prepare 在程序啟動前被 auto-review 拒絕：缺少這組共享身分／治理持久寫入的直接人類授權，未執行 local058 或任用；主控已集中提出一次資格包問題，owner 未換 writer／side path 重試。去密可審核包為 `fixture-authorization-package.json`；15:01:46.740Z 原生 readback `google-setup-baseline-readback.json` 明示 local058 未安裝、reservation=0、canonical=0、Google grants=[]、pending=0，原 publication version8／administrationVersion2 保持。原先只批准的 task-secret rotation 不擴成此資格包批准。
+
+### 正常入口健康探測釋放連線
+
+前述三次 wrapper 啟動首敗仍保留，原因尚未完整證實。另以真實未結束 HTTP response 重現 `checkLoopbackHealth` 只讀 headers 後未釋放 body／連線：修前 focused test 失敗 `HEALTH_RESPONSE_CONNECTION_RETAINED`，保存在 `health-response-body-first-failure.log`。共同 probe 現在取得 status 後取消 body，保留45秒啟動／15秒所有權檢查、origin pin、工作樹與未知PID保護。完整原生啟停檔20 PASS（`health-response-body-full-native.log`）。
+
+使用新程序走原 `scripts/local-host.mjs` 正常入口，12114連續三輪皆通過 exact-worktree HTTP200／匿名mode200，僅以各自父ChildProcess私有IPC shutdown，三次exit0且port釋放。無瀏覽器預熱、無登入／業務寫入，原shared cache保留；結果 `health-body-entrypoint-result.json` 與三輪log，臨時配置已清除。這證明目前新程序正常入口可啟停，不能把它標成清空cache的冷啟證據，亦不將較早三次失敗追認為同一已證根因。原12111 standalone與53461資料副本繼續保留供主控剩餘業務／跨模式驗收。

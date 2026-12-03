@@ -15,10 +15,30 @@ import {
   resolveNpmCliPath,
   run,
 } from './dev-local.mjs'
-import { createProcessGuard, extendOwnedTree, inspectPortOwnership, isViteOwnedByWorktree,
+import { checkLoopbackHealth, createProcessGuard, extendOwnedTree, inspectPortOwnership, isViteOwnedByWorktree,
   probeLoopbackPort, snapshotWindowsTree, stopWindowsProcesses } from './dev-local-processes.mjs'
 
 const worktree = path.resolve('C:/VIBE CODING/.worktrees/OrgMaster/dev060-app-permission-provider-20261028')
+
+test('health probe releases an unfinished HTTP response instead of retaining its connection', { timeout: 3000 }, async () => {
+  let resolveClosed
+  const closed = new Promise(resolve => { resolveClosed = resolve })
+  const server = createServer((request, response) => {
+    request.once('close', resolveClosed)
+    response.writeHead(200, { 'content-type': 'text/html' })
+    response.write('ready; stream intentionally unfinished')
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  let timer
+  try {
+    const result = await checkLoopbackHealth(server.address().port, { timeoutMs: 1000 })
+    assert.deepEqual(result, { ok: true, status: 200 })
+    await Promise.race([closed, new Promise((_, reject) => { timer = setTimeout(() => reject(Error('HEALTH_RESPONSE_CONNECTION_RETAINED')), 300) })])
+  } finally {
+    clearTimeout(timer); server.closeAllConnections()
+    await new Promise(resolve => server.close(resolve))
+  }
+})
 
 test('private shutdown reports failed ownership cleanup without waiting forever on the unverified child', { timeout: 2000 }, async () => {
   const child = new EventEmitter(), shutdown = new AbortController()
