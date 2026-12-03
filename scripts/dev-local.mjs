@@ -103,6 +103,7 @@ function printUsage() {
 
 export async function run(args = process.argv.slice(2), dependencies = {}) {
   const options = parseArgs(args)
+  if (dependencies.shutdownSignal?.aborted) return 0
   if (options.help) {
     printUsage()
     return 0
@@ -128,6 +129,7 @@ export async function run(args = process.argv.slice(2), dependencies = {}) {
   }
 
   if (report.state === 'available') {
+    if (dependencies.shutdownSignal?.aborted) return 0
     let npmCliPath
     try {
       npmCliPath = resolveNpmCliPath()
@@ -165,14 +167,19 @@ export async function run(args = process.argv.slice(2), dependencies = {}) {
     let stopRequested = false
     let resolveStop
     const stopPromise = new Promise(resolve => { resolveStop = resolve })
-    const forwardSignal = () => {
+    const requestStop = code => {
+      if (stopRequested) return
       stopRequested = true
-      resolveStop({ code: 1 })
+      resolveStop({ code })
       void cleanup().catch(error => console.error(error.message))
     }
+    const forwardSignal = () => requestStop(1)
+    const privateShutdown = () => requestStop(0)
     const signals = dependencies.signals ?? process
     signals.on('SIGINT', forwardSignal)
     signals.on('SIGTERM', forwardSignal)
+    dependencies.shutdownSignal?.addEventListener('abort', privateShutdown, { once: true })
+    if (dependencies.shutdownSignal?.aborted) privateShutdown()
 
     try {
       await guard.captureRoot()
@@ -182,10 +189,14 @@ export async function run(args = process.argv.slice(2), dependencies = {}) {
       ])
       if (!ready.ok) {
         console.error(`Local health check failed (${ready.reason}); stopping the owned process tree.`)
-        await cleanup()
-        return 1
+        const stopped = await cleanup()
+        return dependencies.shutdownSignal?.aborted && !stopped.remaining.length && stopped.portReleased && !stopped.errors?.length ? 0 : 1
       }
       const started = await inspect({ port: options.port, projectRoot })
+      if (dependencies.shutdownSignal?.aborted) {
+        const stopped = await cleanup()
+        return !stopped.remaining.length && stopped.portReleased && !stopped.errors?.length ? 0 : 1
+      }
       if (started.state !== 'running') {
         console.error(`The listener became reachable but its worktree ownership could not be verified. ${formatStatus(started, projectRoot)}`)
         await cleanup()
@@ -205,7 +216,12 @@ export async function run(args = process.argv.slice(2), dependencies = {}) {
     } finally {
       signals.off('SIGINT', forwardSignal)
       signals.off('SIGTERM', forwardSignal)
-      await cleanup()
+      dependencies.shutdownSignal?.removeEventListener('abort', privateShutdown)
+      const stopped = await cleanup()
+      // A successful cleanup waits for npm's actual exit before the wrapper
+      // releases its lease. Failed ownership inspection must report failure;
+      // it cannot wait forever on a child it could not safely stop.
+      if (!stopped.remaining.length && !stopped.errors?.length) await exitPromise
     }
   }
 

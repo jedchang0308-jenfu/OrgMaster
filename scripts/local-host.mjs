@@ -4,6 +4,18 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readBinding, acquireDataService, releaseDataService } from '@jenfu/local-data-service'
 import pg from 'pg'
+const shutdown = new AbortController()
+// This channel exists only on the ChildProcess handle retained by its launcher.
+// No HTTP endpoint, port lookup or listener adoption can request this shutdown.
+const parentIpc = process.connected === true
+const onParentMessage = message => {
+ if (parentIpc && process.connected && message === 'shutdown') shutdown.abort()
+}
+const onParentDisconnect = () => shutdown.abort()
+if (parentIpc) {
+ process.on('message', onParentMessage)
+ process.on('disconnect', onParentDisconnect)
+}
 const root = fileURLToPath(new URL('../',import.meta.url))
 if (process.env.K_SERVICE || process.env.K_REVISION || process.env.NODE_ENV === 'production') throw new Error('LOCAL_HOST_DEVELOPMENT_ONLY')
 const args = process.argv.slice(2)
@@ -75,11 +87,20 @@ try {
  } finally {
   await database.end()
  }
- process.exitCode = await run(['--port',origin.port,'--no-browser'], {
+ process.exitCode = shutdown.signal.aborted ? 0 : await run(['--port',origin.port,'--no-browser'], {
+  shutdownSignal: shutdown.signal,
   inspectPortOwnership: input => inspectPortOwnership({
    ...input, health: port => checkLoopbackHealth(port, { timeoutMs: 15000 }),
   }),
  })
 } finally {
- if (lease) await releaseDataService(binding, { consumer, worktree: root, lease: lease.lease })
+ try {
+  if (lease) await releaseDataService(binding, { consumer, worktree: root, lease: lease.lease })
+ } finally {
+  if (parentIpc) {
+   process.off('message', onParentMessage)
+   process.off('disconnect', onParentDisconnect)
+   if (process.connected) process.disconnect()
+  }
+ }
 }

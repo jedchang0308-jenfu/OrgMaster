@@ -21,6 +21,7 @@
 - Do not create application-owned objects in `public`.
 - Runtime identities must never receive owner, DDL, or migrator privileges.
 - Before completing a database change, run `npm run check:db-boundary`.
+- Already-applied local SQL metadata omissions use the existing exact-path/LF-SHA256 supplementary declaration in `config/dev-010/applied-local-migration-schemas.json`; keep applied bytes/receipts unchanged. The optional `compatibility` supplement accepts only the three existing categories and cannot contradict a valid header. Byte drift, undeclared paths, foreign schemas/core access, runtime escalation and contract retirement checks still fail. This changes source metadata interpretation only, with no SQL execution or production release authorization.
 - If schema ownership or contract impact is unclear, stop and record the decision in the relevant DEV or ADR before changing SQL.
 
 ## OrgMaster continuous production release — DEV040_R2_RELEASE_V3_DIRECT_RUN_APP

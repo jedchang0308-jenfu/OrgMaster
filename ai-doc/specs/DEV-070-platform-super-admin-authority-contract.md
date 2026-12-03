@@ -60,6 +60,8 @@ RD 自查沿原測試：受影響回歸 99 案例通過；即時發布驗證未�
 
 ### 2026-12-03 DEV-021 候選補充｜正式與本機管理員全權
 
+本輪 task-owned 53461 的 local-only additive operator admission 已由 056 與正常 publication/receipt/identity/administration ACK 完成；固定人物、最小管理資格、輸入／輸出、私有控制綁定與實際 command/grant/event 位置見 [DEV-060 同輪交接](DEV-060-app-scoped-frontend-permission-projection.md#dev021-owner-handoff)。新增 `super-only` 精確 Principal 的平台超管 direct grant 不給任何 App 業務權；C 後續由獨立 operator 正常任用／撤回／恢復可選的 FMS staff，原 retired owner 任用保持。只有合成隔離驗收資料，不標為 Google human proof 或正式 intent 完成。
+
 使用者已明定「正式與本機 App 管理員都具全部權限」。本輪候選以 `contracts/orgmaster-administration/v4` 收斂為五個 App：orgmaster、ai-pdm、financial-management-system、projed、grease-trap。預設新任用綁現行全權定義；已核准三個 App 的精確 legacy v1 tuple 於有效投影正規化成現行全權定義，原始 grant／定義綁定及歷史 published schema bytes 保留。平台超管不推導其他 App 業務權。Principal、Employee、App、scope、有效期、原生身分與撤權檢查仍適用。
 
 `082_dev070_application_admin_full_compatibility.sql` 是 081 後的 forward migration。原隔離首跑發現 scope、transition eligibility 與 nested callee ACL 缺陷後，以 083～085 forward 修正，已套用 bytes 保持不變。`--dev070-app-admin-full-append`／`DEV070_APP_ADMIN_FULL_APPEND` 只接受完整 78→82 清單及四支精確 SQL hash；runner 可從 exact 78／79／80／81 prefix 續行或 82 replay，原歷史 append 邊界不變。082 將當時有效的 legacy grant 凍結為 `application_admin_definition_transitions_v1` 來源紀錄，沿原 `enqueue_administration_invalidation_v1` 發送 lifecycle event。受影響 App 的 pending admission barrier／Platform consume／native ack 完成後才能建立新快照。沒有把 pending 改為 active，也不改寫舊任用。正式 consumer 相容部署、正式 migration 與正式啟用均尚未執行。

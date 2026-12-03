@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createOrgmasterPdmRevocationClient } from './orgmasterPdmRevocationClient'
 import { createOrgmasterFmsRevocationClient } from './orgmasterFmsRevocationClient'
+import { withLocalPublicationPause } from './orgmasterLocalPublicationPause'
 import {
   PdmPublicationError,
   publishAfterOrgmasterPdmRevocation as publish,
@@ -30,13 +31,14 @@ export async function readOrgmasterFmsPublicationControl(database: Database) {
   return rows[0].enabled
 }
 
-export function publishAfterOrgmasterPdmRevocation<T>(options: PdmPublicationOptions<T>) {
+export async function publishAfterOrgmasterPdmRevocation<T>(options: PdmPublicationOptions<T>) {
   const client = options.client ?? configuredClient.getStore() ??
     (options.enabled && (process.env.ORGMASTER_DEPLOYMENT_ENV === 'production' || process.env.JENFU_LOCAL_HOST_MODE === 'integrated') ? createOrgmasterPdmRevocationClient() : undefined)
-  const fms = options.fms ?? (orgmasterFmsPublicationConfigured() ? {
+  let fms = options.fms ?? (orgmasterFmsPublicationConfigured() ? {
     enabled: readOrgmasterFmsPublicationControl,
     client: process.env.ORGMASTER_DEPLOYMENT_ENV === 'production' || process.env.JENFU_LOCAL_HOST_MODE === 'integrated' ? createOrgmasterFmsRevocationClient() : undefined,
   } : undefined)
+  if (fms?.client) fms = { ...fms, client: await withLocalPublicationPause(options.commandKey, fms.client) }
   return publish({ ...options, client, fms })
 }
 
