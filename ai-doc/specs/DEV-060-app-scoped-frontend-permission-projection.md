@@ -496,3 +496,11 @@ OrgMaster §4 舊 standalone HTTP 證據可沿用登入／讀寫／唯讀403／l
 2026-12-03T13:26:26.777Z 開啟，期限15:26:26.777Z（台北21:26～23:26），原值 none／source=default、無有效 auto.conf override；ALTER SYSTEM SET 後只 pg_reload_conf，實際讀回 all／configuration file／同 root postgresql.auto.conf 第3行、pending_restart=false。首次 pg_file_settings 路徑比對因 Windows 斜線差異漏列 autoEntries，原快照保留；修正為 normalize 後補讀 `function-measurement-normalized-readback.json` 明示唯一 applied all 條目，沒有第二次設定或 reload。管理讀回只證明配置；各 worker 尚須 hook-ready、實際 backend all、同來源 positive control 與 before/after deltas。SQL inline／無法計數的覆蓋限制必須明列，不能把未覆蓋當零查詢。
 
 此窗口由 OrgMaster owner 負責，在後續需要的 PDM／grease／ProJED／fullsuite 量測完成或期限前恢復。原值 source=default，原無 override，故沿入口 ALTER SYSTEM RESET track_functions 再 reload，讀回 none／default 及 autoEntries=[]，保存 restoredAt；不停止 PG 或其他 owner runtime。窗口目前 active，還原證據待閉合，不宣稱已清理。
+
+### 單機正常 UI 投影契約補正
+
+`9a93c3a` 的 required Production Source QC `47117263555` SUCCESS（包含runtime/tool images與PG18）。後續準備職掌UI時發現實際畫面「目前無法確認操作權限」：正常 native auth/me、governance/session、workspace 都200，server投影有15個管理權限＋既有duty_map.review共16欄，前端permissionContract卻只認管理15欄，造成PERMISSION_CONTRACT_MISMATCH。不是資料庫／任用失效，不重建人物或放寬guard。
+
+本PR改以 `ORGMASTER_SESSION_PERMISSIONS` 作兩端共同投影欄位；管理seed仍是原15欄，業務權限仍依原evaluator／全權Appadmin判斷。前端型別與validator納入完整16欄，缺欄／多欄／非boolean／錯Principal仍拒絕。新增原生16欄回歸，先red後green；provider／AuthGate恢復24項與API24項通過、TypeScript通過。首輪API5項因sandbox loopback EACCES失敗，保留 `frontend-business-projection-focused.log`，相同檔在可連線環境重驗24 PASS（`frontend-business-projection-http-recheck.log`）。
+
+無視窗Edge於原12111正常選管理員登入，修前投影200但畫面拒絕，記 `ui-duty-readonly-inspection.log`；修後正常導覽／工作職掌頁可讀，pageerror=0、攔截到的業務寫入=0，記 `ui-duty-readonly-after-projection-fix.log`／`ui-duty-readonly-inspection.json`／png。這是正常UI登入／讀取回歸；目前職掌尚無部門關係，不能冒充同職位說明UI保存或跨模式業務驗收，後者仍等主控窗口。

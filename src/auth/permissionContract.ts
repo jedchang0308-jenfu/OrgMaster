@@ -1,6 +1,6 @@
-import { ORGMASTER_PERMISSIONS } from '../governance/aiPdmCatalog'
+import { ORGMASTER_SESSION_PERMISSIONS } from '../governance/aiPdmCatalog'
 
-export type OrgMasterPermissionCode = typeof ORGMASTER_PERMISSIONS[number]['code']
+export type OrgMasterPermissionCode = typeof ORGMASTER_SESSION_PERMISSIONS[number]['code']
 export type OrgMasterPermissionProjectionV1 = {
   contractVersion: 'orgmaster.frontend-permission-projection.v1'
   applicationId: 'orgmaster'
@@ -22,6 +22,6 @@ export function isOrgMasterPermissionProjection(value: unknown, principalId: str
     && (body.management.financialAssignmentAccess === undefined || typeof body.management.financialAssignmentAccess === 'boolean')
     && (body.management.workspaceAccess === undefined || typeof body.management.workspaceAccess === 'boolean')
     && Boolean(body.permissions && !Array.isArray(body.permissions)
-      && Object.keys(body.permissions).length === ORGMASTER_PERMISSIONS.length
-      && ORGMASTER_PERMISSIONS.every(({ code }) => typeof body.permissions?.[code] === 'boolean'))
+      && Object.keys(body.permissions).length === ORGMASTER_SESSION_PERMISSIONS.length
+      && ORGMASTER_SESSION_PERMISSIONS.every(({ code }) => typeof body.permissions?.[code] === 'boolean'))
 }

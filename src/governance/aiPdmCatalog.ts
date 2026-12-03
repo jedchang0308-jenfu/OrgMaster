@@ -64,6 +64,8 @@ export const ORGMASTER_PERMISSIONS = [
 export const ORGMASTER_BUSINESS_PERMISSIONS = [
   { id: 'permission-orgmaster-duty-map-review', applicationId: 'orgmaster', kind: 'action', code: 'orgmaster.duty_map.review', name: '盤點全公司職掌與章節', risk: 'normal', status: 'active' },
 ] as const satisfies readonly GovernancePermissionV1[]
+/** The native session projects both sets; administrative seeding remains separate. */
+export const ORGMASTER_SESSION_PERMISSIONS = [...ORGMASTER_PERMISSIONS, ...ORGMASTER_BUSINESS_PERMISSIONS] as const
 export const ORGMASTER_WORKSPACE_VIEWER_ROLE = {
   id: 'role-orgmaster-workspace-viewer', applicationId: 'orgmaster', code: 'orgmaster_workspace_viewer',
   name: 'OrgMaster 工作區唯讀', status: 'active', systemDefined: false,
