@@ -68,7 +68,13 @@ describe('ProJED users management in a read-only organization workspace', () => 
     mocks.allows.mockImplementation((permission: string) => manage && permission === 'orgmaster.governance.manage')
     Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: mobile, addEventListener: vi.fn(), removeEventListener: vi.fn() }) })
     const user = { googleSubject: 'fixture-google-subject', accountId: 'fixture-account', principalId: 'fixture-principal', email: 'fixture@example.invalid', displayName: '測試使用者', kind: 'personal', enabled: true, revision: '3:7', identityStatus: 'ACTIVE', loginEligible: true, externalStatus: 'NONE' }
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ contractVersion: 'orgmaster.users.v1', systems: ['orgmaster','ai-pdm','financial-management-system','projed'].map(applicationId=>({applicationId,state:'READY'})), users: [user, { ...user, googleSubject: 'fixture-disabled-subject', enabled: false, loginEligible: false }].map(account=>({id:account.googleSubject,principalId:account.principalId,displayName:account.displayName,email:account.email,kind:'nonemployee',systems:[{applicationId:'projed',status:account.enabled?'ELIGIBLE':'DISABLED',projed:account}]})) })))
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      expect(url).toBe('/api/orgmaster/projed-users/v1')
+      return Response.json({ contractVersion: 'orgmaster.projed-users.v1', users: [user, {
+        ...user, googleSubject: 'fixture-disabled-subject', principalId: 'fixture-disabled-principal',
+        accountId: 'fixture-disabled-account', enabled: false, loginEligible: false,
+      }] })
+    }))
     const host = document.createElement('div')
     document.body.append(host)
     const root = createRoot(host)
