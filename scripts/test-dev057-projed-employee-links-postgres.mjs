@@ -21,7 +21,7 @@ let passed = 0
 await withAdministrationPostgresFixture(async fixture => {
  const { admin, connect, handle } = fixture
  const check = async (name, run) => { await run(); passed++; console.log('PASS ' + name) }
- await admin.query('CREATE ROLE projed_owner_disposable NOLOGIN; CREATE ROLE projed_runtime_disposable LOGIN; CREATE ROLE projed_importer_disposable NOLOGIN')
+ await admin.query('CREATE ROLE projed_owner_disposable NOLOGIN; CREATE ROLE projed_runtime_disposable LOGIN; CREATE ROLE projed_importer_disposable NOLOGIN; CREATE ROLE jenfu_grease_trap_runtime NOLOGIN')
  for (const name of (await readdir('db/migrations')).filter(n => /^\d{3}_.*\.sql$/.test(n) && Number(n.slice(0,3)) >= 51 && Number(n.slice(0,3)) <= 69).sort()) await admin.query(await readFile(resolve('db/migrations',name),'utf8'))
  await admin.query(`GRANT CREATE ON DATABASE "${handle.databaseName}" TO projed_owner_disposable; SET ROLE projed_owner_disposable`)
  try {
@@ -30,7 +30,11 @@ await withAdministrationPostgresFixture(async fixture => {
    catch (error) { throw new Error('PROJED_MIGRATION_FAILED:' + name, { cause: error }) }
   }
  } finally { await admin.query('RESET ROLE') }
- for (const name of ['070_dev057_projed_user_directory.sql','071_dev057_all_user_directory.sql','072_dev057_user_directory_optimized_grants.sql','074_dev057_materialize_active_principal_publication.sql','080_dev070_administration_session_lifetime.sql','082_dev057_projed_employee_links.sql']) {
+ for (const name of ['070_dev057_projed_user_directory.sql','071_dev057_all_user_directory.sql','072_dev057_user_directory_optimized_grants.sql',
+  '073_dev057_bulk_principal_mapping_counts.sql','073_dev070_fms_administrative_projection_current.sql','074_dev057_materialize_active_principal_publication.sql',
+  '075_dev059_administration_lifecycle_application_scope.sql','076_dev038_grease_trap_qualification.sql','077_dev070_full_application_admin.sql',
+  '078_dev070_administration_canonical_write.sql','079_dev038_grease_trap_administrator.sql','080_dev070_administration_session_lifetime.sql',
+  '081_dev070_grease_trap_change_log.sql','082_dev057_projed_employee_links.sql']) {
   try { await admin.query(await readFile(resolve('db/migrations',name),'utf8')) }
   catch (error) { throw new Error('OWNER_MIGRATION_FAILED:' + name, { cause: error }) }
  }

@@ -1,6 +1,7 @@
 # OrgMaster 開發任務
 
 - **2026-12-04 / DEV-057 ProJED 員工關係修復**：082 additive owner contract、verified Directory 管理命令、原使用者明細入口與跨 owner 隔離驗證已實作；保留 personal Principal、原 UUID／成員角色／業務資料，不以 Email 重新建帳。契約及驗證入口見[員工關係修訂](specs/DEV-057-identity-and-grant-contract-boundary.md#projed-employee-link)。本輪未正式發布／寫入；082 的受控 release packaging 與正式帳號操作屬後續發布範圍。
+  - 本機 RD 自查：npm ci、81 項 owner／介面／登入回歸、最新 073–081 owner 前綴加 082 的 15 項跨系統 PG、1440px／390px 實際元件互動、build 與 DB boundary 均通過；consumer 601 項與 server build 通過。原始失敗與環境／fixture 修正紀錄保留於本任務本機 logs；不是正式使用者或獨立 QC 驗收。
 
 - **2026-12-01 Grease-Trap DEV-038 owner 已發布**：076 正式 ledger73／applied1／replayed72、跨DB拒絕雙PASS；normal full workflow 46494989215 已 RELEASED，source `8a35e55`／image `b3385472`／revision `orgmaster-prod-50789d4af12d` 100%無tag。canonical SSO、重載、DB read及未登入／撤銷拒絕均PASS，原DB revisions全退役；未授予實際人員資格。metadata-only IAM reader與holding CPU／零流量Ready provider修正留原task紀錄；此後續ops-only來源不改已發布app或076。詳 [DEV-057 接入段落](specs/DEV-057-identity-and-grant-contract-boundary.md#grease-trap-dev038)。
 
