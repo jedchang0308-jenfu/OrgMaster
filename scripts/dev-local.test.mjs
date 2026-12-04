@@ -15,10 +15,47 @@ import {
   resolveNpmCliPath,
   run,
 } from './dev-local.mjs'
-import { createProcessGuard, extendOwnedTree, inspectPortOwnership, isViteOwnedByWorktree,
+import { checkLoopbackHealth, createProcessGuard, extendOwnedTree, inspectPortOwnership, isViteOwnedByWorktree,
   probeLoopbackPort, snapshotWindowsTree, stopWindowsProcesses } from './dev-local-processes.mjs'
 
 const worktree = path.resolve('C:/VIBE CODING/.worktrees/OrgMaster/dev060-app-permission-provider-20261028')
+
+test('health probe releases an unfinished HTTP response instead of retaining its connection', { timeout: 3000 }, async () => {
+  let resolveClosed
+  const closed = new Promise(resolve => { resolveClosed = resolve })
+  const server = createServer((request, response) => {
+    request.once('close', resolveClosed)
+    response.writeHead(200, { 'content-type': 'text/html' })
+    response.write('ready; stream intentionally unfinished')
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  let timer
+  try {
+    const result = await checkLoopbackHealth(server.address().port, { timeoutMs: 1000 })
+    assert.deepEqual(result, { ok: true, status: 200 })
+    await Promise.race([closed, new Promise((_, reject) => { timer = setTimeout(() => reject(Error('HEALTH_RESPONSE_CONNECTION_RETAINED')), 300) })])
+  } finally {
+    clearTimeout(timer); server.closeAllConnections()
+    await new Promise(resolve => server.close(resolve))
+  }
+})
+
+test('private shutdown reports failed ownership cleanup without waiting forever on the unverified child', { timeout: 2000 }, async () => {
+  const child = new EventEmitter(), shutdown = new AbortController()
+  child.pid = 999999; child.exitCode = null
+  let stops = 0
+  const code = await run(['--port', '12199', '--no-browser'], {
+    inspectPortOwnership: async () => ({ state: 'available', port: 12199 }),
+    spawn: () => child, shutdownSignal: shutdown.signal, signals: new EventEmitter(),
+    createProcessGuard: () => ({ captureRoot: async () => {}, refresh: async () => {},
+      stop: async () => { stops++; return { remaining: [child.pid], portReleased: false, errors: ['inspection unavailable'] } } }),
+    listPortOwners: async () => [],
+    waitForStartup: async () => { shutdown.abort(); return { ok: false, reason: 'interrupted' } },
+  })
+  assert.equal(code, 1)
+  assert.equal(stops, 1)
+  assert.equal(child.exitCode, null)
+})
 
 test('blocks an IPv6-only unknown owner without starting or stopping any process', async t => {
   const server = net.createServer()
@@ -61,7 +98,7 @@ test('process-tree admission rejects recycled ancestors, old children, and unrel
   assert.deepEqual([...extendOwnedTree(new Map([[10, root]]), [{ ...root, startToken: '200' }, child, grandchild]).keys()], [10])
 })
 
-for (const failure of ['timeout', 'SIGINT', 'SIGTERM']) {
+for (const failure of ['timeout', 'SIGINT', 'SIGTERM', 'shutdown']) {
   test(`Windows native cleanup removes npm -> cmd -> Node listener after ${failure}`, { skip: process.platform !== 'win32', timeout: 30_000 }, async () => {
     const temporaryParent = await realpath(os.tmpdir())
     const fixtureRoot = await mkdtemp(path.join(temporaryParent, 'orgmaster-launcher-'))
@@ -74,6 +111,7 @@ for (const failure of ['timeout', 'SIGINT', 'SIGTERM']) {
     let child, guard, cleanupResult, listenerPid, readyTimer
     const snapshots = []
     const signals = new EventEmitter()
+    const shutdown = new AbortController()
     let resolveReady, rejectReady
     const ready = new Promise((resolve, reject) => { resolveReady = resolve; rejectReady = reject })
     // Attach immediately: a fixture launch error must never be unhandled.
@@ -84,6 +122,7 @@ for (const failure of ['timeout', 'SIGINT', 'SIGTERM']) {
       const code = await run(['--port', String(port), '--no-browser'], {
         inspectPortOwnership: async () => ({ state: 'available', port }),
         signals,
+        shutdownSignal: shutdown.signal,
         spawn: () => {
           child = spawn(process.execPath, [resolveNpmCliPath(), '--prefix', fixtureRoot, 'run', 'dev', '--', String(port)], { cwd: fixtureRoot, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
           let output = ''
@@ -99,11 +138,12 @@ for (const failure of ['timeout', 'SIGINT', 'SIGTERM']) {
         waitForStartup: async (_port, _hasExited, refresh) => {
           await ready; clearTimeout(readyTimer)
           await refresh()
-          if (failure !== 'timeout') signals.emit(failure)
+          if (failure === 'shutdown') shutdown.abort()
+          else if (failure !== 'timeout') signals.emit(failure)
           return { ok: false, reason: failure }
         },
       })
-      assert.equal(code, 1)
+      assert.equal(code, failure === 'shutdown' ? 0 : 1)
       assert.ok(snapshots.some(row => row.pid === child.pid))
       assert.ok(snapshots.some(row => /cmd\.exe$/iu.test(row.executable)), 'real npm shell descendant was captured')
       assert.ok(snapshots.some(row => row.pid === listenerPid), 'real listener fingerprint was captured')

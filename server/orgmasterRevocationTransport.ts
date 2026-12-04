@@ -8,6 +8,21 @@ export type RevocationTransportDependencies = {
   localRuntime?: OrgmasterLocalAdministrationRuntime
 }
 
+/** Two eight-second relay attempts need at least two seconds of outer overhead. */
+export function orgmasterRevocationRequestTimeout(environment: NodeJS.ProcessEnv, origin: string) {
+  const configured = environment.ORGMASTER_LOCAL_REVOCATION_TIMEOUT_MS
+  if (configured === undefined) return 5_000
+  const url = new URL(origin)
+  if (environment.NODE_ENV !== 'development' || environment.JENFU_LOCAL_HOST_MODE !== 'integrated'
+    || !environment.JENFU_LOCAL_HOST_RELAY_FILE || environment.K_SERVICE || environment.K_REVISION
+    || url.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+    || url.username || url.password || url.origin !== origin
+    || !/^[0-9]{5}$/u.test(configured) || Number(configured) < 18_000 || Number(configured) > 20_000) {
+    throw new Error('ORGMASTER_LOCAL_REVOCATION_TIMEOUT_FORBIDDEN')
+  }
+  return Number(configured)
+}
+
 export function createOrgmasterRevocationTransport<Command, Receipt>(options: {
   path: string
   invalidReceipt: string
@@ -16,15 +31,21 @@ export function createOrgmasterRevocationTransport<Command, Receipt>(options: {
   parseReceipt: (value: unknown, command: Command) => Receipt
 }, dependencies: RevocationTransportDependencies) {
   const { path, invalidReceipt, unavailable, conflict, parseReceipt } = options
+  const localHost = process.env.JENFU_LOCAL_HOST_MODE === 'integrated' && Boolean(process.env.JENFU_LOCAL_HOST_RELAY_FILE)
   if ((dependencies.local || dependencies.localRuntime) && !dependencies.tokenProvider) throw new Error(unavailable)
-  const origin = dependencies.localRuntime ? localAdministrationOrigins(dependencies.localRuntime).platform
+  const origin = localHost ? process.env.ORGMASTER_JENFU_SSO_BROKER_ORIGIN!
+    : dependencies.localRuntime ? localAdministrationOrigins(dependencies.localRuntime).platform
     : dependencies.local ? 'http://localhost:1000' : PLATFORM_PRINCIPAL_LIFECYCLE_ORIGIN
   const tokenProvider = dependencies.tokenProvider ?? defaultIdTokenProvider
   const fetchImpl = dependencies.fetch ?? fetch
+  const timeoutMs = orgmasterRevocationRequestTimeout(process.env, origin)
 
   async function post(endpoint: string, body?: string) {
-    const signal = AbortSignal.timeout(5_000)
-    const token = await new Promise<string>((resolve, reject) => {
+    const signal = AbortSignal.timeout(timeoutMs)
+    const token = localHost ? relayToken({
+      sourceApp: 'orgmaster', sourceOrigin: process.env.ORGMASTER_PUBLIC_BASE_URL!,
+      targetOrigin: origin, path: endpoint,
+    }) : await new Promise<string>((resolve, reject) => {
       const onAbort = () => reject(new Error(unavailable))
       signal.addEventListener('abort', onAbort, { once: true })
       void Promise.resolve().then(() => tokenProvider(origin)).then(resolve, reject)
@@ -33,7 +54,8 @@ export function createOrgmasterRevocationTransport<Command, Receipt>(options: {
     if (!/^[A-Za-z0-9._~-]+$/u.test(token)) throw new Error(unavailable)
     return fetchImpl(origin + endpoint, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json',
+        ...(localHost ? { 'X-Jenfu-Local-Relay': 'jenfu.local-host-relay.v1' } : {}) },
       body,
       redirect: 'error',
       signal,
@@ -95,3 +117,4 @@ export function createOrgmasterRevocationTransport<Command, Receipt>(options: {
     },
   }
 }
+import { relayToken } from '../contracts/local-host-handoff/v1/relay.mjs'

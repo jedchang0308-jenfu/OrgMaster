@@ -36,6 +36,9 @@ export async function checkLoopbackHealth(port, { timeoutMs = HEALTH_TIMEOUT_MS,
       signal: controller.signal,
       redirect: 'manual',
     })
+    // Only the status is needed. Release streaming/dev-server responses before
+    // another health check or the Windows ownership inspection runs.
+    await response.body?.cancel()
     return { ok: response.status >= 200 && response.status < 300, status: response.status }
   } catch {
     return { ok: false, status: null }

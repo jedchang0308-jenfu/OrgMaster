@@ -170,6 +170,15 @@ function baseConfig(runtime: OrgmasterAuthRuntime, environment: NodeJS.ProcessEn
   const phase = String(env.ORGMASTER_JENFU_SSO_HANDOFF_MODE ?? 'off').trim()
   if (!brokerOrigin || !['off', 'on'].includes(phase)) throw new Error('sso config invalid')
   const broker = new URL(brokerOrigin)
+  if (env.JENFU_LOCAL_HOST_MODE === 'integrated'
+    && (env.NODE_ENV !== 'development' || env.K_SERVICE || env.K_REVISION
+      || broker.protocol !== 'http:' || !['localhost', '127.0.0.1'].includes(broker.hostname)
+      || broker.origin !== brokerOrigin || runtime.configResult.config.secureCookie
+      || runtime.configResult.config.publicBaseUrl.protocol !== 'http:'
+      || !['localhost', '127.0.0.1'].includes(runtime.configResult.config.publicBaseUrl.hostname)
+      || !/^[A-Za-z0-9_-]{43}$/.test(env.ORGMASTER_LOCAL_HOST_CALLER_TOKEN ?? ''))) {
+    throw new Error('local integrated caller binding invalid')
+  }
   if (broker.protocol !== 'https:' && !(environment.NODE_ENV === 'development' || environment.NODE_ENV === 'test') ) throw new Error('sso broker must use https')
   return { config: runtime.configResult.config, brokerOrigin: broker.origin, issuer: `${broker.origin}/api/sso`, phase: phase as 'off' | 'on', principals: runtime.principals, epochs: runtime.epochs, sessions: runtime.sessions }
 }
@@ -308,14 +317,22 @@ export async function handleOrgmasterSsoRequest(request: IncomingMessage, respon
     return true
   }
   try {
-    const token = await getServiceToken(setup.brokerOrigin)
+    const localCaller = environment.JENFU_LOCAL_HOST_MODE === 'integrated' ? environment.ORGMASTER_LOCAL_HOST_CALLER_TOKEN : undefined
+    const token = localCaller ?? await getServiceToken(setup.brokerOrigin)
     const body = new URLSearchParams({ grant_type: 'authorization_code', code: code!, client_id: 'orgmaster', redirect_uri: `${setup.config.publicBaseUrl.origin}/api/auth/jenfu-sso/callback`, code_verifier: tx.verifier })
     const brokerResponse = await fetchImpl(`${setup.brokerOrigin}/api/sso/token`, { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Jenfu-Service-Identity': `Bearer ${token}` }, body })
     if (!brokerResponse.ok) await brokerFailure(brokerResponse)
-    const handoff = parseHandoff(await brokerResponse.json(), setup.issuer, now())
+    const exchanged = await brokerResponse.json()
+    const localHandoff = exchanged.contractVersion === 'jenfu.local-host-handoff.v1'
+      ? parseOrgmasterLocalHostHandoff(exchanged, setup.issuer, now(), environment) : null
+    const handoff = localHandoff ? {
+      ...localHandoff, authentication: { authenticatedAt: localHandoff.authenticatedAt, secondFactor: null },
+    } : parseHandoff(exchanged, setup.issuer, now())
     const principal = await setup.principals.resolveActivePrincipal(handoff.identity.identityIssuer, handoff.identity.identitySubject)
     const authState = await setup.epochs.readPrincipalState(handoff.identity.principalId)
-    if (principal.principalId !== handoff.identity.principalId || principal.employeeId !== handoff.identity.employeeId || authState.authEpoch !== handoff.authState.authEpoch || (authState.revokedBefore && Date.parse(handoff.authentication.authenticatedAt) <= Date.parse(authState.revokedBefore))) throw new Error('stale handoff')
+    if (principal.principalId !== handoff.identity.principalId || principal.employeeId !== handoff.identity.employeeId
+      || localHandoff && String(principal.mappingVersion) !== localHandoff.mappingRevision
+      || authState.authEpoch !== handoff.authState.authEpoch || (authState.revokedBefore && Date.parse(handoff.authentication.authenticatedAt) <= Date.parse(authState.revokedBefore))) throw new Error('stale handoff')
     const existingToken = readSessionToken(request.headers.cookie)
     if (existingToken) {
       const existing = await setup.sessions.findByHash(hashSessionToken(setup.config.sessionHashPepper, existingToken))
@@ -346,3 +363,4 @@ export async function handleOrgmasterSsoRequest(request: IncomingMessage, respon
   }
   return true
 }
+import { parseOrgmasterLocalHostHandoff } from './orgmasterLocalHostHandoff'

@@ -356,3 +356,183 @@ DEV-060 runner mode 只接受 production ledger 已完整驗證的 38 筆（040�
 
 - 後續依使用者授權，`jf-fms-daily` 的 `active` 合成測試身分新增 `role-orgmaster-admin` 任用，發布版本為 `assignment-policy-local-jf-fms-daily-orgmaster-r2`。從 Platform 日常登入點 OrgMaster 卡片可進入 `http://localhost:1010/`，原生 session 及重整後均回 `200`，訪客回 `401`。此變更沿用原工作樹、資料庫與設定路徑。
 - 2026-11-16 後續由同一 Platform 日常入口驗證 OrgMaster `1010`、AI-PDM `1020`、FMS `1030` 均可進入，三個 native session 首次及重整後均回 `200`，訪客三端均回 `401`。1020 由 `AI_PDM-formal-runtime` 的獨立程序交回固定 Platform 啟動器後，四個日常埠以已綁定工作樹啟動。FMS 的 207 個業務資料關聯指紋保持 `1eff95bb7468a109bfef29d056aa8e253874c14c3a8935efe675882450e9c742`，1,007 筆原始應收、付款任務、資金群組和銀行帳戶讀回通過。
+<a id="dev021-owner-handoff"></a>
+
+## DEV-021 獨立開發與中央任用交接（2026-12-03）
+
+1011 的操作者與任用由 OrgMaster 管理，資料服務應提供兩個入口都能使用的同一個本機 DB 及受限 OrgMaster runtime 帳號。1010 的正常 callback 是 `/api/auth/jenfu-sso/callback`。Portal 負責核身、交接與中央撤銷，OrgMaster 提供已發布任用與各版本讀取介面。下列是候選整合前的原始碼盤點。
+
+| App | 現有交接與權限責任 | 需共同驗證 |
+|---|---|---|
+| OrgMaster | `jenfu.sso-handoff.v2`；既有 local-principal sandbox 另用登記及 introspect。產品 writer v3 綁原生 session、Principal、Employee、epoch。 | 1000 兩種登入交接到 1010；中央合成與非正式 Google 個別綁定 issuer、subject、Principal、Employee。一般請求不得繼續逐次呼叫中央 introspection。 |
+| AI-PDM | v2；既有 OrgMaster PDM publication client 使用 `/api/internal/pdm-session-revocation/v1`，權限依任用以及 workspace／project。 | 以實際候選驗撤銷確認後發布及其他 Principal 不受影響。 |
+| JF-FMS | v3；`/api/internal/fms-session-revocation/v1` 與 `/readback`，財務能力從公司範圍任用取得。 | 依 FMS owner 的角色目錄、公司、穩定角色及版本綁定，驗未明示財務任用時的拒絕。 |
+| ProJED | v4；main／quick 有各自精確 origin 及 callback。OrgMaster 出版 Principal 資訊，成員、工作區、產品註冊屬 ProJED。 | 由 owner 提供隔離 callback 與原生 session 撤銷證據；入口或同名員工均不產生成員資格。 |
+| grease-trap | v5；`/api/auth/jenfu-sso/callback`，既有後端讀取 `platform_contract.read_grease_trap_principal_auth_state_v1`，資格由 OrgMaster 管理。 | owner 綁新版資料來源、兩個 origin 及本機 session 撤銷確認。舊 Firebase 埠繼續由原產品使用。 |
+
+既有 `server/localPrincipalSandboxFixture.mjs` 的 envelope v1、v2 builder 保留原內容與 hash。新增 `buildLocalPrincipalSandboxFixtureV3({createdAt, ownerRoleDefinitions, ownerDirectGrants})`，fixtureVersion 為 `orgmaster.local-principal-fixtures.2026-12-03.v3`，沿同一 envelope 與 native materializer。新增三個不同人物 `app-administrator`、`platform-administrator`、`orgmaster-viewer`，Principal 為 `local-<scenarioId>`，Employee 為 `employee-local-<scenarioId>`，issuer 為 `urn:jenfu:local-principal-sandbox`。名稱本身不賦權，owner 必須明示提供 grant。PDM／FMS 角色仍由各 App 的有效目錄與公司範圍決定。ProJED／grease-trap 沿原註冊／資格，Google 按真實 provider pair 另行任用。
+
+### 正常入口及配置
+
+在 App 工作樹安裝依賴後，單機執行 `npm run local:host`，讀本工作樹忽略版控的 `.local-host.local.json`。整合執行 `npm run local:host -- --integrated`，讀 `.local-host.integrated.local.json`。兩者皆可用 `--config <absolute-json>` 或伺服器環境變數 `ORGMASTER_LOCAL_HOST_CONFIG` 指定私有配置。啟動器使用呼叫所在工作樹，預設不開瀏覽器，沿既有 PID／port 所有權與 cleanup 機制。配置示意如下，日常 origin 分別為 1011／1010，隔離測試用不同埠。
+
+```json
+{
+  "format": "orgmaster.local-host.v1",
+  "mode": "standalone",
+  "origin": "http://localhost:1011",
+  "databaseUrl": "<restricted OrgMaster loopback runtime PostgreSQL URL>",
+  "sessionKey": "<stable random 32-byte hex>",
+  "dataServiceBinding": "<absolute local-data-service binding JSON>"
+}
+```
+
+資料服務使用專案自己的 `@jenfu/local-data-service` 1.0.1，封裝於 `vendor/jenfu-local-data-service-1.0.1.tgz`，SHA-256 為 `527f48b9c89d409579a0886557b91f0d5054513c30d712e138a5076408635854`，npm lock 另鎖定 SHA-512 integrity。無相鄰 Platform 原始碼載入。binding 依中央 v1 契約，managed 綁 clusterRoot／sandboxId，external 綁 stateRoot／loopback host／port。啟動以 App／模式／工作樹 hash 登記 consumer，保存 lease，正常結束後釋放自己的需求。未提供 binding 表示資料服務由外部管理。兩模式的 databaseUrl 指向同一個本機業務 DB，啟動與單機 API 均核對 loopback／DB 標記／受限 runtime role。
+
+整合配置增加 `environment`，供原生 auth runtime 使用。至少包含 `ORGMASTER_PUBLIC_BASE_URL`（須等於 origin）、`ORGMASTER_JENFU_SSO_BROKER_ORIGIN`、`ORGMASTER_JENFU_SSO_HANDOFF_MODE=on`、`ORGMASTER_SESSION_HASH_PEPPER`、`JENFU_FIREBASE_PROJECT_ID`、`JENFU_IDENTITY_ISSUER`、`JENFU_IDENTITY_AUDIENCE` 與既有四個 `VITE_JENFU_FIREBASE_*` 公開配置。Google 限非正式專案，沿既有產品 v2。另保存 `ORGMASTER_LOCAL_HOST_CALLER_TOKEN`，須為只屬 OrgMaster client 的 43 字元 base64url。明確 local integrated runtime 兩種 code 都只交換一次，Portal 依 code 來源回 v2 或 `jenfu.local-host-handoff.v1`。中央測試須精確核對 source、issuer、audience、provider pair、mappingRevision、epoch、任用版次形狀、60 秒期限與原生 Principal admission，禁止來源 fallback。
+
+單機 issuer 為 `urn:orgmaster:standalone`，兩個 profile 為 `administrator`、`employee`，使用固定且互異的 `orgmaster-standalone-<profile>` Principal 與 `employee-orgmaster-standalone-<profile>` Employee。任用在 `orgmaster_core.local_standalone_appointments`，權限在已驗明 request 內投影到同一產品 evaluator，中央治理文件仍以原資料儲存。單機 HTTP 不接受中央治理發布命令。切換／登出撤銷該 cookie 對應的原生 session，任用變更增加 epoch，v3 writer 在交易內核對 session／epoch／任用。單機 cookie 為 `orgmaster_standalone_session`，整合為原生 `orgmaster_session`，不共用 cookie。
+
+### 隔離 PG 初始化與中央任用
+
+1. 準備 owner 已有的 native PG 基線、受限 runtime login、versioned catalogs 與合成人員。油脂 owner 的 `npm run local:prepare` 先建立其 roles／兩 schema／001～003 與 exact invalidate EXECUTE，之後 OrgMaster 沿原生 migration 執行器補至 081。每個 owner 僅安裝自己的來源。
+2. 在本機 DB 標記 `jenfu.local-principal-bootstrap.v1:<sandbox>:<generation>`、loopback host 與 restricted role 下，安裝 local 048～053。048 建單機任用與 session fence，049 建中央測試初始化 adapter，050 在原生 080 後重接單機 session fence，051 修正共同 writer 的 continuity 影響範圍，052 建可追溯 workload bootstrap，053 將任用變更與 session 建立序列化。這些 local SQL 均不在普通正式 release profile。
+3. 中央測試初始化命令為 `node scripts/dev060-central-test-initialize.mjs --config <absolute setup JSON> --command <absolute command JSON> --receipt <absolute output JSON>`。setup JSON 沿上述 format，`mode=integrated` 並額外提供獨立的 `migratorUrl`。此 setup 配置與 App runtime 配置分開保存。命令沿 `orgmaster.administration-command.v1`，operation 固定 `initialize_platform_administrator`，environmentKey 為本機 DB 名，expected 保留治理 revision／組織 revision／administrationVersion CAS。target 為已發布 P/E，directoryKey 固定 `{"source":"central-test","issuer":"urn:jenfu:local-principal-sandbox"}`。adapter 由當下 native facts 產生來源 hash 與 previewHash，呼叫原生交易。Google proof／Directory observation 均不由此 adapter 產生。
+4. 原生初始化目前要求首位 root 同時具有一筆明示 OrgMaster administration grant。兩筆 grant 分別記錄，沒有角色繼承。其他 App 管理員及業務角色各自明示任用。初始化收據的 `activation=pending` 仍須經原 lifecycle outbox／Platform receipt／producer completion，不能直接更新狀態。未知結果先以同命令加 `--status` 讀回。
+5. migrator 以 `SELECT orgmaster_core.configure_local_lifecycle_workloads_v1(<command UUID>, <OrgMaster runtime role>, <Platform runtime role>)` 建本機 typed workloads，roles 須為已有受限 login，並具各自 owner runtime membership。它寫不可變 before／after receipt。producer Principal 為 `principal-workload:orgmaster-managed-identity-lifecycle`、provider subject 為 `local-orgmaster-lifecycle-relay`。consumer 為 `principal-workload:platform-principal-lifecycle-invalidation`、subject 為 `local-platform-lifecycle-invalidation`。兩者 issuer 均為 `urn:jenfu:local-principal-sandbox`，DB SESSION_USER 按這次命令精確綁定。
+
+OrgMaster → Platform 的 PDM／FMS 撤權沿原 dispatch/readback/reconcile 與 typed receipt。整合 environment 加 `JENFU_LOCAL_HOST_RELAY_FILE`，私有檔按中央 `jenfu.local-host-relay.v1`，每一方向及精確 path 保存 caller token／hash，sender 增加 `X-Jenfu-Local-Relay`。PDM 開 `ORGMASTER_PDM_SESSION_REVOCATION_ENABLED=true`，FMS 開 `ORGMASTER_FMS_SESSION_REVOCATION_ENABLED=true`，其 DB publication control 仍由原 owner 設定。正式 OIDC transport 保留。油脂已有 `grease_trap_contract.invalidate_principal_sessions_v1(text)` 同交易 hook；ProJED Google 有 `projed_contract.invalidate_google_sessions_v1(text)`，中央測試精確 tuple hook 由 ProJED owner 提供。
+
+中央 lifecycle 另登錄 OrgMaster → Platform 的精確 `/api/internal/principal-lifecycle/v2` relay binding。正常 App 整合 runtime 使用原 `createAdministrationLifecycleDispatcher`。初始化後可由 owner 執行 `node scripts/dev060-local-lifecycle.mjs --config <absolute integrated JSON>` 跑一個原生 cycle，必要時明確加 `--resume-blocked`，沿原生 claim／dispatch／receipt／complete／retry，最多兩筆 claim。此命令使用配置中的受限 runtime SESSION_USER，沒有直接更改 delivery 狀態。sender 的 15 項聚焦回歸通過，含本機方向 pin 與 production 拒絕。
+
+### 本輪 RD 自查
+
+受測工作樹為 `C:/Users/user/.codex/worktrees/eab6/OrgMaster`，分支 `codex/dev021-orgmaster-local-host`，基線 `754dcae`。隔離 DB 是日常已關閉 PG 的本任務副本，data directory 為本工作樹 `.codex-tmp/dev021-pg`，port 53461；API／UI 用 12111，沒有占用 1000～1065 或 51870。業務資料只在此副本寫入。
+
+- auth／Google SSO／central callback／relay／native fixture／permission 六檔 103／103 PASS；lifecycle sender 15／15 PASS；Node fixture／native bootstrap 22／22 PASS。TypeScript 與 client/server build PASS，build 保留既有大 bundle 提示。
+- `node scripts/qc-dev060-standalone-http.mjs --config <absolute standalone config> --last-admin-employee <isolated last-admin employee ID>` 已由正常 HTTP 登入、儲存及讀回測試職掌，舊 cookie 切換後 401、唯讀讀取 200／寫入 403、登出後 401。中央 root 任用仍 pending 時純職掌更新 200，嘗試停用最後 root 所屬員工仍被 native continuity 拒絕，revision／員工狀態完整回復。
+- 根因是共同 writer 對每次 artifact 寫入無條件呼叫 continuity。051 保留原生鎖、前後 intrinsic lifecycle facts 與員工狀態快照。只有治理文件／身分 facts／員工狀態變更才呼叫最後管理員檢查，適用兩個本機模式，沒有更改 pending 狀態或 formal SQL。
+- 無視窗 Edge 經測試選單登入及重整 PASS，pageerror 0。證據在 `output/dev060-local-host/ui-result.json`、`standalone-login.png`、`standalone-reload.png`、`standalone-http-result.json`。
+- 1.0.1 external lease 已由正常入口啟動 12112、核對工作樹與 HTTP200，測試結束後需求數為零，外部 PG 保留運作。結果在 `data-service-v101-result.json`。1.0.0 本輪舊測試 state 的摘要與 1.0.1 正規化摘要不同，原檔保留，1.0.1 另用新隔離 stateRoot，未切換日常叢集。單機任用停用另驗舊 session 401／新登入 403／恢復任用後新登入 200，結果在 `standalone-revocation-result.json`。
+- 真實 native 中央初始化為 `applied`，administrationVersion 1，收據 `.codex-tmp/central-receipt.json`，activation 仍待中央 lifecycle ack。052 workload bootstrap command 為 `42dc8877-045d-4ffc-96d8-f65bbc70f127`，兩個實際 runtime 為 `local_orgmaster_runtime_d060_20261029`／`local_platform_runtime_d021_20261029`，bindingVersion 2。
+- 首敗保留，包含 sandbox HTTP EACCES、runtime row lock 權限不足、冷載入健康逾時、舊 schema 的 LAST_PLATFORM_ADMIN、076 缺油脂 role、中央 pending 使無關職掌寫入 500。修正後上述聚焦範圍依實跑結果記錄。UI 編輯職掌的額外 locator 探索尚未納入 PASS。
+
+中央真實雙登入、跨模式同一職位說明讀回、中央改權後各 App session 撤銷、兩 cookie 同時共存、v3 fixture 逐站實際任用與完整 Google 非正式真人證據，仍由待合併候選的主控隔離整合驗收完成。單站合成／本機 PASS 不結案跨系統驗收。跨系統驗收前保留 PR，不 merge、不執行正式發布。
+
+2026-12-03 新增人類規格要求正式與本機 App 管理員均具該 App 全部權限。候選 `3d50cbd` 已實作五站 current definition、預設全權 binding、legacy 有效投影相容與 082～085 forward，詳 [DEV-070 現行交接](DEV-070-platform-super-admin-authority-contract.md#app-admin-full-access)。產品 source／runner 131、DEV070 契約 56、產品授權 50，隔離 PG exact ACL／apply-replay、同 Principal 九組 scope、實際 Platform nested init 均已自查；原 pending 事件仍保留供主控 HTTP 聯測。不是只替測試人物加業務角色。
+
+原 branch 的三筆候選 commit 為 `acac68e`、`75199f1`、`3d50cbd`，已推送並建立 [draft PR #306](https://github.com/jedchang0308-jenfu/OrgMaster/pull/306)，禁止合併與正式發布。首個 required CI run `47093380739` 因 Docker dependency stage 缺少 vendored 1.0.1 tgz 而 ENOENT，後續 npm 未安裝造成的 pg 缺失是衍生前提失敗，原 log 在 `output/dev060-local-host/pr306-ci-first-failure.log`。修正在同 PR 為兩個 npm stage COPY 精確 artifact，並讓獨立 source／PG 驗證依 app/tool 依賴安裝 outcome 執行，保留既有 required QC 與單一 owner 入口；5 項既有封裝／source-QC focused 測試通過，後續 CI 結果由 PR 原生紀錄追蹤。
+
+CI 修正 `5b4d27f` 的 run `47094324745` 已通過 app/tool 依賴、兩個 runtime image、PG18 native catalog／Portal/local046 與工具映像；應用測試為 2013 PASS／4 FAIL／10 既有 skip。四項失敗是本輪漏更新的三站 UI／browser enum／batch fixture 及管理員投影缺 business review 的舊斷言，依人類五站全權規格更新後 focused 39 PASS，負向授權案例保留。原第二輪失敗 log 在 `output/dev060-local-host/pr306-ci-second-failure.log`。本機完整既有 source 套件完成 598 PASS／1 既有 skip，接續 DEV070 契約 56 PASS；不以局部修正覆寫舊 run 結果。
+
+### 2026-12-03 後續：私有停止與中央 C setup
+
+候選 `749026d` 的 required Production Source QC run `47095803899` SUCCESS。後續同 PR 增加父 ChildProcess IPC 字串 `shutdown`：只有持有 fork handle 的啟動者可送出，未知訊息忽略，父 channel 斷線亦清理自身子樹。Windows 正常停止須先等自身 npm／cmd／Node 結束，再由 wrapper 釋放原 binding／consumer／lease，最後斷開 IPC；沒有 HTTP 關機入口。原 SIGINT／SIGTERM 與既有入口保留。實際 fork 12113 回 code 0、port released、lease demand 0→1→0；外部 PG 保留，證據 `private-ipc-native-result.json`。Windows focused 18 PASS，另補清理無法驗明時回失敗且不無限等待的 1 PASS。sandbox CIM 不可用的失敗另留 `private-ipc-sandbox-cim-failure.log`，僅清除已核對 PID／父 PID／建立時間的本次測試樹，再於可讀 CIM 的環境重驗。
+
+本輪 additive setup 安裝 `db/migrations/local/056_dev021_additive_test_operators.sql`，不納正式 release profile、不改已套用 SQL。固定只新增 `local-dev021-finance-operator` 與 `local-dev021-super-only`；Employee=`employee-<Principal>`，issuer=`urn:jenfu:local-principal-sandbox`、subject=Principal。owner 函式核對 loopback／本機 DB marker／SESSION_USER migrator membership，拒絕 runtime；不接受任意 target 或資料 payload。保留舊政策、draft、歷史 publishedVersions、其他員工與任用。新 identities 沿原 native writer 產生 frozen lifecycle，ACK 前仍無 canonical mapping。初始化來源與結果有 immutable local receipt，不能冒充 Google／Directory proof 或既有 human intent。
+
+正常入口為 `node scripts/dev060-local-test-operators.mjs --config <absolute private setup JSON> --command-id <UUID> [--prepare] --receipt <absolute JSON>`；`--prepare` 只安裝固定 056，經原 executeMigration 精確 byte receipt。JSON 延用 integrated local-host，setup 額外有 `migratorUrl`；若沿既有本機 owner bridge 的 postgres control 連線，另以 `disposableDataDirectory` 精確核對 data_directory 後切 `SESSION AUTHORIZATION jenfu_orgmaster_migrator`，runtime 配置不含這兩項。初始化呼叫既有 PDM/FMS publication wrapper、savepoint rehearsal、prepare／terminal、CAS／readback；未知結果先讀 native operation/receipt，不更換 command 重送。
+
+publication 前提由 `node scripts/dev060-local-publication-setup.mjs --config <private setup JSON> --receipt <absolute JSON>` 經原 `transition_pdm_session_publication_v1`／`transition_fms_session_publication_v1` 啟用，保留 expected revision、pending、FMS ready 檢查，禁止直接 UPDATE enabled。53461／jenfu_local_shared_daily 實跑 before：兩者 false/revision 0、FMS ready=true、pending=[]；after：兩者 true/revision 1。證據 `publication-setup-result.json`。私有 sender 綁定仍由 Platform relay contract 管理。
+
+實際 setup command `8e84fa18-8cc4-476c-a43d-bc5e17f193a9`，policy=`assignment-policy-8e84fa18-8cc4-476c-a43d-bc5e17f193a9`、authorityVersion=10、sourceRevision=`7846c16dadf80fce9521cea7f60783f5e21857e080f627276ceb7bb975d89ef5`。operator 明示 OrgMaster 現有業務角色、FMS owner appointment，加且只加 `financial-management-system.role_assignment.manage`／`.publish` 兩項 managementGrant；無平台超管／App administrator direct grant。super-only 沒有任何業務任用。setup operation `35a771b0-9c79-427c-8fa3-ad064e06af9b` 只 target 兩個新增 Principal（FMS 只 target operator），不含 local-active；PDM prepare/terminal、FMS prepare/terminal 真實收據均已 published。首次 PDM_PUBLICATION_PENDING 保留；PDM readback 404、FMS prepare 已存在後，以同一 typed event 一次有界 dispatch 取得 PDM receipt。terminal 在新 identity ACK 前曾回 FMS_REVOCATION_SOURCE_UNVERIFIED 503，正常 identity ACK 後同 command 重播得到 published terminal，不改 barrier。identity event `bf6ce5d6-d105-410f-9f6f-efd044e55c75` 已由既有 queue 完成，`--identity-only` 僅呼叫原 repository claim/dispatch/receipt/complete，不排 Directory refresh。
+
+super-only 的第二階段為同入口加 `--grant-super`，固定 target 此 fixture 人物，呼叫 native administration command，非手改 grant。command=`b78b98cc-a5d6-4d9b-a996-4b06e7fbc95b`、grant=`00fa689b-dcf0-45fe-98d2-7c3a0aaef810`、administrationVersion=2、publishedPolicyId=`assignment-policy-8744082a-a124-4354-9eaa-c31a9dbe5224`、event=`de070bba-e2d6-45d8-b211-940dc6c8f132`，正常 dispatcher completed=1/pending=false，原 receipt 讀回 acknowledged。不存在從平台超管推導 FMS／其他 App 權限。`super-only-grant-receipt.json`、`operator-setup-readback.json` 保留精確收據。
+
+`qc-dev060-local-test-operators-postgres.mjs --config <absolute private test-copy JSON>` 的七組真 PG 回歸均 rollback：舊資料保留、receipt 重播、事件僅新人物、ACK 前拒絕、最小明示 grant、重複人物拒絕、實際 runtime EXECUTE 拒絕。測試副本固定 `jenfu_local_dev021_admin082c`，與共用 C 資料分開，結果 `additive-operators-postgres-result.json`。
+
+operator 已由 Platform 新增選單 id=`finance-operator` 後正常 central-test→OrgMaster PKCE callback→native session→受保護 workspace→typed revoke preview 通過。證據 `finance-operator-normal-session.json`，cookie 只保留測試程序記憶體。OrgMaster 12010 原未啟動，owner 用正常 integrated wrapper 起服務（wrapper PID44284、API PID43536），不重啟中央12000/FMS12030。C target 原任用 `local-assignment-active-financial-management-system-role-owner` 仍 active、validFrom=2026-01-01、validUntil=null。**尚未撤回**：正式 `isRetiredAssignmentRole`／RESTORE guard 不允許重指派舊 role-owner，撤回前已向主控揭露恢復限制，不能以手改資料或放寬正式政策完成測試。此 setup／preview 不宣稱 C 撤權 PASS；後續需主控收斂能正常恢復的原生操作範圍，再留 prepare ACK 後的觀察窗口。
+
+主控後續已定案替代方案：保留 local-active 的 retired owner 任用，使用已 ACK 的 `super-only` 人物作 C target。operator 正常 API 發布 `role-finance-staff`，command=`dbb2bd7f-437a-45db-8b09-0b2b73eb8648`、assignment=`financial-assignment-5974d70bc8607ab7229fa0ee34be72e6`、publication=`assignment-policy-97f6e34a-751b-44bb-8e40-82d67f5d49eb`／version6／snapshotHash=`c1731c12cd46e28ca9b9fc36445fc6b7849027bf0ebe32629c9d4211c4decbeb`。canonical mappingVersion6；平台超管原 grant active，沒有 FMS Appadmin。operation=`4fde23fc-a8c0-481e-b8df-c6c2e52896e1` 已 published，FMS terminal 有真實收據。正常入口為 `/api/orgmaster/governance/applications/financial-management-system/role-assignments/preview`／`publish`，完整 CAS／requestHash／previewHash 輸入與讀回在 `finance-staff-initial-request.json`／`finance-staff-initial-assignment.json`。此為新 target 的 baseline setup，還不是撤回；FMS owner 自身補此 exact Employee 的 company/profile link 後建立 fresh observer，才進入 prepare 觀察。原 local-active observer 僅驗非干擾。
+
+本輪觀測 adapter `orgmasterLocalPublicationPause.ts` 只在明確 `NODE_ENV=development`、integrated、loopback App/PG、非 Cloud Run，並配置私有 `ORGMASTER_LOCAL_PUBLICATION_PAUSE_FILE` 時適用。binding 固定 commandId／精確 DB／單一 Principal／15 分鐘內有效期／ackFile。正常已驗 guard 與 typed FMS client 先取得真 prepare receipt，再寫 binding 同目錄 `prepared.json` 的 commandId/operationId/prepareEventId/receiptId；只有收到同四 ID 加 observedBlocked=true 的外部觀測檔才繼續，最多等待40秒。原60秒publication期限不延長，不修改 command/receipt/ack/CAS；逾時留原 pending 供正常取消/reconcile，沒有產品HTTP pause入口。未配置時使用原client，production／standalone／remote target拒絕。8 項 adapter／7 項原 financial entitlement 共15 PASS，型別檢查 PASS；真正 C 結果另記，不用單元模擬冒充跨事件證據。
+
+056 第一次 staged DB boundary 自查發現 compatibility header 寫成 `additive; no production entrypoint`，原 parser 僅接受 enum 或空白分隔註解。此 SQL 已在本機套用，因此保留原 bytes／local receipt；沿既有 applied-local supplementary declaration 補該精確 path/LF SHA256 的 compatibility=additive，不放寬未知 header 類別。補充宣告只可用三個原 enum，不能矛盾已有有效 header。byte drift／其他 path／core boundary 的反例保留，boundary self-test26 PASS；不重寫已套用收據。此 metadata 說明同步在 DEV-040 recovery reference 的 DEV010 規則，沒有擴張正式release權限。
+
+### 中央 C 真實撤回／恢復結果（2026-12-03）
+
+Source commit `4ac3380acfe99380f10d5c4b531f10971aa2ab86` 的 [required Production Source QC 47106436203](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/47106436203) 全部 SUCCESS，含兩個runtime、PG18原生契約／local046、隔離工具映像及完整既有 QC。C 使用相同 source 的正常 verified operator API、53461 task-owned PG、Portal12000、OrgMaster12010、FMS12030。FMS owner 在自身 native profile 流程補新 Employee 的 company link，未加業務權。此為 central-test 的真實組合 HTTP／SQL 證據；真人 Google 仍未驗。
+
+新 target observer PID13840 在 2026-12-03T12:33:17.043Z 正常中央登入／PKCE／session／read／save200，2096 revision19，context=`300ddd09e841c72353e096dd08a3bc28bbf3af9d3fececa571c9a67a584f9810`，expiresAt=`2026-12-04T04:33:07.278Z`。舊 PID32464 在事件前正常退出，不能冒充這次基準。主控／FMS armed 自動 watcher後才送撤回。
+
+撤回 command=`e5477d22-104f-49ed-8172-b565aaf431bb`，operation=`3204542c-ad8e-4f76-9ef7-4a41e60bfd94`，只有 FMS target `local-dev021-super-only`、PDM targets=[]。真 prepare event=`d803fa04-399c-4fda-8f9c-ca97a38c110b`／receipt=`af7165b7-d6a3-4bf7-8c1b-111b4cda9ea3` 在12:35:22.158Z套用；觀測檔12:35:22.183Z生成後，FMS用同一程序持有的cookie核自己的持久prepare/pending/唯一target，舊session401、舊write401（SESSION_INVALID）、正常新登入callback401、新nativeSession數0，才在12:35:26.964Z寫同四ID的continue。正常writer在12:35:27.502Z提交；沒有延長40秒等待或60秒原expiry。
+
+撤回 publication=`assignment-policy-5ac95526-55df-49d8-a6df-a45cd3e59cc4`／version7／hash=`de33053db992a318633d7d7b098289428baf73f1a2dfb848797149092bfecf33`；terminal event=`3b28df08-05b0-4620-a44f-f6a6813c4748`／receipt=`3de81b34-eedf-4206-9785-013ed1de5e9e` published。原平台超管grant仍active、canonical mappingVersion7有效，FMS active appointments/Appadmin皆空；現役v5 reader正常SQL回0列、FMS pending=0、identity pending=0。FMS12:37:36.275Z驗正常Portal登入200、FMS start200、Portal authorize404 portal_application_not_available；相同純超管Portal身分直接FMS save/session401 IDENTITY_REQUIRED。這是已發布無資格拒絕，與prepare的SESSION_INVALID及source unavailable分開。
+
+看到上述published觀測PASS後，operator正常preview/publish恢復原staff，command=`47f8f123-664b-4833-b43b-a3a9cd304cc0`、operation=`17c52763-43a9-4486-8a46-591c5b88c6ca`。publication=`assignment-policy-a1950f2b-e24f-4356-a6da-1fc5492b3b25`／version8／hash=`f4aa25a3bd960fe30ab3f2468f62c7ebbeeca5415531768f7510f880bbd12b37`；terminal event=`fa9b81f0-b3e3-41d6-8947-eff842869fa7`／receipt=`035d6e1c-6911-42a4-a1d3-ee49cf411bee` published。原assignment ID、role、workspace/company-jenfu及有效期保留，v5回1列、fullAccessGrant=null、兩類pending=0。FMS12:40:34.550Z證原舊session仍401，新中央登入／PKCE／native session／read／save／reload200，2096revision20、updatedBy同Employee。原local-active／PID36880在12:41:14.418Z仍session/read200、同原context、revision20，其retired owner任用未動。
+
+證據均在 `output/dev060-local-host`：`finance-c-result.json` 彙整四段與來源；`finance-staff-{initial,withdraw,restore}-{request,assignment}.json` 保存正常API輸入與結果；`finance-{withdraw,restore}-published-proof.json` 是原生SQL讀回。FMS原觀測在其工作樹 `.local/dev069-c-auto-13840.json`、非干擾觀測 `.local/dev069-revocation-observer-1796301674823.json`。組合時間線與精確收據相符，無手改grant/status、偽造receipt或跳guard。
+
+此輪owner啟動的12010已透過父ChildProcess IPC正常退出code0，port交回Platform組合器；私有等待點沒有留在中央產品配置。原12111 standalone/PID9784與53461/PostgreSQL PID36364保留供主控雙模式／後續聯測，FMS兩個observer由FMS owner在E切換前正常logout／關閉。原生資料與local receipt保留；主控完成隔離組合並保存證據後，才清理本工作樹`.codex-tmp`內本任務私有配置、外部lease state與PG副本，禁止停止／刪除原日常cluster或其他owner資源。全部正式發布仍暫停，PR306保留draft。
+
+### E 後 PDM→grease→ProJED 的 owner 窗口盤點
+
+主控已續授權原PR開發及隔離整合；C成功沿用。只讀基準為53461／jenfu_local_shared_daily、publication version8／policy `assignment-policy-a1950f2b-e24f-4356-a6da-1fc5492b3b25`、governanceRevision=`9c35eed7a385bbacb22daa2fbb9295a934764a986a078802d41fc630a85f7d71`、administrationVersion2、pending=[]。保存 `output/dev060-local-host/five-app-window-inventory.json`。下列CAS僅供盤點，真正每次preview前重新讀取；不在Platform E期間改共用任用，也不自啟／自停中央12000或主控接管的12010。
+
+| 窗口 | target／前態 | actor／正常writer | 恢復與驗收前提 |
+|---|---|---|---|
+| PDM | Portal `pdm-admin` → P=`local-catalog-pdm-admin`／E=`employee-local-catalog-pdm-admin`，issuer=urn:jenfu:local-principal-sandbox、subject=P。canonical version8；目前只有原業務任用，沒有ai-pdm administration direct grant。 | `super-only` → P=`local-dev021-super-only`／E=`employee-local-dev021-super-only`，獨立global超管grant仍active。正常Org native session；`/api/orgmaster/governance/administrators` GET取CAS與currentBindings，POST `/preview`後POST `/commands`，原PDM prepare/receipt/CAS/publication/terminal/lifecycle ACK。080接受有效aal1/aal2 session，不需冒充TOTP或Google。 | 新grant綁 `ai-pdm.administration.2026-12-01.v2`／hash `cb5faa69f9adf0055f0ee9fb2dd72840a94823d18a802ff8f6b8654355e630e4`／profile `role-application-system-admin`。撤回只動新grant，保留舊業務任用；以全權snapshot消失及原業務scope外操作拒絕驗降權，不能因仍有業務任用而期待無資格登入拒絕。恢復為新的正常grant命令，舊revoked grant不改active。全能力／代表性寫入與觀察器由PDM owner準備，窗口由Platform排。 |
+| grease | 現 `grease_trap_qualifications_v1` 空表，無已發布user/administrator資格。可用既有canonical人物明示任用，最終target按油脂owner／主控精確pins選定。 | 相同獨立global超管可走 `/api/orgmaster/grease-trap-qualifications/v1` GET/POST。command=`orgmaster.grease-trap-command.v1`、commandId、principalId/employeeId、expectedRevision、status active/retired、validFrom/validUntil、reason；管理員再明示assignmentRole=administrator。原079 manager guard、command replay、per-Principal鎖及SQL同交易 `invalidate_principal_sessions_v1(text)`。 | 初任用expectedRevision0，後續從GET／receipt讀新revision；撤回retired與恢復active均用新command及當前revision，保留原role/有效期。App管理員的全部案件能力與普通人自己的案件範圍分開；若同人另有administration grant，撤user不能誤認已撤全部資格。全權及撤權hook由082已接，無新增HTTP relay。 |
+| ProJED | owner提供三個精確P/E：`dev021-projed-admin`／`employee-dev021-projed-admin`，viewer/outsider同前綴替換；issuer=urn:jenfu:local-principal-sandbox，subject=P。目前三位均不在Org canonical。App內UUID及viewer成員資格由ProJED owner既有accounts.json提供，Org不改。 | 需先local-only additive admission固定三組owner pins，經native identity publication／Platform ACK，再由獨立super-only正常administrators writer加派projed grant。body與PDM相同，只用projed current binding。 | definition=`projed.administration.2026-12-03.v1`／hash `220d80443398909c4250e4d02e1b19ba7b4c6e03d06d11dd7daba6435a97f35c`／profile `projed-full-application-administration`。Org083已呼叫one-argument hook；ProJED0057/0058已提供同交易App generation/guard/receipt，保留global epoch/mapping。初始化後先讀versioned Platform auth-state核對owner預置mappingRevision1/authEpoch1，不猜值；有漂移由owner正常bootstrap調整。撤回／恢復沿原grant transaction與ACK，不能變global epoch來完成App-only撤權。 |
+
+以上為確切接線／前提，尚非三站整鏈PASS。必要補碼留在同PR，寫入仍依主控E後PDM→grease→ProJED序列。普通／別App／已撤銷負向須按同一Principal真實原有scope判定，不能把legacy business role當新App administration全權。
+
+盤點後 source 已補：`orgmasterLocalPublicationPause.ts` 共用相同四ID觀測機制，PDM binding 須明示 targetApp=ai-pdm，未指定仍相容原FMS binding；不會攔到另一App，仍40秒且不延長原publication期限。PDM／FMS對應原typed client／receipt原樣傳遞，fragmented ack檔僅在時限內繼續等待完整JSON，不能當作確認。等待點與administration store/API共23項、型別通過，首個readonly-array型別失敗另留原log，未重跑不受影響的C。
+
+新 `db/migrations/local/057_dev021_projed_test_people.sql` 固定新增上述三位P/E與URN pair，保留其他政策、草稿、管理／業務任用及App UUID；不授任何角色，來源明記owner synthetic。新增immutable receipt，沿native artifact writer／typed identity outbox，ACK前canonical仍拒絕。正常setup命令為 `node scripts/dev060-local-test-operators.mjs --config <absolute private integrated setup JSON> --command-id <new UUID> --projed-people --prepare --receipt <absolute JSON>`，同命令可replay原receipt；runtime與migrator URL必須同loopback host/port/database，Cloud／standalone與runtime EXECUTE拒絕。此local057不納正式release profile。新SQL在任何持久apply前已跑staged DB boundary PASS（81檔）與self-test26 PASS，共用庫尚未套用／新增人物。
+
+### 全套共存人物與 OrgMaster 業務驗收前提
+
+主控要求單一 Portal session 依序交接五 App；local057 在尚未持久套用前補固定 `full-suite` 群組。沿相同 setup CLI 改用 `--full-suite-person`，只新增 P=`local-dev021-full-suite`／E=`employee-local-dev021-full-suite`，issuer=`urn:jenfu:local-principal-sandbox`、subject=P。它與 `--projed-people` 分開執行、互斥，不在 ProJED 窗口提前新增全套人物。receipt 綁 fixtureKey，同一 command 跨群組拒絕，沒有任意人物或角色 payload。兩群組各在專用 admin082c 副本完整 rollback 9 PASS，包含歷史／其他員工保留、精確 targets、ACK 前 canonical 拒絕、零 App grant、重播／跨群組 conflict／重複人物與 runtime 拒絕；結果為 `additive-projed-people-postgres-result.json`、`additive-full-suite-person-postgres-result.json`。這些是初始化自查，不是實際五站驗收。
+
+全套人物初始化排在 PDM→grease→ProJED 獨立窗口之後；由獨立 super-only 操作者沿正常 `orgmaster.administration-batch-command.v2` 的 preview／commit 明示五個 `application_system_admin`，不授平台超管。各 App owner 以自己的正常 native helper 建精確 Principal／Employee／公司或專案映射，不以同名／email 合併、不把本機 UUID 當中央 Principal。Platform 在原生 identity ACK 與 App grant publication 閉合後加入精確 selector；版本／epoch 從實際 versioned reader 讀回。五站資格、代表性受權操作與後續停止／重啟證據由同一有效 Portal session 累積。
+
+OrgMaster §4 舊 standalone HTTP 證據可沿用登入／讀寫／唯讀403／logout／LAST_PLATFORM_ADMIN 回歸，但原 dev021-duty 尚未與 dev021-position 建關係，不能冒充同一職位跨模式證據。只讀盤點 `org-cross-mode-before.json` 保存目前 workspace revision、職位與 duty 原值／relations=[]；產品 Position 無 description，說明位於其配置的 Duty.description。短窗口依正常 current-maintenance writer 加精確 duty-position relation，standalone 改說明→integrated 讀回→integrated 改說明→standalone 讀回，普通唯讀修改403，再恢復原 description 與原 relations。每次保存重讀 CAS；不在 PDM 任免期間寫共同工作區。正常 UI 層尚缺的編輯證據另補，不能拿 rollback 或原未連結職掌代替。
+
+### 有界 PostgreSQL 函式量測窗口
+
+主控授權只在本任務 disposable cluster 暫設 `track_functions=all`，不重啟／不 reset counter／不增 extension 或角色權限。具名入口：`node scripts/dev060-local-function-measurement.mjs enable|status|restore --config <absolute private integrated setup JSON>`。它核對實際 loopback 127.0.0.1:53461／jenfu_local_shared_daily、postgres control SESSION_USER、精確 `.codex-tmp/dev021-pg` data_directory 及同一 postmaster start；狀態以 wx 保存於 `.codex-tmp/dev021-function-measurement-state.json`，結果 `function-measurement-window.json`。
+
+2026-12-03T13:26:26.777Z 開啟，期限15:26:26.777Z（台北21:26～23:26），原值 none／source=default、無有效 auto.conf override；ALTER SYSTEM SET 後只 pg_reload_conf，實際讀回 all／configuration file／同 root postgresql.auto.conf 第3行、pending_restart=false。首次 pg_file_settings 路徑比對因 Windows 斜線差異漏列 autoEntries，原快照保留；修正為 normalize 後補讀 `function-measurement-normalized-readback.json` 明示唯一 applied all 條目，沒有第二次設定或 reload。管理讀回只證明配置；各 worker 尚須 hook-ready、實際 backend all、同來源 positive control 與 before/after deltas。SQL inline／無法計數的覆蓋限制必須明列，不能把未覆蓋當零查詢。
+
+此窗口由 OrgMaster owner 負責，在後續需要的 PDM／grease／ProJED／fullsuite 量測完成或期限前恢復。2026-12-03T15:21:04.915Z 因目前測量已結束、共享資格包仍待真人批准，沿原入口 ALTER SYSTEM RESET track_functions 再 reload，讀回 none／source=default、autoEntries=[]／fileEntries=[]、pending_restart=false；同一 postmaster start 保持08:50:59.371Z。`function-measurement-window.json` 的 phase=restored／restoredAt 已閉合，早於原15:26:26.777Z期限；沒有重啟PG、reset counter或停止其他owner runtime。未來實際有需測phase才另開有界窗口，不延長原窗口等待人類。
+
+### 單機正常 UI 投影契約補正
+
+`9a93c3a` 的 required Production Source QC `47117263555` SUCCESS（包含runtime/tool images與PG18）。後續準備職掌UI時發現實際畫面「目前無法確認操作權限」：正常 native auth/me、governance/session、workspace 都200，server投影有15個管理權限＋既有duty_map.review共16欄，前端permissionContract卻只認管理15欄，造成PERMISSION_CONTRACT_MISMATCH。不是資料庫／任用失效，不重建人物或放寬guard。
+
+第一個修法 `0690811` 把前端也擴成16欄，局部provider／AuthGate恢復24項與API24項通過，UI可讀；required CI `47118539897` 完整應用2027 PASS／1 FAIL／10 skip，指出既有v1明文固定15管理欄位。保留此CI首敗 `frontend-business-projection-ci-first-failure.log`。最終收斂為server恢復原v1的15欄；前端原validator／seed不改語意，仍拒missing／unknown／非boolean／錯Principal，業務操作沿原server evaluator及明示Appadmin全權。API真response直接交前端validator新增roundtrip斷言；provider／AuthGate／API／business guard四檔57 PASS、TypeScript PASS。沒有另造權限wire或刪掉業務全權。首輪API5項因sandbox loopback EACCES失敗保留 `frontend-business-projection-focused.log`，同檔在可連線環境24 PASS；後續完整相容結果為 `frontend-v1-compatibility-focused.log`。
+
+無視窗Edge於原12111正常選管理員登入，修前投影200但畫面拒絕，記 `ui-duty-readonly-inspection.log`；第一修法UI可讀另留 `ui-duty-readonly-after-projection-fix.log`。最終v1相容來源於正常wrapper／新本機runtime密碼啟動後，auth/me／session／workspace皆200，投影15欄；正常Edge導覽／工作職掌可讀、pageerror=0、業務寫入=0，記 `standalone-after-rotation-readback.json`、`ui-duty-v1-compatible-after-rotation-ready.log`、`ui-duty-readonly-inspection.json`／png。這是正常UI登入／讀取回歸；目前職掌尚無部門關係，不能冒充同職位說明UI保存或跨模式業務驗收，後者仍等主控窗口。
+
+### 隔離測試秘密處置與086交付續點
+
+本輪一次錯誤的單行private JSON文字篩選輸出了本機秘密；不把原含密工具輸出轉貼、保存至公開log或提交。脫密影響盤點在 `private-exposure-sanitized-inventory.json`／`task-secret-rotation-scope.json`。最初auto-review拒絕，未執行；之後本聊天真人直接回答「核准本任務範圍輪換」，才於2026-12-03T14:04:54.180Z沿已備妥task-only guarded腳本一次執行。只改既有53461副本的postgres／Org runtime密碼及實際同值Org session/caller秘密；兩舊密碼fresh connect均28P01、新密碼成功、角色屬性及postmaster start不變，未global logout／升epoch／改日常51870或正式。已知日常source密碼與控制值相同的關係只在內存比對，未試登或修改日常；其任務外責任另交主控。
+
+rotationId=`0a2b46b5-781f-457a-b549-3c2f77492194`；六份owner私有配置原子替換，Platform只需刷新其OrgMaster runtime／caller pin再正常重啟12010。12111現用sessionKey與暴露值不同，保留；其DB binding已換新密碼。prepared metadata在fresh-auth結果確認後刪除多餘新舊秘密副本，只留檔案／phase／file-hash，canonical秘密仍只在原私有bindings。脫密結果 `task-secret-rotation-sanitized.json`，Platform的caller／舊native cookie拒絕與12010新登入仍待owner readback，不冒充全部完成。
+
+12111原PID9784經原終端SIGINT停止（exit1，port釋放）；三次正常wrapper冷啟後第二次HTTP health失敗，自清理各自子樹、未動未知PID，首敗與其後獨立失敗保留。診斷只補HTTP狀態，未放寬45秒啟動／15秒所有權health期限。以正常fork wrapper保留私有IPC後，HTTP200／exact worktree成功，現Vite PID33224、wrapper20764、父15408／exec77192。只讀probe顯示配置的localhost原生API200；127.0.0.1別名auth mode403的origin pin保留。冷啟首敗原因尚未完全證實，不能把後來成功改寫成原先通過。證據 `standalone-rotation-restart.log`、`standalone-rotation-restart-after-source-checks.log`、`standalone-readiness-diagnostic.json`／runtime.log。該standalone仍保留供主控後續；結束時父只送自身ChildProcess shutdown、等子樹與原lease release後退出。
+
+086油脂資格manager的正常grant／typed ACK隔離實證與範圍見[DEV070](DEV-070-platform-super-admin-authority-contract.md#app-admin-full-access)。精確profile改為78→83共五SQL，保持歷史78-prefix及082～085 bytes／receipts；已跑192項release／receipt／local ledger source自查PASS、DB boundary90檔PASS、型別PASS。新086僅在全新task-owned測試cluster驗證、測後清理；共用53461未apply或改任用。required CI續同PR306，不merge、不正式發布。
+
+候選 `0ac1e65` required CI `47125211854` 的runtime／tools／PG18均成功、完整來源598 PASS／1既有skip，後於v4 manifest的086 DDL清單未生成而拒絕（`admin086-ci-first-failure.log`）。沿原generator重生，唯一artifact差異為v4 manifest追加086 filename，definition hash與歷史v1/v2未改；DEV070契約56 PASS。同來源086已在專用admin082c經原executeMigration native apply／exact replay PASS，原pending／零資格／零命令完全保留（`admin086-native-test-copy.json`）。完整Windows啟停檔首輪sandbox CIM前提失敗留4個測具listener，先核原runner命令／建立時間／native fingerprint再只清其後代，49369／49376／49386／49389皆釋放；不動App或獨立測試。改在可讀CIM環境、臨時目錄固定本工作樹後完整19 PASS，證據 `failed-native-test-cleanup.json`／`local-health-full-native-recheck.log`。原sandbox失敗仍保留，不算產品成功。
+
+### Google fixture setup：使用既有 provider record 的本機預授權
+
+`d34ba43` required CI `47126638512` SUCCESS。主控已開 Google setup 獨占窗口，PDM 尚無 intent／grant。主控同輪 COO 結論沿用：Platform 是唯一 provider evidence owner，OrgMaster 不再重讀 ADC／重核同一 provider 事實。首次 global ADC 的 invalid_grant/invalid_rapt、SDK quota header 缺口、含空白路徑漏引號及其後指定ADC的auto-review拒絕分層保留；拒絕後未再讀指定ADC／切其他憑證重試。曾於14:38取得的真SDK metadata成功證據仍只是 metadata，不升格 Google 產品登入。最終入口沒有 ADC／SDK／provider request 程式；只消費 Platform 已成功的 credential-free readback 與明確 digest，不建通用 attestation／registry，不改 ADC／IAM／Google 帳號，也不要求真人重登。
+
+本輪 source record 是 Platform `output/dev021-owner-integration/google-mapping-readback-1796307410276.json`，SHA256=`70f21537062640c0634e0eaf1e3ba565d3f4e5a22e4e6d7711baf34cac5f75f4`。入口核 project=jenfu-platform-nonprod、issuer=https://securetoken.google.com/jenfu-platform-nonprod、精確UID digest=`f61e7899fd7bb912192ff283a51a7d87f17d0ff733669b3fbb082c718c0196d3`、Google provider ID、emailVerified=true／disabled=false及原record writes=0／realGoogleLogin=NOT_RUN。實際UID/provider subject只在原record、owner私有proof及正常PG identity facts，公開收據只UID digest。`readbackRecordedAt`是該來源檔案的記錄時間（14:16:50.277Z），不冒充真人authentication time或新的lookup；本機預授權可重用原事實，不自加5分鐘近期核身期限。Portal後續真ID token／disabled／revocation及原session／epoch／publication期限均保留。
+
+正常入口：`node scripts/dev060-local-google-person.mjs --config <absolute owner integrated setup JSON> --provider-reference <absolute Platform readback> --provider-sha256 <the exact SHA above> --command-id 9b5cd249-fcc6-4255-b293-308f5057b49a --prepare`。`--verify-only`只核來源、寫owner私有metadata proof與脫密收據，DB/provider requests皆0；`--status`以同command讀原native receipt，未知寫入先readback。真正prepare要求local058 bytes已存在當前git commit，沿原executeMigration/source receipt，不能換command重送未知結果。配置只收明確 integrated／loopback origin、53461／jenfu_local_shared_daily、精確本工作樹PG root；控制連線核postgres後沿原SESSION AUTHORIZATION切org migrator，runtime不能EXECUTE。外部proof不是runtime授權入口。
+
+local058只建立固定P=`local-dev021-google-suite`／E=`employee-local-dev021-google-suite`的本機預授權與human_personal admission，issuer/UID保持真非正式pair；不建Google帳號／Directory觀測、無email猜身分、無synthetic URN替換，也無root／App／業務grant。保留原資料、draft／歷史／任用，經原native artifact writer／PDM-FMS publication wrapper／frozen lifecycle，ACK前canonical仍拒絕。local049／057的synthetic URN限制不改。後續獨立root actor正常任用FMS finance-staff（company-jenfu，無FMS Appadmin）及Org／PDM／ProJED／grease四App current direct admin；各App owner仍建精確native映射，平台超管維持0。只在主控setup窗口持久寫入；清理沿正常撤回、身分停用及稽核，不刪immutable reservation或動Google provider。
+
+`qc-dev060-local-google-person-postgres.mjs --config <owner admin082c QC JSON> --provider-proof <owner private normalized record>`在專用副本完整rollback 8 PASS：精確receipt重播／非登入聲明、歷史與所有舊grant保留／零新grant、真issuer/UID與固定P/E、唯一新target與ACK前拒絕、其他員工與組織資料保留、錯project/issuer/UID／停用未驗證及extra欄位拒絕、未來記錄時間／同command換來源／重複人拒絕、實際runtime ACL拒絕。首輪fixture誤用postgres SESSION_USER（superuser被runtime membership guard拒絕）保留；改沿CLI原org migrator session後PASS，未放寬guard。證據 `google-person-native-rollback.json`。CLI錯來源SHA的預期拒絕是 `google-preauthorization-b47ba1c1-eb2a-46bd-af10-7fe465cb09c3-provider-record.json`，寫入0；正確record `google-preauthorization-9b5cd249-fcc6-4255-b293-308f5057b49a-provider-record.json`。此處尚非shared publication／真人Google UI驗收。
+
+`9ae4fc7` required Production Source QC `47132168748` SUCCESS。其後實際 shared prepare 在程序啟動前被 auto-review 拒絕：缺少這組共享身分／治理持久寫入的直接人類授權，未執行 local058 或任用；主控已集中提出一次資格包問題，owner 未換 writer／side path 重試。去密可審核包為 `fixture-authorization-package.json`；15:01:46.740Z 原生 readback `google-setup-baseline-readback.json` 明示 local058 未安裝、reservation=0、canonical=0、Google grants=[]、pending=0，原 publication version8／administrationVersion2 保持。原先只批准的 task-secret rotation 不擴成此資格包批准。
+
+### 正常入口健康探測釋放連線
+
+前述三次 wrapper 啟動首敗仍保留，原因尚未完整證實。另以真實未結束 HTTP response 重現 `checkLoopbackHealth` 只讀 headers 後未釋放 body／連線：修前 focused test 失敗 `HEALTH_RESPONSE_CONNECTION_RETAINED`，保存在 `health-response-body-first-failure.log`。共同 probe 現在取得 status 後取消 body，保留45秒啟動／15秒所有權檢查、origin pin、工作樹與未知PID保護。完整原生啟停檔20 PASS（`health-response-body-full-native.log`）。
+
+使用新程序走原 `scripts/local-host.mjs` 正常入口，12114連續三輪皆通過 exact-worktree HTTP200／匿名mode200，僅以各自父ChildProcess私有IPC shutdown，三次exit0且port釋放。無瀏覽器預熱、無登入／業務寫入，原shared cache保留；結果 `health-body-entrypoint-result.json` 與三輪log，臨時配置已清除。這證明目前新程序正常入口可啟停，不能把它標成清空cache的冷啟證據，亦不將較早三次失敗追認為同一已證根因。原12111 standalone與53461資料副本繼續保留供主控剩餘業務／跨模式驗收。

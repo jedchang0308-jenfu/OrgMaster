@@ -357,6 +357,8 @@ async function handle(request: IncomingMessage, response: ServerResponse, root: 
     sendJson(response, 200, {
       contractVersion: 'orgmaster.frontend-permission-projection.v1', applicationId: 'orgmaster',
       principalId: actor.principalId, generatedAt: new Date().toISOString(), governanceRevision: current.revision,
+      // v1 is the frozen 15-key administration projection. Business guards
+      // evaluate their registered actions separately, including App full access.
       permissions: Object.fromEntries(ORGMASTER_PERMISSIONS.map(({ code }) => [code, canPermission(document, actor, code)])),
       management: { crossAppOverride: hasCrossAppOverride(document, actor), administrationAccess, workspaceAccess, financialAssignmentAccess: canManageFinancialAssignments(document, actor, at) }
     }, current.revision)

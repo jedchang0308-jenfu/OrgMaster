@@ -10,6 +10,7 @@ ARG SOURCE_STATE=unknown
 FROM ${NODE_IMAGE} AS dependencies
 WORKDIR /app
 COPY package.json package-lock.json ./
+COPY vendor/jenfu-local-data-service-1.0.1.tgz ./vendor/jenfu-local-data-service-1.0.1.tgz
 RUN npm ci
 
 FROM ${NODE_IMAGE} AS builder
@@ -21,6 +22,7 @@ RUN npm run build
 FROM ${NODE_IMAGE} AS production-dependencies
 WORKDIR /app
 COPY package.json package-lock.json ./
+COPY vendor/jenfu-local-data-service-1.0.1.tgz ./vendor/jenfu-local-data-service-1.0.1.tgz
 RUN npm ci --omit=dev
 
 FROM ${RUNTIME_NODE_IMAGE} AS runtime-base

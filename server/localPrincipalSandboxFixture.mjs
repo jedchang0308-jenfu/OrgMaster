@@ -15,6 +15,7 @@ export const AI_PDM_ROLE_CATALOG_V7_VERSION = 'ai-pdm.role-catalog.2026-10-10.v7
 export const AI_PDM_ROLE_CATALOG_V7_SHA256 = '4d624b16a58299a78bc3bac4b7f39f261ec2ba34ae604f06ed7cdb7a078e01f9'
 export const LOCAL_PRINCIPAL_FIXTURE_VERSION = 'orgmaster.local-principal-fixtures.2026-10-29.v1'
 export const LOCAL_PRINCIPAL_FIXTURE_V2_VERSION = 'orgmaster.local-principal-fixtures.2026-10-30.v2'
+export const LOCAL_PRINCIPAL_FIXTURE_V3_VERSION = 'orgmaster.local-principal-fixtures.2026-12-03.v3'
 export const LOCAL_EXTERNAL_SPECIALIST_TERM_DAYS = 90
 export const LOCAL_SANDBOX_COMPANY_ID = 'company-jenfu'
 export const LOCAL_SANDBOX_WORKSPACE_REF = 'company-jenfu'
@@ -360,7 +361,7 @@ export function validateLocalPrincipalSandboxFixture(fixture, {
   const ownerCatalogs = validateOwnerRoleDefinitions(ownerRoleDefinitions)
   assertFixtureEnvelope(fixture)
   if (fixture.contractVersion !== LOCAL_FIXTURE_VERSION ||
-    ![LOCAL_PRINCIPAL_FIXTURE_VERSION, LOCAL_PRINCIPAL_FIXTURE_V2_VERSION].includes(fixture.fixtureVersion) ||
+    ![LOCAL_PRINCIPAL_FIXTURE_VERSION, LOCAL_PRINCIPAL_FIXTURE_V2_VERSION, LOCAL_PRINCIPAL_FIXTURE_V3_VERSION].includes(fixture.fixtureVersion) ||
     fixtureVersion !== undefined && fixture.fixtureVersion !== fixtureVersion) {
     fail('local_fixture_version_mismatch')
   }
@@ -415,7 +416,7 @@ export function validateLocalPrincipalSandboxFixture(fixture, {
     disabled.principalStatus !== 'disabled' || disabled.employeeStatus !== 'inactive') {
     fail('local_fixture_invalid')
   }
-  if (fixture.fixtureVersion === LOCAL_PRINCIPAL_FIXTURE_V2_VERSION) {
+  if ([LOCAL_PRINCIPAL_FIXTURE_V2_VERSION, LOCAL_PRINCIPAL_FIXTURE_V3_VERSION].includes(fixture.fixtureVersion)) {
     const external = scenarios.get('catalog-external-specialist')
     const externalGrants = external?.grants.filter((grant) =>
       grant.applicationId === 'ai-pdm' && grant.stableRoleId === 'role-external-specialist') ?? []
@@ -461,6 +462,11 @@ function buildLocalPrincipalSandboxFixtureForVersion({
   }
 
   const scenarios = [
+    ...(fixtureVersion === LOCAL_PRINCIPAL_FIXTURE_V3_VERSION ? [
+      makeScenario('app-administrator', 'central test application administrator awaiting explicit appointments'),
+      makeScenario('platform-administrator', 'central test platform administrator awaiting explicit appointment'),
+      makeScenario('orgmaster-viewer', 'central test OrgMaster viewer awaiting explicit appointment'),
+    ] : []),
     makeScenario('active', 'active employee with one direct RD grant', { role: roleByCode('rd') }),
     makeScenario('no-grant', 'active employee with no grants'),
     makeScenario('wrong-company', 'active grant for a different synthetic company', {
@@ -531,5 +537,19 @@ export function buildLocalPrincipalSandboxFixtureV2({
     ...options,
     fixtureVersion: LOCAL_PRINCIPAL_FIXTURE_V2_VERSION,
     externalSpecialistWindow: { validFrom, validUntil },
+  })
+}
+
+/** Separate stable central people. Owner catalogs and explicit assignments remain mandatory. */
+export function buildLocalPrincipalSandboxFixtureV3({ createdAt, ...options } = {}) {
+  const createdAtMs = typeof createdAt === 'string' ? Date.parse(createdAt) : NaN
+  if (!Number.isFinite(createdAtMs)) fail('local_fixture_generation_time_invalid')
+  return buildLocalPrincipalSandboxFixtureForVersion({
+    ...options,
+    fixtureVersion: LOCAL_PRINCIPAL_FIXTURE_V3_VERSION,
+    externalSpecialistWindow: {
+      validFrom: new Date(createdAtMs).toISOString(),
+      validUntil: new Date(createdAtMs + LOCAL_EXTERNAL_SPECIALIST_TERM_DAYS * 86400000).toISOString(),
+    },
   })
 }

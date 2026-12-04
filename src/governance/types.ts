@@ -403,7 +403,7 @@ export interface GovernancePolicyDataV3 extends Omit<GovernancePolicyDataV2, 'ro
   managementGrants: ManagementGrantV1[]
 }
 
-export type AdministrativeApplicationId = GovernanceApplicationV1['id']
+export type AdministrativeApplicationId = GovernanceApplicationV1['id'] | 'projed' | 'grease-trap'
 export interface AdministrativeCatalogBindingV1 {
   catalogVersion: string
   contentSha256: string

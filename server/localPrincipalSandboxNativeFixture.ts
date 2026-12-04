@@ -27,6 +27,7 @@ import {
   AI_PDM_ROLE_CATALOG_V7_SHA256,
   AI_PDM_ROLE_CATALOG_V7_VERSION,
   LOCAL_PRINCIPAL_FIXTURE_V2_VERSION,
+  LOCAL_PRINCIPAL_FIXTURE_V3_VERSION,
   readAiPdmRoleCatalogV7,
   validateLocalPrincipalSandboxFixture,
 } from './localPrincipalSandboxFixture.mjs'
@@ -481,7 +482,7 @@ function nativeRoleAssignment(
     : { kind: grant.scopeKind as 'workspace' | 'department' | 'project' | 'product', value: grant.scopeRef! }
   const isExternalSpecialist = grant.applicationId === 'ai-pdm' &&
     grant.stableRoleId === 'role-external-specialist'
-  const metadata = isExternalSpecialist && fixtureVersion === LOCAL_PRINCIPAL_FIXTURE_V2_VERSION
+  const metadata = isExternalSpecialist && [LOCAL_PRINCIPAL_FIXTURE_V2_VERSION, LOCAL_PRINCIPAL_FIXTURE_V3_VERSION].includes(fixtureVersion)
     ? (() => {
       if (!externalSpecialistSponsorEmployeeId || externalSpecialistSponsorEmployeeId === scenario.employeeId ||
         scenario.accountType !== 'human_personal' || grant.scopeKind !== 'project') {
@@ -772,7 +773,7 @@ function materializeLocalPrincipalSandboxNativeFixtureCore(
       !fixture.scenarios.some((scenario) => scenario.employeeId === employee.id))) {
     fail('native_workspace_version_invalid')
   }
-  if (fixture.fixtureVersion === LOCAL_PRINCIPAL_FIXTURE_V2_VERSION) {
+  if ([LOCAL_PRINCIPAL_FIXTURE_V2_VERSION, LOCAL_PRINCIPAL_FIXTURE_V3_VERSION].includes(fixture.fixtureVersion)) {
     const external = fixture.scenarios.find((scenario) => scenario.scenarioId === 'catalog-external-specialist')
     const externalEmployee = external && parsedWorkspace.document.state.employees.find((employee) =>
       employee.id === external.employeeId)
@@ -852,14 +853,14 @@ function materializeLocalPrincipalSandboxNativeFixtureCore(
     const admission = buildAdmission(scenario, active, createdAt, identityContentDigest)
     return admission ? [admission] : []
   })
-  const externalSpecialistSponsor = fixture.fixtureVersion === LOCAL_PRINCIPAL_FIXTURE_V2_VERSION
+  const externalSpecialistSponsor = [LOCAL_PRINCIPAL_FIXTURE_V2_VERSION, LOCAL_PRINCIPAL_FIXTURE_V3_VERSION].includes(fixture.fixtureVersion)
     ? fixture.scenarios.find((scenario) => scenario.scenarioId === 'active' &&
       scenario.accountType === 'human_personal' && scenario.principalStatus === 'active' &&
       scenario.employeeStatus === 'active' && scenario.grants.some((grant) =>
         grant.applicationId === 'ai-pdm' && grant.status === 'active' &&
         grant.stableRoleId === 'role-rd'))
     : undefined
-  if (fixture.fixtureVersion === LOCAL_PRINCIPAL_FIXTURE_V2_VERSION && !externalSpecialistSponsor) {
+  if ([LOCAL_PRINCIPAL_FIXTURE_V2_VERSION, LOCAL_PRINCIPAL_FIXTURE_V3_VERSION].includes(fixture.fixtureVersion) && !externalSpecialistSponsor) {
     fail('fixture_external_specialist_sponsor_invalid')
   }
   const allAssignments = fixture.scenarios.flatMap((scenario) =>

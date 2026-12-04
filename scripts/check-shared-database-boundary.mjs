@@ -44,7 +44,8 @@ function readProjectConfig(root) {
     for (const [filePath, declaration] of Object.entries(declarations)) {
       if (!/^db\/migrations\/local\/\d{3}_[\w-]+\.sql$/u.test(filePath) || !fs.existsSync(path.join(root, filePath))
         || !/^[a-f0-9]{64}$/u.test(declaration.sha256Lf) || !Array.isArray(declaration.additionalSchemas)
-        || !declaration.additionalSchemas.length || !declaration.additionalSchemas.every(schema => config.ownedSchemas.includes(schema))) {
+        || !declaration.additionalSchemas.length || !declaration.additionalSchemas.every(schema => config.ownedSchemas.includes(schema))
+        || (declaration.compatibility !== undefined && !['backward-compatible', 'additive', 'new-version'].includes(declaration.compatibility))) {
         throw new Error(`${RULESET}: invalid applied migration schema declaration for ${filePath}`)
       }
     }
@@ -96,7 +97,13 @@ function validateSql(sql, filePath, config) {
   const declaration = config.declarations?.[label]
   if (declaration) {
     const digest = createHash('sha256').update(sql.replaceAll('\r\n', '\n')).digest('hex')
-    if (digest === declaration.sha256Lf) header.schemas.push(...declaration.additionalSchemas)
+    if (digest === declaration.sha256Lf) {
+      header.schemas.push(...declaration.additionalSchemas)
+      if (declaration.compatibility !== undefined) {
+        if (header.compatibility !== null && header.compatibility !== declaration.compatibility) errors.push(`${label}: supplementary compatibility conflicts with SQL header`)
+        else header.compatibility = declaration.compatibility
+      }
+    }
     else errors.push(`${label}: applied migration hash differs from its schema declaration`)
   }
 
@@ -195,12 +202,18 @@ function runSelfTest(config) {
   const declarations = { [appliedFile]: {
     sha256Lf: createHash('sha256').update(appliedSql).digest('hex'), additionalSchemas: [ownContract],
   } }
+  const appliedMetadataSql = appliedSql.replace('-- compatibility: backward-compatible', '-- compatibility: additive; no production entrypoint')
+  const metadataDeclarations = { [appliedFile]: { sha256Lf: createHash('sha256').update(appliedMetadataSql).digest('hex'),
+    additionalSchemas: [ownContract], compatibility: 'additive' } }
   const cases = [
     { name: 'unlisted schema needs a declaration', sql: appliedSql, errors: true },
     { name: 'matching applied SQL and declared schema', sql: appliedSql.replaceAll('\n', '\r\n'), file: appliedFile, declarations, errors: false },
     { name: 'applied SQL drift', sql: appliedSql + 'SELECT 1;', file: appliedFile, declarations, errors: true },
     { name: 'declaration cannot cover another file', sql: appliedSql, declarations, errors: true },
     { name: 'valid own-core migration', sql: `${header}CREATE TABLE ${ownCore}.future_example(id text PRIMARY KEY);`, errors: false },
+    { name: 'exact applied metadata supplement', sql: appliedMetadataSql, file: appliedFile, declarations: metadataDeclarations, errors: false },
+    { name: 'applied metadata byte drift rejected', sql: appliedMetadataSql + 'SELECT 1;', file: appliedFile, declarations: metadataDeclarations, errors: true },
+    { name: 'applied metadata supplement cannot authorize another file', sql: appliedMetadataSql, declarations: metadataDeclarations, errors: true },
     ...['backward-compatible', 'additive', 'new-version'].flatMap((value) => [
       { name: `exact compatibility ${value}`, sql: header.replace('-- compatibility: backward-compatible', `-- compatibility: ${value}`), errors: false },
       { name: `explained compatibility ${value}`, sql: header.replace('-- compatibility: backward-compatible', `-- compatibility: ${value} local-only provider binding; excluded from production`), errors: false },

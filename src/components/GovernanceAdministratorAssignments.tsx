@@ -8,7 +8,7 @@ import { GovernanceAdministrators } from './GovernanceAdministrators'
 
 export type AdministratorScope = 'platform' | typeof ADMINISTRATIVE_APPLICATION_IDS[number]
 export type AdministratorTarget = { applicationId: AdministratorScope; employeeId?: string }
-const systemNames: Record<AdministratorScope, string> = { platform: '平台', orgmaster: 'OrgMaster', 'ai-pdm': 'AI-PDM', 'financial-management-system': 'JF-FMS' }
+const systemNames: Record<AdministratorScope, string> = { platform: '平台', orgmaster: 'OrgMaster', 'ai-pdm': 'AI-PDM', 'financial-management-system': 'JF-FMS', projed: 'ProJED', 'grease-trap': '油脂截留器' }
 
 export function GovernanceAdministratorRow({ applicationId, grants, employeeName, canManage, unavailable = false, at = Date.now(), onOpen }: {
   applicationId: AdministratorScope; grants: AdministrativeGrantV1[]; employeeName: (id: string) => string

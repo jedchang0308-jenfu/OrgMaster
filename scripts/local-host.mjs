@@ -1,0 +1,106 @@
+import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { readBinding, acquireDataService, releaseDataService } from '@jenfu/local-data-service'
+import pg from 'pg'
+const shutdown = new AbortController()
+// This channel exists only on the ChildProcess handle retained by its launcher.
+// No HTTP endpoint, port lookup or listener adoption can request this shutdown.
+const parentIpc = process.connected === true
+const onParentMessage = message => {
+ if (parentIpc && process.connected && message === 'shutdown') shutdown.abort()
+}
+const onParentDisconnect = () => shutdown.abort()
+if (parentIpc) {
+ process.on('message', onParentMessage)
+ process.on('disconnect', onParentDisconnect)
+}
+const root = fileURLToPath(new URL('../',import.meta.url))
+if (process.env.K_SERVICE || process.env.K_REVISION || process.env.NODE_ENV === 'production') throw new Error('LOCAL_HOST_DEVELOPMENT_ONLY')
+const args = process.argv.slice(2)
+for (let index = 0; index < args.length; index++) {
+ if (args[index] === '--config') {
+  if (!args[index + 1] || args[index + 1].startsWith('--')) throw new Error('--config requires a JSON path')
+  index++
+ } else if (!['--integrated', '--help', '--no-browser'].includes(args[index])) {
+  throw new Error('Unknown local:host option ' + args[index])
+ }
+}
+const configIndex = args.indexOf('--config')
+const integrated = args.includes('--integrated')
+const filename = path.resolve(configIndex >= 0 ? args[configIndex+1] : process.env.ORGMASTER_LOCAL_HOST_CONFIG ||
+ path.join(root, integrated ? '.local-host.integrated.local.json' : '.local-host.local.json'))
+if (args.includes('--help')) { console.log('npm run local:host -- [--integrated] [--config absolute-json]'); process.exit(0) }
+const config = JSON.parse(readFileSync(filename,'utf8'))
+const mode = config.mode ?? 'standalone'
+if (!['standalone','integrated'].includes(mode)) throw new Error('LOCAL_HOST_MODE_INVALID')
+if (integrated && mode !== 'integrated') throw new Error('LOCAL_HOST_INTEGRATED_BINDING_INVALID')
+const origin = new URL(config.origin)
+if (config.format !== 'orgmaster.local-host.v1' || config.origin !== origin.origin || origin.protocol !== 'http:' || !['localhost','127.0.0.1'].includes(origin.hostname)) throw new Error('LOCAL_HOST_CONFIG_INVALID')
+const runtimeDatabase = new URL(config.databaseUrl)
+if (!['postgres:', 'postgresql:'].includes(runtimeDatabase.protocol) || runtimeDatabase.hostname !== '127.0.0.1' ||
+ !/^\/jenfu_local_[a-z0-9_]+$/.test(runtimeDatabase.pathname) || !runtimeDatabase.username || !runtimeDatabase.password ||
+ runtimeDatabase.search || runtimeDatabase.hash) throw new Error('LOCAL_HOST_DATABASE_INVALID')
+const environment = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ORGMASTER_|JENFU_|GOOGLE_|FIREBASE_|K_SERVICE|K_REVISION|VITE_JENFU_)/.test(name)))
+if (mode === 'integrated') {
+ if (!config.environment || config.environment.ORGMASTER_PUBLIC_BASE_URL !== config.origin ||
+     config.environment.ORGMASTER_JENFU_SSO_HANDOFF_MODE !== 'on') throw new Error('LOCAL_HOST_INTEGRATED_BINDING_INVALID')
+ Object.assign(environment,config.environment)
+}
+Object.assign(environment,{ NODE_ENV: 'development', JENFU_LOCAL_HOST_MODE: mode, ORGMASTER_LOCAL_HOST_CONFIG: filename,
+ ORGMASTER_POSTGRES_URL: config.databaseUrl, ORGMASTER_PERSISTENCE_MODE: 'cloud-sql' })
+for (const name of Object.keys(process.env)) {
+ if (!Object.hasOwn(environment,name)) delete process.env[name]
+}
+Object.assign(process.env,environment)
+const { run } = await import('./dev-local.mjs')
+const { inspectPortOwnership, checkLoopbackHealth } = await import('./dev-local-processes.mjs')
+const worktreeHash = createHash('sha256').update(root.toLowerCase()).digest('hex').slice(0, 16)
+const consumer = 'orgmaster:' + mode + ':' + worktreeHash
+let binding
+let lease
+try {
+ if (config.dataServiceBinding) {
+  if (!path.isAbsolute(config.dataServiceBinding)) throw new Error('LOCAL_DATA_BINDING_PATH_INVALID')
+  binding = await readBinding(config.dataServiceBinding)
+  lease = await acquireDataService(binding, { consumer, worktree: root })
+  const database = new URL(config.databaseUrl)
+  if (Number(database.port || 5432) !== lease.port || !['localhost', '127.0.0.1'].includes(database.hostname)) {
+   throw new Error('LOCAL_DATA_SERVICE_TARGET_MISMATCH')
+  }
+ }
+ const database = new pg.Client({ connectionString: config.databaseUrl, connectionTimeoutMillis: 5000 })
+ try {
+  await database.connect()
+  const result = await database.query(`SELECT current_database() name,host(inet_server_addr()) host,
+    (SELECT shobj_description(oid,'pg_database') FROM pg_database WHERE datname=current_database()) marker,
+    rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls OR rolreplication elevated,
+    pg_has_role(rolname,'jenfu_orgmaster_migrator','MEMBER') migrator,
+    pg_has_role(rolname,'jenfu_orgmaster_runtime','MEMBER') runtime
+    FROM pg_roles WHERE rolname=session_user`)
+  const target = result.rows[0]
+  if (!target || target.elevated || target.migrator || !target.runtime || target.host !== '127.0.0.1' ||
+    target.name !== runtimeDatabase.pathname.slice(1) || !target.marker?.startsWith('jenfu.local-principal-bootstrap.v1:')) {
+   throw new Error('LOCAL_HOST_RUNTIME_ROLE_INVALID')
+  }
+ } finally {
+  await database.end()
+ }
+ process.exitCode = shutdown.signal.aborted ? 0 : await run(['--port',origin.port,'--no-browser'], {
+  shutdownSignal: shutdown.signal,
+  inspectPortOwnership: input => inspectPortOwnership({
+   ...input, health: port => checkLoopbackHealth(port, { timeoutMs: 15000 }),
+  }),
+ })
+} finally {
+ try {
+  if (lease) await releaseDataService(binding, { consumer, worktree: root, lease: lease.lease })
+ } finally {
+  if (parentIpc) {
+   process.off('message', onParentMessage)
+   process.off('disconnect', onParentDisconnect)
+   if (process.connected) process.disconnect()
+  }
+ }
+}

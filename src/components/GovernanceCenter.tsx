@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { loadGovernance, loadGovernanceCommandResult, patchGovernanceDraft, publishGovernanceChange, validateGovernanceAssignment, type GovernanceApiSnapshot } from '../governance/apiClient'
 import { describeGovernanceFailure, formatGovernanceDateTime, type GovernanceFailureView } from '../governance/governancePresentation'
 import { aiPdmRoleSelectable, isRetiredAssignmentRole, isSystemAdminRoleIdentity } from '../governance/assignmentSurface'
-import { historicalAiPdmRoleSnapshotMatches, ORGMASTER_WORKSPACE_VIEWER_ROLE } from '../governance/aiPdmCatalog'
+import { historicalAiPdmRoleSnapshotMatches, ORGMASTER_WORKSPACE_VIEWER_ROLE, GOVERNANCE_APPLICATIONS } from '../governance/aiPdmCatalog'
 import type { GovernanceCommandV2, GovernanceRoleAssignmentV2, GovernanceRoleDelegationV2, ExternalRoleCatalogSnapshotV1 } from '../governance/types'
 import type { Department, Employee, Role } from '../types'
 import { GovernanceEmployeeRecommendations } from './GovernanceEmployeeRecommendations'
@@ -136,7 +136,7 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   const roleAssignments = effectivePolicy?.roleAssignments ?? []
   const ordinaryRoleAssignments = useMemo(() => effectivePolicy?.roleAssignments.filter((assignment) => !isPrivilegedSystemAdminAssignment(assignment)) ?? [], [effectivePolicy?.roleAssignments])
   const matrixApplications = useMemo(() => {
-    return ADMINISTRATIVE_APPLICATION_IDS.map((applicationId) => {
+    return GOVERNANCE_APPLICATIONS.map(({ id: applicationId }) => {
       const assignments = ordinaryRoleAssignments.filter((assignment) => assignment.applicationId === applicationId)
       const assigned = new Set(assignments.map((assignment) => assignment.roleId))
       const roles = new Map<string, MatrixRoleTarget & { order: number }>()

@@ -4,6 +4,7 @@ export type AuthMode = {
   managedLoginEnabled?: boolean
   employeeNumberManagementEnabled?: boolean
   ssoHandoffEnabled?: boolean
+  localHostIntegrated?: boolean
   correlationId: string
 }
 

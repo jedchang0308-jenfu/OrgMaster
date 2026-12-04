@@ -24,7 +24,10 @@ export function validateLocalLedger(entries,rows,database){
  const byVersion=new Map(rows.map(r=>[r.version,r]))
  // A reviewed FMS forward may already precede later DEV057 query-only appends.
  // Accept only that exact known historical layout; unknown/missing rows still fail.
- const installed=entries.length>=71&&[69,70].includes(rows.length)&&byVersion.has('dev070-orgmaster-073')
+ const candidate84=entries.length===85&&rows.length===84&&!byVersion.has('dev057-orgmaster-082')&&byVersion.has('dev070-orgmaster-087')
+ // The reviewed DEV021 candidate predates main's independent employee-link
+ // append. Validate every immutable candidate row; install only that missing ID.
+ const installed=candidate84?entries.filter(entry=>entry.version!=='dev057-orgmaster-082'):entries.length>=71&&[69,70].includes(rows.length)&&byVersion.has('dev070-orgmaster-073')
   ?[...entries.slice(0,rows.length-1),entries[70]]:entries.slice(0,rows.length)
  for(const entry of installed){
   const row=byVersion.get(entry.version),name=entry.path.split('/').at(-1).replace(/^\d{3}_/u,'').replace(/\.sql$/u,'')

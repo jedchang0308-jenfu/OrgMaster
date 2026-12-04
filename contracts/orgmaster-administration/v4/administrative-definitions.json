@@ -1,0 +1,35 @@
+{
+  "schemaVersion": "orgmaster.administrative-definitions.v4",
+  "definitions": [
+    {
+      "applicationId": "orgmaster",
+      "definitionVersion": "orgmaster.administration.2026-12-01.v2",
+      "definitionSha256": "7f0b21f1b38013c2464e0ce9979f5132169f4a27bd4658262c079508cbb64b29",
+      "profileId": "role-orgmaster-admin"
+    },
+    {
+      "applicationId": "ai-pdm",
+      "definitionVersion": "ai-pdm.administration.2026-12-01.v2",
+      "definitionSha256": "cb5faa69f9adf0055f0ee9fb2dd72840a94823d18a802ff8f6b8654355e630e4",
+      "profileId": "role-application-system-admin"
+    },
+    {
+      "applicationId": "financial-management-system",
+      "definitionVersion": "financial-management-system.administration.2026-12-01.v2",
+      "definitionSha256": "698500503ea4ae83c8e4faad3822af38335f926c1d1b24bf537d655e064dbb07",
+      "profileId": "fms-full-catalog-administration"
+    },
+    {
+      "applicationId": "projed",
+      "definitionVersion": "projed.administration.2026-12-03.v1",
+      "definitionSha256": "220d80443398909c4250e4d02e1b19ba7b4c6e03d06d11dd7daba6435a97f35c",
+      "profileId": "projed-full-application-administration"
+    },
+    {
+      "applicationId": "grease-trap",
+      "definitionVersion": "grease-trap.administration.2026-12-03.v1",
+      "definitionSha256": "e3794ad997e3aef8497f9ae77c3f1d48d389dc4bd25ec54e8f054e44b736d785",
+      "profileId": "grease-trap-full-application-administration"
+    }
+  ]
+}

@@ -88,6 +88,45 @@ function dependencies(mode: 'off' | 'on', exchange = handoff()): OrgmasterSsoHan
 }
 
 describe('DEV-013 OrgMaster startup, health, direct start and callback', () => {
+  it('exchanges a central test code once with the private loopback caller and creates a native session', async () => {
+    const value = runtime()
+    if (!value.configResult.configured) throw new Error('missing fixture config')
+    value.configResult.config.publicBaseUrl = new URL('http://localhost:12010')
+    value.configResult.config.secureCookie = false
+    const broker = 'http://localhost:12000'
+    const localToken = 't'.repeat(43)
+    const deps: OrgmasterSsoHandoffDependencies = {
+      environment: { NODE_ENV: 'development', JENFU_LOCAL_HOST_MODE: 'integrated',
+        ORGMASTER_JENFU_SSO_HANDOFF_MODE: 'on', ORGMASTER_JENFU_SSO_BROKER_ORIGIN: broker,
+        ORGMASTER_LOCAL_HOST_CALLER_TOKEN: localToken },
+      now: () => now,
+      serviceToken: vi.fn(async () => { throw new Error('unexpected Google caller') }),
+      fetch: vi.fn(async (_url, init) => {
+        expect(new Headers(init?.headers).get('x-jenfu-service-identity')).toBe('Bearer ' + localToken)
+        return Response.json({
+          contractVersion: 'jenfu.local-host-handoff.v1', issuer: broker + '/api/sso', audience: 'orgmaster', source: 'central-test',
+          identity: { identityIssuer: 'urn:jenfu:local-principal-sandbox', identitySubject: 'local-active', principalId: 'principal-1', employeeId: 'employee-1' },
+          mappingRevision: '1', authState: { authEpoch: 7, revokedBefore: null },
+          authenticatedAt: '2026-09-17T02:55:00.000Z', issuedAt: '2026-09-17T02:59:30.000Z',
+          expiresAt: '2026-09-17T03:00:30.000Z', sourceSessionExpiresAt: '2026-09-17T04:00:00.000Z',
+          authorization: { applicationId: 'orgmaster', assignmentVersion: 1 },
+        })
+      }),
+    }
+    const base = await listen(value, deps)
+    const start = await fetch(base + '/api/auth/jenfu-sso/start?returnTo=/people', { redirect: 'manual' })
+    const authorize = new URL(start.headers.get('location')!)
+    const callback = new URL('/api/auth/jenfu-sso/callback', base)
+    callback.search = new URLSearchParams({ code: 'c'.repeat(43), state: authorize.searchParams.get('state')!, iss: broker + '/api/sso' }).toString()
+    const result = await fetch(callback, { redirect: 'manual', headers: { cookie: start.headers.get('set-cookie')!.split(';')[0] } })
+    expect(result.status).toBe(303)
+    expect(result.headers.get('location')).toBe('http://localhost:12010/people')
+    expect(deps.fetch).toHaveBeenCalledTimes(1)
+    expect(deps.serviceToken).not.toHaveBeenCalled()
+    expect(value.sessions!.create).toHaveBeenCalledWith(expect.objectContaining({
+      identityIssuer: 'urn:jenfu:local-principal-sandbox', principalAuthEpoch: 7, sessionSchemaVersion: 2, epochKind: 'principal',
+    }))
+  })
   it.each(['access_denied', 'temporarily_unavailable'])('returns a verified %s to local login with the original destination and no session', async refusal => {
     const value = runtime(); const deps = dependencies('on'); const base = await listen(value, deps)
     const start = await fetch(`${base}/api/auth/jenfu-sso/start?returnTo=${encodeURIComponent('/people?tab=active')}`, { redirect: 'manual' })

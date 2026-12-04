@@ -10,6 +10,6 @@ describe('administration browser boundary', () => {
     expect(component).toContain("from '../governance/administrationContract'")
     expect(ADMINISTRATION_COMMAND_CONTRACT).toBe('orgmaster.administration-command.v1')
     expect(ADMINISTRATION_BATCH_COMMAND_CONTRACT).toBe('orgmaster.administration-batch-command.v2')
-    expect(ADMINISTRATIVE_APPLICATION_IDS).toEqual(['orgmaster', 'ai-pdm', 'financial-management-system'])
+    expect(ADMINISTRATIVE_APPLICATION_IDS).toEqual(['orgmaster', 'ai-pdm', 'financial-management-system', 'projed', 'grease-trap'])
   })
 })

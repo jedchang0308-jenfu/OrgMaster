@@ -120,6 +120,11 @@
 
 ## DEV-070：平台超級管理員權威與首次初始化
 
+- **2026-12-04 DEV-021 ProJED owner admission 候選**：087 新增 exact-Principal／固定 ProJED 的只讀 pending metadata；合法別 App pending 不阻 bind，global／ProJED／未知 scope 拒絕，僅既有 owner migrator 可執行，runtime 無新上游權限。沿原 PR306、DEV012 精確六筆 append 與原生 nonce PG 回歸；不改已套用 082～086、原 hook 或 catalog hash。契約與實際收據位置見 [DEV-070 owner bind](specs/DEV-070-platform-super-admin-authority-contract.md#dev-021projed-owner-bind-的-pending-admission087發布前候選)。共用庫／CI 仍須讀各自結果，正式發布暫停。
+- **2026-12-04 DEV-021 正常實鏈／base 同步**：ProJED policy20撤回／21恢復、Grease R2 policy22撤回／23恢復，typed ACK／pending0及獨立來源舊intent、舊session拒絕／新登入讀寫成功均有兩側收據。PDM合法caller對R3取消receipt讀回200／2269ms後，R4正常RD撤回／恢復policy24→25、prepare／terminal ACK閉合、pending0／舊intent及session拒絕／恢復新登入讀寫PASS；原失敗與取消收據保留。同步master的獨立dev057-082與候選dev070-082～087原bytes全部保留，profile79→85；真task nonce副本驗候選84→85＋replay、原84ledger與業務artifact不變並已清理。現役12010仍f401312，正式發布與PR merge暫停。詳[同DEV070紀錄](specs/DEV-070-platform-super-admin-authority-contract.md)。
+
+- 2026-12-03 DEV-021 同候選追加[正式／本機 App 管理員全權與 082～085 交接](specs/DEV-070-platform-super-admin-authority-contract.md#app-admin-full-access)。五 App 精確定義、legacy 相容投影、具名 78→82 exact append、ProJED scoped ACL／同交易 fence、油脂全權／fence、FMS v5 metadata pin 與 reviewer v2 reader已落 source。083／084 修正全域 pending 誤擋及 transition 無法 claim，085 補實際Platform native init nested owner的精確EXECUTE，保留已套用 bytes。主控53461可丟棄庫已套至085並保留原pending；同Principal九組五站scope與malformed拒絕、Org新session仍拒絕、nested init成功/core拒絕、131 source／56契約／50產品授權已驗。ProJED純App撤session hook、Platform五站scope parser、正常HTTP整鏈／真人Google／required CI尚待，不合併或發布。
+
 - 2026-12-01｜角色指派頁已在本機加入三系統固定的「管理員」首列，依現行發布版本的直接任用顯示人選，缺額只做就地提醒。各系統後端全權判定仍待實作與驗收。
 
 - 2026-12-01｜[各系統管理員全權規格](specs/DEV-070-platform-super-admin-authority-contract.md#app-admin-full-access)。三張表固定管理員首列，缺額示警；平台超級管理員可在三表全空時獨立進入任免頁並補派。舊版系統管理員可預覽並明示升級。隔離 PostgreSQL 已驗證行政任免、JF-FMS v5 授權及候選清單、核准人快照與撤權。各系統負責自身業務權限。
@@ -149,6 +154,14 @@
 <a id="dev-060-frontend-permission-projection"></a>
 
 ## DEV-060：OrgMaster 應用內單一前端權限投影
+
+- 2026-12-03 同PR續修：`0ac1e65`恢復frontend projection.v1既有15欄，業務server全權保留，正常API／前端validator57項及無頭Edge登入讀取通過。086以正常grant／typed ACK重現並修正grease資格manager仍讀v1的缺口，7組原生正反／專用副本native apply-replay／192 source／56契約／19 Windows啟停通過；共用庫086待grease窗口。原CI失敗與本機秘密誤輸出、真人核准限定輪換／DB舊拒新成功及必要runtime收尾均沿[同輪交接](specs/DEV-060-app-scoped-frontend-permission-projection.md#dev021-owner-handoff)保存，未冒充整鏈結案。Google接入與三站／fullsuite窗口續主控排程，不merge／不正式發布。
+
+- 2026-12-03 後續 source：PDM 私有40秒觀測點與正常任免 preview 已備妥，等 owner watcher READY 才開始 grant。local057 尚未持久套用，新增互斥的 ProJED 三人／full-suite 單人初始化，每組專用副本 rollback 9 PASS；全套人物後續正常任用五 App 管理員，不授平台超管。OrgMaster 同職位 Duty.description 跨模式案例已保存原值待短窗口，原未連結職掌不冒充跨模式成功。53461 有界 track_functions=all 窗口 active（台北21:26～23:26），只reload，原none/default；本 owner 負責測量後 RESET／reload 還原。精確入口、證據與未驗範圍見[同輪交接](specs/DEV-060-app-scoped-frontend-permission-projection.md#dev021-owner-handoff)。不合併、不正式發布。
+
+- 2026-12-03 同 PR #306 後續：父 fork IPC等待子樹／lease release、local056 additive operator/super-only初始化與原生ACK閉合。主控改用可正常恢復的staff新target，C由真prepare→舊session/write拒絕＋舊版新登入拒絕→published純超管無財務資格拒絕→正常RESTORE／新session/read/save200完成，原local-active退休任用及session非干擾PASS。code `4ac3380` required CI `47106436203` SUCCESS；owner12010已正常IPC停機交中央，53461／12111保留。精確API／版本／事件／收據與首敗見[同輪交接](specs/DEV-060-app-scoped-frontend-permission-projection.md#dev021-owner-handoff)。central-test實證不冒充真人Google；PR保持draft／禁止正式發布。
+
+- 2026-12-03 DEV-021 雙入口開發與整合候選見[獨立開發與中央任用交接](specs/DEV-060-app-scoped-frontend-permission-projection.md#dev021-owner-handoff)。`codex/dev021-orgmaster-local-host` 已有自有 local:host、單機 native session／產品權限／v3 writer、central v1 單次 callback、relay、native 測試超管初始化與 workload bootstrap。103 項 Vitest、22 項 Node、隔離 HTTP 儲存／唯讀拒絕／最後 root 員工停用 rollback、無視窗 Edge 登入重整已驗。中央初始化 applied 的 activation 尚待 lifecycle ack，雙模式／各 App 撤權與真人 Google 仍待主控驗收。基線 `754dcae`，跨系統驗收前保留候選，不合併或發布。
 
 - 2026-11-17 日常地端環境由 Jenfu Platform 主控，固定工作樹為 `C:\VIBE CODING\Jenfu-Platform`、`C:\VIBE CODING\OrgMaster`、`C:\VIBE CODING\AI_PDM`、`C:\VIBE CODING\JF-FMS-daily`。Platform `npm run dev:local` 啟動 1000／1010／1020／1030，四個應用共用 `jenfu_local_shared_daily`，各 owner 保留自己的 schema、migration、runtime role 與資料責任。原 1030 內容納入一般地端測試資料；正常 Portal SSO、重啟後資料讀回與實際受測版本由 Platform 主控紀錄。
 

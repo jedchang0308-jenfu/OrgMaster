@@ -1,5 +1,6 @@
 import {EMPLOYEE_LINK_MODE,EMPLOYEE_LINK_SLICE,EMPLOYEE_LINK_REMEDIATION} from './lib/dev057-projed-employee-link-migration.mjs'
 import {GOVERNANCE_UPDATE_MODE,GOVERNANCE_UPDATE_SLICE,GOVERNANCE_UPDATE_REMEDIATION} from './lib/dev070-governance-update-migration.mjs'
+import {APP_ADMIN_FULL_MODE,APP_ADMIN_FULL_SLICE,APP_ADMIN_FULL_REMEDIATION} from './lib/dev070-app-admin-full-migration.mjs'
 import {GREASE_ADMIN_MODE,GREASE_ADMIN_SLICE,GREASE_ADMIN_REMEDIATION} from './lib/dev038-grease-admin-migration.mjs'
 import { DEV057_USERS_REMEDIATION, DEV057_USERS_RELEASE_MODE } from './lib/dev057-projed-users-migration.mjs'
 import {FULL_ACCESS_MODE,FULL_ACCESS_SLICE,FULL_ACCESS_REMEDIATION,GREASE_TRAP_MODE,GREASE_TRAP_REMEDIATION,GREASE_TRAP_SLICE,ADMIN_SCOPE_MODE,ADMIN_SCOPE_REMEDIATION,ADMIN_SCOPE_SLICE,FMS_PROJECTION_CURRENT_RELEASE_MODE,FMS_PROJECTION_CURRENT_REMEDIATION} from './lib/dev070-fms-projection-current-migration.mjs'
@@ -3401,8 +3402,21 @@ test('Governance update admits only the pinned 76-to-78 forward', async () => {
  await assert.rejects(verifyRoutineRelease(h.input),/AUTHORITY_INVALID/)
 })
 
+test('App administrator full compatibility admits only the pinned 79-to-85 forward', async () => {
+ const h = harness({baselineBundle:prefixBundle(oldBundle.bundle,79),currentBundle:newBundle})
+ const common = {devId:'DEV-070',slice:APP_ADMIN_FULL_SLICE,remediation:APP_ADMIN_FULL_REMEDIATION}
+ Object.assign(h.input.values.authorization,common,{schemaVersion:'orgmaster.routine-release-authorization.v1',authorizationBasis:'OPERATOR_INVOKED_DEPLOY_PRODUCTION'})
+ Object.assign(h.input.values.readiness,common,{schemaVersion:'orgmaster.routine-release-readiness.v1'})
+ attachForwardInfra(h)
+ const plan = await verifyRoutineRelease(h.input)
+ assert.equal(plan.releaseMode,APP_ADMIN_FULL_MODE)
+ assert.equal(plan.pendingMigrationCount,6)
+ h.input.values.readiness.remediation = GOVERNANCE_UPDATE_REMEDIATION
+ await assert.rejects(verifyRoutineRelease(h.input),/AUTHORITY_INVALID/)
+})
+
 test('employee-link planner admits only the source-bound 78-to-79 append',async()=>{
- const h=harness({baselineBundle:prefixBundle(oldBundle.bundle,78),currentBundle:newBundle})
+ const h=harness({baselineBundle:prefixBundle(oldBundle.bundle,78),currentBundle:{...newBundle,bundle:prefixBundle(newBundle.bundle,79)}})
  const common={devId:'DEV-057',slice:EMPLOYEE_LINK_SLICE,remediation:EMPLOYEE_LINK_REMEDIATION}
  Object.assign(h.input.values.authorization,common,{schemaVersion:'orgmaster.routine-release-authorization.v1',authorizationBasis:'OPERATOR_INVOKED_DEPLOY_PRODUCTION'})
  Object.assign(h.input.values.readiness,common,{schemaVersion:'orgmaster.routine-release-readiness.v1'})

@@ -58,18 +58,20 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - name: Build and verify the base and application runtimes
+      - run: npm ci
+        id: app_dependencies
         if: steps.scope.outputs.docs_only != 'true'
+      - name: Install the production tools' exact locked dependency closure
+        id: tool_dependencies
+        if: ${{ !cancelled() && steps.scope.outputs.docs_only != 'true' }}
+        run: npm ci --prefix infra/google-cloud/dev-040-production-release/migration-runner --omit=dev --ignore-scripts
+      - name: Build and verify the base and application runtimes
+        if: ${{ !cancelled() && steps.scope.outputs.docs_only != 'true' }}
         run: |
           docker build --target runtime-smoke --progress=plain .
           docker build --target runner --progress=plain .
-      - run: npm ci
-        if: steps.scope.outputs.docs_only != 'true'
-      - name: Install the production tools' exact locked dependency closure
-        if: steps.scope.outputs.docs_only != 'true'
-        run: npm ci --prefix infra/google-cloud/dev-040-production-release/migration-runner --omit=dev --ignore-scripts
       - name: Verify catalog readers, OrgMaster Portal visibility and local 046 on owned PostgreSQL 18
-        if: steps.scope.outputs.docs_only != 'true'
+        if: ${{ !cancelled() && steps.scope.outputs.docs_only != 'true' && steps.app_dependencies.outcome == 'success' && steps.tool_dependencies.outcome == 'success' }}
         env:
           ORGMASTER_DEV070_PG_CONTAINER_ID: ${{ job.services['dev070-postgres'].id }}
           PGHOST: 127.0.0.1
@@ -96,6 +98,6 @@ jobs:
           done
       # QC owns contract tests, tool tests, abort tests, DB boundary, app tests and build.
       - run: npm run qc:dev-040:r2
-        if: ${{ !cancelled() && steps.scope.outputs.docs_only != 'true' }}
+        if: ${{ !cancelled() && steps.scope.outputs.docs_only != 'true' && steps.app_dependencies.outcome == 'success' && steps.tool_dependencies.outcome == 'success' }}
         env:
           DB_BOUNDARY_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}

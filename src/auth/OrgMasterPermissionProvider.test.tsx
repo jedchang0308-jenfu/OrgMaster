@@ -33,6 +33,16 @@ async function render(page = 'governance') {
   await act(async () => root.render(<StrictMode><OrgMasterPermissionProvider><Probe page={page} /><Probe page="action" /></OrgMasterPermissionProvider></StrictMode>))
 }
 describe('OrgMaster app permission shell', () => {
+  it('requires the exact frozen native v1 keys and boolean values', () => {
+    const native = projection()
+    expect(isOrgMasterPermissionProjection(native, identity.principalId)).toBe(true)
+    const missing = { ...native, permissions: { ...native.permissions } }
+    delete missing.permissions['orgmaster.governance.manage']
+    expect(isOrgMasterPermissionProjection(missing, identity.principalId)).toBe(false)
+    expect(isOrgMasterPermissionProjection({ ...native, permissions: { ...native.permissions, unexpected: true } }, identity.principalId)).toBe(false)
+    expect(isOrgMasterPermissionProjection({ ...native, permissions: { ...native.permissions, 'orgmaster.governance.manage': 'true' } }, identity.principalId)).toBe(false)
+    expect(isOrgMasterPermissionProjection(projection(identity.principalId, false), identity.principalId)).toBe(true)
+  })
   it('accepts the existing v1 session shape and validates new routing fields when present', () => {
     const oldProjection = { ...projection(), management: { crossAppOverride: false } }
     expect(isOrgMasterPermissionProjection(oldProjection, identity.principalId)).toBe(true)

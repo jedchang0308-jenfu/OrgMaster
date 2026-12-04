@@ -12,7 +12,10 @@ import {EMPLOYEE_LINK_ENTRY,EMPLOYEE_LINK_MODE,EMPLOYEE_LINK_SLICE,EMPLOYEE_LINK
 const read=p=>JSON.parse(readFileSync(new URL('../'+p,import.meta.url),'utf8'))
 const profile=read('config/release/dev040-orgmaster-independent-production-v3.json')
 const files=new Map(profile.migrations.entries.map(e=>[e.path,readFileSync(new URL('../'+e.path,import.meta.url))]))
-const complete=buildDev040MigrationBundle(profile,buildOrgmasterPackage(read('config/dev-010/n1c-orgmaster.json')),files,'a'.repeat(40)).bundle
+const full=buildDev040MigrationBundle(profile,buildOrgmasterPackage(read('config/dev-010/n1c-orgmaster.json')),files,'a'.repeat(40)).bundle
+const {manifestSha256:_fullHash,...core}=full
+const prefix={...core,entries:full.entries.slice(0,79)}
+const complete={...prefix,manifestSha256:sha256(canonicalize(prefix))}
 const previous={...complete,sourceRevision:'b'.repeat(40),entries:complete.entries.slice(0,78)}
 test('082 is the sole byte-pinned additive entry after the reviewed 78-row generation',()=>{
  assert.equal(sourceSha256(files.get(EMPLOYEE_LINK_ENTRY.path)),EMPLOYEE_LINK_ENTRY.sourceSha256)

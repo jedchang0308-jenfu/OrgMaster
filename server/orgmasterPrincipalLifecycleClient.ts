@@ -126,6 +126,21 @@ export function createOrgmasterLocalAdministrationLifecycleClient(runtime:Orgmas
   })
 }
 
+export function createOrgmasterLocalHostLifecycleClient(environment: NodeJS.ProcessEnv = process.env) {
+  const origin = environment.ORGMASTER_JENFU_SSO_BROKER_ORIGIN!
+  const binding = {
+    sourceApp: 'orgmaster', sourceOrigin: environment.ORGMASTER_PUBLIC_BASE_URL!,
+    targetOrigin: origin, path: PRINCIPAL_LIFECYCLE_PATH,
+  }
+  relayToken(binding, environment)
+  return principalLifecycleClient(origin, {
+    tokenProvider: async () => relayToken(binding, environment),
+    fetch: (url, init) => fetch(url, {
+      ...init, headers: { ...init?.headers, 'X-Jenfu-Local-Relay': 'jenfu.local-host-relay.v1' },
+    }),
+  })
+}
+
 function principalLifecycleClient(origin:string,dependencies:OrgmasterPrincipalLifecycleClientDependencies) {
   const tokenProvider = dependencies.tokenProvider ?? defaultIdTokenProvider
   const fetchImpl = dependencies.fetch ?? fetch
@@ -201,3 +216,4 @@ function principalLifecycleClient(origin:string,dependencies:OrgmasterPrincipalL
     },
   })
 }
+import { relayToken } from '../contracts/local-host-handoff/v1/relay.mjs'
