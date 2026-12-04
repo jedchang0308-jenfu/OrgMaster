@@ -804,6 +804,20 @@ GitHub Actions 的 `cancelled` 不是 `failure`。若 owner run 在 `CANDIDATE_C
 
 同次 master merge 的 native copy 依實際順序保留先前 DEV070073@620 receipt，再以原 owner executor 補 DEV057073/074；不重播 FMS073、不重grant，前後核對授權／映射／publication 等價。local status 只額外辨識精確68＋既有FMS073、或再加DEV057073的已知layout，pending回報尚缺DEV057筆，不放行缺列／錯hash／未知version。
 
+## DEV-021：ProJED owner bind 的 pending admission（087，發布前候選）
+
+`orgmaster_contract.read_projed_authority_admission_v1(text)` 固定回一列：`contract_version='orgmaster.projed-authority-admission.v1'`、`principal_id`、`application_id='projed'`、`global_pending`、`application_pending`、`ready`。`global_pending` 沿既有 lifecycle delivery 與 `lifecycle_blocks_application_v1(...,NULL)`；`application_pending` 只計非 global、會阻擋 ProJED 的事件。未知／空／重複 scope 視為 global barrier；無關 App 的合法 pending 不阻擋 ProJED。缺 delivery 也不能視為已 ACK。`ready` 另外要求唯一 active canonical；未知／空 Principal 回 `ready=false`。
+
+只授既有 `projed_migrator_disposable` 必要的 contract schema USAGE／函式 EXECUTE，無 PUBLIC、runtime、importer 或其他 App runtime 新權限。此 exact role 須在套用 087 前由 ProJED 自己正常 bootstrap 建立；Org 不代建其他 owner 角色。owner 必須在正常 bind 交易內重讀 metadata；此 reader 不授業務資格，不代替 exact identity tuple／global epoch／原生 App guard，也不改 canonical mapping 的 publication-version 語意。已 bound 的日常操作不讀本 reader。ProJED 應保留 App-only 撤權及舊 intent 固定來源，不以恢復任用復活舊 intent。
+
+087 僅新增 reader／精確 ACL，接在既有 082～086 後；DEV012 原具名 `DEV070_APP_ADMIN_FULL_APPEND` 現為 081 後精確六筆，保留所有歷史 applied bytes／receipt，不接受任意 SQL。nonce PG 案例使用本輪生成資料，pending 事件不可被真 dispatcher claim 且每筆 rollback；正常 bootstrap ledger 套用與重播均實測。結果位於 `output/dev060-local-host/projed-owner-admission-native.json`。共用 53461 的套用／ACL／readback 另記，不代表正式 migration 已執行；正式發布仍暫停。
+
+同輪 Grease 合成鏈使用正常 owner API 與本機無憑證訊號：grant17 → revoke18／ACK → 有效期內舊 session/read/write/intent 拒絕 → restore19／ACK → 舊 intent/session 持續拒絕、新登入讀寫允許。精確命令、事件、ACK 與 owner 結果保存在 `output/dev060-local-host/1796363123772-31748/`，未使用真人 Google cookie。PG 補窗首敗是 Org owner 提前還原所致，已保留；PG runtime 計數為 NOT_MEASURED，不能與已驗 preload／完整來源覆蓋的直接上游零值混稱。
+
+主控後續查明 Grease 第一份 intent 曾被同一 Portal session 的新 code 取代，因此該項為 `NOT_CAUSALLY_PROVEN`，不宣稱撤權造成其拒絕；其他正常任用／ACK／舊 session 讀寫拒絕結果仍有效。補驗須使用兩個獨立合成 Portal session，保留首輪收據，不因恢復任用使舊 intent 復活。
+
+PDM `f8ff65cf-5f9a-4203-ae6b-7b59db4c28ec` 首輪回 `PDM_PUBLICATION_PENDING`，到期未發布，任用仍 active；原生 normal reconcile 取消閉合，非成功撤權。Org 送端原每跳 5 秒短於 Portal relay 每跳 8 秒（另含 ambiguous readback），因此新增選用 `ORGMASTER_LOCAL_REVOCATION_TIMEOUT_MS=18000..20000（兩次 8 秒 relay 加至少 2 秒 overhead）`。只接受 `NODE_ENV=development`、integrated、私有 relay、HTTP loopback 且無 Cloud Run 身分的明確配置；正式與未配置仍為 5 秒。原 60 秒 publication 期限、guard、typed command／receipt 與未知結果 readback 均不變，不新增無界重送。`server/orgmasterRevocationTransport.test.ts` 驗本機允許／正式非本機拒絕與凍結命令 readback。原 cancelled operation 的有界收尾及分跳 trace 位於 `output/dev060-local-host/pdm-rd-first-expiry-reconcile-bounded20.json`；不能由收尾成功倒推初始 timeout 的唯一原因。
+
 ## 管理員任免依登入工作階段有效期判斷
 
 本機 1010 使用既有初始化工具的 `check-session-policy` 演練 080、`install-session-policy` 寫入既有 migration ledger，兩者均保留固定 shared-daily 目標及 owner 身分檢查。`verify-session-policy` 使用既有超過五分鐘且仍有效的登入，對「1010 權限測試身分（不同公司）」演練油脂截留器管理員授予、生效與撤銷，再驗證錯誤 Principal／epoch 被拒絕；所有任用與命令寫入均回滾並比對原資料。2026-12-02 已在本機套用 080，349 秒登入的演練通過。先前只驗證登入與任免頁可開啟，未驗證發布路徑，因此未發現資料庫仍有舊限制；本機結果不代表正式環境已更新。

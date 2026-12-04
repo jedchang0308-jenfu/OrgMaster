@@ -3401,7 +3401,7 @@ test('Governance update admits only the pinned 76-to-78 forward', async () => {
  await assert.rejects(verifyRoutineRelease(h.input),/AUTHORITY_INVALID/)
 })
 
-test('App administrator full compatibility admits only the pinned 78-to-83 forward', async () => {
+test('App administrator full compatibility admits only the pinned 78-to-84 forward', async () => {
  const h = harness({baselineBundle:prefixBundle(oldBundle.bundle,78),currentBundle:newBundle})
  const common = {devId:'DEV-070',slice:APP_ADMIN_FULL_SLICE,remediation:APP_ADMIN_FULL_REMEDIATION}
  Object.assign(h.input.values.authorization,common,{schemaVersion:'orgmaster.routine-release-authorization.v1',authorizationBasis:'OPERATOR_INVOKED_DEPLOY_PRODUCTION'})
@@ -3409,7 +3409,7 @@ test('App administrator full compatibility admits only the pinned 78-to-83 forwa
  attachForwardInfra(h)
  const plan = await verifyRoutineRelease(h.input)
  assert.equal(plan.releaseMode,APP_ADMIN_FULL_MODE)
- assert.equal(plan.pendingMigrationCount,5)
+ assert.equal(plan.pendingMigrationCount,6)
  h.input.values.readiness.remediation = GOVERNANCE_UPDATE_REMEDIATION
  await assert.rejects(verifyRoutineRelease(h.input),/AUTHORITY_INVALID/)
 })

@@ -54,7 +54,7 @@ export const DEV057_PROJED_TARGET = Object.freeze({
 })
 
 export const FULL_ACCESS_TARGET = Object.freeze({...TARGET,entryCount:74,allowedExistingLedgerCounts:Object.freeze([73,74])})
-export const APP_ADMIN_FULL_TARGET = Object.freeze({...TARGET,entryCount:83,allowedExistingLedgerCounts:Object.freeze([78,79,80,81,82,83])})
+export const APP_ADMIN_FULL_TARGET = Object.freeze({...TARGET,entryCount:84,allowedExistingLedgerCounts:Object.freeze([78,79,80,81,82,83,84])})
 export const GOVERNANCE_UPDATE_TARGET = Object.freeze({...TARGET,entryCount:78,allowedExistingLedgerCounts:Object.freeze([76,77,78])})
 export const GREASE_ADMIN_TARGET = Object.freeze({...TARGET,entryCount:76,allowedExistingLedgerCounts:Object.freeze([75,76])})
 export const CANONICAL_WRITE_TARGET = Object.freeze({...TARGET,entryCount:CANONICAL_WRITE_ENTRY.order,allowedExistingLedgerCounts:Object.freeze([74,75])})

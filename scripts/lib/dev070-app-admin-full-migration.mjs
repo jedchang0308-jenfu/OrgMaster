@@ -36,6 +36,13 @@ export const APP_ADMIN_FULL_ENTRIES = Object.freeze([
     "path": "db/migrations/086_dev070_grease_admin_qualification_writer.sql",
     "sourceSha256": "94d4a2bbd318d6a429a078383dd05b635a93f51147d479ccbec74a8782bbdc33",
     "appliedSha256": "d087ae91a28d3cf94b27780fd9894d5e8928d401cbaead5940e9e3bd08790220"
+  },
+  {
+    "order": 84,
+    "version": "dev070-orgmaster-087",
+    "path": "db/migrations/087_dev070_projed_owner_admission.sql",
+    "sourceSha256": "2d89efc159065e7e7169398a955cfadca8c3cd91840e959cc1f14715e6abb693",
+    "appliedSha256": "11074cbc4635e270041a223daeb09f557dffba353a2f90bb73a78b34d38c423d"
   }
 ])
 export const APP_ADMIN_FULL_MODE = 'DEV070_APP_ADMIN_FULL_APPEND'
@@ -50,9 +57,9 @@ const identity = ({ order, version, path, sourceSha256, appliedSha256 }) =>
   ({ order, version, path, sourceSha256, appliedSha256 })
 
 export function assertAppAdminFullEntries(entries) {
-  if (entries?.length !== 83) fail('MIGRATION_SET_DRIFT')
-  assertGovernanceUpdateEntries(entries.slice(0, -5))
-  if (canonicalize(entries.slice(-5).map(identity)) !== canonicalize(APP_ADMIN_FULL_ENTRIES))
+  if (entries?.length !== 78 + APP_ADMIN_FULL_ENTRIES.length) fail('MIGRATION_SET_DRIFT')
+  assertGovernanceUpdateEntries(entries.slice(0, -APP_ADMIN_FULL_ENTRIES.length))
+  if (canonicalize(entries.slice(-APP_ADMIN_FULL_ENTRIES.length).map(identity)) !== canonicalize(APP_ADMIN_FULL_ENTRIES))
     fail('APP_ADMIN_FULL_MIGRATION_SET_INVALID')
   return entries
 }
@@ -62,10 +69,10 @@ export function assertAppAdminFullAppend(before, after) {
   assertAppAdminFullEntries(after?.entries)
   const inputs = ({ sourceRevision, manifestSha256, entries, ...rest }) => rest
   if (before.baselineCount !== 10 || canonicalize(inputs(before)) !== canonicalize(inputs(after))
-    || canonicalize(before.entries) !== canonicalize(after.entries.slice(0, -5)))
+    || canonicalize(before.entries) !== canonicalize(after.entries.slice(0, -APP_ADMIN_FULL_ENTRIES.length)))
     fail('APP_ADMIN_FULL_APPEND_INVALID')
   const { sourceRevision, manifestSha256, ...body } = after
-  return { migrationDisposition: 'FORWARD_APPLY', pendingMigrationCount: 5,
+  return { migrationDisposition: 'FORWARD_APPLY', pendingMigrationCount: APP_ADMIN_FULL_ENTRIES.length,
     migrationInputsSha256: sha256(canonicalize(body)) }
 }
 

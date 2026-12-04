@@ -92,8 +92,9 @@ export async function generateAdministrationContracts(root, check = false) {
       greaseTrap: 'orgmaster_contract.read_grease_trap_grant_v2(text,text)',
       fms: 'orgmaster_contract.read_fms_authority_for_principal_v5(text,text)',
       fmsHandoffMetadata: 'orgmaster_contract.read_fms_handoff_binding_v1(text,bigint)',
+      projedOwnerAdmission: 'orgmaster_contract.read_projed_authority_admission_v1(text)',
       pdm: 'orgmaster_contract.read_ai_pdm_principal_effective_grants_v6(text,text)' },
-    ddl: ['082_dev070_application_admin_full_compatibility.sql', '083_dev070_scoped_administration_admission.sql', '084_dev070_fms_scoped_lifecycle_targets.sql', '085_dev070_platform_scoped_identity_reader_acl.sql', '086_dev070_grease_admin_qualification_writer.sql'],
+    ddl: ['082_dev070_application_admin_full_compatibility.sql', '083_dev070_scoped_administration_admission.sql', '084_dev070_fms_scoped_lifecycle_targets.sql', '085_dev070_platform_scoped_identity_reader_acl.sql', '086_dev070_grease_admin_qualification_writer.sql', '087_dev070_projed_owner_admission.sql'],
   }, null, 2) + '\n'
   const currentDestination = resolve(root, 'contracts/orgmaster-administration/v4')
   if (!check) await mkdir(currentDestination, { recursive: true })

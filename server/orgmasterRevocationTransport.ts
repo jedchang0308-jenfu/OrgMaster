@@ -8,6 +8,21 @@ export type RevocationTransportDependencies = {
   localRuntime?: OrgmasterLocalAdministrationRuntime
 }
 
+/** Two eight-second relay attempts need at least two seconds of outer overhead. */
+export function orgmasterRevocationRequestTimeout(environment: NodeJS.ProcessEnv, origin: string) {
+  const configured = environment.ORGMASTER_LOCAL_REVOCATION_TIMEOUT_MS
+  if (configured === undefined) return 5_000
+  const url = new URL(origin)
+  if (environment.NODE_ENV !== 'development' || environment.JENFU_LOCAL_HOST_MODE !== 'integrated'
+    || !environment.JENFU_LOCAL_HOST_RELAY_FILE || environment.K_SERVICE || environment.K_REVISION
+    || url.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+    || url.username || url.password || url.origin !== origin
+    || !/^[0-9]{5}$/u.test(configured) || Number(configured) < 18_000 || Number(configured) > 20_000) {
+    throw new Error('ORGMASTER_LOCAL_REVOCATION_TIMEOUT_FORBIDDEN')
+  }
+  return Number(configured)
+}
+
 export function createOrgmasterRevocationTransport<Command, Receipt>(options: {
   path: string
   invalidReceipt: string
@@ -23,9 +38,10 @@ export function createOrgmasterRevocationTransport<Command, Receipt>(options: {
     : dependencies.local ? 'http://localhost:1000' : PLATFORM_PRINCIPAL_LIFECYCLE_ORIGIN
   const tokenProvider = dependencies.tokenProvider ?? defaultIdTokenProvider
   const fetchImpl = dependencies.fetch ?? fetch
+  const timeoutMs = orgmasterRevocationRequestTimeout(process.env, origin)
 
   async function post(endpoint: string, body?: string) {
-    const signal = AbortSignal.timeout(5_000)
+    const signal = AbortSignal.timeout(timeoutMs)
     const token = localHost ? relayToken({
       sourceApp: 'orgmaster', sourceOrigin: process.env.ORGMASTER_PUBLIC_BASE_URL!,
       targetOrigin: origin, path: endpoint,

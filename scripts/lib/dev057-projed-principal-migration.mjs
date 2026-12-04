@@ -1,4 +1,4 @@
-import {assertAppAdminFullEntries} from './dev070-app-admin-full-migration.mjs'
+import {APP_ADMIN_FULL_ENTRIES,assertAppAdminFullEntries} from './dev070-app-admin-full-migration.mjs'
 import { GOVERNANCE_UPDATE_ENTRIES, assertGovernanceUpdateEntries } from './dev070-governance-update-migration.mjs'
 import { GREASE_ADMIN_ENTRY, GREASE_ADMIN_MODE, GREASE_ADMIN_SLICE, GREASE_ADMIN_REMEDIATION, assertGreaseAdminEntries, assertGreaseAdminAppend, assertGreaseAdminReleaseAuthority } from './dev038-grease-admin-migration.mjs'
 import {assertFullAccessEntries,assertGreaseTrapEntries,assertAdminScopeEntries,assertFmsProjectionCurrentEntries} from './dev070-fms-projection-current-migration.mjs'
@@ -52,7 +52,7 @@ function fail(code) { throw Object.assign(new Error(code), { code }) }
 // Released owner operations may consume either reviewed complete generation.
 // This does not admit partial bundles or change either append recipe's bounds.
 export function assertReviewedOrgmasterMigrationEntries(entries) {
-  if (entries?.length === 83) return assertAppAdminFullEntries(entries)
+  if (entries?.length === APP_ADMIN_FULL_ENTRIES.at(-1).order) return assertAppAdminFullEntries(entries)
   if (entries?.length === GOVERNANCE_UPDATE_ENTRIES.at(-1).order) return assertGovernanceUpdateEntries(entries)
   if (entries?.length === GREASE_ADMIN_ENTRY.order) return assertGreaseAdminEntries(entries)
   if (entries?.length === CANONICAL_WRITE_ENTRY.order) return assertCanonicalWriteEntries(entries)
