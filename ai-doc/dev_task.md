@@ -156,6 +156,8 @@
 
 ## DEV-060：OrgMaster 應用內單一前端權限投影
 
+- 2026-12-04 合併後必要 follow-up：Platform 正常 UI 的單次 create POST500／草稿已提交，在 disposable 同資料 native session／SQL／API 重現，例外位於 COMMIT 等待。保留 SQL5秒限制，本機 client 等待改10秒；原生重播201、一筆草稿、current不變。未知建立只用本次 nonce＋原 sourceVersion＋server verified actor＋精確 draft ID 唯讀回復，不重送 POST；401／403／409與不唯一結果仍拒絕。既有半初始化草稿可明確重開接續。首敗與隔離證據見[DEV021交接](specs/DEV-060-app-scoped-frontend-permission-projection.md#workspace-draft-commit-response)，尚待正常 UI 補驗；正式執行等整體驗收技術閉合。
+
 - 2026-12-04 PR306 已正常合併 `3b22497`，master required QC `47292124479` SUCCESS。合併後五 App 準備發現：既有本機 Google 人員預授權未建立 ProJED native admission；另開同任務最小 follow-up，見[Google ProJED 本機 admission](specs/DEV-060-app-scoped-frontend-permission-projection.md#google-projed-local-admission)。local059 只消費 immutable local058 provider record，固定 task53461／既有人物，零新角色與 global epoch 變動。12 組 nonce 真 PG 正反及 alias 相容性、實際 Platform state／consumer parser 已驗；共享 apply 與 Google Org／ProJED 正常資格等待跨模式職位 UI 窗口閉合，尚非五 App 真登入完成。不正式發布。
 
 - 2026-12-03 同PR續修：`0ac1e65`恢復frontend projection.v1既有15欄，業務server全權保留，正常API／前端validator57項及無頭Edge登入讀取通過。086以正常grant／typed ACK重現並修正grease資格manager仍讀v1的缺口，7組原生正反／專用副本native apply-replay／192 source／56契約／19 Windows啟停通過；共用庫086待grease窗口。原CI失敗與本機秘密誤輸出、真人核准限定輪換／DB舊拒新成功及必要runtime收尾均沿[同輪交接](specs/DEV-060-app-scoped-frontend-permission-projection.md#dev021-owner-handoff)保存，未冒充整鏈結案。Google接入與三站／fullsuite窗口續主控排程，不merge／不正式發布。

@@ -65,12 +65,13 @@ export async function createWorkspaceDraft(
   sourceVersionId: string,
   name: string,
   expectedManifestRevision: string,
+  creationRequestId?: string,
 ): Promise<WorkspaceClientResult<{ workspace: OrgWorkspaceIndex; createdVersionId: string }>> {
   try {
     const response = await fetch(`${SERVER_WORKSPACE_API}/versions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-OrgMaster-Manifest-Revision': expectedManifestRevision },
-      body: JSON.stringify({ sourceVersionId, name, expectedManifestRevision }),
+      body: JSON.stringify({ sourceVersionId, name, expectedManifestRevision, ...(creationRequestId ? { creationRequestId } : {}) }),
     })
     const payload = await readJson(response)
     if (!response.ok) return failure(response, payload, 'DRAFT_CREATE_FAILED')

@@ -546,6 +546,15 @@ nonce 真 PG `google-projed-native-0fc2b8004ad548abbb819fe66d87f2db.json` 的12�
 
 共享 local059 apply／真 Google admission及正常 Org／ProJED grant須等職位說明 UI 窗口原值還原閉合。上述是 RD 隔離自查與本機預授權，尚非實際 v4 Google 登入／同一 Portal session 五 App 成功，正式發布仍禁止。
 
+<a id="workspace-draft-commit-response"></a>
+### 合併後職掌規劃草稿：提交與回應分開確認
+
+Platform 在 `3b22497`／standalone12112 的單次正常建立回500；原 current revision／state 未變，但 `draft-ebe09448-d6d4-41a0-83e3-4af1656f4132` 已提交且可讀，未重送。首敗為 Platform `output/dev021-owner-integration/org-crossmode-ui-first-failure-20261204.json`。owner 同資料 nonce 副本使用正常 standalone session／native SQL guard／workspace API，僅 OS listener fingerprint 為 in-process transport fixture；`workspace-native-03687fb4f35246dbaf113f17c3d6c11e.json` 同樣回500／一筆ready草稿／current不變，捕捉到 `orgmasterPersistenceRepository.ts` 的 COMMIT 等待例外。原始 UI 沒有完整 stack／response body，未冒稱每個歷史錯誤已唯一歸因。純 COMMIT event-loop stall 探測未重現，亦保留，不拿它當正向證據。
+
+本機 pool 原 client/SQL deadline同為5秒；client改10秒以保留 SQL5秒後的回應餘裕，正式 pool35／30秒與所有 server/session/epoch/CAS guard 不變。相同原生副本 `workspace-native-a49d7aa0f7c041a5b2dc2fad8714be03.json` 回201；最終 request/actor綁定版 `workspace-native-2574144ea0c04f088077776960337eff.json` 同為201／只新增一筆ready草稿／current不變／forged body actor未採用。全部 nonce DB、private dump/config 已清理，未改共享原草稿。
+
+正常建立可加 `creationRequestId` UUID；server固定 draft ID並在原 manifest記此nonce及 verified Principal（body actor欄位不採用），GET index投影目前verified reader。v1舊entries不變且仍可讀；新增欄位缺半、ID不符或actor無效拒絕。職掌初始化在500／transport未知時僅重新GET index，必須本次nonce、精確ID、原sourceVersion、actor與reader全部相同且唯一ready草稿才續原CAS保存；不按同名任選、不重送create，401／403／409不走未知恢復。舊半初始化草稿由使用者明確重開後沿既有resume路徑完成，不建立替代草稿掩蓋首敗。這是RD隔離自查；正常UI跨模式職位說明、唯讀拒絕與原值恢復仍由主控／Platform補實證。
+
 ### 正常入口健康探測釋放連線
 
 前述三次 wrapper 啟動首敗仍保留，原因尚未完整證實。另以真實未結束 HTTP response 重現 `checkLoopbackHealth` 只讀 headers 後未釋放 body／連線：修前 focused test 失敗 `HEALTH_RESPONSE_CONNECTION_RETAINED`，保存在 `health-response-body-first-failure.log`。共同 probe 現在取得 status 後取消 body，保留45秒啟動／15秒所有權檢查、origin pin、工作樹與未知PID保護。完整原生啟停檔20 PASS（`health-response-body-full-native.log`）。

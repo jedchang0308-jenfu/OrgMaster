@@ -13,6 +13,8 @@ export interface OrgWorkspaceEntry {
   basedOnVersionId: string | null
   createdAt: string
   archivedAt: string | null
+  creationRequestId?: string
+  createdByPrincipalId?: string
 }
 
 export interface OrgWorkspaceManifest {
@@ -35,6 +37,8 @@ export interface OrgWorkspaceIndex {
   currentVersionId: string
   manifestRevision: string
   versions: OrgWorkspaceVersionSummary[]
+  /** Verified reader identity, projected by the API; never a stored authority. */
+  actorPrincipalId?: string
 }
 
 export function currentWorkspaceVersion(index: OrgWorkspaceIndex | null | undefined) {
@@ -70,6 +74,15 @@ function isIsoDate(value: string) {
   return Number.isFinite(Date.parse(value))
 }
 
+function validCreationMetadata(entry: Partial<OrgWorkspaceEntry>) {
+  if (entry.creationRequestId === undefined && entry.createdByPrincipalId === undefined) return true
+  return typeof entry.creationRequestId === 'string'
+    && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(entry.creationRequestId)
+    && entry.id === 'draft-' + entry.creationRequestId
+    && typeof entry.createdByPrincipalId === 'string' && entry.createdByPrincipalId.length > 0
+    && entry.createdByPrincipalId.length <= 255 && entry.createdByPrincipalId.trim() === entry.createdByPrincipalId
+}
+
 export function validateWorkspaceManifest(manifest: unknown): WorkspaceMutationResult<OrgWorkspaceManifest> {
   if (!manifest || typeof manifest !== 'object') return { ok: false, code: 'WORKSPACE_INVALID' }
   const value = manifest as Partial<OrgWorkspaceManifest>
@@ -98,6 +111,7 @@ export function validateWorkspaceManifest(manifest: unknown): WorkspaceMutationR
       || typeof candidate.createdAt !== 'string'
       || !isIsoDate(candidate.createdAt)
       || (candidate.archivedAt !== null && (typeof candidate.archivedAt !== 'string' || !isIsoDate(candidate.archivedAt)))
+      || !validCreationMetadata(candidate)
     ) return { ok: false, code: 'WORKSPACE_ENTRY_INVALID' }
     if (candidate.kind === 'current') {
       currentCount += 1
@@ -270,6 +284,7 @@ function parseWorkspaceVersionSummary(value: unknown): OrgWorkspaceVersionSummar
     || (item.revision.length < 1 && item.loadStatus !== 'failed')
     || (item.loadStatus !== undefined && item.loadStatus !== 'ready' && item.loadStatus !== 'failed')
     || (item.failureCode !== undefined && typeof item.failureCode !== 'string')
+    || !validCreationMetadata(item)
   ) return null
   if (item.loadStatus === 'failed' && (!item.failureCode || item.failureCode.trim().length === 0)) return null
   if (item.kind === 'current' && (item.status !== 'active' || item.archivedAt !== null || item.name !== '現行版')) return null
@@ -295,6 +310,8 @@ export function validateWorkspaceIndex(value: unknown): WorkspaceIndexValidation
     || typeof source.manifestRevision !== 'string'
     || source.manifestRevision.length < 1
     || !Array.isArray(source.versions)
+    || (source.actorPrincipalId !== undefined && (typeof source.actorPrincipalId !== 'string'
+      || !source.actorPrincipalId.length || source.actorPrincipalId.length > 255 || source.actorPrincipalId.trim() !== source.actorPrincipalId))
   ) return { ok: false, code: 'WORKSPACE_INVALID' }
   const versions: OrgWorkspaceVersionSummary[] = []
   const ids = new Set<string>()

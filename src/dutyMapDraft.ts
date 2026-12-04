@@ -11,6 +11,7 @@ function loaded<T>(result: WorkspaceClientResult<T>): T {
 export async function initializeDutyMapDraft(sourceVersionId: string) {
   const index = loaded(await loadWorkspaceIndex())
   const source = loaded(await loadWorkspaceVersion(sourceVersionId))
+  const creationRequestId = crypto.randomUUID()
   // Resolve ambiguous source data before creating a new version.
   createDutyMapSeed(source.document.state)
   const name = '部門職掌規劃'
@@ -18,8 +19,22 @@ export async function initializeDutyMapDraft(sourceVersionId: string) {
     && version.name === name && (version.basedOnVersionId === sourceVersionId || version.id === sourceVersionId))
   let targetVersionId = existing?.id
   if (!targetVersionId) {
-    const created = loaded(await createWorkspaceDraft(sourceVersionId, name, index.manifestRevision))
-    targetVersionId = created.createdVersionId
+    const created = await createWorkspaceDraft(sourceVersionId, name, index.manifestRevision, creationRequestId)
+    if (created.status === 'loaded') targetVersionId = created.value.createdVersionId
+    else {
+      // A server/transport failure can occur after the native commit. Resolve
+      // only a newly observed exact planning draft; never repeat the POST.
+      if ((created.statusCode !== undefined && created.statusCode < 500) || !index.actorPrincipalId) throw new Error(created.message)
+      const observed = await loadWorkspaceIndex()
+      const priorIds = new Set(index.versions.map(version => version.id))
+      const candidates = observed.status === 'loaded' && observed.value.actorPrincipalId === index.actorPrincipalId ? observed.value.versions.filter(version =>
+        !priorIds.has(version.id) && version.kind === 'draft' && version.status === 'active'
+        && version.creationRequestId === creationRequestId
+        && version.createdByPrincipalId === index.actorPrincipalId && version.loadStatus === 'ready'
+        && version.name === name && version.basedOnVersionId === sourceVersionId) : []
+      if (candidates.length !== 1 || candidates[0].id !== 'draft-' + creationRequestId) throw new Error(created.message)
+      targetVersionId = candidates[0].id
+    }
   }
   const target = loaded(await loadWorkspaceVersion(targetVersionId))
   const state = createDutyMapSeed(target.document.state)
