@@ -4,7 +4,17 @@ import type { ProjedUserCommand, ProjedUsersSnapshot } from '../governance/proje
 import { requestProjedUsers, ProjedUsersRequestFailure } from './GovernanceProjedUsers'
 import './GovernanceUsers.css'
 
-async function requestDirectory(): Promise<UsersSnapshot> {
+async function requestDirectory(system: 'all' | UserSystemId): Promise<UsersSnapshot> {
+  if (system === 'projed') {
+    const value = await requestProjedUsers()
+    return { contractVersion: USERS_VERSION, systems: [{ applicationId: 'projed', state: 'READY' }],
+      users: value.users.map(account => ({
+        id: account.principalId ? 'principal:' + account.principalId : 'projed:' + account.googleSubject,
+        principalId: account.principalId, displayName: account.displayName, email: account.email,
+        kind: account.employeeLink?.status === 'ACTIVE' ? 'employee' : 'nonemployee',
+        systems: [{ applicationId: 'projed', status: !account.enabled ? 'DISABLED' : account.loginEligible ? 'ELIGIBLE' : 'INELIGIBLE', projed: account }],
+      })) }
+  }
   const response = await fetch('/api/orgmaster/users/v1', { credentials: 'same-origin', cache: 'no-store' })
   if (!response.ok) throw new Error(response.status === 401 ? '登入已失效，請重新登入。' : response.status === 403 ? '需要 OrgMaster 管理員權限。' : '目前無法讀取清單，請重新載入。')
   const value = await response.json() as UsersSnapshot
@@ -35,11 +45,11 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
   const actor = useRef({ principalId }), allowed = useRef(canManage), inFlight = useRef(false), loadGeneration = useRef(0)
   if (actor.current.principalId !== principalId) actor.current = { principalId }
   allowed.current = canManage
-  async function load() {
+  async function load(requestedSystem = system) {
     const expected = actor.current, generation = ++loadGeneration.current
     setError('')
     try {
-      const value = await requestDirectory()
+      const value = await requestDirectory(requestedSystem)
       if (actor.current === expected && generation === loadGeneration.current) setSnapshot(value)
     } catch (failure) {
       if (actor.current === expected && generation === loadGeneration.current) { setSnapshot(null); setError((failure as Error).message) }
@@ -105,6 +115,16 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
   }
   const unavailable = USER_SYSTEMS.filter(app => !snapshot?.systems.some(source => source.applicationId === app.id && source.state === 'READY'))
   const ready = (id: UserSystemId) => !unavailable.some(app => app.id === id)
+  function changeSystem(next: 'all' | UserSystemId) {
+    setSystem(next)
+    // An unavailable aggregate reader must not block the independently verified
+    // ProJED reader. Never present its result as another subsystem's eligibility.
+    if ((next === 'projed' && (!snapshot || !ready('projed')))
+      || (next !== 'projed' && snapshot?.systems.length === 1 && snapshot.systems[0].applicationId === 'projed')) {
+      setSnapshot(null)
+      void load(next)
+    }
+  }
   const query = search.trim().toLocaleLowerCase()
   const relevant = (row: DirectoryUser) => row.systems.filter(app => ready(app.applicationId) && (system === 'all' || system === app.applicationId))
   const rows = users.filter(row => (kind === 'all' || row.kind === kind)
@@ -120,11 +140,11 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
     {pending && !busy && <p role="status">ProJED 操作結果尚未確認。{canManage && <button className="button" onClick={() => void decide(pending, true)}>查詢並重送原操作</button>}</p>}</>
   return <section className="governance-section governance-users" aria-label="使用者管理" aria-busy={busy || identityBusy || (!snapshot && !error)}>
     <div className="governance-section-heading"><h2>使用者管理</h2><button className="button" disabled={busy || identityBusy} onClick={() => void load()}>重新載入</button></div>
-    <div className="users-tabs" role="tablist" aria-label="子系統">{tabs.map((tab, index) => <button key={tab.id} role="tab" aria-selected={system === tab.id} tabIndex={system === tab.id ? 0 : -1} onClick={() => setSystem(tab.id)} onKeyDown={event => {
+    <div className="users-tabs" role="tablist" aria-label="子系統">{tabs.map((tab, index) => <button key={tab.id} role="tab" aria-selected={system === tab.id} tabIndex={system === tab.id ? 0 : -1} onClick={() => changeSystem(tab.id)} onKeyDown={event => {
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
       event.preventDefault()
       const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length
-      setSystem(tabs[next].id); (event.currentTarget.parentElement?.children[next] as HTMLElement).focus()
+      changeSystem(tabs[next].id); (event.currentTarget.parentElement?.children[next] as HTMLElement).focus()
     }}>{tab.name}</button>)}</div>
     <div className="governance-inline-form users-filters">
       <label>搜尋<input type="search" placeholder="姓名、Email 或 Principal" value={search} onChange={event => setSearch(event.target.value)} /></label>
