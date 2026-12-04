@@ -100,6 +100,23 @@ const groupOrder = (state: OrgDirectoryState, departmentId: string) => state.dut
   .filter(g => g.departmentId === departmentId).sort((a, b) => a.order - b.order).map(g => g.id)
 
 describe('duty map editing domain invariants', () => {
+  it.each([true, false])('edits an existing duty description with map membership=%s without changing placement or other duties', placed => {
+    const state = fixture()
+    if (!placed) state.dutyMap!.memberships = state.dutyMap!.memberships.filter(m => m.dutyId !== 'duty-a')
+    const next = apply(state, { type: 'describe-duty', dutyId: 'duty-a', description: '  新說明\n保留換行  ' })
+    expect(next).toEqual({ ...state, duties: state.duties.map(d => d.id === 'duty-a' ? { ...d, description: '新說明\n保留換行' } : d) })
+    const reloaded = parseOrgDocument(JSON.parse(JSON.stringify(createOrgDocumentFile(next, 'draft'))))
+    expect(reloaded.ok).toBe(true)
+    if (reloaded.ok) expect(reloaded.document.state.duties).toEqual(next.duties)
+    const restored = apply(next, { type: 'describe-duty', dutyId: 'duty-a', description: state.duties[0].description! })
+    expect(restored).toEqual(state)
+  })
+
+  it('rejects a missing duty and oversized descriptions without mutating any state', () => {
+    reject(fixture(), { type: 'describe-duty', dutyId: 'missing', description: '不得新增' }, /細部職掌不存在/)
+    reject(fixture(), { type: 'describe-duty', dutyId: 'duty-a', description: '字'.repeat(2001) }, /最多 2000/)
+  })
+
   it.each<DutyMapNodeRef>([
     { kind: 'department', id: 'dep-a' }, { kind: 'group', id: 'group-a' }, { kind: 'duty', id: 'duty-a' },
   ])('renames $kind while preserving stable references and descriptions', target => {

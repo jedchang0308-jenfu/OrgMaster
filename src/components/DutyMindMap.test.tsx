@@ -9,6 +9,7 @@ import { dutyMapClient } from '../dutyMapClient'
 import { createDutyMapSeed, DutyMapSeedConflict } from '../dutyMapSeed'
 import { screenshotOrganizationState } from '../screenshotData'
 import { DutyMindMap } from './DutyMindMap'
+import { editDutyMap } from '../dutyMapEditing'
 import { renderWorkspacePanel } from './workspace/WorkspaceModuleSurfaces'
 
 const mounts: Array<{ root: Root; host: HTMLDivElement }> = []
@@ -403,6 +404,48 @@ describe('DutyMindMap RD UI checks', () => {
     expect(current().selectedNode).toEqual({ kind: 'duty', id: duty.id })
     expect(host.querySelector('[aria-label="選定職掌明細"]')?.textContent).toContain(duty.description)
     expect(host.querySelector('[data-duty-map-node]')).toBeNull()
+  })
+  it.each([true, false])('opens an unplaced existing duty and keeps description editing writable=%s', async writable => {
+    let id = 0
+    const initial = createDutyMapSeed({ ...screenshotOrganizationState, departments: [], duties: [], dutyPositionRelations: [], dutyMap: undefined }, () => 'fixture-' + ++id)
+    const duty = { id: 'dev021-duty', title: 'DEV021 測試職掌', description: '原職掌說明' }
+    initial.duties = [...initial.duties, duty]
+    const p = buildDutyMapProjection(initial, { versionId: 'v1', versionName: '原草稿', versionKind: 'draft', revision: 'r1' }, [], true)
+    vi.spyOn(dutyMapClient, 'get').mockResolvedValue(p)
+    const host = document.createElement('div'); document.body.append(host)
+    const root = createRoot(host); mounts.push({ root, host })
+    let latest = initial
+    function Harness() {
+      const [state, setState] = useState(initial), [context, setContext] = useState<DutyMapViewState>({ ...DEFAULT_DUTY_MAP_VIEW })
+      latest = state
+      return <DutyMindMap versionId="v1" context={context} onContextChange={setContext} onOpenMethod={() => undefined}
+        editableState={writable ? state : undefined} onEdit={writable ? edit => { setState(editDutyMap(state, edit)); return true } : undefined} />
+    }
+    await act(async () => root.render(<Harness />)); await flush()
+    click(button(host, '搜尋職掌'))
+    const search = host.querySelector<HTMLInputElement>('[aria-label="搜尋全部部門與職掌"]')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, duty.title)
+      search.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    act(() => search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })))
+    expect(host.querySelector('[aria-label="選定職掌明細"]')?.textContent).toContain(duty.description)
+    if (writable) {
+      click(button(host, '編輯說明'))
+      const textarea = host.querySelector<HTMLTextAreaElement>('[aria-label="編輯職掌說明"]')!
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, '更新職掌說明')
+        textarea.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      act(() => textarea.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+      expect(host.querySelector('[role="alert"]')).toBeNull()
+      expect(host.querySelector('[aria-label="選定職掌明細"]')?.textContent).toContain('更新職掌說明')
+      expect(latest).toEqual({ ...initial, duties: initial.duties.map(d => d.id === duty.id ? { ...d, description: '更新職掌說明' } : d) })
+    } else {
+      expect([...host.querySelectorAll('button')].some(b => b.textContent === '編輯說明')).toBe(false)
+      expect(latest).toEqual(initial)
+    }
+    expect(latest.dutyMap).toEqual(initial.dutyMap)
   })
   it('DEV071 gap: selecting a marked duty switches to its finding and pairs actual mapping with the suggestion', async () => {
     const p = fixture(), duty = p.duties.find(d => d.title === '付款排程與支付對象核實')!
