@@ -108,7 +108,7 @@ export function GovernanceProjedUsers({ canManage, principalId }: { canManage: b
     && (enabled === 'all' || row.enabled === (enabled === 'enabled'))
     && (!query || [row.email, row.displayName, row.principalId, !row.email && !row.displayName && !row.principalId ? row.googleSubject : null]
       .some(value => value?.toLocaleLowerCase().includes(query))))
-  const start = (row: ProjedUserRecord, action: ProjedUserCommand['action']) => void decide({ commandId: crypto.randomUUID(), googleSubject: row.googleSubject, expectedRevision: row.revision, action })
+  const start = (row: ProjedUserRecord, action: 'disable' | 'restore') => void decide({ commandId: crypto.randomUUID(), googleSubject: row.googleSubject, expectedRevision: row.revision, action })
 
   return <section className="governance-section" aria-label="ProJED 使用者" aria-busy={busy}>
     <div className="governance-section-heading"><h2>ProJED 使用者</h2><button className="button" disabled={busy} onClick={() => void load()}>重新載入</button></div>

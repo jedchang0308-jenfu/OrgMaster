@@ -12,6 +12,7 @@ export type ProjedUserRecord = {
   identityStatus: 'UNREGISTERED' | 'ACTIVE' | 'INACTIVE'
   loginEligible: boolean
   externalStatus: 'NONE' | 'PENDING' | 'ACTIVE' | 'INACTIVE' | 'REJECTED' | 'WITHDRAWN'
+  employeeLink?: { employeeId: string; employeeName: string; employeeNumber: string | null; revision: string; status: 'AVAILABLE' | 'ACTIVE' | 'INACTIVE' } | null
 }
 
 export type ProjedUsersSnapshot = {
@@ -19,9 +20,18 @@ export type ProjedUsersSnapshot = {
   users: ProjedUserRecord[]
 }
 
-export type ProjedUserCommand = {
+export type ProjedAccountCommand = {
   commandId: string
   googleSubject: string
   expectedRevision: string
   action: 'disable' | 'restore'
 }
+export type ProjedEmployeeLinkCommand = {
+  commandId: string
+  googleSubject: string
+  employeeId: string
+  expectedRevision: string
+  linkRevision: string
+  action: 'link-employee' | 'unlink-employee'
+}
+export type ProjedUserCommand = ProjedAccountCommand | ProjedEmployeeLinkCommand

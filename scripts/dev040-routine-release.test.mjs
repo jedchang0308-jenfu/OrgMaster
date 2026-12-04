@@ -1,3 +1,4 @@
+import {EMPLOYEE_LINK_MODE,EMPLOYEE_LINK_SLICE,EMPLOYEE_LINK_REMEDIATION} from './lib/dev057-projed-employee-link-migration.mjs'
 import {GOVERNANCE_UPDATE_MODE,GOVERNANCE_UPDATE_SLICE,GOVERNANCE_UPDATE_REMEDIATION} from './lib/dev070-governance-update-migration.mjs'
 import {GREASE_ADMIN_MODE,GREASE_ADMIN_SLICE,GREASE_ADMIN_REMEDIATION} from './lib/dev038-grease-admin-migration.mjs'
 import { DEV057_USERS_REMEDIATION, DEV057_USERS_RELEASE_MODE } from './lib/dev057-projed-users-migration.mjs'
@@ -3388,7 +3389,7 @@ test('Grease administrator release admits only the pinned 75-to-76 forward', asy
 })
 
 test('Governance update admits only the pinned 76-to-78 forward', async () => {
- const h = harness({baselineBundle:prefixBundle(oldBundle.bundle,76),currentBundle:newBundle})
+ const h = harness({baselineBundle:prefixBundle(oldBundle.bundle,76),currentBundle:{bundle:prefixBundle(newBundle.bundle,78)}})
  const common = {devId:'DEV-070',slice:GOVERNANCE_UPDATE_SLICE,remediation:GOVERNANCE_UPDATE_REMEDIATION}
  Object.assign(h.input.values.authorization,common,{schemaVersion:'orgmaster.routine-release-authorization.v1',authorizationBasis:'OPERATOR_INVOKED_DEPLOY_PRODUCTION'})
  Object.assign(h.input.values.readiness,common,{schemaVersion:'orgmaster.routine-release-readiness.v1'})
@@ -3397,5 +3398,17 @@ test('Governance update admits only the pinned 76-to-78 forward', async () => {
  assert.equal(plan.releaseMode,GOVERNANCE_UPDATE_MODE)
  assert.equal(plan.pendingMigrationCount,2)
  h.input.values.readiness.remediation = FULL_ACCESS_REMEDIATION
+ await assert.rejects(verifyRoutineRelease(h.input),/AUTHORITY_INVALID/)
+})
+
+test('employee-link planner admits only the source-bound 78-to-79 append',async()=>{
+ const h=harness({baselineBundle:prefixBundle(oldBundle.bundle,78),currentBundle:newBundle})
+ const common={devId:'DEV-057',slice:EMPLOYEE_LINK_SLICE,remediation:EMPLOYEE_LINK_REMEDIATION}
+ Object.assign(h.input.values.authorization,common,{schemaVersion:'orgmaster.routine-release-authorization.v1',authorizationBasis:'OPERATOR_INVOKED_DEPLOY_PRODUCTION'})
+ Object.assign(h.input.values.readiness,common,{schemaVersion:'orgmaster.routine-release-readiness.v1'})
+ attachForwardInfra(h)
+ const plan=await verifyRoutineRelease(h.input)
+ assert.equal(plan.releaseMode,EMPLOYEE_LINK_MODE);assert.equal(plan.pendingMigrationCount,1)
+ h.input.values.readiness.remediation=GOVERNANCE_UPDATE_REMEDIATION
  await assert.rejects(verifyRoutineRelease(h.input),/AUTHORITY_INVALID/)
 })

@@ -18,6 +18,27 @@ afterEach(async()=>{await act(async()=>root.unmount());host.remove();vi.unstubAl
 async function render(canManage=true,principalId='admin'){await act(async()=>root.render(<GovernanceUsers canManage={canManage} principalId={principalId} {...callbacks}/>))}
 async function click(label:string,scope:ParentNode=host){const button=[...scope.querySelectorAll('button')].find(node=>node.textContent===label);expect(button).toBeDefined();await act(async()=>button!.click())}
 async function select(index:number,value:string){const node=host.querySelectorAll('select')[index];Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value')!.set!.call(node,value);await act(async()=>node.dispatchEvent(new Event('change',{bubbles:true})))}
+
+it('confirms the verified employee candidate and preserves the original account identifiers in the command and readback',async()=>{
+ const before=data();before.users[0].kind='nonemployee'
+ const existing={...account,kind:'personal' as const,externalStatus:'NONE' as const,
+  employeeLink:{employeeId:'employee-existing',employeeName:'測試員工',employeeNumber:'JFS0004',revision:'0',status:'AVAILABLE' as const}}
+ before.users[0].systems=[{applicationId:'projed',status:'ELIGIBLE',projed:existing}]
+ const fetcher=vi.fn().mockResolvedValueOnce({ok:true,json:async()=>before})
+  .mockResolvedValueOnce({ok:true,json:async()=>({contractVersion:'orgmaster.projed-users.v1',users:[{...existing,employeeLink:{...existing.employeeLink,revision:'1',status:'ACTIVE'}}]})})
+ vi.stubGlobal('fetch',fetcher)
+ await render();await click('查看',host.querySelector('tbody tr')!)
+ expect(host.querySelector('.users-account-identifiers')?.textContent).toContain('ProJED UUID · '+account.accountId)
+ await click('確認員工關係')
+ expect(host.querySelector('.users-confirm')?.textContent).toContain('原帳號、成員角色與資料保留')
+ const confirmButton=[...host.querySelectorAll('.users-confirm button')][0] as HTMLButtonElement
+ await act(async()=>confirmButton.click())
+ const request=JSON.parse(fetcher.mock.calls[1][1].body)
+ expect(request).toMatchObject({googleSubject:account.googleSubject,employeeId:'employee-existing',expectedRevision:account.revision,linkRevision:'0',action:'link-employee'})
+ expect(request).not.toHaveProperty('email');expect(request).not.toHaveProperty('accountId')
+ expect(host.querySelector('dialog')?.textContent).toContain('關係有效')
+ expect(host.textContent).toContain('有效（ProJED）')
+})
 const response=()=>Response.json(data())
 it('shows all systems and only employee/nonemployee filters without merging equal emails',async()=>{const fetch=vi.fn().mockImplementation(response);vi.stubGlobal('fetch',fetch);await render();expect(fetch).toHaveBeenCalledWith('/api/orgmaster/users/v1',{credentials:'same-origin',cache:'no-store'});expect(host.querySelectorAll('tbody tr')).toHaveLength(2);expect([...host.querySelectorAll('[role=tab]')].map(node=>node.textContent)).toEqual(['全部','OrgMaster','AI-PDM','JF-FMS','ProJED']);expect([...host.querySelectorAll('select')[0].options].map(node=>node.textContent)).toEqual(['全部類型','員工','非員工']);await select(0,'nonemployee');expect(host.querySelectorAll('tbody tr')).toHaveLength(1);expect(host.querySelector('tbody')!.textContent).toContain('獨立非員工')})
 it('filters by subsystem and status and retains the external qualification route',async()=>{vi.stubGlobal('fetch',vi.fn().mockImplementation(response));await render();await click('ProJED',host.querySelector('[role=tablist]')!);await select(1,'DISABLED');expect(host.querySelectorAll('tbody tr')).toHaveLength(1);await click('外部協作資格審核 →');expect(callbacks.onExternal).toHaveBeenCalledOnce();await select(1,'all');await click('OrgMaster',host.querySelector('[role=tablist]')!);expect(host.querySelectorAll('tbody tr')).toHaveLength(1)})
@@ -29,6 +50,22 @@ it('suppresses mutations after permission loss while preserving read-only detail
 it('discards delayed results and account details after a principal switch',async()=>{let resolve!:(value:Response)=>void;const fetch=vi.fn().mockReturnValueOnce(new Promise<Response>(done=>{resolve=done})).mockResolvedValueOnce(Response.json({...data(),users:[]}));vi.stubGlobal('fetch',fetch);await render();await render(true,'different-admin');await act(async()=>resolve(response()));expect(host.textContent).not.toContain('same@example.invalid');expect(host.querySelector('dialog')!.open).toBe(false);expect(host.textContent).toContain('尚無使用者')})
 it('clears stale directory rows when refresh fails',async()=>{const fetch=vi.fn().mockResolvedValueOnce(response()).mockResolvedValueOnce(new Response('{}',{status:403}));vi.stubGlobal('fetch',fetch);await render();await click('重新載入');expect(host.querySelectorAll('tbody tr')).toHaveLength(0);expect(host.querySelector('[role=alert]')!.textContent).toContain('管理員權限')})
 it('does not retry a rejected CAS conflict or report it as a successful disable',async()=>{const fetch=vi.fn().mockResolvedValueOnce(response()).mockResolvedValueOnce(new Response('{}',{status:409}));vi.stubGlobal('fetch',fetch);await render();await click('查看',host.querySelector('tbody tr')!);await click('停用');await click('確認停用');expect(host.querySelector('[role=alert]')!.textContent).toContain('資料已更新');expect(host.textContent).not.toContain('操作結果尚未確認');expect(host.textContent).not.toContain('ProJED 已停用；');expect(fetch).toHaveBeenCalledTimes(2)})
+
+it('replays a lost employee-link response without claiming a subsequently revoked relation is active',async()=>{
+ const initial=data(),existing={...account,employeeLink:{employeeId:'employee-existing',employeeName:'測試員工',employeeNumber:'JFS0004',revision:'0',status:'AVAILABLE' as const}}
+ initial.users[0].systems=[{applicationId:'projed',status:'ELIGIBLE',projed:existing}]
+ const inactive={...existing,employeeLink:{...existing.employeeLink,revision:'2',status:'INACTIVE'}}
+ const readback=()=>Response.json({contractVersion:'orgmaster.projed-users.v1',users:[inactive]})
+ const fetcher=vi.fn().mockResolvedValueOnce(Response.json(initial)).mockRejectedValueOnce(new Error('lost response'))
+  .mockImplementationOnce(readback).mockImplementationOnce(readback)
+ vi.stubGlobal('fetch',fetcher)
+ await render();await click('查看',host.querySelector('tbody tr')!);await click('確認員工關係');await click('確認連結員工關係')
+ await click('查詢並重送原操作')
+ expect(JSON.parse(fetcher.mock.calls[3][1].body)).toEqual(JSON.parse(fetcher.mock.calls[1][1].body))
+ expect(host.textContent).toContain('原操作已確認；目前員工關係未生效。')
+ expect(host.textContent).not.toContain('員工關係已確認。請重新登入')
+ expect(host.querySelector('dialog')?.textContent).toContain('關係已停用')
+})
 
 const link: UserIdentityLink = {id:'link-1',principalId:'person-1',employeeId:'employee-1',employeeName:'測試員工',employeeActive:true,subjectHint:'exact-account@example.invalid',issuer:'https://issuer.invalid',status:'active',accountType:'日常帳號',canChangeStatus:true}
 it('merges account governance into exact Principal details and leaves role editing at the role route',async()=>{
