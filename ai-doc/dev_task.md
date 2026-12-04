@@ -156,6 +156,8 @@
 
 ## DEV-060：OrgMaster 應用內單一前端權限投影
 
+- 2026-12-04 PR306 已正常合併 `3b22497`，master required QC `47292124479` SUCCESS。合併後五 App 準備發現：既有本機 Google 人員預授權未建立 ProJED native admission；另開同任務最小 follow-up，見[Google ProJED 本機 admission](specs/DEV-060-app-scoped-frontend-permission-projection.md#google-projed-local-admission)。local059 只消費 immutable local058 provider record，固定 task53461／既有人物，零新角色與 global epoch 變動。12 組 nonce 真 PG 正反及 alias 相容性、實際 Platform state／consumer parser 已驗；共享 apply 與 Google Org／ProJED 正常資格等待跨模式職位 UI 窗口閉合，尚非五 App 真登入完成。不正式發布。
+
 - 2026-12-03 同PR續修：`0ac1e65`恢復frontend projection.v1既有15欄，業務server全權保留，正常API／前端validator57項及無頭Edge登入讀取通過。086以正常grant／typed ACK重現並修正grease資格manager仍讀v1的缺口，7組原生正反／專用副本native apply-replay／192 source／56契約／19 Windows啟停通過；共用庫086待grease窗口。原CI失敗與本機秘密誤輸出、真人核准限定輪換／DB舊拒新成功及必要runtime收尾均沿[同輪交接](specs/DEV-060-app-scoped-frontend-permission-projection.md#dev021-owner-handoff)保存，未冒充整鏈結案。Google接入與三站／fullsuite窗口續主控排程，不merge／不正式發布。
 
 - 2026-12-03 後續 source：PDM 私有40秒觀測點與正常任免 preview 已備妥，等 owner watcher READY 才開始 grant。local057 尚未持久套用，新增互斥的 ProJED 三人／full-suite 單人初始化，每組專用副本 rollback 9 PASS；全套人物後續正常任用五 App 管理員，不授平台超管。OrgMaster 同職位 Duty.description 跨模式案例已保存原值待短窗口，原未連結職掌不冒充跨模式成功。53461 有界 track_functions=all 窗口 active（台北21:26～23:26），只reload，原none/default；本 owner 負責測量後 RESET／reload 還原。精確入口、證據與未驗範圍見[同輪交接](specs/DEV-060-app-scoped-frontend-permission-projection.md#dev021-owner-handoff)。不合併、不正式發布。

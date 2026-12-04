@@ -531,6 +531,21 @@ local058只建立固定P=`local-dev021-google-suite`／E=`employee-local-dev021-
 
 `9ae4fc7` required Production Source QC `47132168748` SUCCESS。其後實際 shared prepare 在程序啟動前被 auto-review 拒絕：缺少這組共享身分／治理持久寫入的直接人類授權，未執行 local058 或任用；主控已集中提出一次資格包問題，owner 未換 writer／side path 重試。去密可審核包為 `fixture-authorization-package.json`；15:01:46.740Z 原生 readback `google-setup-baseline-readback.json` 明示 local058 未安裝、reservation=0、canonical=0、Google grants=[]、pending=0，原 publication version8／administrationVersion2 保持。原先只批准的 task-secret rotation 不擴成此資格包批准。
 
+<a id="google-projed-local-admission"></a>
+### 合併後補充：既有 Google 人物的 ProJED 本機 admission
+
+PR306 已合併至 `3b22497cf033fb2e3abe317fe0f1181aba59869b`；以下是其後五 App 準備發現的同任務 follow-up，不改既有正式 enrollment 的 Google workload 身分要求。本機 synthetic publisher 的 URN 不得冒充 Google workload。新 local059 與 `scripts/dev060-local-google-projed.mjs` 僅接既有 immutable local058 receipt，固定 P=`local-dev021-google-suite`、E=`employee-local-dev021-google-suite`、nonprod issuer／UID digest 與原 provider record source digest；不重讀 ADC、不送 provider request、不以 email 推導身分。
+
+正常入口是 `node scripts/dev060-local-google-projed.mjs --config <absolute owner integrated setup JSON> --command-id <new UUID> --person-command-id 9b5cd249-fcc6-4255-b293-308f5057b49a --source-ref-sha256 70f21537062640c0634e0eaf1e3ba565d3f4e5a22e4e6d7711baf34cac5f75f4 --prepare`。僅允許 development/non-Cloud-Run、integrated origin12010、127.0.0.1:53461／jenfu_local_shared_daily，連線後再核 task-owned physical data directory；SQL 同核 task marker 與 migrator SESSION_USER。prepare 要求 source 已凍結於 git HEAD，沿 native local receipt installer，正式 85-row migration profile與舊 applied bytes不變。
+
+此交易保留既有 Firebase issuer／UID，核原 provider record 的 google.com subject 並建立同 Principal 的 accounts.google.com alias，先呼叫既有 `projed_contract.invalidate_principal_sessions_v1(text)`，再建立原 `projed_principal_admissions`，沿原 sequence／timestamp 產生 mapping revision。只用既有 `orgmaster.projed-principal.v1` 九欄 reader，不增加 handoff wire；Org／ProJED App admin 仍須正常行政 writer，這個入口的 grantChanges=0、global epoch／publication 不變。global 或 ProJED pending 拒絕，其他 App pending 不阻擋；runtime 與 ProJED migrator 無此 setup EXECUTE。Portal 真 Google token、disabled／revocation 與 ProJED v4 verifier保持原樣。
+
+同 command 重播只回 immutable receipt；不同來源／重複人／已撤銷 admission 不可換 command 覆寫或重啟。未知寫入先以同 command 加 `--status` 查原收據，status 不代表當下有效權限。每次 CLI 觀測寫唯一 attempt 檔，首收據不覆寫；私有九欄 admission 檔僅在內容完全相同時重用。4 組 source 自查涵蓋旗標、exact target、正式／Cloud Run拒絕及重播／重複 status 不發生 EEXIST。
+
+nonce 真 PG `google-projed-native-0fc2b8004ad548abbb819fe66d87f2db.json` 的12組涵蓋 native apply/replay、錯來源／UID、ACL、scope pending、別人已綁 Google pair、正常 admission、撤銷後重播拒絕與零 grant／epoch 變動；前次空 provider-pairs 測具未形成 pending 的首敗 `19b4f322…` 保留。`google-projed-native-9dddc7f8d450433ca367bf065641fa47.json` 補實際 Platform `read_projed_principal_state_v1` 與 consumer parser：Firebase UID 與 Google provider subject 確實不同，v1 admission／Platform state唯一且 P/E/native revision 精確；原 Firebase admission、FMS v5、PDM v6（含 v2 App admin）、Grease v1 reader 各一列且 before/after 完全一致（FMS僅移除每次 read_at）。兩次 nonce DB／private dump 均清除，原 shared data 未寫入。SQL source SHA256=`18f213d4c1acb5ed586ae50a7da5bc452703e9a7c73951768393f80872312942`。
+
+共享 local059 apply／真 Google admission及正常 Org／ProJED grant須等職位說明 UI 窗口原值還原閉合。上述是 RD 隔離自查與本機預授權，尚非實際 v4 Google 登入／同一 Portal session 五 App 成功，正式發布仍禁止。
+
 ### 正常入口健康探測釋放連線
 
 前述三次 wrapper 啟動首敗仍保留，原因尚未完整證實。另以真實未結束 HTTP response 重現 `checkLoopbackHealth` 只讀 headers 後未釋放 body／連線：修前 focused test 失敗 `HEALTH_RESPONSE_CONNECTION_RETAINED`，保存在 `health-response-body-first-failure.log`。共同 probe 現在取得 status 後取消 body，保留45秒啟動／15秒所有權檢查、origin pin、工作樹與未知PID保護。完整原生啟停檔20 PASS（`health-response-body-full-native.log`）。
