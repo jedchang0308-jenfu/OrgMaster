@@ -556,7 +556,7 @@ describe('DutyMindMap RD UI checks', () => {
     expect(host.querySelector('[role="alert"]')?.textContent).toContain(sourcePath)
     expect(host.querySelector('[role="alert"]')?.textContent).toContain('找到同名節點，請先核對實際 ID')
     click(button(host, '建立職掌規劃草稿')); await flush()
-    expect(host.querySelector('[role="alert"]')?.textContent).toBe('草稿尚未建立，請稍後重試')
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe('草稿建立結果未確認，請重新載入版本清單')
     expect(host.textContent).not.toContain('private-provider-credential-detail')
   })
   it('DEV071 structural: finance to clear and flywheel changes center the new hub while local disclosure preserves pan', async () => {

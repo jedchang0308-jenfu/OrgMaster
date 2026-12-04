@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Pool } from 'pg'
 import { closeOrgmasterLocalSandboxDatabase, createOrgmasterLocalSandboxDatabase } from './orgmasterDatabase'
 import { OrgmasterPersistenceError, resolveOrgmasterPersistenceMode, warnOrgmasterLocalPersistenceDiagnostic, withOrgmasterLocalSandboxPersistenceTarget } from './orgmasterPersistenceRepository'
 
@@ -40,7 +41,10 @@ describe('OrgMaster local sandbox persistence scope', () => {
   it('opens the verified shared sandbox target only on legal loopback ports', async () => {
     const accepted = 'postgresql://jenfu_orgmaster_runtime:synthetic@127.0.0.1:58727/jenfu_local_dev021_reset_20261030'
     try {
-      expect(createOrgmasterLocalSandboxDatabase(accepted)).toBeDefined()
+      const database = createOrgmasterLocalSandboxDatabase(accepted) as Pool
+      expect(database).toBeDefined()
+      expect(database.options.statement_timeout).toBe(5000)
+      expect(database.options.query_timeout).toBeGreaterThan(database.options.statement_timeout!)
       expect(() => createOrgmasterLocalSandboxDatabase(
         'postgresql://jenfu_orgmaster_runtime:synthetic@127.0.0.1:58727/postgres',
       )).toThrow('ORGMASTER_LOCAL_SANDBOX_TARGET_INVALID')

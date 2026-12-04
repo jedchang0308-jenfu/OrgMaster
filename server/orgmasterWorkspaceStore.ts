@@ -177,18 +177,23 @@ export async function createWorkspaceDraft(
   name: string,
   expectedManifestRevision: string,
   actorPrincipalId?: string,
+  creationRequestId?: unknown,
 ) {
   const updatedBy = workspaceWriterPrincipal(actorPrincipalId)
+  if (creationRequestId !== undefined && (typeof creationRequestId !== 'string'
+    || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(creationRequestId))) throw new WorkspaceStoreError('WORKSPACE_ENTRY_INVALID')
   return withOrgMasterRootLock(rootDirectory, async () => {
     await assertMigrationWritesAllowed(rootDirectory)
     const current = await readManifest(rootDirectory)
     if (current.revision !== expectedManifestRevision) throw new WorkspaceStoreError('MANIFEST_CONFLICT')
     const source = await getWorkspaceVersion(rootDirectory, sourceVersionId)
-    const id = `draft-${randomUUID()}`
+    const requestId = typeof creationRequestId === 'string' ? creationRequestId : randomUUID()
+    const id = `draft-${requestId}`
     const entryResult = createDraftEntry(current.manifest, sourceVersionId, name, id, new Date().toISOString())
     if (!entryResult.ok) throw new WorkspaceStoreError(entryResult.code)
     const document = createOrgDocumentFile(source.document.state, 'draft')
-    const nextManifest = { ...current.manifest, entries: [...current.manifest.entries, entryResult.value] }
+    const createdEntry = updatedBy ? { ...entryResult.value, creationRequestId: requestId, createdByPrincipalId: updatedBy } : entryResult.value
+    const nextManifest = { ...current.manifest, entries: [...current.manifest.entries, createdEntry] }
     await assertMigrationWritesAllowed(rootDirectory)
     try {
       await writePersistenceArtifacts([

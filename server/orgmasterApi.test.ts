@@ -144,6 +144,22 @@ describe('OrgMaster local document file compatibility', () => {
 })
 
 describe('workspace writer actor plumbing', () => {
+  it('binds the creation nonce and index reader to the verified actor, ignoring forged body actor metadata', async () => {
+    vi.spyOn(governanceStore, 'readStoredGovernanceDocument').mockResolvedValue(publishedWorkspaceRole({ write: true }))
+    vi.spyOn(persistence, 'withPersistenceTransaction').mockImplementation(run => run())
+    vi.spyOn(workspaceStore, 'getWorkspaceIndex').mockResolvedValue({ versions: [] } as never)
+    const create = vi.spyOn(workspaceStore, 'createWorkspaceDraft').mockResolvedValue({ workspace: {} as never, createdVersionId: 'draft-1' })
+    const requestId = 'd08bd703-d0a2-4fca-b811-84ccac30dfdc'
+    await withPersistenceMode('cloud-sql', async () => {
+      expect((await dispatchWorkspaceRequest('POST', '/api/orgmaster/workspace/versions', {
+        sourceVersionId: 'current-1', name: 'Draft A', expectedManifestRevision: 'manifest-1', creationRequestId: requestId,
+        actorPrincipalId: 'forged', createdByPrincipalId: 'forged',
+      }, principalSession())).statusCode).toBe(201)
+      const index = await dispatchWorkspaceRequest('GET', '/api/orgmaster/workspace', {}, principalSession())
+      expect(JSON.parse(index.body).actorPrincipalId).toBe('principal-verified')
+    })
+    expect(create).toHaveBeenCalledWith(process.cwd(), 'current-1', 'Draft A', 'manifest-1', 'principal-verified', requestId)
+  })
   it('uses only the verified Principal for cloud-SQL create, save, and metadata actions', async () => {
     vi.spyOn(governanceStore, 'readStoredGovernanceDocument').mockResolvedValue(publishedWorkspaceRole({ write: true }))
     vi.spyOn(persistence, 'withPersistenceTransaction').mockImplementation(run => run())

@@ -251,19 +251,23 @@ function handleWorkspaceRequest(root: string, request: IncomingMessage, response
     return
   }
   if (pathname === WORKSPACE_PATH && request.method === 'GET') {
-    void authorizeWorkspace(root, request, false).then(() => getWorkspaceIndex(root))
+    void authorizeWorkspace(root, request, false).then(async actorPrincipalId => ({
+      ...await getWorkspaceIndex(root), ...(actorPrincipalId ? { actorPrincipalId } : {}),
+    }))
       .then((index) => sendJson(response, 200, index)).catch((error) => workspaceError(response, error))
     return
   }
   if (pathname === `${WORKSPACE_PATH}/versions` && request.method === 'POST') {
     void workspaceWrite(root, request, (body, actorPrincipalId) => {
-      return createWorkspaceDraft(
+      const arguments_ = [
         root,
         String(body.sourceVersionId ?? ''),
         String(body.name ?? ''),
         String(body.expectedManifestRevision ?? request.headers['x-orgmaster-manifest-revision'] ?? ''),
         actorPrincipalId,
-      )
+      ] as const
+      return body.creationRequestId === undefined ? createWorkspaceDraft(...arguments_)
+        : createWorkspaceDraft(...arguments_, body.creationRequestId)
     }).then((result) => sendJson(response, 201, result)).catch((error) => workspaceError(response, error))
     return
   }

@@ -162,7 +162,9 @@ export function createOrgmasterLocalSandboxDatabase(connectionString: string): O
     connectionTimeoutMillis: 2500,
     idleTimeoutMillis: 30_000,
     max: 4,
-    query_timeout: 5000,
+    // Keep the SQL deadline authoritative. A client timer at the same boundary
+    // can discard a successful COMMIT while the local response is still in flight.
+    query_timeout: 10_000,
     statement_timeout: 5000,
   })
   localSandboxPoolUrl = connectionString

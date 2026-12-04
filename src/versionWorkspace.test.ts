@@ -12,6 +12,19 @@ import {
 const manifest = createWorkspaceManifest('current-1', '2026-08-16T00:00:00.000Z')
 
 describe('version workspace domain', () => {
+  it('accepts legacy entries and validates actor-bound creation metadata without inferring authority', () => {
+    const requestId = 'd08bd703-d0a2-4fca-b811-84ccac30dfdc'
+    const result = createDraftEntry(manifest, 'current-1', '方案 A', 'draft-' + requestId, '2026-08-16T00:01:00.000Z')
+    if (!result.ok) throw Error('fixture')
+    expect(validateWorkspaceManifest({ ...manifest, entries: [...manifest.entries, result.value] }).ok).toBe(true)
+    const entry = { ...result.value, creationRequestId: requestId, createdByPrincipalId: 'principal-verified' }
+    expect(validateWorkspaceManifest({ ...manifest, entries: [...manifest.entries, entry] }).ok).toBe(true)
+    for (const patch of [{ createdByPrincipalId: undefined }, { createdByPrincipalId: '' },
+      { creationRequestId: 'another-request' }, { id: 'draft-another' }]) {
+      expect(validateWorkspaceManifest({ ...manifest, entries: [...manifest.entries, { ...entry, ...patch }] }))
+        .toEqual({ ok: false, code: 'WORKSPACE_ENTRY_INVALID' })
+    }
+  })
   it('binds governance to the current version instead of the active draft revision', () => {
     expect(currentWorkspaceVersion({
       app: 'OrgMaster',
