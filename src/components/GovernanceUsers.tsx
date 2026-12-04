@@ -92,8 +92,10 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
       if (actor.current !== expected) return
       applyProjed(value); setPending(null)
       const row = value.users.find(item => item.googleSubject === command.googleSubject)
-      setNotice(command.action === 'link-employee' ? '員工關係已確認。請重新登入 ProJED，原帳號與資料保留。'
-        : command.action === 'unlink-employee' ? '員工關係已停用，原帳號與資料保留。'
+      setNotice(command.action === 'link-employee' ? row?.employeeLink?.status === 'ACTIVE'
+        ? '員工關係已確認。請重新登入 ProJED，原帳號與資料保留。' : '原操作已確認；目前員工關係未生效。'
+        : command.action === 'unlink-employee' ? row?.employeeLink?.status === 'INACTIVE'
+        ? '員工關係已停用，原帳號與資料保留。' : '原操作已確認；請依目前員工關係狀態操作。'
         : row ? row.enabled ? 'ProJED 已啟用；需重新登入，原已撤銷的協作資格不會恢復。' : 'ProJED 已停用；其他子系統不受影響。' : '原操作已確認；目前清單已無此 ProJED 帳號。')
     } catch (failure) {
       if (actor.current !== expected) return

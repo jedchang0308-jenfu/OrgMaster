@@ -49,6 +49,22 @@ it('discards delayed results and account details after a principal switch',async
 it('clears stale directory rows when refresh fails',async()=>{const fetch=vi.fn().mockResolvedValueOnce(response()).mockResolvedValueOnce(new Response('{}',{status:403}));vi.stubGlobal('fetch',fetch);await render();await click('重新載入');expect(host.querySelectorAll('tbody tr')).toHaveLength(0);expect(host.querySelector('[role=alert]')!.textContent).toContain('管理員權限')})
 it('does not retry a rejected CAS conflict or report it as a successful disable',async()=>{const fetch=vi.fn().mockResolvedValueOnce(response()).mockResolvedValueOnce(new Response('{}',{status:409}));vi.stubGlobal('fetch',fetch);await render();await click('查看',host.querySelector('tbody tr')!);await click('停用');await click('確認停用');expect(host.querySelector('[role=alert]')!.textContent).toContain('資料已更新');expect(host.textContent).not.toContain('操作結果尚未確認');expect(host.textContent).not.toContain('ProJED 已停用；');expect(fetch).toHaveBeenCalledTimes(2)})
 
+it('replays a lost employee-link response without claiming a subsequently revoked relation is active',async()=>{
+ const initial=data(),existing={...account,employeeLink:{employeeId:'employee-existing',employeeName:'測試員工',employeeNumber:'JFS0004',revision:'0',status:'AVAILABLE' as const}}
+ initial.users[0].systems=[{applicationId:'projed',status:'ELIGIBLE',projed:existing}]
+ const inactive={...existing,employeeLink:{...existing.employeeLink,revision:'2',status:'INACTIVE'}}
+ const readback=()=>Response.json({contractVersion:'orgmaster.projed-users.v1',users:[inactive]})
+ const fetcher=vi.fn().mockResolvedValueOnce(Response.json(initial)).mockRejectedValueOnce(new Error('lost response'))
+  .mockImplementationOnce(readback).mockImplementationOnce(readback)
+ vi.stubGlobal('fetch',fetcher)
+ await render();await click('查看',host.querySelector('tbody tr')!);await click('確認員工關係');await click('確認連結員工關係')
+ await click('查詢並重送原操作')
+ expect(JSON.parse(fetcher.mock.calls[3][1].body)).toEqual(JSON.parse(fetcher.mock.calls[1][1].body))
+ expect(host.textContent).toContain('原操作已確認；目前員工關係未生效。')
+ expect(host.textContent).not.toContain('員工關係已確認。請重新登入')
+ expect(host.querySelector('dialog')?.textContent).toContain('關係已停用')
+})
+
 const link: UserIdentityLink = {id:'link-1',principalId:'person-1',employeeId:'employee-1',employeeName:'測試員工',employeeActive:true,subjectHint:'exact-account@example.invalid',issuer:'https://issuer.invalid',status:'active',accountType:'日常帳號',canChangeStatus:true}
 it('merges account governance into exact Principal details and leaves role editing at the role route',async()=>{
  vi.stubGlobal('fetch',vi.fn().mockImplementation(response))
