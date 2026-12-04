@@ -66,7 +66,7 @@ C 已由正常owner HTTP與FMS原生observer完成：staff撤回version7後，gl
 
 使用者已明定「正式與本機 App 管理員都具全部權限」。本輪候選以 `contracts/orgmaster-administration/v4` 收斂為五個 App：orgmaster、ai-pdm、financial-management-system、projed、grease-trap。預設新任用綁現行全權定義；已核准三個 App 的精確 legacy v1 tuple 於有效投影正規化成現行全權定義，原始 grant／定義綁定及歷史 published schema bytes 保留。平台超管不推導其他 App 業務權。Principal、Employee、App、scope、有效期、原生身分與撤權檢查仍適用。
 
-`082_dev070_application_admin_full_compatibility.sql` 是 081 後的 forward migration。原隔離首跑發現 scope、transition eligibility 與 nested callee ACL 缺陷後，以 083～085 forward 修正，已套用 bytes 保持不變；後續086修正油脂資格管理的有效投影來源。`--dev070-app-admin-full-append`／`DEV070_APP_ADMIN_FULL_APPEND` 現只接受完整 78→83 清單及五支精確 SQL hash；runner 可從 exact 78／79／80／81／82 prefix 續行或 83 replay，原歷史 append 邊界不變。082 將當時有效的 legacy grant 凍結為 `application_admin_definition_transitions_v1` 來源紀錄，沿原 `enqueue_administration_invalidation_v1` 發送 lifecycle event。受影響 App 的 pending admission barrier／Platform consume／native ack 完成後才能建立新快照。沒有把 pending 改為 active，也不改寫舊任用。正式 consumer 相容部署、正式 migration 與正式啟用均尚未執行。
+`082_dev070_application_admin_full_compatibility.sql` 是 081 後的 forward migration。原隔離首跑發現 scope、transition eligibility 與 nested callee ACL 缺陷後，以 083～085 forward 修正，已套用 bytes 保持不變；後續086修正油脂資格管理的有效投影來源。`--dev070-app-admin-full-append`／`DEV070_APP_ADMIN_FULL_APPEND` 在同步主線獨立 dev057-orgmaster-082 後，現只接受完整 79→85 清單及六支精確 SQL hash（dev070 082～087）；runner 可從 exact 79／80／81／82／83／84 prefix 續行或85 replay，原歷史 append 邊界不變。082 將當時有效的 legacy grant 凍結為 `application_admin_definition_transitions_v1` 來源紀錄，沿原 `enqueue_administration_invalidation_v1` 發送 lifecycle event。受影響 App 的 pending admission barrier／Platform consume／native ack 完成後才能建立新快照。沒有把 pending 改為 active，也不改寫舊任用。正式 consumer 相容部署、正式 migration 與正式啟用均尚未執行。
 
 086 `dev070_grease_admin_qualification_writer` 只將既有 `manage_grease_trap_qualification_v1(jsonb,jsonb)` 及 `grease_trap_role_directory_v1(text)` 各唯一一個effective_roles_v1參照改用082的v2。原verified session／epoch、exact Principal、authority鎖、有效期、CAS／重送／稽核與同交易撤session保留。使用者資格管理屬本App一般角色管理；平台超管仍負責中央管理員任免，`canAppointAdministrators` 不從一般App角色推導，其他App權限不擴張。migration核對精確前身出現次數，未知前身拒絕；不改已applied079／082、不改原receipt。
 
@@ -817,6 +817,19 @@ GitHub Actions 的 `cancelled` 不是 `failure`。若 owner run 在 `CANDIDATE_C
 主控後續查明 Grease 第一份 intent 曾被同一 Portal session 的新 code 取代，因此該項為 `NOT_CAUSALLY_PROVEN`，不宣稱撤權造成其拒絕；其他正常任用／ACK／舊 session 讀寫拒絕結果仍有效。補驗須使用兩個獨立合成 Portal session，保留首輪收據，不因恢復任用使舊 intent 復活。
 
 PDM `f8ff65cf-5f9a-4203-ae6b-7b59db4c28ec` 首輪回 `PDM_PUBLICATION_PENDING`，到期未發布，任用仍 active；原生 normal reconcile 取消閉合，非成功撤權。Org 送端原每跳 5 秒短於 Portal relay 每跳 8 秒（另含 ambiguous readback），因此新增選用 `ORGMASTER_LOCAL_REVOCATION_TIMEOUT_MS=18000..20000（兩次 8 秒 relay 加至少 2 秒 overhead）`。只接受 `NODE_ENV=development`、integrated、私有 relay、HTTP loopback 且無 Cloud Run 身分的明確配置；正式與未配置仍為 5 秒。原 60 秒 publication 期限、guard、typed command／receipt 與未知結果 readback 均不變，不新增無界重送。`server/orgmasterRevocationTransport.test.ts` 驗本機允許／正式非本機拒絕與凍結命令 readback。原 cancelled operation 的有界收尾及分跳 trace 位於 `output/dev060-local-host/pdm-rd-first-expiry-reconcile-bounded20.json`；不能由收尾成功倒推初始 timeout 的唯一原因。
+
+
+### 2026-12-04 DEV-021 正常實鏈及 master 同步補驗（source/test；不發布）
+
+現役 Org f401312／task 127.0.0.1:53461 的 ProJED 正常 Appadmin 撤回／恢復已閉合：policy19→20→21，撤回 event8e07449d-3449-4ed1-bc2f-a73aca6c2694／ACK9c341f51-e8be-443e-93a5-802dc64756b7，恢復 event353f78e1-b31d-4067-abb5-e402ba9deb47／ACKb7611008-1802-492d-bc20-2598122393a8。舊session／讀寫401，兩個獨立Portal來源intent首次使用在15.1／34.3秒被拒，恢復後新登入／讀寫200，global epoch維持0，pending0。收據 output/dev060-local-host/projed-appadmin-20261204-01-writer2/final-native-readback.json；測具原completed path誤植在送命令前停止、修正並保留，未動產品guard。
+
+Grease R2 policy21→22→23，撤回 event896b5622-bd62-4564-8d32-1d38e8bdc49a／ACK1a382b1a-6e6d-46a0-ab5b-c05d13a8c70a，恢復 eventb6807721-3c44-45cc-8f6e-3a2a3b7fa265／ACKdf94aefd-6be6-4dfd-82c2-47e2ad855269。兩份code先由Platform核active且來源session不同；撤回／恢復後兩份未逾期首次callback拒絕，舊session讀寫401、新登入讀寫200、pending0。恢復grant da2b0f39-be93-4a1e-8723-24f226151925。原R1因果失準與R2完成bridge過早讀取失敗均保留。收據 output/dev060-local-host/1796364404612-35588-writer3/final-native-readback.json。
+
+PDM前三輪未成功發布RD撤回，均依原操作正常取消；不得計為PASS。最終本機prebundle後，正常Org caller對原R3 cancelled event535de466-43a0-4bf7-9be4-f24606110e34讀回200／2269ms，精確receipt fd59caa4-81bb-48d2-be4d-58561a8e19f4、pending0，沒有dispatch。R4其後沿正常writer成功：revoke command31e6cef8-3094-4b5b-9abb-822153ca9af4／operation30790951-9183-403b-ae1f-b8c72210e44e，prepare ACK4f230193-1fe9-482c-848b-842f410e9df7早於published ACKc8cc5d87-2617-4596-a0a0-7b2a0f381829；restore command2c81b66c-a337-4bcf-ada7-302288da5306／operation7f469d7b-3c75-46d6-b6b7-cf9d9308cfa9，prepare ACKf4e15b32-c092-42ff-af81-41a440621804／published ACK97523055-74df-44d0-a02b-8fb86f211b59。governance policy23→24→25（PDM publication counter另為30／31，不能混同），任用恢復active、全部pending0，其他任用與administration逐項不變；舊intent未逾期拒絕、舊session／讀寫401、恢復新登入讀寫PASS。完整兩側收據output/dev060-local-host/pdm-pdm-rd-http-20261204-r4-owner/final-native-readback.json。以上Google suite PDM／Grease、FMS finance及其他人物原任用均保留。
+
+主線52fd89e新增的082_dev057_projed_employee_links.sql與本候選082_dev070_application_admin_full_compatibility.sql是不同version ID；兩者原SQL bytes、所有已applied hash均保留。合併profile為主線79列＋本候選六筆，總85列；local ledger reader另外只接受精確已安裝候選84列且唯一缺dev057-orgmaster-082的已知歷史集合，任何其他缺口／未知version／hash／name／source漂移拒絕。正常runner以version ID補缺，不重排或改寫歷史ledger。
+
+真PG回歸 scripts/qc-dev070-candidate-ledger-transition-postgres.mjs --config <task-private-config> 對task53461做一致快照，nonce副本jenfu_local_dev021_transition_6fdca9996da7沿原executeMigration先補新main版本，再正常replay reused=true；原84列（含source_revision／applied_at）與業務artifact不變、最終85。副本與私有dump已移除，原shared庫未套新082。收據 output/dev060-local-host/ledger84-to85-6fdca9996da74331a7ae1aeb81784787.json。本案不授正式migration、部署、traffic或合併。
 
 ## 管理員任免依登入工作階段有效期判斷
 

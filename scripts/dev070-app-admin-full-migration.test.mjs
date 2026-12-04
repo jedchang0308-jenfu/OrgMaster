@@ -12,7 +12,7 @@ const read=path=>JSON.parse(readFileSync(new URL('../'+path,import.meta.url),'ut
 const profile=read('config/release/dev040-orgmaster-independent-production-v3.json')
 const files=new Map(profile.migrations.entries.map(entry=>[entry.path,readFileSync(new URL('../'+entry.path,import.meta.url))]))
 const complete=buildDev040MigrationBundle(profile,buildOrgmasterPackage(read('config/dev-010/n1c-orgmaster.json')),files,'a'.repeat(40)).bundle
-const previous={...complete,sourceRevision:'b'.repeat(40),entries:complete.entries.slice(0,78)}
+const previous={...complete,sourceRevision:'b'.repeat(40),entries:complete.entries.slice(0,79)}
 test('082 through 087 append exactly six immutable owner migrations after 081',()=>{
  for(const entry of APP_ADMIN_FULL_ENTRIES){const bytes=files.get(entry.path)
  assert.equal(sourceSha256(bytes),entry.sourceSha256)
@@ -20,7 +20,7 @@ test('082 through 087 append exactly six immutable owner migrations after 081',(
  assert.equal(assertAppAdminFullEntries(complete.entries),complete.entries)
  assert.equal(assertAppAdminFullAppend(previous,complete).pendingMigrationCount,6)
  assert.throws(()=>assertAppAdminFullAppend(complete,complete))
- for(const index of [0,77,78,79,80,81,82,83]){const changed=structuredClone(complete);changed.entries[index].appliedSha256='0'.repeat(64);assert.throws(()=>assertAppAdminFullAppend(previous,changed))}
+ for(const index of [0,78,79,80,81,82,83,84]){const changed=structuredClone(complete);changed.entries[index].appliedSha256='0'.repeat(64);assert.throws(()=>assertAppAdminFullAppend(previous,changed))}
  assert.throws(()=>assertAppAdminFullEntries([...complete.entries,complete.entries.at(-1)]))
 })
 test('full administrator append requires exact owner source and closed authority',()=>{
@@ -32,14 +32,14 @@ test('full administrator append requires exact owner source and closed authority
  const authorization={...common,schemaVersion:'orgmaster.routine-release-authorization.v1',authorizationBasis:'OPERATOR_INVOKED_DEPLOY_PRODUCTION'}
  assert.equal(assertAppAdminFullReleaseAuthority(readiness,authorization,intent).releaseMode,APP_ADMIN_FULL_MODE)
  for(const change of [{ownerApplicationId:'ai-pdm'},{sourceRevision:'c'.repeat(40)},{remediation:{}},{slice:'070-GOVERNANCE-UPDATE'}])assert.throws(()=>assertAppAdminFullReleaseAuthority(readiness,{...authorization,...change},intent))
- assert.equal(APP_ADMIN_FULL_TARGET.entryCount,84)
- assert.deepEqual(APP_ADMIN_FULL_TARGET.allowedExistingLedgerCounts,[78,79,80,81,82,83,84])
+ assert.equal(APP_ADMIN_FULL_TARGET.entryCount,85)
+ assert.deepEqual(APP_ADMIN_FULL_TARGET.allowedExistingLedgerCounts,[79,80,81,82,83,84,85])
  assert.throws(()=>parseOrgmasterRunnerArgs(['--migration-mode','ARBITRARY_SQL']))
 })
 test('receipt accepts exact apply or replay and rejects partial ledger or extra writes',()=>{
  const intent={sourceRevision:'a'.repeat(40),migrationManifestSha256:complete.manifestSha256}
- const base={schemaVersion:'jenfu.dev012.migration-receipt.v1',ownerApplicationId:'orgmaster',sourceRevision:intent.sourceRevision,manifestSha256:complete.manifestSha256,status:'PASS',boundaryStatus:'PASS',database:'jenfu_prod',ledger:'orgmaster_core.schema_migrations',baselineCount:10,minimumLedgerCount:10,ledgerCount:84,applied:6,replayed:78,crossDatabaseDenials:[{database:'jenfu_dev',denied:true},{database:'jenfu_stg',denied:true}]}
+ const base={schemaVersion:'jenfu.dev012.migration-receipt.v1',ownerApplicationId:'orgmaster',sourceRevision:intent.sourceRevision,manifestSha256:complete.manifestSha256,status:'PASS',boundaryStatus:'PASS',database:'jenfu_prod',ledger:'orgmaster_core.schema_migrations',baselineCount:10,minimumLedgerCount:10,ledgerCount:85,applied:6,replayed:79,crossDatabaseDenials:[{database:'jenfu_dev',denied:true},{database:'jenfu_stg',denied:true}]}
  const check=core=>assertMigrationReceipt({...core,receiptSha256:sha256(canonicalize(core))},{application:{id:'orgmaster'}},intent,{allowForward:true,forwardPlan:{releaseMode:APP_ADMIN_FULL_MODE,pendingMigrationCount:6}})
- for(const applied of [0,1,2,3,4,5,6])assert.doesNotThrow(()=>check({...base,applied,replayed:84-applied}))
+ for(const applied of [0,1,2,3,4,5,6])assert.doesNotThrow(()=>check({...base,applied,replayed:85-applied}))
  for(const change of [{ledgerCount:83},{applied:7,replayed:77},{crossDatabaseDenials:[]},{database:'jenfu_dev'}])assert.throws(()=>check({...base,...change}),/MIGRATION_RECEIPT_INVALID/)
 })

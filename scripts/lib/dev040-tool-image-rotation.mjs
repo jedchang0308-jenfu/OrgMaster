@@ -1,4 +1,5 @@
 import { APP_ADMIN_FULL_ENTRIES, APP_ADMIN_FULL_MODE, APP_ADMIN_FULL_SLICE, APP_ADMIN_FULL_REMEDIATION, assertAppAdminFullEntries, assertAppAdminFullAppend, assertAppAdminFullReleaseAuthority } from './dev070-app-admin-full-migration.mjs'
+import { EMPLOYEE_LINK_ENTRY, EMPLOYEE_LINK_MODE } from './dev057-projed-employee-link-migration.mjs'
 import { GOVERNANCE_UPDATE_ENTRIES, GOVERNANCE_UPDATE_MODE } from './dev070-governance-update-migration.mjs'
 import { GREASE_ADMIN_ENTRY, GREASE_ADMIN_MODE, GREASE_ADMIN_SLICE, GREASE_ADMIN_REMEDIATION, assertGreaseAdminEntries, assertGreaseAdminAppend, assertGreaseAdminReleaseAuthority } from './dev038-grease-admin-migration.mjs'
 import { CANONICAL_WRITE_ENTRY, CANONICAL_WRITE_MODE } from './dev070-canonical-write-migration.mjs'
@@ -266,7 +267,7 @@ export function assertToolInfrastructureTransition(root, beforeRevision, afterRe
     const beforeEntries = beforeMigrations.entries
     const afterEntries = afterMigrations.entries
     const staticInputs = ({ sourceRevision, manifestSha256, entries, ...inputs }) => inputs
-    const approvedSuffix = [...DEV058_MIGRATION_ENTRIES, ...DEV059_FMS_AUTHORITY_MIGRATIONS,...DEV070_MIGRATION_ENTRIES, ...DEV057_PROJED_MIGRATIONS, DEV057_EXTERNAL_MIGRATION, ...DEV057_USERS_MIGRATIONS,FMS_PROJECTION_CURRENT,ADMIN_SCOPE_ENTRY,GREASE_TRAP_ENTRY,FULL_ACCESS_ENTRY,CANONICAL_WRITE_ENTRY,GREASE_ADMIN_ENTRY,...GOVERNANCE_UPDATE_ENTRIES,...APP_ADMIN_FULL_ENTRIES].map(identity)
+    const approvedSuffix = [...DEV058_MIGRATION_ENTRIES, ...DEV059_FMS_AUTHORITY_MIGRATIONS,...DEV070_MIGRATION_ENTRIES, ...DEV057_PROJED_MIGRATIONS, DEV057_EXTERNAL_MIGRATION, ...DEV057_USERS_MIGRATIONS,FMS_PROJECTION_CURRENT,ADMIN_SCOPE_ENTRY,GREASE_TRAP_ENTRY,FULL_ACCESS_ENTRY,CANONICAL_WRITE_ENTRY,GREASE_ADMIN_ENTRY,...GOVERNANCE_UPDATE_ENTRIES,EMPLOYEE_LINK_ENTRY,...APP_ADMIN_FULL_ENTRIES].map(identity)
     if (!Array.isArray(beforeEntries) || !Array.isArray(afterEntries)
       || beforeMigrations.baselineCount !== 10 || afterMigrations.baselineCount !== 10
       || !same(staticInputs(beforeMigrations), staticInputs(afterMigrations))
@@ -276,7 +277,7 @@ export function assertToolInfrastructureTransition(root, beforeRevision, afterRe
       || !same(beforeEntries, afterEntries.slice(0, beforeEntries.length))
       || !same(beforeEntries.slice(DEV058_MIGRATION_PREFIX_COUNT).map(identity), approvedSuffix.slice(0, beforeEntries.length - DEV058_MIGRATION_PREFIX_COUNT))
       || !same(afterEntries.slice(DEV058_MIGRATION_PREFIX_COUNT).map(identity), approvedSuffix.slice(0, afterEntries.length - DEV058_MIGRATION_PREFIX_COUNT))) fail('SOURCE_INPUT_DRIFT')
-    disposition = afterEntries.length === 83 ? APP_ADMIN_FULL_MODE : afterEntries.length === 78 ? GOVERNANCE_UPDATE_MODE : afterEntries.length === GREASE_ADMIN_ENTRY.order ? GREASE_ADMIN_MODE : afterEntries.length === CANONICAL_WRITE_ENTRY.order ? CANONICAL_WRITE_MODE : afterEntries.length === 74 ? FULL_ACCESS_MODE : afterEntries.length === 73 ? GREASE_TRAP_MODE : afterEntries.length === 72 ? ADMIN_SCOPE_MODE : afterEntries.length === 71 ? FMS_PROJECTION_CURRENT_RELEASE_MODE : afterEntries.length === DEV057_USERS_ENTRY_COUNT ? DEV057_USERS_RELEASE_MODE : afterEntries.length === DEV057_EXTERNAL_ENTRY_COUNT ? DEV057_EXTERNAL_RELEASE_MODE : afterEntries.length > DEV070_MIGRATION_ENTRY_COUNT ? DEV057_PROJED_RELEASE_MODE : afterEntries.length>DEV059_MIGRATION_ENTRY_COUNT?DEV070_RELEASE_MODE:afterEntries.length > DEV058_MIGRATION_ENTRY_COUNT
+    disposition = afterEntries.length === 85 ? APP_ADMIN_FULL_MODE : afterEntries.length === 79 ? EMPLOYEE_LINK_MODE : afterEntries.length === 78 ? GOVERNANCE_UPDATE_MODE : afterEntries.length === GREASE_ADMIN_ENTRY.order ? GREASE_ADMIN_MODE : afterEntries.length === CANONICAL_WRITE_ENTRY.order ? CANONICAL_WRITE_MODE : afterEntries.length === 74 ? FULL_ACCESS_MODE : afterEntries.length === 73 ? GREASE_TRAP_MODE : afterEntries.length === 72 ? ADMIN_SCOPE_MODE : afterEntries.length === 71 ? FMS_PROJECTION_CURRENT_RELEASE_MODE : afterEntries.length === DEV057_USERS_ENTRY_COUNT ? DEV057_USERS_RELEASE_MODE : afterEntries.length === DEV057_EXTERNAL_ENTRY_COUNT ? DEV057_EXTERNAL_RELEASE_MODE : afterEntries.length > DEV070_MIGRATION_ENTRY_COUNT ? DEV057_PROJED_RELEASE_MODE : afterEntries.length>DEV059_MIGRATION_ENTRY_COUNT?DEV070_RELEASE_MODE:afterEntries.length > DEV058_MIGRATION_ENTRY_COUNT
       ? 'DEV059_FMS_AUTHORITY_APPEND'
       : 'DEV058_ROLE_POLICY_APPEND'
   } catch { fail('SOURCE_INPUT_DRIFT') }

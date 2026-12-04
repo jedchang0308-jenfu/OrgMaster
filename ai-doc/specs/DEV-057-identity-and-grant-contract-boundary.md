@@ -1,5 +1,21 @@
 # DEV-057：Principal 身分與角色發布（現行契約）
 
+<a id="projed-employee-link"></a>
+
+## ProJED 既有個人帳號的員工關係（2026-12-04）
+
+原始失效：既有個人 Principal 已有共享看板成員資格，但 Directory 的 `directory_linked_pending_auth` 不會把該不可變 Principal 改為 employee；ProJED 因缺少員工／外部資格而排除共享看板。重新綁定 Email、重建帳號或改 canonical owner 均不是本修復的入口。
+
+082 新增 `orgmaster.projed-employee-link.v1`，以原 personal Principal、Google immutable subject、既有 managed identity record 與 Employee 建立單一、可停用的關係。原 canonical owner／provider pair、SSO v4、ProJED UUID、成員角色及業務資料不重寫，不新增其他應用或行政資格。Email 僅供顯示，不能作為配對或命令依據。
+
+管理員沿「使用者管理 → 明細 → ProJED → 確認員工關係」操作。沿用 verified human Session、exact-Principal OrgMaster admin、原 ProJED CAS、關係 revision、command UUID 與同交易 audit。伺服器先取得被授權的 Directory customer/user key，使用既有讀取配額即時確認 present，再於鎖內重驗員工、准入、managed state 與未完成 lifecycle。命令只接受 immutable identifiers 與 revisions，不接受瀏覽器傳入的 Directory 證明。重送先讀回並以相同命令去重。
+
+關係異動與既有 `projed_contract.invalidate_google_sessions_v1` 在同交易完成；撤銷不可用時整筆回復。員工停用、Directory 停用／刪除、managed link／lifecycle 或 ProJED 准入失效均會停用關係並撤銷舊 Session；來源恢復不自動恢復關係。ProJED 在登入時只讀此 contract，仍以既有 membership／角色能力交集決定權限；Main／Quick 保存原 UUID，Calendar 重新擷取現行權利，邀請接受只採用已綁定且未撤銷 Session 的關係。
+
+驗證入口：`npm run test:dev-057:projed-employee-links`、`npm run test:dev-057:projed-employee-links:ui`。指定 `ORGMASTER_DEV057_PROJED_ROOT` 與 `ORGMASTER_DEV057_PLATFORM_ROOT` 後執行 `npm run test:dev-057:projed-employee-links:postgres`，使用 task-owned PostgreSQL、真實兩邊 migrations／服務與 ProJED Session 交易；上游 Google／Directory 為合成證明，不能當作正式登入驗收。保留案例包含原 shared-member 失效、錯誤配對／拒絕、CAS／重送／競爭、Session 撤銷失敗回復、Main／Quick／Calendar／邀請及既有資料逐列一致性。
+
+2026-12-04 發布封裝：沿同一 PR 接入 `DEV057_PROJED_EMPLOYEE_LINK_APPEND`，profile 為完整 79 entries；前 78 entries 的 SQL／hash 保留，唯一新 entry 為 082。正常入口 `npm run deploy:production -- --dev057-projed-employee-link-append`，必要的新 tool image 沿既有 rotation receipt 綁定。planner 僅接受 78→79，固定 runner 只接受 78／79 ledger，收據僅接受 applied 1／replayed 78 或 exact replay；原跨 DB 拒絕、exact source／CI／baseline 與控制均保留。普通零 DDL 發布不能套用新 SQL，不接受手動 SQL、其他 mode、IAM 變更或任意 bootstrap。正式執行／關係確認／資料保留與存取驗證以本次 owner release 收據及原任務記錄為準，不以封裝通過預先宣稱正式個案修復。
+
 
 <a id="projed-user-directory"></a>
 ## 所有使用者與子系統資格管理（2026-11-25）

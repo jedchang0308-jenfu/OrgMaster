@@ -1,5 +1,8 @@
 # OrgMaster 開發任務
 
+- **2026-12-04 / DEV-057 ProJED 員工關係修復**：082 additive owner contract、verified Directory 管理命令、原使用者明細入口與跨 owner 隔離驗證已實作；保留 personal Principal、原 UUID／成員角色／業務資料，不以 Email 重新建帳。契約及驗證入口見[員工關係修訂](specs/DEV-057-identity-and-grant-contract-boundary.md#projed-employee-link)。2026-12-04 依使用者正式發布授權，補入 78→79 exact append 封裝；正常 CLI／planner／runner／tool image closure 與原模式相容性已驗證。正式執行與個案驗收結果待本次收據回填。
+  - 本機 RD 自查：npm ci、82 項 owner／介面／登入回歸（含遺失回應重送後依現行關係回饋）、最新 073–081 owner 前綴加 082 的 15 項跨系統 PG、1440px／390px 實際元件互動、build 與 DB boundary 均通過；consumer 601 項與 server build 通過。原始失敗與環境／fixture 修正紀錄保留於本任務本機 logs；不是正式使用者或獨立 QC 驗收。
+
 - **2026-12-01 Grease-Trap DEV-038 owner 已發布**：076 正式 ledger73／applied1／replayed72、跨DB拒絕雙PASS；normal full workflow 46494989215 已 RELEASED，source `8a35e55`／image `b3385472`／revision `orgmaster-prod-50789d4af12d` 100%無tag。canonical SSO、重載、DB read及未登入／撤銷拒絕均PASS，原DB revisions全退役；未授予實際人員資格。metadata-only IAM reader與holding CPU／零流量Ready provider修正留原task紀錄；此後續ops-only來源不改已發布app或076。詳 [DEV-057 接入段落](specs/DEV-057-identity-and-grant-contract-boundary.md#grease-trap-dev038)。
 
 <a id="dev-072-local-orgmaster-test-data"></a>
@@ -117,6 +120,7 @@
 ## DEV-070：平台超級管理員權威與首次初始化
 
 - **2026-12-04 DEV-021 ProJED owner admission 候選**：087 新增 exact-Principal／固定 ProJED 的只讀 pending metadata；合法別 App pending 不阻 bind，global／ProJED／未知 scope 拒絕，僅既有 owner migrator 可執行，runtime 無新上游權限。沿原 PR306、DEV012 精確六筆 append 與原生 nonce PG 回歸；不改已套用 082～086、原 hook 或 catalog hash。契約與實際收據位置見 [DEV-070 owner bind](specs/DEV-070-platform-super-admin-authority-contract.md#dev-021projed-owner-bind-的-pending-admission087發布前候選)。共用庫／CI 仍須讀各自結果，正式發布暫停。
+- **2026-12-04 DEV-021 正常實鏈／base 同步**：ProJED policy20撤回／21恢復、Grease R2 policy22撤回／23恢復，typed ACK／pending0及獨立來源舊intent、舊session拒絕／新登入讀寫成功均有兩側收據。PDM合法caller對R3取消receipt讀回200／2269ms後，R4正常RD撤回／恢復policy24→25、prepare／terminal ACK閉合、pending0／舊intent及session拒絕／恢復新登入讀寫PASS；原失敗與取消收據保留。同步master的獨立dev057-082與候選dev070-082～087原bytes全部保留，profile79→85；真task nonce副本驗候選84→85＋replay、原84ledger與業務artifact不變並已清理。現役12010仍f401312，正式發布與PR merge暫停。詳[同DEV070紀錄](specs/DEV-070-platform-super-admin-authority-contract.md)。
 
 - 2026-12-03 DEV-021 同候選追加[正式／本機 App 管理員全權與 082～085 交接](specs/DEV-070-platform-super-admin-authority-contract.md#app-admin-full-access)。五 App 精確定義、legacy 相容投影、具名 78→82 exact append、ProJED scoped ACL／同交易 fence、油脂全權／fence、FMS v5 metadata pin 與 reviewer v2 reader已落 source。083／084 修正全域 pending 誤擋及 transition 無法 claim，085 補實際Platform native init nested owner的精確EXECUTE，保留已套用 bytes。主控53461可丟棄庫已套至085並保留原pending；同Principal九組五站scope與malformed拒絕、Org新session仍拒絕、nested init成功/core拒絕、131 source／56契約／50產品授權已驗。ProJED純App撤session hook、Platform五站scope parser、正常HTTP整鏈／真人Google／required CI尚待，不合併或發布。
 

@@ -41,7 +41,9 @@ function SessionPermissionProvider({ principalId, active, failed, recoverSession
         if (mounted.current && version === generation.current) {
           generation.current++; request.abort(); flight.current = null; setState({ kind: 'unavailable' })
         }
-      }, 10000)
+      // Production projection responses have been observed completing in 13–17s.
+      // Keep controls denied until the validated response or this bounded limit.
+      }, 30000)
       flight.current = (async () => {
         try {
           const { payload } = await loadGovernanceSession(principalId, request.signal)

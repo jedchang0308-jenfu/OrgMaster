@@ -488,7 +488,7 @@ export function createOrgmasterAuthRuntime(environment: NodeJS.ProcessEnv = proc
     managedLoginOwner,
     managedLoginCallerVerifier,
     projedExternal: createProjedExternalService(database, localAdministration?.verify),
-    projedUsers: createProjedUsersService(database, localAdministration?.verify),
+    projedUsers: createProjedUsersService(database, localAdministration?.verify, administrationDirectory, () => managedRepository.reserveDirectoryRead()),
     greaseTrapQualifications: createGreaseTrapQualificationService(database, localAdministration?.verify, firebase.readAccountEmails),
     users: createUsersService(database, localAdministration?.verify),
     projedExternalCallerVerifier: environment.ORGMASTER_PROJED_CALLER_EMAIL?.trim() && environment.ORGMASTER_PROJED_CALLER_SUBJECT?.trim()
