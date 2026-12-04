@@ -47,10 +47,10 @@ const conflict = () => new PdmPublicationError('PDM_PUBLICATION_CONFLICT')
 const pending = () => new PdmPublicationError('PDM_PUBLICATION_PENDING')
 
 
-async function readImpact(database: Database, at?: string) {
+async function readImpact(database: Database, at?: string, principals: string[] | null = null) {
   const { rows } = await database.query<{ principal_id: string; effect: unknown }>(
-    'SELECT * FROM orgmaster_core.read_pdm_session_impact_v1(COALESCE($1::timestamptz,transaction_timestamp())) ORDER BY principal_id COLLATE "C"',
-    [at ?? null],
+    `SELECT * FROM orgmaster_core.read_pdm_session_impact_v1(COALESCE($1::timestamptz,transaction_timestamp())${principals === null ? '' : ',$2::text[]'}) ORDER BY principal_id COLLATE "C"`,
+    principals === null ? [at ?? null] : [at ?? null, principals],
   )
   return new Map(rows.map(row => [row.principal_id, row.effect]))
 }
@@ -149,6 +149,9 @@ export type PdmPublicationOptions<T> = {
   replay?: () => Promise<T>
   advanceLifecycleVersion?: boolean
   ownerDelivery?: boolean
+  // Resolve only from owner data under the publication locks. Null preserves
+  // the complete scan when an operation's affected identities cannot be proved.
+  impactPrincipals?: (database: Database) => Promise<string[] | null>
   client?: Client
   fms?: FmsPublicationOptions
 }
@@ -168,9 +171,9 @@ export async function publishAfterOrgmasterPdmRevocation<T>(options: PdmPublicat
     if (financial) await database.query("SET LOCAL orgmaster.fms_publication_writer = 'coordinated'")
     return { pdm, financial }
   }
-  const impactAt = async (database: Database, active: Awaited<ReturnType<typeof activeAt>>, at?: string) => ({
-    pdm: active.pdm ? await readImpact(database, at) : new Map<string, unknown>(),
-    fms: active.financial ? await readFmsPublicationImpact(database, at) : new Map<string, unknown>(),
+  const impactAt = async (database: Database, active: Awaited<ReturnType<typeof activeAt>>, at?: string, principals: string[] | null = null) => ({
+    pdm: active.pdm ? await readImpact(database, at, principals) : new Map<string, unknown>(),
+    fms: active.financial ? await readFmsPublicationImpact(database, at, principals) : new Map<string, unknown>(),
   })
   const load = async (database: Database) => {
     const { rows } = await database.query<Operation>(`SELECT ${appColumns} FROM ${table}
@@ -195,10 +198,11 @@ export async function publishAfterOrgmasterPdmRevocation<T>(options: PdmPublicat
       return { row: existing } as const
     }
 
-    const before = await impactAt(database, active)
+    const principals = await options.impactPrincipals?.(database) ?? null
+    const before = await impactAt(database, active, undefined, principals)
     await database.query('SAVEPOINT pdm_publication_plan')
     const result = await options.write()
-    const after = await impactAt(database, active)
+    const after = await impactAt(database, active, undefined, principals)
     const impact = changesBetween(before.pdm, after.pdm)
     const fmsImpact = changesBetween(before.fms, after.fms, fmsPublicationEffect)
     if (!impact.length && !fmsImpact.length) {
@@ -256,10 +260,11 @@ export async function publishAfterOrgmasterPdmRevocation<T>(options: PdmPublicat
         await cancel(database, row.operation_id)
         return { cancelled: true }
       }
-      const before = await impactAt(database, active, row.impact_at)
+      const principals = await options.impactPrincipals?.(database) ?? null
+      const before = await impactAt(database, active, row.impact_at, principals)
       await database.query('SAVEPOINT pdm_publication_apply')
       const result = await options.write()
-      const after = await impactAt(database, active, row.impact_at)
+      const after = await impactAt(database, active, row.impact_at, principals)
       const impact = changesBetween(before.pdm, after.pdm)
       const fmsImpact = changesBetween(before.fms, after.fms, fmsPublicationEffect)
       const fmsHash = fmsImpactHash(fmsImpact)

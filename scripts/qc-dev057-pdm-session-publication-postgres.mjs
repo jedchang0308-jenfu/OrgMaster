@@ -23,6 +23,7 @@ const { withOrgmasterPdmRevocationClient } = await vite.ssrLoadModule('/server/o
 const { createAdministrationRequestHandler } = await vite.ssrLoadModule('/server/orgmasterAdministrationApi.ts')
 const { setVerifiedRequestIdentity } = await vite.ssrLoadModule('/server/orgmasterRequestIdentity.ts')
 const { createPostgresManagedIdentityLifecycleRepository } = await vite.ssrLoadModule('/server/orgmasterManagedIdentityLifecycleRepository.ts')
+const { readManagedRefreshImpactPrincipals } = await vite.ssrLoadModule('/server/orgmasterManagedRefreshImpact.ts')
 const { closeOrgmasterPersistencePool } = await vite.ssrLoadModule('/server/orgmasterPersistenceRepository.ts')
 const { administrativeDefinitionBindings } = await vite.ssrLoadModule('/src/governance/administrativeDefinitions.ts')
 const platformRoot = process.env.DEV070_PLATFORM_FIXTURE_ROOT ?? 'C:/VIBE CODING/Jenfu-Platform'
@@ -278,10 +279,45 @@ await withAdministrationPostgresFixture(async fixture => {
           lease_version=orgmaster_core.managed_identity_refresh_outbox.lease_version+1,
           rerun_requested=false
       RETURNING request_id, lease_version`, [target.identityId, lease])).rows[0]
-    const repository = createPostgresManagedIdentityLifecycleRepository({ pool, pdmPublicationDatabase:pool })
+    const impactQueries = []
+    const publishingPool = { async connect() {
+      const client = await pool.connect()
+      return { query: async (sql, values) => {
+        if (sql.includes('read_pdm_session_impact_v1')) impactQueries.push({ sql, values })
+        return client.query(sql, values)
+      }, release: (...args) => client.release(...args) }
+    } }
+    const repository = createPostgresManagedIdentityLifecycleRepository({ pool:publishingPool, pdmPublicationDatabase:pool })
     const control = { signal:new AbortController().signal, deadlineAt:performance.now()+30_000 }
     const executor = await repository.resolveExecutor(control)
-    const claim = { requestId:queued.request_id, leaseGeneration:Number(queued.lease_version) }
+    const directory = (await admin.query('SELECT directory_customer_id,directory_user_id FROM orgmaster_core.managed_daily_identities WHERE identity_record_id=$1', [target.identityId])).rows[0]
+    const claim = { requestId:queued.request_id, leaseGeneration:Number(queued.lease_version),
+      directoryCustomerId:directory.directory_customer_id, directoryUserId:directory.directory_user_id }
+    // Administration targets do not require an employee number. Retain the
+    // conservative fallback for that legacy fixture, then model a normal
+    // Directory-linked employee (as in the production failing workflow).
+    assert.equal(await readManagedRefreshImpactPrincipals(org, claim), null)
+    await admin.query(`INSERT INTO orgmaster_core.employee_number_assignments
+      (employee_id,employee_number,revision,assigned_at,assigned_by,updated_at,updated_by)
+      VALUES($1,'JFS9014',1,clock_timestamp(),'isolated-scope-fixture',clock_timestamp(),'isolated-scope-fixture')`,[target.employeeId])
+    assert.deepEqual(await readManagedRefreshImpactPrincipals(org, claim), [target.principalId])
+    await admin.query('BEGIN')
+    try {
+      const document = structuredClone((await admin.query(`SELECT payload FROM orgmaster_core.read_active_persistence_artifact_v1('orgmaster-governance.v3.json')`)).rows[0].payload)
+      const publication = document.publishedVersions.find(row => row.id === document.activePolicyVersionId)
+      publication.policy.identityLinks = publication.policy.identityLinks.filter(row => row.principalId !== 'principal-legacy')
+      publication.policy.roleDelegations.push(...[
+        [target.employeeId, 'employee-legacy'], ['employee-legacy', human.employeeId], [human.employeeId, target.employeeId],
+      ].map(([fromEmployeeId, toEmployeeId], index) => ({ id:'scope-only-future-'+index, applicationId:'ai-pdm',
+        fromEmployeeId, toEmployeeId, status:'active', validFrom:'2099-01-01T00:00:00.000Z' })))
+      await admin.query(`UPDATE orgmaster_core.persistence_artifacts SET payload=$1::jsonb,
+        canonical_sha256=orgmaster_core.administration_sha256_v1($1::jsonb)
+        WHERE artifact_key='orgmaster-governance.v3.json' AND batch_id=(SELECT active_batch_id FROM orgmaster_core.persistence_authority WHERE singleton)`,[JSON.stringify(document)])
+      assert.equal((await admin.query(`SELECT active FROM orgmaster_contract.v_principal_alias_history_v1 WHERE principal_id='principal-legacy'`)).rows[0].active, false)
+      assert.deepEqual(await readManagedRefreshImpactPrincipals(admin, claim),
+        [...new Set([target.principalId, 'principal-legacy', human.principalId])].sort(),
+        'Future transitive delegation, cycles, inactive aliases and native managed Principals remain in scope')
+    } finally { await admin.query('ROLLBACK') }
     const state = () => admin.query(`SELECT link_state FROM orgmaster_core.managed_daily_identities
       WHERE identity_record_id=$1`, [target.identityId]).then(result => result.rows[0].link_state)
     const complete = () => withOrgmasterPdmRevocationClient(client, () => repository.completeRefresh(
@@ -304,6 +340,9 @@ await withAdministrationPostgresFixture(async fixture => {
       }
     }
     assert.equal(await complete(), 'applied')
+    assert.ok(impactQueries.length >= 4)
+    assert.ok(impactQueries.every(query => query.sql.includes('$2::text[]') && JSON.stringify(query.values[1])===JSON.stringify([target.principalId])),
+      'Directory suspension evaluates every dry-run/apply pass against the same owner-resolved Principal scope')
     assert.equal(await state(), 'conflict')
     assert.equal(await version(), (BigInt(prior)+1n).toString())
     assert.equal(await complete(), 'applied')
