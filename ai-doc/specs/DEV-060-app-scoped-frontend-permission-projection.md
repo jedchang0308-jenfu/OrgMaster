@@ -555,6 +555,12 @@ Platform 在 `3b22497`／standalone12112 的單次正常建立回500；原 curre
 
 正常建立可加 `creationRequestId` UUID；server固定 draft ID並在原 manifest記此nonce及 verified Principal（body actor欄位不採用），GET index投影目前verified reader。v1舊entries不變且仍可讀；新增欄位缺半、ID不符或actor無效拒絕。職掌初始化在500／transport未知時僅重新GET index，必須本次nonce、精確ID、原sourceVersion、actor與reader全部相同且唯一ready草稿才續原CAS保存；不按同名任選、不重送create，401／403／409不走未知恢復。舊半初始化草稿由使用者明確重開後沿既有resume路徑完成，不建立替代草稿掩蓋首敗。這是RD隔離自查；正常UI跨模式職位說明、唯讀拒絕與原值恢復仍由主控／Platform補實證。
 
+### 既有未編入圖的職掌說明
+
+Platform 在 `5c60e935` 的原草稿 `draft-ebe09448-d6d4-41a0-83e3-4af1656f4132` 正常開啟 `dev021-duty` 明細後套用說明，前端誤報「細部職掌不存在」；原說明與 current 未變，暫時關係已還原。首敗保留於 Platform `output/dev021-owner-integration/org-crossmode-existing-duty-first-failure-20261204.json`；原 311 草稿建立修復與正常重開證據仍有效，不重建草稿。
+
+既有模型允許 duty 尚未編入 map，搜尋／明細也以目前版本的 duties 為來源；describe-duty 卻額外要求 membership。現在只核同版本 duty 存在，保留輸入／輸出模型驗證、2000字限制、其他 duty／位置／關係不變。正常 App 的唯讀權限、server guard 與 workspace CAS 路徑均未改。回歸涵蓋已編圖／未編圖的說明套用、文件讀回及原值恢復、缺少 duty／過長拒絕，以及實際 component 搜尋→明細→說明套用與唯讀不提供編輯。修前 domain 與 component 的相同錯誤已重現；修後 editing／clipboard／component 共110項與 TypeScript／client／server build通過。這是 RD 自查；原草稿的跨模式正常 UI 保存／讀回／唯讀拒絕／恢復仍由 Platform 於新來源續驗。
+
 ### 正常入口健康探測釋放連線
 
 前述三次 wrapper 啟動首敗仍保留，原因尚未完整證實。另以真實未結束 HTTP response 重現 `checkLoopbackHealth` 只讀 headers 後未釋放 body／連線：修前 focused test 失敗 `HEALTH_RESPONSE_CONNECTION_RETAINED`，保存在 `health-response-body-first-failure.log`。共同 probe 現在取得 status 後取消 body，保留45秒啟動／15秒所有權檢查、origin pin、工作樹與未知PID保護。完整原生啟停檔20 PASS（`health-response-body-full-native.log`）。

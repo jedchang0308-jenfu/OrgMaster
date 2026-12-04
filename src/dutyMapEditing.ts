@@ -178,7 +178,9 @@ function applyDutyMapEdit(state: OrgDirectoryState, edit: DutyMapEdit): OrgDirec
     else next = { ...next, duties: state.duties.map(d => d.id === edit.target.id ? { ...d, title } : d) }
   } else if (edit.type === 'describe-duty') {
     const duty = state.duties.find(item => item.id === edit.dutyId)
-    if (!duty || !map.memberships.some(item => item.dutyId === edit.dutyId)) throw new Error('細部職掌不存在')
+    // Placement is optional: search/details also expose existing unplaced duties.
+    // Editing their content must not create or require a map relationship.
+    if (!duty) throw new Error('細部職掌不存在')
     const description = edit.description.trim() || null
     if (description && description.length > 2000) throw new Error('職掌說明最多 2000 個字')
     if (duty.description === description) return state
