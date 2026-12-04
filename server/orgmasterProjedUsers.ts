@@ -1,10 +1,10 @@
 import type { GovernanceActorContext } from '../src/governance/types'
 import type { OrgmasterDatabase } from './orgmasterDatabase'
 import { persistenceActorContext } from './orgmasterPersistenceRepository'
+import type { ManagedDirectoryPortV1 } from './orgmasterManagedDirectoryPort'
+import { manageProjedEmployeeLink, parseProjedEmployeeLinkCommand, ProjedUserError } from './orgmasterProjedEmployeeLinks'
 
-export class ProjedUserError extends Error {
-  constructor(readonly status: number, readonly code: string) { super(code) }
-}
+export { ProjedUserError } from './orgmasterProjedEmployeeLinks'
 export function parseProjedUserCommand(value: unknown) {
   const row = value as Record<string, unknown> | null
   if (!row || Array.isArray(row) || Object.keys(row).sort().join(',') !== 'action,commandId,expectedRevision,googleSubject'
@@ -18,20 +18,26 @@ export function parseProjedUserCommand(value: unknown) {
 const errors: Record<string, number> = {
   PROJED_USER_CONFLICT: 409, PROJED_USER_REQUEST_INVALID: 400, PROJED_USER_NOT_FOUND: 404,
   PROJED_USER_ADMIN_REQUIRED: 403, IDENTITY_CONTEXT_REQUIRED: 401,
+  AUTH_RECENT_REQUIRED: 403,
+  PROJED_EMPLOYEE_LINK_TARGET_INVALID: 409, PROJED_EMPLOYEE_LINK_PROOF_INVALID: 409,
+  PROJED_EMPLOYEE_LINK_CONFLICT: 409, PROJED_EMPLOYEE_DIRECTORY_UNAVAILABLE: 503,
 }
-export function createProjedUsersService(database: Pick<OrgmasterDatabase, 'query'> | (() => Pick<OrgmasterDatabase, 'query'>), beforeQuery?: () => Promise<void>) {
+export function createProjedUsersService(database: Pick<OrgmasterDatabase, 'query'> | (() => Pick<OrgmasterDatabase, 'query'>), beforeQuery?: () => Promise<void>, directory?: ManagedDirectoryPortV1, reserveDirectoryRead?: () => Promise<void>) {
   return {
     async manage(actor: GovernanceActorContext, value?: unknown) {
-      const command = value === undefined ? null : parseProjedUserCommand(value)
+      const isEmployeeLink = !!value && typeof value === 'object' && 'action' in value && ['link-employee', 'unlink-employee'].includes(String(value.action))
+      const command = value === undefined ? null : isEmployeeLink ? parseProjedEmployeeLinkCommand(value) : parseProjedUserCommand(value)
       try {
         await beforeQuery?.()
         const target = typeof database === 'function' ? database() : database
+        if (isEmployeeLink) return await manageProjedEmployeeLink(target, actor, parseProjedEmployeeLinkCommand(command), directory, reserveDirectoryRead)
         const result = await target.query('SELECT orgmaster_core.manage_projed_user_v1($1::jsonb,$2::jsonb) AS result', [
           JSON.stringify({ ...persistenceActorContext(actor), principalId: actor.principalId }), command ? JSON.stringify(command) : null,
         ])
         if (result.rows.length !== 1 || !result.rows[0].result) throw new Error('result_missing')
         return result.rows[0].result
       } catch (error) {
+        if (error instanceof ProjedUserError) throw error
         const code = error && typeof error === 'object' && 'message' in error ? String(error.message) : ''
         throw new ProjedUserError(Object.hasOwn(errors, code) ? errors[code] : 503,
           Object.hasOwn(errors, code) ? code : 'PROJED_USER_DIRECTORY_UNAVAILABLE')

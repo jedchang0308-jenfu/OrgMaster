@@ -14,6 +14,7 @@ async function requestDirectory(): Promise<UsersSnapshot> {
 }
 const externalLabels = { NONE: '無', PENDING: '待核准', ACTIVE: '有效', INACTIVE: '已停用', REJECTED: '已拒絕', WITHDRAWN: '已撤回' }
 const identityLabels = { UNREGISTERED: '尚未首次登入', ACTIVE: '有效', INACTIVE: '已停用' }
+const commandLabels = { disable: '停用 ProJED', restore: '恢復 ProJED', 'link-employee': '連結員工關係', 'unlink-employee': '停用員工關係' }
 export type UserIdentityLink = {
   id: string; principalId: string; employeeId: string; employeeName: string; employeeActive: boolean
   subjectHint: string; issuer: string; status: 'active' | 'inactive'; accountType: string; canChangeStatus: boolean
@@ -52,7 +53,7 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
   useEffect(() => { if (!canManage) setConfirm(null) }, [canManage])
   useEffect(() => { if (notice) { const timer = window.setTimeout(() => setNotice(''), 4000); return () => window.clearTimeout(timer) } }, [notice])
   // Match only exact Principals; an equal email never joins two accounts.
-  const users: DirectoryUser[] = [...(snapshot?.users ?? [])]
+  const users: DirectoryUser[] = (snapshot?.users ?? []).map(row => row.systems.some(app => app.projed?.employeeLink?.status === 'ACTIVE') ? { ...row, kind: 'employee' as const } : row)
   for (const link of identityLinks) {
     if (users.some(row => row.principalId === link.principalId)) continue
     users.push({ id: 'principal:' + link.principalId, principalId: link.principalId,
@@ -91,7 +92,9 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
       if (actor.current !== expected) return
       applyProjed(value); setPending(null)
       const row = value.users.find(item => item.googleSubject === command.googleSubject)
-      setNotice(row ? row.enabled ? 'ProJED 已啟用；需重新登入，原已撤銷的協作資格不會恢復。' : 'ProJED 已停用；其他子系統不受影響。' : '原操作已確認；目前清單已無此 ProJED 帳號。')
+      setNotice(command.action === 'link-employee' ? '員工關係已確認。請重新登入 ProJED，原帳號與資料保留。'
+        : command.action === 'unlink-employee' ? '員工關係已停用，原帳號與資料保留。'
+        : row ? row.enabled ? 'ProJED 已啟用；需重新登入，原已撤銷的協作資格不會恢復。' : 'ProJED 已停用；其他子系統不受影響。' : '原操作已確認；目前清單已無此 ProJED 帳號。')
     } catch (failure) {
       if (actor.current !== expected) return
       if (sent && failure instanceof ProjedUsersRequestFailure && failure.status < 500) setPending(null)
@@ -134,7 +137,7 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
     {!!rows.length && <div className="users-table"><table><thead><tr><th scope="col">使用者</th><th scope="col">身分類型</th><th scope="col">身分連結</th><th scope="col">{system === 'all' ? '子系統資格' : '登入資格'}</th><th scope="col"><span className="users-sr-only">操作</span></th></tr></thead><tbody>{rows.map(row => <tr key={row.id}>
       <td><strong>{directoryUserLabel(row)}</strong>{row.email && row.email !== directoryUserLabel(row) && <small>{row.email}</small>}{!row.email && row.principalId && row.principalId !== directoryUserLabel(row) && <small>{row.principalId}</small>}</td>
       <td>{row.kind === 'employee' ? '員工' : '非員工'}</td>
-      <td>{[...new Set(identityLinks.filter(link => link.principalId === row.principalId).map(link => link.status === 'active' ? '有效' : '停用'))].join('、') || '未連結'}</td>
+      <td>{[...new Set(identityLinks.filter(link => link.principalId === row.principalId).map(link => link.status === 'active' ? '有效' : '停用'))].join('、') || (row.systems.some(app => app.projed?.employeeLink?.status === 'ACTIVE') ? '有效（ProJED）' : '未連結')}</td>
       <td>{system === 'all' ? <div className="users-apps">{relevant(row).filter(app => app.status === 'ELIGIBLE' || app.applicationId === 'projed').map(app => <button className="users-link" key={app.applicationId} onClick={() => { setSystem(app.applicationId); setStatus('all') }}>{userSystemName(app.applicationId)}{app.status === 'DISABLED' ? '（已停用）' : app.status === 'INELIGIBLE' ? '（不具資格）' : ''}</button>)}{!relevant(row).some(app => app.status === 'ELIGIBLE' || app.applicationId === 'projed') && '無已確認資格'}</div> : relevant(row).map(app => <span key={app.applicationId}>{userStatusLabel(app.status)}</span>)}</td>
       <td><button className="users-link" aria-label={`查看 ${directoryUserLabel(row)}`} onClick={() => open(row)}>查看</button></td>
     </tr>)}</tbody></table></div>}
@@ -150,7 +153,7 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
             <div><dt>身分連結</dt><dd>{link.status === 'active' ? '有效' : '停用'}{link.canChangeStatus && onIdentityStatus && <button className="users-link" disabled={busy || identityBusy || !!pending} onClick={() => onIdentityStatus(link)}>{link.status === 'active' ? '停用身分連結' : '重新啟用身分連結'}</button>}</dd></div>
           </dl>
         </div>)}
-        {!currentLinks.length && <p>尚無員工身分連結。</p>}
+        {!currentLinks.length && !current.systems.some(app => app.projed?.employeeLink?.status === 'ACTIVE') && <p>尚無員工身分連結。</p>}
         {current.principalId && <details className="users-account-identifiers"><summary>帳號識別資訊</summary><small>Principal · {current.principalId}</small>{currentLinks.map(link => <small key={link.id}>Issuer · {link.issuer}</small>)}</details>}
         <h3>子系統登入資格</h3>
         {USER_SYSTEMS.map(app => {
@@ -159,10 +162,21 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
             {ready(app.id) && account && canManage && <button className="button" disabled={busy || !!pending} onClick={() => setConfirm({ commandId: crypto.randomUUID(), googleSubject: account.googleSubject, expectedRevision: account.revision, action: account.enabled ? 'disable' : 'restore' })}>{account.enabled ? '停用' : '恢復'}</button>}
             {ready(app.id) && entry && app.id !== 'projed' && <button className="users-link" onClick={() => { close(); onRoles() }}>查看角色</button>}</div>
             {ready(app.id) && account && <dl><div><dt>身分狀態</dt><dd>{identityLabels[account.identityStatus]}</dd></div><div><dt>外部協作資格</dt><dd>{externalLabels[account.externalStatus]}</dd></div></dl>}
+            {ready(app.id) && account?.employeeLink && <div>
+              <p>員工：{account.employeeLink.employeeName} {account.employeeLink.employeeNumber} · {account.employeeLink.status === 'ACTIVE' ? '關係有效' : account.employeeLink.status === 'AVAILABLE' ? '待確認關係' : '關係已停用'}</p>
+              {canManage && <button className="button" disabled={busy || !!pending || !account.enabled}
+                onClick={() => setConfirm({ commandId: crypto.randomUUID(), googleSubject: account.googleSubject,
+                  expectedRevision: account.revision, employeeId: account.employeeLink!.employeeId, linkRevision: account.employeeLink!.revision,
+                  action: account.employeeLink!.status === 'ACTIVE' ? 'unlink-employee' : 'link-employee' })}>
+                {account.employeeLink.status === 'ACTIVE' ? '停用員工關係' : '確認員工關係'}
+              </button>}
+            </div>}
           </div>
         })}
         {feedback}
-        {confirm && canManage && <div className="users-confirm" role="group" aria-label="確認 ProJED 操作"><strong>{confirm.action === 'disable' ? '停用' : '恢復'} ProJED？</strong><p>{confirm.action === 'disable' ? '只停用此帳號的 ProJED 登入資格，既有 ProJED 登入將失效；其他子系統不受影響。' : '恢復後需重新登入 ProJED，原已撤銷的邀請與協作資格不會恢復。'}</p><button className="button" autoFocus disabled={busy || !!pending} onClick={() => void decide(confirm)}>確認{confirm.action === 'disable' ? '停用' : '恢復'}</button><button className="button" onClick={() => setConfirm(null)}>取消</button></div>}
+        {confirm && canManage && <div className="users-confirm" role="group" aria-label="確認 ProJED 操作"><strong>{commandLabels[confirm.action]}？</strong><p>{confirm.action === 'link-employee' || confirm.action === 'unlink-employee'
+          ? '原帳號、成員角色與資料保留；既有 ProJED 登入將失效，需重新登入。'
+          : confirm.action === 'disable' ? '只停用此帳號的 ProJED 登入資格，既有 ProJED 登入將失效；其他子系統不受影響。' : '恢復後需重新登入 ProJED，原已撤銷的邀請與協作資格不會恢復。'}</p><button className="button" autoFocus disabled={busy || !!pending} onClick={() => void decide(confirm)}>{confirm.action === 'disable' ? '確認停用' : confirm.action === 'restore' ? '確認恢復' : '確認' + commandLabels[confirm.action]}</button><button className="button" onClick={() => setConfirm(null)}>取消</button></div>}
       </>}
     </dialog>
   </section>

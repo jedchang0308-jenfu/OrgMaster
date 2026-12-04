@@ -110,7 +110,10 @@
     "test:dev-057:projed-principal:postgres": "node scripts/dev057-projed-principal-postgres.mjs",
     "qc:dev-057:contract": "node scripts/qc-dev-057-contract.mjs",
     "qc:dev-057:postgres": "node scripts/qc-dev-047-postgres.mjs --suite=dev057",
-    "test:dev-070:contracts": "node --experimental-transform-types scripts/dev070-administration-contracts.mjs --check && node scripts/dev070-bootstrap-seed.mjs --check && node scripts/dev070-fms-administration-initialization-contract.mjs --check && node scripts/dev070-enrollment-contract.mjs --check && node scripts/dev070-administration-lifecycle-contract.mjs --check && node scripts/dev070-fms-catalog-initialization-activation-contract.mjs --check && node --test scripts/dev070-administration-migration.test.mjs scripts/dev070-initialize-platform-administrator.test.mjs scripts/qc-dev070-administration-postgres.test.mjs scripts/dev070-enrollment-owner-operation.test.mjs scripts/dev070-local-administration-owner.test.mjs"
+    "test:dev-070:contracts": "node --experimental-transform-types scripts/dev070-administration-contracts.mjs --check && node scripts/dev070-bootstrap-seed.mjs --check && node scripts/dev070-fms-administration-initialization-contract.mjs --check && node scripts/dev070-enrollment-contract.mjs --check && node scripts/dev070-administration-lifecycle-contract.mjs --check && node scripts/dev070-fms-catalog-initialization-activation-contract.mjs --check && node --test scripts/dev070-administration-migration.test.mjs scripts/dev070-initialize-platform-administrator.test.mjs scripts/qc-dev070-administration-postgres.test.mjs scripts/dev070-enrollment-owner-operation.test.mjs scripts/dev070-local-administration-owner.test.mjs",
+    "test:dev-057:projed-employee-links": "vitest run server/orgmasterProjedEmployeeLinks.test.ts server/orgmasterProjedUsers.test.ts src/components/GovernanceUsers.test.tsx",
+    "test:dev-057:projed-employee-links:postgres": "tsx scripts/test-dev057-projed-employee-links-postgres.mjs",
+    "test:dev-057:projed-employee-links:ui": "node scripts/verify-dev057-projed-employee-links-ui.mjs"
   },
   "dependencies": {
     "@dagrejs/dagre": "3.1.1",
@@ -144,6 +147,7 @@
     "@types/react-dom": "^19.2.4",
     "@vitejs/plugin-react": "^6.0.5",
     "playwright": "^1.62.1",
+    "tsx": "4.23.1",
     "typescript": "^7.0.2",
     "typescript-compiler-api": "npm:typescript@5.9.3",
     "vite": "^8.2.1",

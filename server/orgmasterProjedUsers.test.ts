@@ -86,7 +86,18 @@ describe('ProJED account directory owner boundary', () => {
     expect(query.mock.calls[0][0]).toBe('SELECT orgmaster_core.manage_projed_user_v1($1::jsonb,$2::jsonb) AS result')
     expect(JSON.parse(query.mock.calls[0][1][0])).toMatchObject({ principalId: 'trusted-principal' })
   })
-  it.each([['PROJED_USER_CONFLICT',409],['PROJED_USER_ADMIN_REQUIRED',403],['IDENTITY_CONTEXT_REQUIRED',401],['secret database detail',503]])('returns only the closed error vocabulary: %s', async (message,status) => {
+  it('routes employee confirmation through the verified Directory service and the existing read budget', async () => {
+    const linkCommand={...command,action:'link-employee',employeeId:'employee-existing',linkRevision:'0'}
+    const value={contractVersion:'orgmaster.projed-users.v1',users:[]}
+    const query=vi.fn().mockResolvedValueOnce({rows:[{target:{replay:false,directoryCustomerId:'customer',directoryUserId:command.googleSubject}}]}).mockResolvedValueOnce({rows:[{result:value}]})
+    const before=vi.fn(),budget=vi.fn(),readByDirectoryKey=vi.fn().mockResolvedValue({ok:true,observedAt:new Date().toISOString(),user:{customerId:'customer',userId:command.googleSubject,directoryState:'present'}})
+    const service=createProjedUsersService({query},before,{readByDirectoryKey} as never,budget)
+    expect(await service.manage({principalId:'verified-admin'} as never,linkCommand)).toEqual(value)
+    expect(before).toHaveBeenCalledOnce();expect(budget).toHaveBeenCalledOnce()
+    expect(readByDirectoryKey).toHaveBeenCalledWith('customer',command.googleSubject)
+    expect(query.mock.calls[1][0]).toContain('manage_projed_employee_link_v1')
+  })
+  it.each([['PROJED_USER_CONFLICT',409],['PROJED_USER_ADMIN_REQUIRED',403],['AUTH_RECENT_REQUIRED',403],['IDENTITY_CONTEXT_REQUIRED',401],['secret database detail',503]])('returns only the closed error vocabulary: %s', async (message,status) => {
     const service = createProjedUsersService({ query: vi.fn().mockRejectedValue({ message }) })
     await expect(service.manage({ principalId: 'trusted' } as never)).rejects.toMatchObject({ status, code: status === 503 ? 'PROJED_USER_DIRECTORY_UNAVAILABLE' : message })
   })
