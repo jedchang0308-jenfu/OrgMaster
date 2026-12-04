@@ -156,7 +156,7 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
           </dl>
         </div>)}
         {!currentLinks.length && !current.systems.some(app => app.projed?.employeeLink?.status === 'ACTIVE') && <p>尚無員工身分連結。</p>}
-        {current.principalId && <details className="users-account-identifiers"><summary>帳號識別資訊</summary><small>Principal · {current.principalId}</small>{currentLinks.map(link => <small key={link.id}>Issuer · {link.issuer}</small>)}</details>}
+        {current.principalId && <details className="users-account-identifiers"><summary>帳號識別資訊</summary><small>Principal · {current.principalId}</small>{current.systems.map(app => app.projed?.accountId ? <small key={app.applicationId}>ProJED UUID · {app.projed.accountId}</small> : null)}{currentLinks.map(link => <small key={link.id}>Issuer · {link.issuer}</small>)}</details>}
         <h3>子系統登入資格</h3>
         {USER_SYSTEMS.map(app => {
           const entry = current.systems.find(item => item.applicationId === app.id), account = entry?.projed

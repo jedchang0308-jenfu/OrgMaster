@@ -27,7 +27,9 @@ it('confirms the verified employee candidate and preserves the original account 
  const fetcher=vi.fn().mockResolvedValueOnce({ok:true,json:async()=>before})
   .mockResolvedValueOnce({ok:true,json:async()=>({contractVersion:'orgmaster.projed-users.v1',users:[{...existing,employeeLink:{...existing.employeeLink,revision:'1',status:'ACTIVE'}}]})})
  vi.stubGlobal('fetch',fetcher)
- await render();await click('查看',host.querySelector('tbody tr')!);await click('確認員工關係')
+ await render();await click('查看',host.querySelector('tbody tr')!)
+ expect(host.querySelector('.users-account-identifiers')?.textContent).toContain('ProJED UUID · '+account.accountId)
+ await click('確認員工關係')
  expect(host.querySelector('.users-confirm')?.textContent).toContain('原帳號、成員角色與資料保留')
  const confirmButton=[...host.querySelectorAll('.users-confirm button')][0] as HTMLButtonElement
  await act(async()=>confirmButton.click())
