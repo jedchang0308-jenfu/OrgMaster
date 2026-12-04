@@ -803,6 +803,13 @@
         "path": "db/migrations/081_dev070_grease_trap_change_log.sql",
         "sourceSha256": "925cfab3fd25dbb170dbfd899b7953a43f6dd6b459f3c11b58d99c37b824a26a",
         "appliedSha256": "dc3e04efa6a2e01ed8e323a293986f24c7807998451d2551fcde1d6406e873a8"
+      },
+      {
+        "order": 79,
+        "version": "dev057-orgmaster-082",
+        "path": "db/migrations/082_dev057_projed_employee_links.sql",
+        "sourceSha256": "f46bf11a006dca05e2c59020b13f5eb78ab4c5d64aca1336b59c000163710786",
+        "appliedSha256": "4d013474faa67391504149f3c783396ebf7219bed93027c67c9607cd8e26f401"
       }
     ]
   },

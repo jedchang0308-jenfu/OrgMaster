@@ -42,4 +42,5 @@ ENV NODE_ENV=production
 ENTRYPOINT ["node", "scripts/dev040-production-migration-runner.mjs"]
 
 COPY scripts/lib/dev070-governance-update-migration.mjs scripts/lib/dev070-governance-update-migration.mjs
+COPY scripts/lib/dev057-projed-employee-link-migration.mjs scripts/lib/dev057-projed-employee-link-migration.mjs
 COPY scripts/lib/dev038-grease-admin-migration.mjs scripts/lib/dev038-grease-admin-migration.mjs

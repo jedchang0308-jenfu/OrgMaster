@@ -14,7 +14,7 @@
 
 驗證入口：`npm run test:dev-057:projed-employee-links`、`npm run test:dev-057:projed-employee-links:ui`。指定 `ORGMASTER_DEV057_PROJED_ROOT` 與 `ORGMASTER_DEV057_PLATFORM_ROOT` 後執行 `npm run test:dev-057:projed-employee-links:postgres`，使用 task-owned PostgreSQL、真實兩邊 migrations／服務與 ProJED Session 交易；上游 Google／Directory 為合成證明，不能當作正式登入驗收。保留案例包含原 shared-member 失效、錯誤配對／拒絕、CAS／重送／競爭、Session 撤銷失敗回復、Main／Quick／Calendar／邀請及既有資料逐列一致性。
 
-本輪為 source 與隔離驗證交付，沒有正式資料寫入或部署。082 需由後續正式發布工作納入既有受控 migration profile／append recipe；本輪保留已發布 78-entry profile 與其 gate，不能以手動 SQL 或普通零 DDL 發布繞過。待兩個 owner 的正式來源發布後，才沿上述管理命令確認實際帳號關係並驗收；不得預先宣稱個案已修復。
+2026-12-04 發布封裝：沿同一 PR 接入 `DEV057_PROJED_EMPLOYEE_LINK_APPEND`，profile 為完整 79 entries；前 78 entries 的 SQL／hash 保留，唯一新 entry 為 082。正常入口 `npm run deploy:production -- --dev057-projed-employee-link-append`，必要的新 tool image 沿既有 rotation receipt 綁定。planner 僅接受 78→79，固定 runner 只接受 78／79 ledger，收據僅接受 applied 1／replayed 78 或 exact replay；原跨 DB 拒絕、exact source／CI／baseline 與控制均保留。普通零 DDL 發布不能套用新 SQL，不接受手動 SQL、其他 mode、IAM 變更或任意 bootstrap。正式執行／關係確認／資料保留與存取驗證以本次 owner release 收據及原任務記錄為準，不以封裝通過預先宣稱正式個案修復。
 
 
 <a id="projed-user-directory"></a>
