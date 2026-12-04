@@ -67,9 +67,10 @@ export function fmsPublicationCommand(row: FmsPublicationRow, phase: FmsRevocati
     targetVersion: version(row.publication_version), principalIds: row.fms_principal_ids }, phase, receiptId)
 }
 
-export async function readFmsPublicationImpact(database: Database, at?: string) {
+export async function readFmsPublicationImpact(database: Database, at?: string, principals: string[] | null = null) {
   const { rows } = await database.query<{ principal_id: string; effect: unknown }>(
-    'SELECT * FROM orgmaster_core.read_fms_session_impact_v1(COALESCE($1::timestamptz,transaction_timestamp()))', [at ?? null],
+    `SELECT * FROM orgmaster_core.read_fms_session_impact_v1(COALESCE($1::timestamptz,transaction_timestamp())${principals === null ? '' : ',$2::text[]'})`,
+    principals === null ? [at ?? null] : [at ?? null, principals],
   )
   return new Map(rows.map(row => [row.principal_id, row.effect]))
 }

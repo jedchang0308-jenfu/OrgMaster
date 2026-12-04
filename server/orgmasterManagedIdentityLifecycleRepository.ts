@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { publishAfterOrgmasterPdmRevocation } from './orgmasterPdmPublication'
+import { readManagedRefreshImpactPrincipals } from './orgmasterManagedRefreshImpact'
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
 import { performance } from 'node:perf_hooks'
 import type { LifecycleCycleControl, ManagedIdentityLifecycleRepositoryV2 } from './orgmasterManagedIdentitySync'
@@ -107,6 +108,7 @@ export function createPostgresManagedIdentityLifecycleRepository(input: {
         request: { requestId: claim.requestId, generation: claim.leaseGeneration, observation },
         enabled: input.pdmPublicationEnabled ?? true,
         advanceLifecycleVersion: true,
+        impactPrincipals: database => readManagedRefreshImpactPrincipals(database, claim),
         transaction: run => transaction(control, client => publicationClient.run(client, run)),
         database: () => publicationClient.getStore()!,
         deliveryDatabase: () => deliveryDatabase!,
