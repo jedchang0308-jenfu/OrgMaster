@@ -1,5 +1,8 @@
 # OrgMaster 開發任務
 
+- **2026-12-06 / DEV-057 #313 發布必要安全修補**：#313 已合併為 `784ef73`，首次正常發布 `ORGMASTER-REL-20261206153529273-784EF73` 在 build 的 `ARTIFACT_POLICY_FAILED` 啟用前中止；terminal 為 `PRE_ACTIVATION_ABORTED`／DB `NOT_APPLIED`，未建立 candidate 或切流，原 `orgmaster-prod-84fc04c00ee6` 保留。provider 掃描定位既有 Firebase 傳遞依賴 websocket-driver 0.8.2 的 CVE-2026-144302／144303，依[上游公告一](https://github.com/advisories/GHSA-pgmr-8h6h-x8vv)／[公告二](https://github.com/advisories/GHSA-mxfr-rg9v-vp3c)及 npm registry SHA-512，只將既有 override／lock 固定到 0.8.3；依賴、Node 範圍及授權條款未改。未調整安全門檻、員工判定、帳號／UUID、App 授權、schema 或資料。原中止與掃描證據保存於本次發布證據，後續正常 CI、映像掃描與正式驗證仍須通過。
+  - 此安全修補 RD 自查：精確 lock `npm ci`、154 項員工分類／整合／Auth／SSO 回歸、型別與前後端 build 通過；`npm audit --omit=dev` 高／重大風險均為 0（11 項 moderate 留原門檻）。既有 SQL／資料不變條件證據沿用，不把本機稽核代替正式映像掃描或正式畫面驗收。
+
 - **2026-12-06 / DEV-057 中央員工分類一致性**：`users/v1` 與獨立 `projed-users/v1` 在既有管理員驗證後，共用唯讀的中央關係投影；沿現有有效 Principal mapping 與已確認 ProJED Employee contract，保留 Han 的 personal Principal。回傳 additive `employeeRelationship`，列表、明細及篩選統一採用，ProJED 連結／登入資格分開顯示。未知或衝突不推定非員工；切回其他分頁會淘汰尚未完成的 ProJED 回應。不新增 migration、改寫 Principal／UUID、擴張 App 授權或變更業務資料。規格與驗證沿[原 DEV-057 員工關係](specs/DEV-057-identity-and-grant-contract-boundary.md#central-employee-classification)。
   - 交付 [PR #313](https://github.com/jedchang0308-jenfu/OrgMaster/pull/313)。最後補強：Google subject 由中央既有 admission 契約依精確 Principal 取得；即使目錄沒有 ProJED metadata，也能保留 Han 已確認的員工分類。此版 56 項受影響 owner／HTTP／元件回歸與 18 項真實 PG 通過，其餘未受影響證據沿用下列結果；required CI 以 PR exact head 為準。
   - 保留 CI 47665113352 的原始失敗：a09d5a8 應用測試 2084 通過、1 個 GovernanceCenter 整合 oracle 仍期待設定文案「有效」。同步為「設定狀態啟用」，並確認僅有 draft 綁定設定時中央身分仍為待確認；保留原保護綁定／停用命令驗證，將該整合呼叫端納入既有 focused 入口後 76 項通過，未放寬 required gate。
