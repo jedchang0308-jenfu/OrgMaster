@@ -12,6 +12,7 @@ const output = resolve('output/playwright/projed-employee-links')
 await mkdir(output, { recursive: true })
 const account = { googleSubject:'synthetic-google-subject',accountId:'original-account',principalId:'original-personal-principal',
  email:'a@example.invalid',displayName:'測試員工',kind:'personal',enabled:true,revision:'3:2',identityStatus:'ACTIVE',loginEligible:true,externalStatus:'NONE',
+ employeeRelationship:{status:'ACTIVE',employeeId:'employee-existing',observedAt:'2026-12-06T10:00:00.000Z'},
  employeeLink:{employeeId:'employee-existing',employeeName:'測試員工',employeeNumber:'JFS0004',revision:'0',status:'AVAILABLE'} }
 let current, traffic = [], server, browser, port = 0
 const errors = [], results = []
@@ -29,7 +30,7 @@ const assets=(Array.isArray(bundle)?bundle:[bundle]).flatMap(v=>v.output)
 const html=`<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${assets.filter(v=>v.fileName.endsWith('.css')).map(v=>`<link rel="stylesheet" href="/${v.fileName}">`).join('')}<style>body{margin:0}main{min-height:100vh}</style></head><body><div id="root"></div><script type="module" src="/fixture.js"></script></body></html>`
 const sources=['orgmaster','ai-pdm','financial-management-system','projed'].map(applicationId=>({applicationId,state:'READY'}))
 const directory=()=>({contractVersion:'orgmaster.users.v1',systems:sources,users:[{id:'principal:'+current.principalId,
- principalId:current.principalId,displayName:current.displayName,email:current.email,kind:'nonemployee',systems:[{applicationId:'projed',status:'ELIGIBLE',projed:current}]}]})
+ principalId:current.principalId,displayName:current.displayName,email:current.email,kind:'nonemployee',employeeRelationship:current.employeeRelationship,systems:[{applicationId:'projed',status:'ELIGIBLE',projed:current}]}]})
 try {
  server=createServer(async(req,res)=>{
   try {
@@ -57,6 +58,8 @@ try {
  for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
   current=structuredClone(account);traffic=[];await page.setViewportSize(viewport)
   await page.goto(`http://127.0.0.1:${port}`,{waitUntil:'networkidle'})
+  const classification=()=>page.locator('tbody tr').evaluate(row=>[row.children[1].textContent,row.children[2].textContent])
+  assert.deepEqual(await classification(),['員工','待確認'])
   await page.getByRole('button',{name:'查看 測試員工',exact:true}).click()
   const dialog=page.getByRole('dialog')
   await dialog.getByRole('button',{name:'確認員工關係',exact:true}).click()
@@ -66,17 +69,26 @@ try {
   await page.screenshot({path:join(output,`confirmation-${viewport.width}.png`),fullPage:true})
   await confirmation.getByRole('button',{name:'確認連結員工關係',exact:true}).click()
   await dialog.getByRole('button',{name:'停用員工關係',exact:true}).waitFor()
+  assert.deepEqual(await classification(),['員工','已確認'])
   assert.equal(current.accountId,account.accountId);assert.equal(current.principalId,account.principalId)
   assert.equal(traffic.length,1)
   await page.screenshot({path:join(output,`active-${viewport.width}.png`),fullPage:true})
   const bounds=await dialog.boundingBox()
   assert.ok(bounds.x>=-1&&bounds.x+bounds.width<=viewport.width+1)
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+  await dialog.getByRole('button',{name:'關閉使用者明細',exact:true}).click()
+  await page.getByRole('tab',{name:'ProJED',exact:true}).click()
+  await Promise.all([page.waitForResponse(response=>response.url().endsWith('/api/orgmaster/projed-users/v1')),
+   page.getByRole('button',{name:'重新載入',exact:true}).click()])
+  assert.deepEqual(await classification(),['員工','已確認'])
+  await page.getByRole('button',{name:'查看 測試員工',exact:true}).click()
   await dialog.getByRole('button',{name:'停用員工關係',exact:true}).click()
   await confirmation.getByRole('button',{name:'確認停用員工關係',exact:true}).click()
-  await dialog.getByText('員工：測試員工 JFS0004 · 關係已停用',{exact:true}).waitFor()
+  await dialog.getByText('ProJED 員工連結：測試員工 JFS0004 · 關係已停用',{exact:true}).waitFor()
+  assert.deepEqual(await classification(),['員工','已停用'])
   assert.equal(traffic.length,2)
-  results.push({viewport,confirmBeforeWrite:true,originalIdentifiersPreserved:true,linkAndUnlink:true,dialogWithinViewport:true})
+  results.push({viewport,confirmBeforeWrite:true,originalIdentifiersPreserved:true,linkAndUnlink:true,dialogWithinViewport:true,
+   centralClassificationStableAfterTabReloadAndProjedUnlink:true})
  }
  assert.deepEqual(errors,[])
 }catch(error){errors.push(error.stack??String(error));throw error}

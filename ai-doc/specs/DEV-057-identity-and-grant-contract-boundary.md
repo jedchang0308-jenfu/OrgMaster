@@ -1,5 +1,19 @@
 # DEV-057：Principal 身分與角色發布（現行契約）
 
+<a id="central-employee-classification"></a>
+
+### 2026-12-06 中央員工分類與 ProJED 連結分離
+
+`/api/orgmaster/users/v1` 與 `/api/orgmaster/projed-users/v1` 沿既有 verified session／OrgMaster 管理員檢查及 request-scoped database，成功取得原目錄後共用 `projectUserEmployeeRelationships`。僅以該目錄已取得的精確 Principal 為目標；Google immutable subject 由中央既有 `v_projed_principal_admissions_v1` 取得，不依賴 App metadata 是否可用。一次唯讀查詢既有 `orgmaster_contract.v_active_principal_mappings_v1` 與 `read_projed_employee_link_v1`：前者沿已生效中央 publication／managed identity、期限、在職及 lifecycle 條件，後者保留已確認的原 personal Principal 員工關係。多來源指向同一 Employee 可合併；不同 Employee 視為衝突。不得用舊 canonical `principal_kind`、草稿 identityLinks、姓名、Email 或 AVAILABLE 候選推定有效關係。
+
+兩個 v1 目錄 additive 回傳 `employeeRelationship: { status: ACTIVE|NONE|UNAVAILABLE|CONFLICT, employeeId, observedAt }`；成功讀取無有效關係才是 NONE，讀取失敗／缺列為 UNAVAILABLE，衝突不任選 Employee。原兩值目錄 `kind` 僅在中央結果已知時正規化以保持相容；前端身分標籤、篩選、明細一律取新欄位，UNAVAILABLE／CONFLICT／舊回應缺欄位顯示「待確認」。ProJED account 的 `personal|external` 類型保留，不作為員工身分判定。
+
+介面分開顯示「身分類型」、「ProJED 員工連結」與原登入資格；中央有效員工可同時是 ProJED 待確認、已停用或無 App 資格。治理綁定設定仍供原管理命令使用，不能成為前端權威身分來源。獨立 ProJED 讀取不重新依賴其他 App 彙總查詢；切回其他分頁時淘汰未完成的 ProJED 回應，操作 readback 同步更新中央 metadata，不能以前端布林補標籤。
+
+本投影僅供管理介面顯示，不作為 SSO、session、App grant 或業務授權依據，不修改 owner、provider pair、UUID、成員角色、撤權流程或資料，無需 schema migration／新 ACL。仍沿原命令 CAS／Directory proof／防重送與失敗回復契約。
+
+驗證沿原 employee-link unit／PostgreSQL／無頭 Edge 入口：四個原案例在切頁／直接進入／重載後一致；未知、晚回應、草稿、未生效、到期、停用與衝突不誤標；原 UUID、Principal、角色、業務與稽核資料保持一致。隔離 fixture 通過不代表正式發布或本人登入驗收。
+
 <a id="projed-employee-link"></a>
 
 ## ProJED 既有個人帳號的員工關係（2026-12-04）

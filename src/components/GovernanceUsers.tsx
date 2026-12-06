@@ -3,6 +3,7 @@ import { USERS_VERSION, USER_SYSTEMS, directoryUserLabel, userStatusLabel, userS
 import type { ProjedUserCommand, ProjedUsersSnapshot } from '../governance/projedUsers'
 import { requestProjedUsers, ProjedUsersRequestFailure } from './GovernanceProjedUsers'
 import './GovernanceUsers.css'
+import { employeeIdentityKind, employeeIdentityLabel } from '../governance/employeeRelationship'
 
 async function requestDirectory(system: 'all' | UserSystemId): Promise<UsersSnapshot> {
   if (system === 'projed') {
@@ -11,7 +12,8 @@ async function requestDirectory(system: 'all' | UserSystemId): Promise<UsersSnap
       users: value.users.map(account => ({
         id: account.principalId ? 'principal:' + account.principalId : 'projed:' + account.googleSubject,
         principalId: account.principalId, displayName: account.displayName, email: account.email,
-        kind: account.employeeLink?.status === 'ACTIVE' ? 'employee' : 'nonemployee',
+        kind: employeeIdentityKind(account.employeeRelationship) === 'employee' ? 'employee' : 'nonemployee',
+        employeeRelationship: account.employeeRelationship,
         systems: [{ applicationId: 'projed', status: !account.enabled ? 'DISABLED' : account.loginEligible ? 'ELIGIBLE' : 'INELIGIBLE', projed: account }],
       })) }
   }
@@ -43,10 +45,12 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
   const [error, setError] = useState(''), [notice, setNotice] = useState('')
   const dialog = useRef<HTMLDialogElement>(null), focusBefore = useRef<HTMLElement | null>(null)
   const actor = useRef({ principalId }), allowed = useRef(canManage), inFlight = useRef(false), loadGeneration = useRef(0)
+  const requestedScope = useRef(initialSystem === 'projed' ? 'projed' : 'all')
   if (actor.current.principalId !== principalId) actor.current = { principalId }
   allowed.current = canManage
   async function load(requestedSystem = system) {
     const expected = actor.current, generation = ++loadGeneration.current
+    requestedScope.current = requestedSystem === 'projed' ? 'projed' : 'all'
     setError('')
     try {
       const value = await requestDirectory(requestedSystem)
@@ -63,11 +67,11 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
   useEffect(() => { if (!canManage) setConfirm(null) }, [canManage])
   useEffect(() => { if (notice) { const timer = window.setTimeout(() => setNotice(''), 4000); return () => window.clearTimeout(timer) } }, [notice])
   // Match only exact Principals; an equal email never joins two accounts.
-  const users: DirectoryUser[] = (snapshot?.users ?? []).map(row => row.systems.some(app => app.projed?.employeeLink?.status === 'ACTIVE') ? { ...row, kind: 'employee' as const } : row)
+  const users: DirectoryUser[] = [...(snapshot?.users ?? [])]
   for (const link of identityLinks) {
     if (users.some(row => row.principalId === link.principalId)) continue
     users.push({ id: 'principal:' + link.principalId, principalId: link.principalId,
-      displayName: link.employeeName, email: null, kind: link.employeeActive ? 'employee' : 'nonemployee', systems: [] })
+      displayName: link.employeeName, email: null, kind: 'nonemployee', systems: [] })
   }
   const current = users.find(row => row.id === selected)
   const currentLinks = current ? identityLinks.filter(link => link.principalId === current.principalId) : []
@@ -78,11 +82,15 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
   }, [current])
   function applyProjed(value: ProjedUsersSnapshot) {
     const records = new Map(value.users.map(row => [row.googleSubject, row]))
-    setSnapshot(previous => previous && { ...previous, users: previous.users.map(row => ({ ...row, systems: row.systems.flatMap(app => {
-      if (app.applicationId !== 'projed' || !app.projed) return [app]
-      const latest = records.get(app.projed.googleSubject)
-      return latest ? [{ ...app, projed: latest, status: !latest.enabled ? 'DISABLED' as const : latest.loginEligible ? 'ELIGIBLE' as const : 'INELIGIBLE' as const }] : []
-    }) })) })
+    setSnapshot(previous => previous && { ...previous, users: previous.users.map(row => {
+      const latestAccount = row.systems.flatMap(app => app.projed ? [records.get(app.projed.googleSubject)] : []).find(Boolean)
+      return { ...row, employeeRelationship: latestAccount ? latestAccount.employeeRelationship : row.employeeRelationship,
+        systems: row.systems.flatMap(app => {
+          if (app.applicationId !== 'projed' || !app.projed) return [app]
+          const latest = records.get(app.projed.googleSubject)
+          return latest ? [{ ...app, projed: latest, status: !latest.enabled ? 'DISABLED' as const : latest.loginEligible ? 'ELIGIBLE' as const : 'INELIGIBLE' as const }] : []
+        }) }
+      }) })
   }
   async function decide(command: ProjedUserCommand, retry = false) {
     if (!allowed.current || inFlight.current) return
@@ -115,19 +123,28 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
   }
   const unavailable = USER_SYSTEMS.filter(app => !snapshot?.systems.some(source => source.applicationId === app.id && source.state === 'READY'))
   const ready = (id: UserSystemId) => !unavailable.some(app => app.id === id)
+  function projedLinkLabel(row: DirectoryUser) {
+    if (!ready('projed')) return '無法取得'
+    const account = row.systems.find(app => app.applicationId === 'projed')?.projed
+    if (!account) return '未登錄'
+    return account.employeeLink?.status === 'ACTIVE' ? '已確認'
+      : account.employeeLink?.status === 'AVAILABLE' ? '待確認'
+      : account.employeeLink?.status === 'INACTIVE' ? '已停用' : '未連結'
+  }
   function changeSystem(next: 'all' | UserSystemId) {
     setSystem(next)
     // An unavailable aggregate reader must not block the independently verified
     // ProJED reader. Never present its result as another subsystem's eligibility.
     if ((next === 'projed' && (!snapshot || !ready('projed')))
-      || (next !== 'projed' && snapshot?.systems.length === 1 && snapshot.systems[0].applicationId === 'projed')) {
+      || (next !== 'projed' && (requestedScope.current === 'projed'
+        || (snapshot?.systems.length === 1 && snapshot.systems[0].applicationId === 'projed')))) {
       setSnapshot(null)
       void load(next)
     }
   }
   const query = search.trim().toLocaleLowerCase()
   const relevant = (row: DirectoryUser) => row.systems.filter(app => ready(app.applicationId) && (system === 'all' || system === app.applicationId))
-  const rows = users.filter(row => (kind === 'all' || row.kind === kind)
+  const rows = users.filter(row => (kind === 'all' || employeeIdentityKind(row.employeeRelationship) === kind)
     && (system === 'all' || relevant(row).length > 0)
     && (status === 'all' || relevant(row).some(app => app.status === status))
     && (!query || [row.displayName, row.email, row.principalId, row.id,
@@ -148,34 +165,36 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
     }}>{tab.name}</button>)}</div>
     <div className="governance-inline-form users-filters">
       <label>搜尋<input type="search" placeholder="姓名、Email 或 Principal" value={search} onChange={event => setSearch(event.target.value)} /></label>
-      <label>身分類型<select value={kind} onChange={event => setKind(event.target.value)}><option value="all">全部類型</option><option value="employee">員工</option><option value="nonemployee">非員工</option></select></label>
+      <label>身分類型<select value={kind} onChange={event => setKind(event.target.value)}><option value="all">全部類型</option><option value="employee">員工</option><option value="nonemployee">非員工</option><option value="unknown">待確認</option></select></label>
       <label>登入資格<select value={status} onChange={event => setStatus(event.target.value)}><option value="all">全部狀態</option><option value="ELIGIBLE">具登入資格</option><option value="INELIGIBLE">不具登入資格</option><option value="DISABLED">已停用</option></select></label>
     </div>
     {system === 'projed' && <button className="users-link users-review" onClick={onExternal}>外部協作資格審核 →</button>}
     {snapshot && unavailable.filter(app => system === 'all' || system === app.id).map(app => <p role="status" key={app.id}>{app.name}：無法取得資格資料。<button className="users-link" disabled={busy} onClick={() => void load()}>重新載入</button></p>)}
     {!current && feedback}
+    {users.some(row => !row.employeeRelationship || row.employeeRelationship.status === 'UNAVAILABLE') && <p role="status">中央員工關係目前無法確認，請重新載入。</p>}
+    {users.some(row => row.employeeRelationship?.status === 'CONFLICT') && <p role="status">中央員工關係有衝突，請確認綁定。</p>}
     {!snapshot && !error && <p role="status">載入中…</p>}
     {snapshot && !rows.length && <p>{users.length ? '沒有符合條件的使用者。' : '尚無使用者。'}</p>}
-    {!!rows.length && <div className="users-table"><table><thead><tr><th scope="col">使用者</th><th scope="col">身分類型</th><th scope="col">身分連結</th><th scope="col">{system === 'all' ? '子系統資格' : '登入資格'}</th><th scope="col"><span className="users-sr-only">操作</span></th></tr></thead><tbody>{rows.map(row => <tr key={row.id}>
+    {!!rows.length && <div className="users-table"><table><thead><tr><th scope="col">使用者</th><th scope="col">身分類型</th><th scope="col">ProJED 員工連結</th><th scope="col">{system === 'all' ? '子系統資格' : '登入資格'}</th><th scope="col"><span className="users-sr-only">操作</span></th></tr></thead><tbody>{rows.map(row => <tr key={row.id}>
       <td><strong>{directoryUserLabel(row)}</strong>{row.email && row.email !== directoryUserLabel(row) && <small>{row.email}</small>}{!row.email && row.principalId && row.principalId !== directoryUserLabel(row) && <small>{row.principalId}</small>}</td>
-      <td>{row.kind === 'employee' ? '員工' : '非員工'}</td>
-      <td>{[...new Set(identityLinks.filter(link => link.principalId === row.principalId).map(link => link.status === 'active' ? '有效' : '停用'))].join('、') || (row.systems.some(app => app.projed?.employeeLink?.status === 'ACTIVE') ? '有效（ProJED）' : '未連結')}</td>
-      <td>{system === 'all' ? <div className="users-apps">{relevant(row).filter(app => app.status === 'ELIGIBLE' || app.applicationId === 'projed').map(app => <button className="users-link" key={app.applicationId} onClick={() => { setSystem(app.applicationId); setStatus('all') }}>{userSystemName(app.applicationId)}{app.status === 'DISABLED' ? '（已停用）' : app.status === 'INELIGIBLE' ? '（不具資格）' : ''}</button>)}{!relevant(row).some(app => app.status === 'ELIGIBLE' || app.applicationId === 'projed') && '無已確認資格'}</div> : relevant(row).map(app => <span key={app.applicationId}>{userStatusLabel(app.status)}</span>)}</td>
+      <td>{employeeIdentityLabel(row.employeeRelationship)}</td>
+      <td>{projedLinkLabel(row)}</td>
+      <td>{system === 'all' ? <div className="users-apps">{relevant(row).filter(app => app.status === 'ELIGIBLE' || app.applicationId === 'projed').map(app => <button className="users-link" key={app.applicationId} onClick={() => { changeSystem(app.applicationId); setStatus('all') }}>{userSystemName(app.applicationId)}{app.status === 'DISABLED' ? '（已停用）' : app.status === 'INELIGIBLE' ? '（不具資格）' : ''}</button>)}{!relevant(row).some(app => app.status === 'ELIGIBLE' || app.applicationId === 'projed') && '無已確認資格'}</div> : relevant(row).map(app => <span key={app.applicationId}>{userStatusLabel(app.status)}</span>)}</td>
       <td><button className="users-link" aria-label={`查看 ${directoryUserLabel(row)}`} onClick={() => open(row)}>查看</button></td>
     </tr>)}</tbody></table></div>}
     <dialog ref={dialog} className="users-dialog" aria-labelledby="users-detail-title" onCancel={event => { event.preventDefault(); close() }}>
       {current && <><div className="users-detail-heading"><div><h2 id="users-detail-title">{directoryUserLabel(current)}</h2><small>{current.email}</small></div><button className="users-link" aria-label="關閉使用者明細" onClick={close}>關閉</button></div>
-        <p>{current.kind === 'employee' ? '員工' : '非員工'}</p>
-        <h3>帳號與員工綁定</h3>
+        <p>中央員工身分：{employeeIdentityLabel(current.employeeRelationship)}</p>
+        {current.employeeRelationship?.status === 'ACTIVE' && current.employeeRelationship.employeeId && onOpenEmployee && <button className="users-link" onClick={() => { close(); onOpenEmployee(current.employeeRelationship!.employeeId!) }}>查看員工</button>}
+        {!!currentLinks.length && <h3>帳號綁定設定</h3>}
         {currentLinks.map(link => <div className="users-account-detail" key={link.id}>
           <dl>
             <div><dt>登入帳號</dt><dd>{current.email || '未提供 Email'}</dd></div>
             <div><dt>綁定員工</dt><dd>{onOpenEmployee ? <button className="users-link" onClick={() => { close(); onOpenEmployee(link.employeeId) }}>{link.employeeName}</button> : link.employeeName}</dd></div>
             <div><dt>帳號類型</dt><dd>{link.accountType}</dd></div>
-            <div><dt>身分連結</dt><dd>{link.status === 'active' ? '有效' : '停用'}{link.canChangeStatus && onIdentityStatus && <button className="users-link" disabled={busy || identityBusy || !!pending} onClick={() => onIdentityStatus(link)}>{link.status === 'active' ? '停用身分連結' : '重新啟用身分連結'}</button>}</dd></div>
+            <div><dt>設定狀態</dt><dd>{link.status === 'active' ? '啟用' : '停用'}{link.canChangeStatus && onIdentityStatus && <button className="users-link" disabled={busy || identityBusy || !!pending} onClick={() => onIdentityStatus(link)}>{link.status === 'active' ? '停用身分連結' : '重新啟用身分連結'}</button>}</dd></div>
           </dl>
         </div>)}
-        {!currentLinks.length && !current.systems.some(app => app.projed?.employeeLink?.status === 'ACTIVE') && <p>尚無員工身分連結。</p>}
         {current.principalId && <details className="users-account-identifiers"><summary>帳號識別資訊</summary><small>Principal · {current.principalId}</small>{current.systems.map(app => app.projed?.accountId ? <small key={app.applicationId}>ProJED UUID · {app.projed.accountId}</small> : null)}{currentLinks.map(link => <small key={link.id}>Issuer · {link.issuer}</small>)}</details>}
         <h3>子系統登入資格</h3>
         {USER_SYSTEMS.map(app => {
@@ -185,7 +204,7 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
             {ready(app.id) && entry && app.id !== 'projed' && <button className="users-link" onClick={() => { close(); onRoles() }}>查看角色</button>}</div>
             {ready(app.id) && account && <dl><div><dt>身分狀態</dt><dd>{identityLabels[account.identityStatus]}</dd></div><div><dt>外部協作資格</dt><dd>{externalLabels[account.externalStatus]}</dd></div></dl>}
             {ready(app.id) && account?.employeeLink && <div>
-              <p>員工：{account.employeeLink.employeeName} {account.employeeLink.employeeNumber} · {account.employeeLink.status === 'ACTIVE' ? '關係有效' : account.employeeLink.status === 'AVAILABLE' ? '待確認關係' : '關係已停用'}</p>
+              <p>ProJED 員工連結：{account.employeeLink.employeeName} {account.employeeLink.employeeNumber} · {account.employeeLink.status === 'ACTIVE' ? '關係有效' : account.employeeLink.status === 'AVAILABLE' ? '待確認關係' : '關係已停用'}</p>
               {canManage && <button className="button" disabled={busy || !!pending || !account.enabled}
                 onClick={() => setConfirm({ commandId: crypto.randomUUID(), googleSubject: account.googleSubject,
                   expectedRevision: account.revision, employeeId: account.employeeLink!.employeeId, linkRevision: account.employeeLink!.revision,

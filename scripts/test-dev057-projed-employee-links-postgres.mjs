@@ -17,6 +17,8 @@ const { runCalendarFeedTransaction } = await import(pathToFileURL(resolve(projed
 const { CollaborationWriteRepository } = await import(pathToFileURL(resolve(projedRoot, 'server/collaborationWrite.ts')).href)
 const { manageProjedEmployeeLink } = await import('../server/orgmasterProjedEmployeeLinks.ts')
 const { createProjedUsersService } = await import('../server/orgmasterProjedUsers.ts')
+const { projectUserEmployeeRelationships } = await import('../server/orgmasterUserEmployeeRelationships.ts')
+const { createUsersService } = await import('../server/orgmasterUsers.ts')
 let passed = 0
 await withAdministrationPostgresFixture(async fixture => {
  const { admin, connect, handle } = fixture
@@ -135,6 +137,47 @@ await withAdministrationPostgresFixture(async fixture => {
   assert.equal(before.boards[unrelated],undefined); assert.equal((await row()).employeeLink.status,'AVAILABLE')
   assert.ok(!(await calendarBoards()).includes(shared))
  })
+ await check('central native employee classification does not require a ProJED-specific confirmation',async()=>{
+  const originalOwner=(await admin.query('SELECT * FROM orgmaster_core.principal_owners_v2 WHERE principal_id=$1',[actor.principalId])).rows
+  const value=await projectUserEmployeeRelationships(runtime,{users:[{principalId:actor.principalId,googleSubject:'unconfirmed-app-subject',kind:'personal',employeeLink:{status:'AVAILABLE'}}]})
+  assert.equal(value.users[0].employeeRelationship.status,'ACTIVE')
+  assert.equal(value.users[0].employeeRelationship.employeeId,'employee-legacy')
+  assert.equal(value.users[0].employeeLink.status,'AVAILABLE')
+  assert.deepEqual((await admin.query('SELECT * FROM orgmaster_core.principal_owners_v2 WHERE principal_id=$1',[actor.principalId])).rows,originalOwner)
+ })
+ await check('central display uses the effective publication and rejects draft, future, expired, retired and conflicting employee relationships',async()=>{
+  await admin.query('BEGIN')
+  try {
+   const originalDocument=(await admin.query(`SELECT payload FROM orgmaster_core.persistence_artifacts WHERE
+    batch_id=(SELECT active_batch_id FROM orgmaster_core.persistence_authority WHERE singleton)
+    AND artifact_key='orgmaster-governance.v3.json'`)).rows[0].payload
+   const target='principal-classification-'+randomUUID()
+   const link={id:'classification-link',principalId:target,issuer:'https://classification.example.invalid',subject:'exact-subject',employeeId,
+    status:'active',validFrom:'2020-01-01T00:00:00Z',validTo:null}
+   const publish=async links=>{
+    const document=structuredClone(originalDocument)
+    document.draft.identityLinks.push(link)
+    document.publishedVersions.find(version=>version.id===document.activePolicyVersionId).policy.identityLinks.push(...links)
+    await admin.query(`UPDATE orgmaster_core.persistence_artifacts SET payload=$1::jsonb,
+     canonical_sha256=orgmaster_core.administration_sha256_v1($1::jsonb)
+     WHERE batch_id=(SELECT active_batch_id FROM orgmaster_core.persistence_authority WHERE singleton)
+      AND artifact_key='orgmaster-governance.v3.json'`,[JSON.stringify(document)])
+   }
+   const state=async()=>(await projectUserEmployeeRelationships(admin,{users:[{principalId:target}]})).users[0].employeeRelationship.status
+   await publish([]);assert.equal(await state(),'NONE')
+   await publish([{...link,validFrom:'2100-01-01T00:00:00Z'}]);assert.equal(await state(),'NONE')
+   await publish([{...link,validTo:'2020-01-02T00:00:00Z'}]);assert.equal(await state(),'NONE')
+   await publish([link]);assert.equal(await state(),'ACTIVE')
+   await publish([link,{...link,id:'classification-conflict',subject:'different-subject',employeeId:'employee-legacy'}]);assert.equal(await state(),'CONFLICT')
+   await publish([link])
+   await admin.query(`UPDATE orgmaster_core.persistence_artifacts SET payload=jsonb_set(payload,'{state,employees}',
+    (SELECT jsonb_agg(CASE WHEN employee->>'id'=$1 THEN jsonb_set(employee,'{status}','"inactive"'::jsonb) ELSE employee END)
+     FROM jsonb_array_elements(payload#>'{state,employees}') employee))
+    WHERE batch_id=(SELECT active_batch_id FROM orgmaster_core.persistence_authority WHERE singleton)
+     AND artifact_key='orgmaster-versions/current.json'`,[employeeId])
+   assert.equal(await state(),'NONE')
+  } finally { await admin.query('ROLLBACK') }
+ })
  const first=await cmd('link-employee')
  await check('wrong employee, stale revision, missing proof and nonadministrator cannot create a relationship',async()=>{
   for(const command of [{...first,employeeId:'employee-legacy'},{...first,linkRevision:'8'}]) await assert.rejects(manageProjedEmployeeLink(runtime,actor,command,directory))
@@ -151,6 +194,24 @@ await withAdministrationPostgresFixture(async fixture => {
    assert.equal(fresh.employeeLink.employeeId,employeeId)
    const stale=await capture(entry,oldGuard); assert.deepEqual(stale.boards,{})
   }
+ })
+ await check('both real runtime directories retain the confirmed personal Principal as an employee without changing app grants or content',async()=>{
+  const content=await businessSnapshot()
+  const all=await createUsersService(runtime).read(actor)
+  const direct=await createProjedUsersService(runtime).manage(actor)
+  const fromAll=all.users.find(user=>user.principalId===principal)
+  const fromDirect=direct.users.find(user=>user.principalId===principal)
+  assert.equal(fromAll.employeeRelationship.status,'ACTIVE')
+  assert.equal(fromAll.employeeRelationship.employeeId,employeeId)
+  assert.equal(fromDirect.employeeRelationship.status,'ACTIVE')
+  assert.equal(fromDirect.employeeRelationship.employeeId,employeeId)
+  assert.equal(fromDirect.accountId,localId);assert.equal(fromDirect.kind,'personal')
+  assert.equal(fromDirect.employeeLink.status,'ACTIVE')
+  const noAppMetadata=await projectUserEmployeeRelationships(runtime,{users:[{principalId:principal,systems:[]}]})
+  assert.equal(noAppMetadata.users[0].employeeRelationship.status,'ACTIVE')
+  assert.equal(noAppMetadata.users[0].employeeRelationship.employeeId,employeeId)
+  assert.deepEqual(await businessSnapshot(),content)
+  assert.deepEqual((await admin.query('SELECT * FROM orgmaster_core.principal_owners_v2 WHERE principal_id=$1',[principal])).rows,originalOwnership)
  })
  let newSessions
  await check('real main/Quick login retains original UUID; old Sessions fail and new Sessions read only original scopes',async()=>{
@@ -195,6 +256,7 @@ await withAdministrationPostgresFixture(async fixture => {
   const revision=await guard()
   await admin.query("UPDATE orgmaster_core.managed_identity_observations SET directory_state='suspended' WHERE identity_record_id=$1",[identityId])
   assert.equal((await relation())[0].status,'INACTIVE'); assert.notEqual(await guard(),revision)
+  assert.equal((await createProjedUsersService(runtime).manage(actor)).users.find(user=>user.principalId===principal).employeeRelationship.status,'NONE')
   assert.equal((await capture()).boards[shared],undefined)
   await admin.query("UPDATE orgmaster_core.managed_identity_observations SET directory_state='present' WHERE identity_record_id=$1",[identityId])
   assert.equal((await relation())[0].status,'INACTIVE')
