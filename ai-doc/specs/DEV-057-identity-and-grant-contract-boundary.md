@@ -4,7 +4,7 @@
 
 ### 2026-12-06 中央員工分類與 ProJED 連結分離
 
-`/api/orgmaster/users/v1` 與 `/api/orgmaster/projed-users/v1` 沿既有 verified session／OrgMaster 管理員檢查及 request-scoped database，成功取得原目錄後共用 `projectUserEmployeeRelationships`。僅以該目錄已取得的精確 Principal／Google immutable subject 為目標，一次唯讀查詢既有 `orgmaster_contract.v_active_principal_mappings_v1` 與 `read_projed_employee_link_v1`：前者沿已生效中央 publication／managed identity、期限、在職及 lifecycle 條件，後者保留已確認的原 personal Principal 員工關係。多來源指向同一 Employee 可合併；不同 Employee 視為衝突。不得用舊 canonical `principal_kind`、草稿 identityLinks、姓名、Email 或 AVAILABLE 候選推定有效關係。
+`/api/orgmaster/users/v1` 與 `/api/orgmaster/projed-users/v1` 沿既有 verified session／OrgMaster 管理員檢查及 request-scoped database，成功取得原目錄後共用 `projectUserEmployeeRelationships`。僅以該目錄已取得的精確 Principal 為目標；Google immutable subject 由中央既有 `v_projed_principal_admissions_v1` 取得，不依賴 App metadata 是否可用。一次唯讀查詢既有 `orgmaster_contract.v_active_principal_mappings_v1` 與 `read_projed_employee_link_v1`：前者沿已生效中央 publication／managed identity、期限、在職及 lifecycle 條件，後者保留已確認的原 personal Principal 員工關係。多來源指向同一 Employee 可合併；不同 Employee 視為衝突。不得用舊 canonical `principal_kind`、草稿 identityLinks、姓名、Email 或 AVAILABLE 候選推定有效關係。
 
 兩個 v1 目錄 additive 回傳 `employeeRelationship: { status: ACTIVE|NONE|UNAVAILABLE|CONFLICT, employeeId, observedAt }`；成功讀取無有效關係才是 NONE，讀取失敗／缺列為 UNAVAILABLE，衝突不任選 Employee。原兩值目錄 `kind` 僅在中央結果已知時正規化以保持相容；前端身分標籤、篩選、明細一律取新欄位，UNAVAILABLE／CONFLICT／舊回應缺欄位顯示「待確認」。ProJED account 的 `personal|external` 類型保留，不作為員工身分判定。
 

@@ -1,6 +1,7 @@
 # OrgMaster 開發任務
 
 - **2026-12-06 / DEV-057 中央員工分類一致性**：`users/v1` 與獨立 `projed-users/v1` 在既有管理員驗證後，共用唯讀的中央關係投影；沿現有有效 Principal mapping 與已確認 ProJED Employee contract，保留 Han 的 personal Principal。回傳 additive `employeeRelationship`，列表、明細及篩選統一採用，ProJED 連結／登入資格分開顯示。未知或衝突不推定非員工；切回其他分頁會淘汰尚未完成的 ProJED 回應。不新增 migration、改寫 Principal／UUID、擴張 App 授權或變更業務資料。規格與驗證沿[原 DEV-057 員工關係](specs/DEV-057-identity-and-grant-contract-boundary.md#central-employee-classification)。
+  - 交付 [PR #313](https://github.com/jedchang0308-jenfu/OrgMaster/pull/313)。最後補強：Google subject 由中央既有 admission 契約依精確 Principal 取得；即使目錄沒有 ProJED metadata，也能保留 Han 已確認的員工分類。此版 56 項受影響 owner／HTTP／元件回歸與 18 項真實 PG 通過，其餘未受影響證據沿用下列結果；required CI 以 PR exact head 為準。
   - RD 自查：應用 Vitest 2085 通過、11 既有條件式跳過，local sandbox Node 契約 69 通過；18 項 task-owned 真實 PostgreSQL（含 runtime ACL、草稿／未生效／到期／停用／衝突與原帳號／內容逐列一致性），1440／390px 無頭 Edge 切頁／重載及連結操作、型別／build／DB boundary 通過。首輪 7 項本機 HTTP 受沙箱 EACCES 阻塞、1 項舊篩選選項 oracle 未包含「待確認」；已修正執行前提與 oracle 後通過，未把首輪記成 PASS。資料為合成 fixture，未發布、未修改正式帳號或資料，並非獨立 QC／正式本人驗收。證據保存於主專案 `output/employee-classification-20261206/`；沿用原隔離工作樹 `C:/VIBE CODING/ProJED/ProJED/outputs/han-employee-link/orgmaster`，保留供 PR 審查／修正，交付後依安全收尾條件處理。
 
 - **2026-12-04 / DEV-057 ProJED 員工關係修復**：082 additive owner contract、verified Directory 管理命令、原使用者明細入口與跨 owner 隔離驗證已實作；保留 personal Principal、原 UUID／成員角色／業務資料，不以 Email 重新建帳。契約及驗證入口見[員工關係修訂](specs/DEV-057-identity-and-grant-contract-boundary.md#projed-employee-link)。2026-12-04 依使用者正式發布授權，補入 78→79 exact append 封裝；正常 CLI／planner／runner／tool image closure 與原模式相容性已驗證。正式執行與個案驗收結果待本次收據回填。

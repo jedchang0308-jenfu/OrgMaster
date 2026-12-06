@@ -4,19 +4,18 @@ import type { OrgmasterDatabase } from './orgmasterDatabase'
 type Account = {
   principalId: string | null
   kind?: string
-  googleSubject?: string
-  systems?: Array<{ projed?: { googleSubject: string } }>
   employeeRelationship?: EmployeeRelationship
 }
 
 // Both existing administrator directories call this only AFTER their normal
-// verified-session/administrator read. Targets come from that read, never from
-// browser-supplied Principal IDs or email/name matching. These existing contracts
+// verified-session/administrator read. Principal targets come from that read;
+// Google subjects come from the central admission contract, never the app's
+// optional metadata, browser-supplied IDs, or email/name matching. Existing contracts
 // already have the OrgMaster runtime ACL; no schema, grants or owner records change.
 export const USER_EMPLOYEE_RELATIONSHIPS_SQL = `
 WITH targets AS MATERIALIZED (
-  SELECT DISTINCT principal_id, google_subject
-  FROM jsonb_to_recordset($1::jsonb) AS target(principal_id text, google_subject text)
+  SELECT DISTINCT principal_id
+  FROM jsonb_to_recordset($1::jsonb) AS target(principal_id text)
 ), relationships AS (
   SELECT target.principal_id, mapping.employee_id
   FROM targets target
@@ -25,8 +24,9 @@ WITH targets AS MATERIALIZED (
   UNION
   SELECT target.principal_id, link.employee_id
   FROM targets target
-  CROSS JOIN LATERAL orgmaster_contract.read_projed_employee_link_v1(target.principal_id, target.google_subject) link
-  WHERE target.google_subject IS NOT NULL AND link.status = 'ACTIVE'
+  JOIN (SELECT DISTINCT principal_id, google_subject FROM orgmaster_contract.v_projed_principal_admissions_v1) admission USING (principal_id)
+  CROSS JOIN LATERAL orgmaster_contract.read_projed_employee_link_v1(target.principal_id, admission.google_subject) link
+  WHERE link.status = 'ACTIVE'
 )
 SELECT target.principal_id,
   COALESCE(array_agg(DISTINCT relationship.employee_id) FILTER (WHERE relationship.employee_id IS NOT NULL), ARRAY[]::text[]) AS employee_ids,
@@ -42,7 +42,6 @@ export async function projectUserEmployeeRelationships<T extends { users: Accoun
   if (!snapshot.users.length) return snapshot
   const targets = snapshot.users.flatMap(account => account.principalId ? [{
     principal_id: account.principalId,
-    google_subject: account.googleSubject ?? account.systems?.find(system => system.projed)?.projed?.googleSubject ?? null,
   }] : [])
   const relationships = new Map<string, EmployeeRelationship>()
   let available = true

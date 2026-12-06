@@ -33,7 +33,7 @@ describe('central employee display metadata', () => {
     const targets = query.mock.calls.filter(args => args[0] === USER_EMPLOYEE_RELATIONSHIPS_SQL)
     expect(targets).toHaveLength(2)
     expect(targets[0][1]).toEqual(targets[1][1])
-    expect(JSON.parse(targets[0][1][0])).toEqual(accounts.map(account => ({ principal_id: account.principalId, google_subject: account.googleSubject })))
+    expect(JSON.parse(targets[0][1][0])).toEqual(accounts.map(account => ({ principal_id: account.principalId })))
   })
 
   it('does not turn an old owner type, draft link or ProJED candidate into an active central relationship', async () => {
