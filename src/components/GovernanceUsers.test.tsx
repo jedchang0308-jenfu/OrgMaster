@@ -90,6 +90,7 @@ it('keeps Jed, Dani, Peter and Han classified by the same central relationship a
  await click('重新載入');expect(classifications()).toEqual(expected)
  await click('查看',host.querySelector('tbody tr')!)
  expect(host.querySelector('dialog')?.textContent).toContain('中央員工身分：員工')
+ expect(host.querySelector('dialog')?.textContent).not.toContain('未設定 OrgMaster 帳號綁定')
  expect(host.querySelector('.users-account-identifiers')?.textContent).toContain('original-uuid-Jed')
  expect(fetcher.mock.calls.map(call=>call[0])).toEqual(['/api/orgmaster/users/v1','/api/orgmaster/projed-users/v1'])
 })

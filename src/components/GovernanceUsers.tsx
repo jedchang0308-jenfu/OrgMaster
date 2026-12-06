@@ -186,16 +186,15 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
       {current && <><div className="users-detail-heading"><div><h2 id="users-detail-title">{directoryUserLabel(current)}</h2><small>{current.email}</small></div><button className="users-link" aria-label="關閉使用者明細" onClick={close}>關閉</button></div>
         <p>中央員工身分：{employeeIdentityLabel(current.employeeRelationship)}</p>
         {current.employeeRelationship?.status === 'ACTIVE' && current.employeeRelationship.employeeId && onOpenEmployee && <button className="users-link" onClick={() => { close(); onOpenEmployee(current.employeeRelationship!.employeeId!) }}>查看員工</button>}
-        <h3>帳號綁定設定</h3>
+        {!!currentLinks.length && <h3>帳號綁定設定</h3>}
         {currentLinks.map(link => <div className="users-account-detail" key={link.id}>
           <dl>
             <div><dt>登入帳號</dt><dd>{current.email || '未提供 Email'}</dd></div>
             <div><dt>綁定員工</dt><dd>{onOpenEmployee ? <button className="users-link" onClick={() => { close(); onOpenEmployee(link.employeeId) }}>{link.employeeName}</button> : link.employeeName}</dd></div>
             <div><dt>帳號類型</dt><dd>{link.accountType}</dd></div>
-            <div><dt>身分連結</dt><dd>{link.status === 'active' ? '有效' : '停用'}{link.canChangeStatus && onIdentityStatus && <button className="users-link" disabled={busy || identityBusy || !!pending} onClick={() => onIdentityStatus(link)}>{link.status === 'active' ? '停用身分連結' : '重新啟用身分連結'}</button>}</dd></div>
+            <div><dt>設定狀態</dt><dd>{link.status === 'active' ? '啟用' : '停用'}{link.canChangeStatus && onIdentityStatus && <button className="users-link" disabled={busy || identityBusy || !!pending} onClick={() => onIdentityStatus(link)}>{link.status === 'active' ? '停用身分連結' : '重新啟用身分連結'}</button>}</dd></div>
           </dl>
         </div>)}
-        {!currentLinks.length && <p>未設定 OrgMaster 帳號綁定。</p>}
         {current.principalId && <details className="users-account-identifiers"><summary>帳號識別資訊</summary><small>Principal · {current.principalId}</small>{current.systems.map(app => app.projed?.accountId ? <small key={app.applicationId}>ProJED UUID · {app.projed.accountId}</small> : null)}{currentLinks.map(link => <small key={link.id}>Issuer · {link.issuer}</small>)}</details>}
         <h3>子系統登入資格</h3>
         {USER_SYSTEMS.map(app => {
