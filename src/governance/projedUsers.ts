@@ -1,9 +1,11 @@
+import type { EmployeeRelationship } from './employeeRelationship'
 export const PROJED_USERS_VERSION = 'orgmaster.projed-users.v1' as const
 
 export type ProjedUserRecord = {
   googleSubject: string
   accountId: string | null
   principalId: string | null
+  employeeRelationship?: EmployeeRelationship
   email: string | null
   displayName: string | null
   kind: 'personal' | 'external'

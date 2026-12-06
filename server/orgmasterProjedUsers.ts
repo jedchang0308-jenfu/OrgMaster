@@ -3,6 +3,7 @@ import type { OrgmasterDatabase } from './orgmasterDatabase'
 import { persistenceActorContext } from './orgmasterPersistenceRepository'
 import type { ManagedDirectoryPortV1 } from './orgmasterManagedDirectoryPort'
 import { manageProjedEmployeeLink, parseProjedEmployeeLinkCommand, ProjedUserError } from './orgmasterProjedEmployeeLinks'
+import { projectUserEmployeeRelationships } from './orgmasterUserEmployeeRelationships'
 
 export { ProjedUserError } from './orgmasterProjedEmployeeLinks'
 export function parseProjedUserCommand(value: unknown) {
@@ -30,12 +31,13 @@ export function createProjedUsersService(database: Pick<OrgmasterDatabase, 'quer
       try {
         await beforeQuery?.()
         const target = typeof database === 'function' ? database() : database
-        if (isEmployeeLink) return await manageProjedEmployeeLink(target, actor, parseProjedEmployeeLinkCommand(command), directory, reserveDirectoryRead)
+        if (isEmployeeLink) return await projectUserEmployeeRelationships(target,
+          await manageProjedEmployeeLink(target, actor, parseProjedEmployeeLinkCommand(command), directory, reserveDirectoryRead))
         const result = await target.query('SELECT orgmaster_core.manage_projed_user_v1($1::jsonb,$2::jsonb) AS result', [
           JSON.stringify({ ...persistenceActorContext(actor), principalId: actor.principalId }), command ? JSON.stringify(command) : null,
         ])
         if (result.rows.length !== 1 || !result.rows[0].result) throw new Error('result_missing')
-        return result.rows[0].result
+        return await projectUserEmployeeRelationships(target, result.rows[0].result)
       } catch (error) {
         if (error instanceof ProjedUserError) throw error
         const code = error && typeof error === 'object' && 'message' in error ? String(error.message) : ''
