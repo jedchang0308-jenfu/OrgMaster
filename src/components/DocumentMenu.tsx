@@ -72,7 +72,6 @@ export function DocumentMenu({
       </button>
 
       {open && (
-        {mutationAllowed && <span className="document-menu__destination" role="status">{autoSavePending && !autoSaveError && <InlineSpinner />}{saveStatus}</span>}
         <div className="document-menu__panel position-context-menu" role="menu" aria-label="文件操作">
           <div className={isDirty ? 'document-menu__status is-dirty' : 'document-menu__status'} role="status">
             <strong>
