@@ -124,14 +124,10 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
   }
   const unavailable = USER_SYSTEMS.filter(app => !snapshot?.systems.some(source => source.applicationId === app.id && source.state === 'READY'))
   const ready = (id: UserSystemId) => !unavailable.some(app => app.id === id)
-  function projedLinkLabel(row: DirectoryUser) {
-    if (!ready('projed')) return '無法取得'
-    const account = row.systems.find(app => app.applicationId === 'projed')?.projed
-    if (!account) return '未登錄'
-    if (row.employeeRelationship?.status === 'ACTIVE' && row.employeeRelationship.source === 'CENTRAL') return '依中央員工關係'
-    return account.employeeLink?.status === 'ACTIVE' ? '已確認'
-      : account.employeeLink?.status === 'AVAILABLE' ? '待確認'
-      : account.employeeLink?.status === 'INACTIVE' ? '已停用' : '未連結'
+  function employeeRelationshipLabel(row: DirectoryUser) {
+    return row.employeeRelationship?.status === 'ACTIVE' ? '員工關係有效'
+      : row.employeeRelationship?.status === 'NONE' ? '無有效員工關係'
+      : row.employeeRelationship?.status === 'CONFLICT' ? '關係衝突' : '無法確認'
   }
   function changeSystem(next: 'all' | UserSystemId) {
     setSystem(next)
@@ -177,16 +173,17 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
     {users.some(row => row.employeeRelationship?.status === 'CONFLICT') && <p role="status">中央員工關係有衝突，請確認綁定。</p>}
     {!snapshot && !error && <p role="status"><InlineSpinner />載入中…</p>}
     {snapshot && !rows.length && <p>{users.length ? '沒有符合條件的使用者。' : '尚無使用者。'}</p>}
-    {!!rows.length && <div className="users-table"><table><thead><tr><th scope="col">使用者</th><th scope="col">身分類型</th><th scope="col">ProJED 員工連結</th><th scope="col">{system === 'all' ? '子系統資格' : '登入資格'}</th><th scope="col"><span className="users-sr-only">操作</span></th></tr></thead><tbody>{rows.map(row => <tr key={row.id}>
+    {!!rows.length && <div className="users-table"><table><thead><tr><th scope="col">使用者</th><th scope="col">身分類型</th><th scope="col">員工關係</th><th scope="col">{system === 'all' ? '子系統資格' : '登入資格'}</th><th scope="col"><span className="users-sr-only">操作</span></th></tr></thead><tbody>{rows.map(row => <tr key={row.id}>
       <td><strong>{directoryUserLabel(row)}</strong>{row.email && row.email !== directoryUserLabel(row) && <small>{row.email}</small>}{!row.email && row.principalId && row.principalId !== directoryUserLabel(row) && <small>{row.principalId}</small>}</td>
       <td>{employeeIdentityLabel(row.employeeRelationship)}</td>
-      <td>{projedLinkLabel(row)}</td>
+      <td>{employeeRelationshipLabel(row)}</td>
       <td>{system === 'all' ? <div className="users-apps">{relevant(row).filter(app => app.status === 'ELIGIBLE' || app.applicationId === 'projed').map(app => <button className="users-link" key={app.applicationId} onClick={() => { changeSystem(app.applicationId); setStatus('all') }}>{userSystemName(app.applicationId)}{app.status === 'DISABLED' ? '（已停用）' : app.status === 'INELIGIBLE' ? '（不具資格）' : ''}</button>)}{!relevant(row).some(app => app.status === 'ELIGIBLE' || app.applicationId === 'projed') && '無已確認資格'}</div> : relevant(row).map(app => <span key={app.applicationId}>{userStatusLabel(app.status)}</span>)}</td>
       <td><button className="users-link" aria-label={`查看 ${directoryUserLabel(row)}`} onClick={() => open(row)}>查看</button></td>
     </tr>)}</tbody></table></div>}
     <dialog ref={dialog} className="users-dialog" aria-labelledby="users-detail-title" onCancel={event => { event.preventDefault(); close() }}>
       {current && <><div className="users-detail-heading"><div><h2 id="users-detail-title">{directoryUserLabel(current)}</h2><small>{current.email}</small></div><button className="users-link" aria-label="關閉使用者明細" onClick={close}>關閉</button></div>
         <p>中央員工身分：{employeeIdentityLabel(current.employeeRelationship)}</p>
+        {current.employeeRelationship?.status === 'ACTIVE' && current.employeeRelationship.source && <p>員工關係來源：{current.employeeRelationship.source === 'CENTRAL' ? '中央員工關係' : '管理員確認連結'}</p>}
         {current.employeeRelationship?.status === 'ACTIVE' && current.employeeRelationship.employeeId && onOpenEmployee && <button className="users-link" onClick={() => { close(); onOpenEmployee(current.employeeRelationship!.employeeId!) }}>查看員工</button>}
         {!!currentLinks.length && <h3>帳號綁定設定</h3>}
         {currentLinks.map(link => <div className="users-account-detail" key={link.id}>
@@ -206,7 +203,7 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
             {ready(app.id) && entry && app.id !== 'projed' && <button className="users-link" onClick={() => { close(); onRoles() }}>查看角色</button>}</div>
             {ready(app.id) && account && <dl><div><dt>身分狀態</dt><dd>{identityLabels[account.identityStatus]}</dd></div><div><dt>外部協作資格</dt><dd>{externalLabels[account.externalStatus]}</dd></div></dl>}
             {ready(app.id) && account && current.employeeRelationship?.status === 'ACTIVE' && current.employeeRelationship.source === 'CENTRAL'
-              ? <p>中央員工關係有效，ProJED 登入自動套用，無需重複確認。</p>
+              ? <p>ProJED 登入自動套用，無需重複確認。</p>
               : ready(app.id) && account?.employeeLink && <div>
               <p>ProJED 員工連結：{account.employeeLink.employeeName} {account.employeeLink.employeeNumber} · {account.employeeLink.status === 'ACTIVE' ? '關係有效' : account.employeeLink.status === 'AVAILABLE' ? '待確認關係' : '關係已停用'}</p>
               {canManage && <button className="button" disabled={busy || !!pending || !account.enabled}

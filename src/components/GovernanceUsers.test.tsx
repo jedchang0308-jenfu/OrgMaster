@@ -21,13 +21,17 @@ async function render(canManage=true,principalId='admin'){await act(async()=>roo
 async function click(label:string,scope:ParentNode=host){const button=[...scope.querySelectorAll('button')].find(node=>node.textContent===label);expect(button).toBeDefined();await act(async()=>button!.click())}
 async function select(index:number,value:string){const node=host.querySelectorAll('select')[index];Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value')!.set!.call(node,value);await act(async()=>node.dispatchEvent(new Event('change',{bubbles:true})))}
 
-it('uses effective central employment without asking employees to confirm an additional ProJED relationship',async()=>{
+it.each([['CENTRAL','中央員工關係'],['CONFIRMED_LINK','管理員確認連結']] as const)('shows effective employment consistently with %s source only in details',async(source,sourceLabel)=>{
  const snapshot=data(),person=snapshot.users[0]
- person.employeeRelationship={...employeeRelationship,source:'CENTRAL'}
- person.systems.find(app=>app.projed)!.projed={...account,employeeLink:{employeeId:'employee-1',employeeName:'測試員工',employeeNumber:'JFS0001',revision:'0',status:'AVAILABLE'}}
+ person.employeeRelationship={...employeeRelationship,source}
+ person.systems.find(app=>app.projed)!.projed={...account,employeeLink:{employeeId:'employee-1',employeeName:'測試員工',employeeNumber:'JFS0001',revision:'1',status:source==='CENTRAL'?'AVAILABLE':'ACTIVE'}}
  const fetcher=vi.fn().mockResolvedValue({ok:true,json:async()=>snapshot});vi.stubGlobal('fetch',fetcher)
- await render();expect(host.textContent).toContain('依中央員工關係')
- await click('查看');expect(host.querySelector('dialog')?.textContent).toContain('登入自動套用，無需重複確認')
+ await render();expect(host.querySelector('tbody tr')?.children[2].textContent).toBe('員工關係有效')
+ expect(host.querySelector('tbody')?.textContent).not.toContain(sourceLabel)
+ await click('查看');expect(host.querySelector('dialog')?.textContent).toContain('員工關係來源：'+sourceLabel)
+ expect(host.querySelector('.users-account-identifiers')?.textContent).toContain('ProJED UUID · '+account.accountId)
+ expect(host.querySelector('.users-account-identifiers')?.textContent).toContain('Principal · '+account.principalId)
+ if(source==='CENTRAL')expect(host.querySelector('dialog')?.textContent).toContain('登入自動套用，無需重複確認')
  expect(host.querySelector('dialog')?.textContent).not.toContain('確認員工關係')
  expect(fetcher.mock.calls.every((args:unknown[])=>!args[1]||(args[1] as RequestInit).method!=='POST')).toBe(true)
 })
@@ -50,7 +54,7 @@ it('confirms the verified employee candidate and preserves the original account 
  expect(request).toMatchObject({googleSubject:account.googleSubject,employeeId:'employee-existing',expectedRevision:account.revision,linkRevision:'0',action:'link-employee'})
  expect(request).not.toHaveProperty('email');expect(request).not.toHaveProperty('accountId')
  expect(host.querySelector('dialog')?.textContent).toContain('關係有效')
- expect(host.querySelector('tbody tr')?.children[2].textContent).toBe('已確認')
+ expect(host.querySelector('tbody tr')?.children[2].textContent).toBe('員工關係有效')
 })
 const response=()=>Response.json(data())
 it('loads ProJED independently while the aggregate reader stalls and rejects its late response',async()=>{
@@ -64,7 +68,7 @@ it('loads ProJED independently while the aggregate reader stalls and rejects its
  await click('ProJED',host.querySelector('[role=tablist]')!)
  expect(fetcher.mock.calls[1]).toEqual(['/api/orgmaster/projed-users/v1',{credentials:'same-origin',cache:'no-store'}])
  expect(host.querySelectorAll('tbody tr')).toHaveLength(2)
- expect(host.querySelector('tbody tr')!.children[2].textContent).toBe('已確認')
+ expect(host.querySelector('tbody tr')!.children[2].textContent).toBe('員工關係有效')
  await act(async()=>finishAggregate(Response.json({...data(),users:[]})))
  expect(host.querySelectorAll('tbody tr')).toHaveLength(2)
  await click('查看',host.querySelector('tbody tr')!)
@@ -88,14 +92,14 @@ it('shows all systems and central classification filters without merging equal e
 it('keeps Jed, Dani, Peter and Han classified by the same central relationship after tab changes and ProJED reload',async()=>{
  const accounts=['Jed','Dani','Peter','Han'].map((name,index)=>({...account,displayName:name,googleSubject:'google-'+name,
   principalId:'principal-'+name,accountId:'original-uuid-'+name,kind:'personal' as const,
-  employeeRelationship:{...employeeRelationship,employeeId:'employee-'+name},
+  employeeRelationship:{...employeeRelationship,employeeId:'employee-'+name,source:index===3?'CONFIRMED_LINK' as const:'CENTRAL' as const},
   employeeLink:{employeeId:'employee-'+name,employeeName:name,employeeNumber:'JFS000'+index,revision:'1',status:index===3?'ACTIVE' as const:'AVAILABLE' as const}}))
  const aggregate:UsersSnapshot={...data(),users:accounts.map(item=>({id:'principal:'+item.principalId,principalId:item.principalId,displayName:item.displayName,email:item.email,
   kind:'nonemployee',employeeRelationship:item.employeeRelationship,systems:[{applicationId:'projed',status:'ELIGIBLE',projed:item}]}))}
  const fetcher=vi.fn().mockResolvedValueOnce(Response.json(aggregate)).mockResolvedValue(Response.json({contractVersion:'orgmaster.projed-users.v1',users:accounts}))
  vi.stubGlobal('fetch',fetcher);await render()
  const classifications=()=>[...host.querySelectorAll('tbody tr')].map(row=>[row.children[1].textContent,row.children[2].textContent])
- const expected=[['員工','待確認'],['員工','待確認'],['員工','待確認'],['員工','已確認']]
+ const expected=accounts.map(()=>['員工','員工關係有效'])
  expect(classifications()).toEqual(expected)
  await click('ProJED',host.querySelector('[role=tablist]')!);expect(classifications()).toEqual(expected)
  await click('重新載入');expect(classifications()).toEqual(expected)
@@ -111,7 +115,7 @@ it('does not infer employment from a draft binding, a personal account kind or a
  vi.stubGlobal('fetch',vi.fn().mockResolvedValue(Response.json({contractVersion:'orgmaster.projed-users.v1',users:[centralNone]})))
  await act(async()=>root.render(<GovernanceUsers canManage principalId="admin" initialSystem="projed" {...callbacks} identityLinks={[link]}/>))
  const cells=host.querySelector('tbody tr')!.children
- expect(cells[1].textContent).toBe('非員工');expect(cells[2].textContent).toBe('已確認')
+ expect(cells[1].textContent).toBe('非員工');expect(cells[2].textContent).toBe('無有效員工關係')
  await select(0,'employee');expect(host.querySelectorAll('tbody tr')).toHaveLength(0)
 })
 
@@ -121,6 +125,7 @@ it('keeps unavailable and conflicting central relationships out of employee/none
  vi.stubGlobal('fetch',vi.fn().mockResolvedValue(Response.json(value)))
  await act(async()=>root.render(<GovernanceUsers canManage principalId="admin" {...callbacks} identityLinks={[link]}/>))
  expect([...host.querySelectorAll('tbody tr')].map(row=>row.children[1].textContent)).toEqual(['待確認','待確認'])
+ expect([...host.querySelectorAll('tbody tr')].map(row=>row.children[2].textContent)).toEqual(['無法確認','關係衝突'])
  expect(host.textContent).toContain('中央員工關係目前無法確認')
  expect(host.textContent).toContain('中央員工關係有衝突')
  await select(0,'nonemployee');expect(host.querySelectorAll('tbody tr')).toHaveLength(0)
