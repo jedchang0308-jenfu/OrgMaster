@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, mkdirSync, copyFileSync, writeFileSync, rmSync } from 'node:fs'
+import { readFileSync, existsSync, mkdtempSync, mkdirSync, copyFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -40,4 +40,10 @@ test('explicit host mode never accepts other mode config', () => {
   assert.throws(() => resolveLocalHostMode(['--standalone'], 'integrated'), /STANDALONE_BINDING_INVALID/)
   assert.throws(() => resolveLocalHostMode(['--integrated'], 'standalone'), /INTEGRATED_BINDING_INVALID/)
   assert.throws(() => resolveLocalHostMode(['--standalone', '--integrated']), /MODE_CONFLICT/)
+})
+
+test('package source contract wires dispatcher and focused regressions', () => {
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.equal(pkg.scripts['dev:local'], 'node scripts/dev-local-entry.mjs')
+  assert.ok(pkg.scripts["test:dev-060:local-sandbox"].includes('scripts/dev-local-entry.test.mjs'))
 })
