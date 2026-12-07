@@ -26,7 +26,7 @@ import {
   assertToolBuildProof,
   assertNoopCentralEmployeeMigrationRecovery,
   readToolNoopCentralEmployeeRecoveryEvidence,
-  assertToolRecoveredControl,
+  assertToolRecoveredControlFromBaseline,
   assertToolJobLiveReadback,
   assertToolOwner,
   assertToolRotationPlan,
@@ -346,10 +346,14 @@ test('only accepts the exact 088 zero-DDL replay receipt when recovering FORWARD
   const terminalRead = makeStageRead('terminal', recoveryFacts, rollbackRead.ref)
   const control = { result: 'PRE_ACTIVATION_ABORTED', releaseId, sourceRevision,
     sourceLockSha256: infraRef.sha256, previousRevision: 'orgmaster-prod-baseline', candidateRevision: null }
-  assert.doesNotThrow(() => assertToolRecoveredControl({ profile, attemptIntent, attemptRef, baselineIntentRef,
+  assert.doesNotThrow(() => assertToolRecoveredControlFromBaseline({ profile, attemptIntent, attemptRef, baselineIntentRef,
     infraRef, priorInfra: { migrationRunnerDigest: PREVIOUS_IMAGE }, baselineActiveRevision: 'orgmaster-prod-baseline',
     control, prepareRead, rollbackRead, terminalRead, root: recoveryFixtureRoot, baselineIntent,
-    baselineMigrationBundleRead, recoveryEvidence: evidence }))
+    baseline: { intent: baselineIntent, bundle: baselineMigrationBundleRead }, recoveryEvidence: evidence }))
+  assert.throws(() => assertToolRecoveredControlFromBaseline({ profile, attemptIntent, attemptRef, baselineIntentRef,
+    infraRef, priorInfra: { migrationRunnerDigest: PREVIOUS_IMAGE }, baselineActiveRevision: 'orgmaster-prod-baseline',
+    control, prepareRead, rollbackRead, terminalRead, root: recoveryFixtureRoot, baselineIntent,
+    baseline: { intent: baselineIntent }, recoveryEvidence: evidence }), /TOOL_ROTATION_BASELINE_INVALID/)
 
   const appliedReceipt = { ...receiptCore, applied: 1, replayed: 85 }
   appliedReceipt.receiptSha256 = sha256(canonicalize(appliedReceipt))
@@ -361,10 +365,10 @@ test('only accepts the exact 088 zero-DDL replay receipt when recovering FORWARD
     attemptIntent, attemptRef, baselineIntent, baselineIntentRef, baselineMigrationBundleRead,
     prepare, recoveryEvidence: appliedEvidence }),
   /TOOL_ROTATION_BASELINE_INVALID/)
-  assert.throws(() => assertToolRecoveredControl({ profile, attemptIntent, attemptRef, baselineIntentRef,
+  assert.throws(() => assertToolRecoveredControlFromBaseline({ profile, attemptIntent, attemptRef, baselineIntentRef,
     infraRef, priorInfra: { migrationRunnerDigest: PREVIOUS_IMAGE }, baselineActiveRevision: 'orgmaster-prod-baseline',
     control, prepareRead, rollbackRead, terminalRead, root: recoveryFixtureRoot, baselineIntent,
-    baselineMigrationBundleRead, recoveryEvidence: appliedEvidence }), /TOOL_ROTATION_BASELINE_INVALID/)
+    baseline: { intent: baselineIntent, bundle: baselineMigrationBundleRead }, recoveryEvidence: appliedEvidence }), /TOOL_ROTATION_BASELINE_INVALID/)
 })
 
 function infraProfileAt(revision = sourceFixture.rotationSourceRevision) {
