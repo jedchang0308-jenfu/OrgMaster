@@ -228,6 +228,18 @@ function reviewedClosedWorkflowTransition(before, after) {
     failureJobs: ['readback', 'abort-or-rollback', 'publish-terminal'],
   }
   return same(before, { ...fixed, onlyInput: 'releaseCapsuleRef' })
+    && same(after, { ...fixed, inputs: ['releaseCapsuleRef', 'executionMode'],
+      defaultExecutionMode: 'full_release', executionModes: OWNER_EXECUTION_MODES })
+}
+function reviewedClosedWorkflowRecoveryAppend(before, after) {
+  const fixed = {
+    path: '.github/workflows/deploy-orgmaster-independent-production.yml',
+    concurrency: 'production-release-orgmaster-prod',
+    jobs: OWNER_EXECUTION_MODES.full_release,
+    failureJobs: ['readback', 'abort-or-rollback', 'publish-terminal'],
+  }
+  return same(before, { ...fixed, inputs: ['releaseCapsuleRef', 'executionMode'],
+    defaultExecutionMode: 'full_release', executionModes: OWNER_EXECUTION_MODES })
     && same(after, { ...fixed, inputs: ['releaseCapsuleRef', 'failedOwnerRunId', 'executionMode'],
       defaultExecutionMode: 'full_release', executionModes: OWNER_EXECUTION_MODES })
 }
@@ -251,7 +263,8 @@ function reviewedFmsRevocationProfileAppend(before, after) {
  * execution-mode metadata amendment. All other profile/infrastructure inputs
  * remain equal; raw fingerprints and receipt-to-intent checks stay strict.
  */
-export function assertToolInfrastructureTransition(root, beforeRevision, afterRevision) {
+export function assertToolInfrastructureTransition(root, beforeRevision, afterRevision,
+  { allowReviewedPrincipalSmokeTransition = false } = {}) {
   const beforeFingerprint = toolInfrastructureFingerprint(root, beforeRevision)
   const afterFingerprint = toolInfrastructureFingerprint(root, afterRevision)
   if (beforeFingerprint === afterFingerprint) return { disposition: 'UNCHANGED', beforeFingerprint, afterFingerprint }
@@ -285,11 +298,22 @@ export function assertToolInfrastructureTransition(root, beforeRevision, afterRe
   const { migrations: _beforeMigrations, ...beforeProfileWithoutMigrations } = beforeProfile
   const { migrations: _afterMigrations, ...afterProfileWithoutMigrations } = afterProfile
   const exactProfileMatch = same(beforeProfileWithoutMigrations, afterProfileWithoutMigrations)
+  const reviewedRecoveryWorkflowAppend = beforeProfile.migrations.entries.length === 85
+    && afterProfile.migrations.entries.length === 86
+    && reviewedClosedWorkflowRecoveryAppend(beforeProfile.workflow, afterProfile.workflow)
   const reviewedWorkflowMatch = !exactProfileMatch
-    && reviewedClosedWorkflowTransition(beforeProfile.workflow, afterProfile.workflow)
+    && (reviewedClosedWorkflowTransition(beforeProfile.workflow, afterProfile.workflow) || reviewedRecoveryWorkflowAppend)
     && same({ ...beforeProfileWithoutMigrations, workflow: afterProfile.workflow }, afterProfileWithoutMigrations)
+  const reviewedPrincipalSmokeTransition = allowReviewedPrincipalSmokeTransition
+    && isDev057PrincipalSmokeBlobTransition(
+      revisionBlob(root, beforeRevision, DEV057_PRINCIPAL_SMOKE_RECIPE),
+      revisionBlob(root, afterRevision, DEV057_PRINCIPAL_SMOKE_RECIPE),
+    )
   if ((!exactProfileMatch && !reviewedWorkflowMatch && !reviewedFmsRevocationProfileAppend(beforeProfile, afterProfile) && !callerProfileAppend)
-    || !same(nonRecipeInfrastructureEntries(root, beforeRevision), nonRecipeInfrastructureEntries(root, afterRevision))) fail('SOURCE_INPUT_DRIFT')
+    || !same(
+      nonRecipeInfrastructureEntries(root, beforeRevision, reviewedPrincipalSmokeTransition ? [DEV057_PRINCIPAL_SMOKE_RECIPE] : []),
+      nonRecipeInfrastructureEntries(root, afterRevision, reviewedPrincipalSmokeTransition ? [DEV057_PRINCIPAL_SMOKE_RECIPE] : []),
+    )) fail('SOURCE_INPUT_DRIFT')
   return { disposition, beforeFingerprint, afterFingerprint }
 }
 
@@ -301,15 +325,24 @@ export function assertToolReceiptSourceSuccessor(root, receiptRevision, currentR
   const beforeFingerprint = toolInfrastructureFingerprint(root, receiptRevision)
   const afterFingerprint = toolInfrastructureFingerprint(root, currentRevision)
   if (beforeFingerprint === afterFingerprint) return { disposition: 'UNCHANGED', beforeFingerprint, afterFingerprint }
-  if (!isDev057PrincipalSmokeBlobTransition(
+  const reviewedPrincipalSmokeTransition = isDev057PrincipalSmokeBlobTransition(
     revisionBlob(root, receiptRevision, DEV057_PRINCIPAL_SMOKE_RECIPE),
     revisionBlob(root, currentRevision, DEV057_PRINCIPAL_SMOKE_RECIPE),
-  ) || !same(readProductionProfile(root, receiptRevision), readProductionProfile(root, currentRevision))
-    || !same(
+  )
+  const beforeProfile = readProductionProfile(root, receiptRevision)
+  const afterProfile = readProductionProfile(root, currentRevision)
+  if (!reviewedPrincipalSmokeTransition) fail('SOURCE_INPUT_DRIFT')
+  if (same(beforeProfile, afterProfile) && same(
       nonRecipeInfrastructureEntries(root, receiptRevision, [DEV057_PRINCIPAL_SMOKE_RECIPE]),
       nonRecipeInfrastructureEntries(root, currentRevision, [DEV057_PRINCIPAL_SMOKE_RECIPE]),
-    )) fail('SOURCE_INPUT_DRIFT')
-  return { disposition: 'DEV057_PRINCIPAL_SMOKE_SUCCESSOR', beforeFingerprint, afterFingerprint }
+    )) return { disposition: 'DEV057_PRINCIPAL_SMOKE_SUCCESSOR', beforeFingerprint, afterFingerprint }
+
+  const transition = assertToolInfrastructureTransition(root, receiptRevision, currentRevision,
+    { allowReviewedPrincipalSmokeTransition: true })
+  if (transition.disposition !== CENTRAL_EMPLOYEE_MODE
+    || beforeProfile.migrations.entries.length !== 85 || afterProfile.migrations.entries.length !== 86
+    || !reviewedClosedWorkflowRecoveryAppend(beforeProfile.workflow, afterProfile.workflow)) fail('SOURCE_INPUT_DRIFT')
+  return { disposition: 'DEV057_PRINCIPAL_SMOKE_AND_CENTRAL_EMPLOYEE_SUCCESSOR', beforeFingerprint, afterFingerprint }
 }
 export function assertToolArtifactAssociation({ root, profile, sourceRevision, buildSourceRevision, proof }) {
   if (sourceRevision === buildSourceRevision) {
