@@ -10,7 +10,7 @@
 
 ProJED 點查 wrapper `orgmaster.projed-employee-relationship.v1` 額外核對 active admission、immutable Google provider pair 及精確 subject，僅開既有 runtime 點查權限。Main／Quick／managed Calendar 一律使用同一 owner 判定，不以原 personal／employee kind 決定；缺少契約或衝突拒絕登入。員工資格只讓既有 membership／角色能力生效，不能自動加入看板，明確 external 邀請撤銷及資格限制保留。
 
-088 在中央有效關係來源變動的同交易及原 ProJED mutex 中，比較變動前後有效 Employee／狀態／期限，只撤銷受影響 subject；失去撤銷 hook 時整筆回復。nested statement 使用 depth-scoped snapshot；已知到期時間限制普通與 remembered Session，日常使用沿登入快照。升級時撤銷既有 ACTIVE 員工快照一次，重新登入以新契約編譯；不改 owner／provider pair／UUID／成員／角色／內容。
+088 在中央有效關係來源變動的同交易及原 ProJED mutex 中，比較變動前後有效 Employee／狀態／期限，只撤銷受影響 subject；失去撤銷 hook 時整筆回復。nested statement 使用 depth-scoped snapshot；已發布 identityLinks 下一生效／到期時間限制普通與 remembered Session，避免長效快照跨越已知的關係變更，日常使用沿登入快照。升級時撤銷既有 ACTIVE 員工快照一次，重新登入以新契約編譯；不改 owner／provider pair／UUID／成員／角色／內容。
 
 封裝沿 `--dev057-central-employee-append`，完整 manifest 86 entries，前 85 條 SQL／hash 不變，僅新增 088。planner 只接受 85→86；runner 只接受既有 ledger 85／86；receipt 要求 ledger86／最多 applied1，保留跨 DB 拒絕與 source／CI／tool image 綁定。先發布此 owner，再發布 ProJED consumer，不手動執行正式 SQL 或逐人重綁。
 

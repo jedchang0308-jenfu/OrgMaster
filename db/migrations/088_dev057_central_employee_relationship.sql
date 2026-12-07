@@ -31,17 +31,19 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $body$
  ), summary AS (
   SELECT count(DISTINCT employee_id) AS count,min(employee_id) AS employee_id,max(revision) AS revision FROM relationships
  ), deadlines AS (
-  SELECT min((link.value->>'validTo')::timestamptz) AS valid_until
+  -- A future effective link can change or conflict with today's relationship.
+  -- Bound the login snapshot by the next published start OR end boundary.
+  SELECT min(boundary.at) AS valid_until
   FROM orgmaster_core.persistence_authority authority
   JOIN orgmaster_core.persistence_artifacts artifact ON artifact.batch_id=authority.active_batch_id
    AND artifact.artifact_key='orgmaster-governance.v3.json'
   CROSS JOIN LATERAL jsonb_array_elements(artifact.payload->'publishedVersions') version(value)
   CROSS JOIN LATERAL jsonb_array_elements(version.value#>'{policy,identityLinks}') link(value)
+  CROSS JOIN LATERAL (VALUES ((link.value->>'validFrom')::timestamptz),
+   ((link.value->>'validTo')::timestamptz)) boundary(at)
   WHERE authority.singleton AND version.value->>'id'=artifact.payload->>'activePolicyVersionId'
    AND link.value->>'principalId'=p_principal AND link.value->>'status'='active'
-   AND (link.value->>'validFrom')::timestamptz<=CURRENT_TIMESTAMP
-   AND (link.value->>'validTo')::timestamptz>CURRENT_TIMESTAMP
-   AND EXISTS(SELECT FROM native WHERE native.employee_id=link.value->>'employeeId')
+   AND boundary.at>CURRENT_TIMESTAMP
  )
  SELECT 'orgmaster.principal-employee-relationship.v1',p_principal,
   CASE WHEN summary.count=1 THEN summary.employee_id END,

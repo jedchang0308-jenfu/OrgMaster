@@ -1,6 +1,6 @@
 # OrgMaster 開發任務
 
-- **2026-12-07 / DEV-057 中央有效員工登入修復**：088 共用 authoritative relationship 供治理分類及 ProJED Main／Quick／Calendar 登入；中央有效者自動套用，不再逐人確認。保留 082 Han 關係、immutable owner／provider pair、原 UUID／membership／角色與資料。來源變動同交易撤權，失敗整筆回復，已知期限限制 Session。完整 85→86 遷移與工具封裝沿正常受控入口，無手動正式資料改寫。契約見[中央員工關係](specs/DEV-057-identity-and-grant-contract-boundary.md#central-employee-classification)。本機三人原 UUID、五個可見看板角色的 Main／Quick 真 Session／RLS／重登入驗證已通過；Google／SSO 證明為合成，不是本人正式登入。完整 required 檢查與 PR／CI 待本輪結果回填；新版本尚未正式發布。
+- **2026-12-07 / DEV-057 中央有效員工登入修復**：088 共用 authoritative relationship 供治理分類及 ProJED Main／Quick／Calendar 登入；中央有效者自動套用，不再逐人確認。保留 082 Han 關係、immutable owner／provider pair、原 UUID／membership／角色與資料。來源變動同交易撤權，失敗整筆回復，已知下一生效／到期時間限制 Session。完整 85→86 遷移與工具封裝沿正常受控入口，無手動正式資料改寫。契約見[中央員工關係](specs/DEV-057-identity-and-grant-contract-boundary.md#central-employee-classification)。三人原 UUID、五個可見看板角色的 Main／Quick 真 Session／RLS／重登入與完整性等 32 項 task-owned PostgreSQL 通過；Google／SSO 證明為合成，不是本人正式登入。交付 [OrgMaster #316](https://github.com/jedchang0308-jenfu/OrgMaster/pull/316) 與 [ProJED #93](https://github.com/jedchang0308-jenfu/ProJED/pull/93)，精確 head CI 及證據見主專案 `output/central-employee-login-20261207/`；新版本尚未正式發布。保留本機 full QC 工具測試75項通過後於暫存 Git fixture 清理的 Windows EPERM，未宣稱本機整輪 PASS；遠端同版 required QC 成功，效期邊界修正後再驗最新來源。保留 future-boundary 首敗後，普通／remembered Session 皆受下一已發布關係生效時間限制。
 
 - 2026-12-07 DEV-021：新增 `npm run dev:local solo`／`joint` 直達既有 local:host；無模式沿舊入口。模式與私有設定分開驗證，不啟動 DB／runtime、不發布。
 

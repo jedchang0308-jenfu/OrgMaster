@@ -1,7 +1,7 @@
 import { canonicalize, sha256 } from './dev012-production-migration-runner.mjs'
 import { assertAppAdminFullEntries } from './dev070-app-admin-full-migration.mjs'
 
-export const CENTRAL_EMPLOYEE_ENTRY = Object.freeze({"order":86,"version":"dev057-orgmaster-088","path":"db/migrations/088_dev057_central_employee_relationship.sql","sourceSha256":"9dab4b501d641e6dea595c129b9f3e9e63dbb36079ba05dc79a9b110d087e070","appliedSha256":"dfdfcc4abf97655cfd9229075191a76abd5e3cc48955d46d922bdd9509e451f7"})
+export const CENTRAL_EMPLOYEE_ENTRY = Object.freeze({"order":86,"version":"dev057-orgmaster-088","path":"db/migrations/088_dev057_central_employee_relationship.sql","sourceSha256":"c9f9f06837fd3362acd59a0e333126f5c5691c2481382faeaae45eea5283897c","appliedSha256":"2bffe1ef09b6baf673692a5515a6ff5e96249f8f2fd2cce81caa99cfabddaa08"})
 export const CENTRAL_EMPLOYEE_MODE='DEV057_CENTRAL_EMPLOYEE_APPEND'
 export const CENTRAL_EMPLOYEE_SLICE='057-CENTRAL-EMPLOYEE'
 export const CENTRAL_EMPLOYEE_REMEDIATION=Object.freeze({kind:'CENTRAL_EMPLOYEE_RELATIONSHIP',

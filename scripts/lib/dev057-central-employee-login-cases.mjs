@@ -155,6 +155,16 @@ export async function verifyCentralEmployeeLoginCases({admin,projed,handle,login
   }
  })
  firstLink.validTo=null;await publish()
+ const futureLink={...firstLink,id:'future-cohort-employment',employeeId:other[0].employeeId,
+  subject:'future-exact-identity',validFrom:new Date(Date.now()+120_000).toISOString()}
+ publication.policy.identityLinks.push(futureLink);await publish()
+ await check('scheduled central relationship changes cap existing employment before their effective boundary',async()=>{
+  for(const remembered of [false,true]){
+   const session=await login('main',{...first,remembered})
+   assert.ok(session.expiresAtMs<=Date.parse(futureLink.validFrom),'login cannot outlive an already published employment change')
+  }
+ })
+ publication.policy.identityLinks.pop();await publish()
  publication.policy.identityLinks.push({...firstLink,id:'conflicting-cohort',employeeId:other[0].employeeId,subject:'other-exact-identity'})
  await publish()
  await check('ambiguous central employment denies new login rather than choosing a privileged employee',async()=>{
