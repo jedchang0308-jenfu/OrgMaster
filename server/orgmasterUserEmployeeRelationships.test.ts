@@ -4,7 +4,7 @@ import { createUsersService } from './orgmasterUsers'
 import { createProjedUsersService } from './orgmasterProjedUsers'
 
 const observed = '2026-12-06T10:00:00.000Z'
-const active = (principal: string, employee = 'employee-' + principal) => ({ principal_id: principal, employee_ids: [employee], observed_at: new Date(observed) })
+const active = (principal: string, employee = 'employee-' + principal) => ({ contract_version:'orgmaster.principal-employee-relationship.v1', principal_id: principal, employee_id: employee, status:'ACTIVE', relationship_source:'CENTRAL', observed_at: new Date(observed) })
 const actor = { principalId: 'verified-admin', sessionId: '11111111-1111-4111-8111-111111111111', principalAuthEpoch: 3 } as never
 const accounts = ['jed', 'dani', 'peter', 'han'].map(id => ({ principalId: id, googleSubject: 'google-' + id,
   accountId: 'original-uuid-' + id, email: id + '@example.invalid', kind: 'personal',
@@ -37,7 +37,7 @@ describe('central employee display metadata', () => {
   })
 
   it('does not turn an old owner type, draft link or ProJED candidate into an active central relationship', async () => {
-    const result = await projectUserEmployeeRelationships({ query: vi.fn().mockResolvedValue({ rows: [{ principal_id: 'jed', employee_ids: [], observed_at: observed }] }) },
+    const result = await projectUserEmployeeRelationships({ query: vi.fn().mockResolvedValue({ rows: [{ ...active('jed'), employee_id: null, status:'NONE', relationship_source:null, observed_at: observed }] }) },
       { users: [{ ...accounts[0], kind: 'employee' }] })
     expect(result.users[0].employeeRelationship).toEqual({ status: 'NONE', employeeId: null, observedAt: observed })
     expect(result.users[0].kind).toBe('nonemployee')
@@ -46,7 +46,7 @@ describe('central employee display metadata', () => {
 
   it('retains unknown and conflicting relationships instead of inventing nonemployee or picking an arbitrary employee', async () => {
     const query = vi.fn().mockResolvedValue({ rows: [
-      { principal_id: 'jed', employee_ids: ['employee-a', 'employee-b'], observed_at: observed }, active('han'),
+      { ...active('jed'), employee_id:null, status:'CONFLICT', relationship_source:null, observed_at: observed }, active('han'),
     ] })
     const result = await projectUserEmployeeRelationships({ query }, { users: accounts })
     expect(result.users.map(row => row.employeeRelationship?.status)).toEqual(['CONFLICT', 'UNAVAILABLE', 'UNAVAILABLE', 'ACTIVE'])
@@ -58,7 +58,7 @@ describe('central employee display metadata', () => {
   })
 
   it('rejects malformed or duplicate central metadata without falling back to cached employment', async () => {
-    for (const rows of [[active('jed'), active('jed')], [{ ...active('jed'), employee_ids: [null] }], [{ ...active('jed'), observed_at: null }]]) {
+    for (const rows of [[active('jed'), active('jed')], [{ ...active('jed'), employee_id: null }], [{ ...active('jed'), observed_at: null }]]) {
       const result = await projectUserEmployeeRelationships({ query: vi.fn().mockResolvedValue({ rows }) }, { users: accounts })
       expect(result.users.every(row => row.employeeRelationship?.status === 'UNAVAILABLE')).toBe(true)
     }

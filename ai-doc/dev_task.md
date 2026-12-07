@@ -1,5 +1,7 @@
 # OrgMaster 開發任務
 
+- **2026-12-07 / DEV-057 中央有效員工登入修復**：088 共用 authoritative relationship 供治理分類及 ProJED Main／Quick／Calendar 登入；中央有效者自動套用，不再逐人確認。保留 082 Han 關係、immutable owner／provider pair、原 UUID／membership／角色與資料。來源變動同交易撤權，失敗整筆回復，已知期限限制 Session。完整 85→86 遷移與工具封裝沿正常受控入口，無手動正式資料改寫。契約見[中央員工關係](specs/DEV-057-identity-and-grant-contract-boundary.md#central-employee-classification)。本機三人原 UUID、五個可見看板角色的 Main／Quick 真 Session／RLS／重登入驗證已通過；Google／SSO 證明為合成，不是本人正式登入。完整 required 檢查與 PR／CI 待本輪結果回填；新版本尚未正式發布。
+
 - 2026-12-07 DEV-021：新增 `npm run dev:local solo`／`joint` 直達既有 local:host；無模式沿舊入口。模式與私有設定分開驗證，不啟動 DB／runtime、不發布。
 
 - **2026-12-06 / DEV-057 #313 發布必要安全修補**：#313 已合併為 `784ef73`，首次正常發布 `ORGMASTER-REL-20261206153529273-784EF73` 在 build 的 `ARTIFACT_POLICY_FAILED` 啟用前中止；terminal 為 `PRE_ACTIVATION_ABORTED`／DB `NOT_APPLIED`，未建立 candidate 或切流，原 `orgmaster-prod-84fc04c00ee6` 保留。provider 掃描定位既有 Firebase 傳遞依賴 websocket-driver 0.8.2 的 CVE-2026-144302／144303，依[上游公告一](https://github.com/advisories/GHSA-pgmr-8h6h-x8vv)／[公告二](https://github.com/advisories/GHSA-mxfr-rg9v-vp3c)及 npm registry SHA-512，只將既有 override／lock 固定到 0.8.3；依賴、Node 範圍及授權條款未改。未調整安全門檻、員工判定、帳號／UUID、App 授權、schema 或資料。原中止與掃描證據保存於本次發布證據，後續正常 CI、映像掃描與正式驗證仍須通過。

@@ -9,31 +9,16 @@ type Account = {
 
 // Both existing administrator directories call this only AFTER their normal
 // verified-session/administrator read. Principal targets come from that read;
-// Google subjects come from the central admission contract, never the app's
-// optional metadata, browser-supplied IDs, or email/name matching. Existing contracts
-// already have the OrgMaster runtime ACL; no schema, grants or owner records change.
+// Both the directory and ProJED login consume the same owner contract.
+// No app metadata, browser-supplied IDs, or email/name matching determines employment.
 export const USER_EMPLOYEE_RELATIONSHIPS_SQL = `
 WITH targets AS MATERIALIZED (
   SELECT DISTINCT principal_id
   FROM jsonb_to_recordset($1::jsonb) AS target(principal_id text)
-), relationships AS (
-  SELECT target.principal_id, mapping.employee_id
-  FROM targets target
-  JOIN orgmaster_contract.v_active_principal_mappings_v1 mapping USING (principal_id)
-  WHERE mapping.employee_status = 'active'
-  UNION
-  SELECT target.principal_id, link.employee_id
-  FROM targets target
-  JOIN (SELECT DISTINCT principal_id, google_subject FROM orgmaster_contract.v_projed_principal_admissions_v1) admission USING (principal_id)
-  CROSS JOIN LATERAL orgmaster_contract.read_projed_employee_link_v1(target.principal_id, admission.google_subject) link
-  WHERE link.status = 'ACTIVE'
 )
-SELECT target.principal_id,
-  COALESCE(array_agg(DISTINCT relationship.employee_id) FILTER (WHERE relationship.employee_id IS NOT NULL), ARRAY[]::text[]) AS employee_ids,
-  transaction_timestamp() AS observed_at
+SELECT relationship.*
 FROM (SELECT DISTINCT principal_id FROM targets) target
-LEFT JOIN relationships relationship USING (principal_id)
-GROUP BY target.principal_id`
+CROSS JOIN LATERAL orgmaster_contract.read_principal_employee_relationship_v1(target.principal_id) relationship`
 
 export async function projectUserEmployeeRelationships<T extends { users: Account[] }>(
   database: Pick<OrgmasterDatabase, 'query'>, snapshot: T,
@@ -49,15 +34,16 @@ export async function projectUserEmployeeRelationships<T extends { users: Accoun
     if (targets.length) {
       const result = await database.query(USER_EMPLOYEE_RELATIONSHIPS_SQL, [JSON.stringify(targets)])
       for (const row of result.rows) {
-        if (typeof row.principal_id !== 'string' || !Array.isArray(row.employee_ids)
-          || !row.employee_ids.every((id: unknown) => typeof id === 'string' && id.length > 0)
+        if (row.contract_version !== 'orgmaster.principal-employee-relationship.v1'
+          || typeof row.principal_id !== 'string' || !['ACTIVE','NONE','CONFLICT'].includes(row.status)
+          || (row.status === 'ACTIVE' ? typeof row.employee_id !== 'string' || !row.employee_id
+            || !['CENTRAL','CONFIRMED_LINK'].includes(row.relationship_source) : row.employee_id !== null)
           || relationships.has(row.principal_id)) throw new Error('USER_EMPLOYEE_RELATIONSHIP_INVALID')
-        const ids: string[] = [...new Set<string>(row.employee_ids)]
         const observed = row.observed_at instanceof Date ? row.observed_at.toISOString() : row.observed_at
         if (typeof observed !== 'string' || !Number.isFinite(Date.parse(observed))) throw new Error('USER_EMPLOYEE_RELATIONSHIP_INVALID')
         relationships.set(row.principal_id, {
-          status: ids.length === 1 ? 'ACTIVE' : ids.length === 0 ? 'NONE' : 'CONFLICT',
-          employeeId: ids.length === 1 ? ids[0] : null, observedAt: observed,
+          status: row.status, employeeId: row.employee_id, observedAt: observed,
+          ...(row.status === 'ACTIVE' ? { source: row.relationship_source } : {}),
         })
       }
     }

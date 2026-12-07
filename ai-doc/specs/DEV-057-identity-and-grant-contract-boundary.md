@@ -2,17 +2,19 @@
 
 <a id="central-employee-classification"></a>
 
-### 2026-12-06 中央員工分類與 ProJED 連結分離
+### 2026-12-07 中央員工關係共用於分類與 ProJED 登入
 
-`/api/orgmaster/users/v1` 與 `/api/orgmaster/projed-users/v1` 沿既有 verified session／OrgMaster 管理員檢查及 request-scoped database，成功取得原目錄後共用 `projectUserEmployeeRelationships`。僅以該目錄已取得的精確 Principal 為目標；Google immutable subject 由中央既有 `v_projed_principal_admissions_v1` 取得，不依賴 App metadata 是否可用。一次唯讀查詢既有 `orgmaster_contract.v_active_principal_mappings_v1` 與 `read_projed_employee_link_v1`：前者沿已生效中央 publication／managed identity、期限、在職及 lifecycle 條件，後者保留已確認的原 personal Principal 員工關係。多來源指向同一 Employee 可合併；不同 Employee 視為衝突。不得用舊 canonical `principal_kind`、草稿 identityLinks、姓名、Email 或 AVAILABLE 候選推定有效關係。
+`/api/orgmaster/users/v1` 與 `/api/orgmaster/projed-users/v1` 沿既有 verified session／管理員檢查，以目錄已取得的精確 Principal 共用 `projectUserEmployeeRelationships`。088 新增 `orgmaster.principal-employee-relationship.v1`：沿已生效中央 publication／managed identity、期限、在職及 lifecycle 的 `v_active_principal_mappings_v1`，相容 082 已確認的原 personal Principal 員工關係。多來源同 Employee 合併，不同 Employee 為 CONFLICT；不使用 immutable kind、草稿、姓名、Email 或 AVAILABLE 候選推定員工。
 
-兩個 v1 目錄 additive 回傳 `employeeRelationship: { status: ACTIVE|NONE|UNAVAILABLE|CONFLICT, employeeId, observedAt }`；成功讀取無有效關係才是 NONE，讀取失敗／缺列為 UNAVAILABLE，衝突不任選 Employee。原兩值目錄 `kind` 僅在中央結果已知時正規化以保持相容；前端身分標籤、篩選、明細一律取新欄位，UNAVAILABLE／CONFLICT／舊回應缺欄位顯示「待確認」。ProJED account 的 `personal|external` 類型保留，不作為員工身分判定。
+兩個目錄 additive 回傳 `employeeRelationship: { status: ACTIVE|NONE|UNAVAILABLE|CONFLICT, employeeId, observedAt, source?: CENTRAL|CONFIRMED_LINK }`。NONE 與無法取得／衝突分開；原兩值目錄 kind 僅作相容投影，列表／篩選／明細依中央欄位，舊回應缺欄位仍待確認。中央 ACTIVE 時 ProJED 連結顯示「依中央員工關係」，明細說明登入自動套用，隱藏逐人確認／停用連結按鈕；App 停用／登入資格仍獨立。沒有 native 關係而沿 082 的原帳號保留已確認關係及原管理命令。
 
-介面分開顯示「身分類型」、「ProJED 員工連結」與原登入資格；中央有效員工可同時是 ProJED 待確認、已停用或無 App 資格。治理綁定設定仍供原管理命令使用，不能成為前端權威身分來源。獨立 ProJED 讀取不重新依賴其他 App 彙總查詢；切回其他分頁時淘汰未完成的 ProJED 回應，操作 readback 同步更新中央 metadata，不能以前端布林補標籤。
+ProJED 點查 wrapper `orgmaster.projed-employee-relationship.v1` 額外核對 active admission、immutable Google provider pair 及精確 subject，僅開既有 runtime 點查權限。Main／Quick／managed Calendar 一律使用同一 owner 判定，不以原 personal／employee kind 決定；缺少契約或衝突拒絕登入。員工資格只讓既有 membership／角色能力生效，不能自動加入看板，明確 external 邀請撤銷及資格限制保留。
 
-本投影僅供管理介面顯示，不作為 SSO、session、App grant 或業務授權依據，不修改 owner、provider pair、UUID、成員角色、撤權流程或資料，無需 schema migration／新 ACL。仍沿原命令 CAS／Directory proof／防重送與失敗回復契約。
+088 在中央有效關係來源變動的同交易及原 ProJED mutex 中，比較變動前後有效 Employee／狀態／期限，只撤銷受影響 subject；失去撤銷 hook 時整筆回復。nested statement 使用 depth-scoped snapshot；已知到期時間限制普通與 remembered Session，日常使用沿登入快照。升級時撤銷既有 ACTIVE 員工快照一次，重新登入以新契約編譯；不改 owner／provider pair／UUID／成員／角色／內容。
 
-驗證沿原 employee-link unit／PostgreSQL／無頭 Edge 入口：四個原案例在切頁／直接進入／重載後一致；未知、晚回應、草稿、未生效、到期、停用與衝突不誤標；原 UUID、Principal、角色、業務與稽核資料保持一致。隔離 fixture 通過不代表正式發布或本人登入驗收。
+封裝沿 `--dev057-central-employee-append`，完整 manifest 86 entries，前 85 條 SQL／hash 不變，僅新增 088。planner 只接受 85→86；runner 只接受既有 ledger 85／86；receipt 要求 ledger86／最多 applied1，保留跨 DB 拒絕與 source／CI／tool image 綁定。先發布此 owner，再發布 ProJED consumer，不手動執行正式 SQL 或逐人重綁。
+
+驗證沿原 unit／PostgreSQL／無頭 Edge：分類切頁／直接進入／重載一致，中央有效者不送任何確認寫入；Main／Quick 首登及重登保留三人 UUID／原看板角色，未授權看板拒絕，撤權失敗原子回復及逐列資料一致。三人 UUID／Principal 與五個可見看板角色來自正式唯讀基線；實際重登入在 task-owned PostgreSQL，Google／SSO／看板 UUID 為合成資料。不能將此結果宣稱三人已完成正式 Google 登入或全部私人看板已全域盤點。
 
 <a id="projed-employee-link"></a>
 

@@ -127,6 +127,7 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
     if (!ready('projed')) return '無法取得'
     const account = row.systems.find(app => app.applicationId === 'projed')?.projed
     if (!account) return '未登錄'
+    if (row.employeeRelationship?.status === 'ACTIVE' && row.employeeRelationship.source === 'CENTRAL') return '依中央員工關係'
     return account.employeeLink?.status === 'ACTIVE' ? '已確認'
       : account.employeeLink?.status === 'AVAILABLE' ? '待確認'
       : account.employeeLink?.status === 'INACTIVE' ? '已停用' : '未連結'
@@ -203,7 +204,9 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
             {ready(app.id) && account && canManage && <button className="button" disabled={busy || !!pending} onClick={() => setConfirm({ commandId: crypto.randomUUID(), googleSubject: account.googleSubject, expectedRevision: account.revision, action: account.enabled ? 'disable' : 'restore' })}>{account.enabled ? '停用' : '恢復'}</button>}
             {ready(app.id) && entry && app.id !== 'projed' && <button className="users-link" onClick={() => { close(); onRoles() }}>查看角色</button>}</div>
             {ready(app.id) && account && <dl><div><dt>身分狀態</dt><dd>{identityLabels[account.identityStatus]}</dd></div><div><dt>外部協作資格</dt><dd>{externalLabels[account.externalStatus]}</dd></div></dl>}
-            {ready(app.id) && account?.employeeLink && <div>
+            {ready(app.id) && account && current.employeeRelationship?.status === 'ACTIVE' && current.employeeRelationship.source === 'CENTRAL'
+              ? <p>中央員工關係有效，ProJED 登入自動套用，無需重複確認。</p>
+              : ready(app.id) && account?.employeeLink && <div>
               <p>ProJED 員工連結：{account.employeeLink.employeeName} {account.employeeLink.employeeNumber} · {account.employeeLink.status === 'ACTIVE' ? '關係有效' : account.employeeLink.status === 'AVAILABLE' ? '待確認關係' : '關係已停用'}</p>
               {canManage && <button className="button" disabled={busy || !!pending || !account.enabled}
                 onClick={() => setConfirm({ commandId: crypto.randomUUID(), googleSubject: account.googleSubject,

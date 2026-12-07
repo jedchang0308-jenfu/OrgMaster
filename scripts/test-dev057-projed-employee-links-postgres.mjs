@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID, randomBytes, createHash } from 'node:crypto'
+import { verifyCentralEmployeeLoginCases } from './lib/dev057-central-employee-login-cases.mjs'
 import { readFile, readdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -36,7 +37,7 @@ await withAdministrationPostgresFixture(async fixture => {
   '073_dev057_bulk_principal_mapping_counts.sql','073_dev070_fms_administrative_projection_current.sql','074_dev057_materialize_active_principal_publication.sql',
   '075_dev059_administration_lifecycle_application_scope.sql','076_dev038_grease_trap_qualification.sql','077_dev070_full_application_admin.sql',
   '078_dev070_administration_canonical_write.sql','079_dev038_grease_trap_administrator.sql','080_dev070_administration_session_lifetime.sql',
-  '081_dev070_grease_trap_change_log.sql','082_dev057_projed_employee_links.sql']) {
+  '081_dev070_grease_trap_change_log.sql','082_dev057_projed_employee_links.sql','088_dev057_central_employee_relationship.sql']) {
   try { await admin.query(await readFile(resolve('db/migrations',name),'utf8')) }
   catch (error) { throw new Error('OWNER_MIGRATION_FAILED:' + name, { cause: error }) }
  }
@@ -75,7 +76,7 @@ await withAdministrationPostgresFixture(async fixture => {
  const row = async () => (await list()).users.find(user => user.googleSubject===subject)
  const cmd = async action => { const value = await row(); return {commandId:randomUUID(),googleSubject:subject,employeeId,expectedRevision:value.revision,linkRevision:value.employeeLink.revision,action} }
  const relation = async () => (await projed.query('SELECT * FROM orgmaster_contract.read_projed_employee_link_v1($1,$2)',[principal,subject])).rows
- const guard = async () => String((await admin.query('SELECT revision FROM projed_core.account_authorization_guards WHERE local_user_id=$1',[localId])).rows[0].revision)
+ const guard = async (id=localId) => String((await admin.query('SELECT revision FROM projed_core.account_authorization_guards WHERE local_user_id=$1',[id])).rows[0].revision)
  const capture = async (entry='main', revision) => {
   await projed.query('BEGIN')
   try {
@@ -101,11 +102,11 @@ await withAdministrationPostgresFixture(async fixture => {
    identity_subject text,google_subject text,mapping_revision bigint,auth_epoch bigint,revoked_before timestamptz,read_at timestamptz)
   LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
    SELECT 'jenfu.platform.projed-principal-state.v1',owner.principal_id,owner.principal_kind,owner.employee_id,
-    'https://securetoken.google.com/isolated-case','isolated-case-subject',admission.google_subject,
+    'https://securetoken.google.com/isolated-case',p_subject,admission.google_subject,
     admission.mapping_revision,1::bigint,NULL::timestamptz,clock_timestamp()-interval '100 milliseconds'
    FROM orgmaster_core.projed_principal_admissions admission JOIN orgmaster_core.principal_owners_v2 owner USING(principal_id)
    WHERE owner.principal_id=p_principal AND p_issuer='https://securetoken.google.com/isolated-case'
-    AND p_subject='isolated-case-subject' AND admission.status='active';
+    AND (p_subject='isolated-case-subject' OR p_subject='cohort:'||owner.principal_id) AND admission.status='active';
   $$;
   REVOKE ALL ON FUNCTION platform_contract.read_projed_principal_state_v1(text,text,text) FROM PUBLIC;
   GRANT USAGE ON SCHEMA platform_contract TO projed_runtime_disposable;
@@ -114,20 +115,20 @@ await withAdministrationPostgresFixture(async fixture => {
  const database={checkout:async()=>({client:sessionClient,release(){}})}
  const sessionStore=new PostgresAppSessionStore(database)
  const config={env:'disposable',profile:JSON.parse(await readFile(resolve(projedRoot,'config/dev-139/s3-read-disposable.profile.json'),'utf8'))}
- const login=async entry=>{
+ const login=async (entry,account={principalId:principal,googleSubject:subject},previous=null)=>{
   const hash=()=>randomBytes(32).toString('hex'),now=Date.now(),tokenHash=hash(),stateHash=hash(),claimHash=hash()
-  const row={tokenHash,stateHash,entry,publicOrigin:'https://projed.example.invalid',returnPath:'/',oldSessionHash:null,
+  const row={tokenHash,stateHash,entry,publicOrigin:'https://projed.example.invalid',returnPath:'/',oldSessionHash:previous?.tokenHash??null,rememberDevice:account.remembered===true,
    codeVerifier:randomBytes(32).toString('base64url'),status:'pending',claimHash:null,completedSessionHash:null,expiresAtMs:now+300_000}
   await sessionStore.begin(row); await sessionStore.claim(tokenHash,stateHash,claimHash,now)
-  const revision=String((await admin.query('SELECT mapping_revision FROM orgmaster_core.projed_principal_admissions WHERE principal_id=$1',[principal])).rows[0].mapping_revision)
+  const revision=String((await admin.query('SELECT mapping_revision FROM orgmaster_core.projed_principal_admissions WHERE principal_id=$1',[account.principalId])).rows[0].mapping_revision)
   return sessionStore.complete({tokenHash,stateHash,claimHash,sessionTokenHash:hash(),contextId:randomUUID(),entry,nowMs:now,
    identity:{contractVersion:'jenfu.sso-handoff.v4',manifestSha256:'a'.repeat(64),issuer:'https://platform.example.invalid/api/sso',audience:'projed',
-    identityIssuer:'https://securetoken.google.com/isolated-case',identitySubject:'isolated-case-subject',principalId:principal,
-    principalKind:'personal',employeeId:null,googleSubject:subject,authEpoch:1,authenticatedAtMs:now-60_000,revokedBeforeMs:null,
+    identityIssuer:'https://securetoken.google.com/isolated-case',identitySubject:account.principalId===principal?'isolated-case-subject':'cohort:'+account.principalId,principalId:account.principalId,
+    principalKind:'personal',employeeId:null,googleSubject:account.googleSubject,authEpoch:1,authenticatedAtMs:now-60_000,revokedBeforeMs:null,
     issuedAtMs:now-1,expiresAtMs:now+59_000,currentStateExpiresAtMs:now+10_000,sourceSessionExpiresAtMs:now+28_800_000,mappingRevision:revision}})
  }
  const sessionActor=session=>({
-  principalId:principal,principalKind:'personal',googleSubject:subject,localUserId:session.localUserId,entry:session.entry,
+  principalId:session.identity.principalId,principalKind:session.identity.principalKind,googleSubject:session.identity.googleSubject,localUserId:session.localUserId,entry:session.entry,
   contextId:session.contextId,accountGuardRevision:session.accountGuardRevision,expiresAtMs:session.expiresAtMs,sessionTokenHash:session.tokenHash})
  const withSession=async(session,callback)=>runActorTransaction(database,config,sessionActor(session),callback)
  const oldSessions=[await login('main'),await login('quick')]
@@ -306,5 +307,6 @@ await withAdministrationPostgresFixture(async fixture => {
   assert.equal((await admin.query('SELECT status FROM projed_core.board_invites WHERE id=$1',[invite])).rows[0].status,'accepted')
   assert.equal((await admin.query('SELECT role FROM projed_core.project_members WHERE project_id=$1 AND user_id=$2',[unrelated,localId])).rows[0].role,'member')
  })
+ await verifyCentralEmployeeLoginCases({admin,projed,handle,login,withSession,guard,businessSnapshot,check,originalPrincipal:principal})
 }, {platformRoot})
 console.log(JSON.stringify({passed,environment:'task-owned disposable PostgreSQL',identity:'synthetic verified Google/Directory fixture; no production mutation'}))
