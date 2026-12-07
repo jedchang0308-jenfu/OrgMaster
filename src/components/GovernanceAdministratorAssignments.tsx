@@ -70,7 +70,7 @@ export function GovernanceAdministrationAssignments() {
   const canManage = Boolean(workspace?.initialized && workspace.admission.mutate && !mobile)
   const employeeName = (id: string) => workspace?.eligiblePrincipals?.find(person => person.employeeId === id)?.employeeName || '員工'
   return <section className="governance-section" aria-label="角色指派">
-    {refreshing && workspace && <p role="status"><InlineSpinner />載入管理員名單…</p>}{error && <p role="alert">{error}<button type="button" className="button" onClick={() => void refresh()}>重新載入</button></p>}
+    {error && <p role="alert">{error}<button type="button" className="button" onClick={() => void refresh()}>重新載入</button></p>}
     {!workspace && !error && <p role="status"><InlineSpinner />載入管理員名單…</p>}
     {workspace && !workspace.initialized && <p role="status">平台管理員尚未初始化，需由 owner 執行一次性初始化。</p>}
     {mobile && <p role="status">手機僅供閱讀</p>}
