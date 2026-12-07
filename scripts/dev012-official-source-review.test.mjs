@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { verifyOfficialMergedSource } from './lib/dev012-official-source-review.mjs'
+import { DEV012_OFFICIAL_SOURCE_REVIEW_WORKFLOW_REFS, isOfficialSourceReviewWorkflow } from './lib/dev012-official-source-workflow.mjs'
 
 const repository = 'jedchang0308-jenfu/OrgMaster'
 const branch = 'master'
@@ -8,6 +9,21 @@ const revision = 'a'.repeat(40)
 const sourceTree = 'b'.repeat(40)
 const input = { repository, branch, revision, sourceTree, token: 'x'.repeat(25),
   rulesetId: 24077876 }
+
+test('official source review accepts only the production owner or rollback-only recovery workflow on master', () => {
+  const base = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch',
+    GITHUB_REPOSITORY: repository, GITHUB_REF: 'refs/heads/master' }
+  assert.equal(DEV012_OFFICIAL_SOURCE_REVIEW_WORKFLOW_REFS.length, 2)
+  for (const GITHUB_WORKFLOW_REF of DEV012_OFFICIAL_SOURCE_REVIEW_WORKFLOW_REFS) {
+    assert.equal(isOfficialSourceReviewWorkflow({ ...base, GITHUB_WORKFLOW_REF }), true)
+  }
+  for (const change of [
+    { GITHUB_EVENT_NAME: 'push' },
+    { GITHUB_REPOSITORY: 'fork/OrgMaster' },
+    { GITHUB_REF: 'refs/heads/feature' },
+    { GITHUB_WORKFLOW_REF: `${repository}/.github/workflows/foreign.yml@refs/heads/master` },
+  ]) assert.equal(isOfficialSourceReviewWorkflow({ ...base, ...change }), false)
+})
 
 function provider({ officialChange = {}, rulesChange = null, commitChange = {}, pullsChange = null, checks = {},
   status = 200 } = {}) {
