@@ -814,6 +814,53 @@ test('admits the exact 85-to-86 employee migration, recovery-input append and ca
     { allowReviewedPrincipalSmokeTransition: true }), 'SOURCE_INPUT_DRIFT')
 })
 
+test('admits the exact recovery-input and callback-smoke successor when migration 088 is already in the baseline', () => {
+  const profile = productionProfile()
+  const legacyClosedWorkflow = structuredClone(profile.workflow)
+  legacyClosedWorkflow.inputs = ['releaseCapsuleRef', 'executionMode']
+  const before = commitProfileVariant(sourceFixture.correctedSmokeSourceRevision, candidate => {
+    candidate.migrations.entries = profile.migrations.entries.slice(0, 86)
+    candidate.workflow = structuredClone(legacyClosedWorkflow)
+  }, 'deployed 088 with closed release workflow')
+  const recoveryWorkflow = commitProfileVariant(before, candidate => {
+    candidate.workflow = structuredClone(profile.workflow)
+  }, 'append exact failed-run recovery selector after 088')
+  const after = commitCandidateSmokeVariant(recoveryWorkflow, file => {
+    const original = fs.readFileSync(file, 'utf8')
+    const corrected = original.replace(/(- refresh_id_token:[\s\S]*?timeout:) 20/u, '$1 90')
+    assert.notEqual(corrected, original)
+    fs.writeFileSync(file, corrected)
+  }, 'extend exact principal smoke callback deadline after 088')
+
+  const beforeFingerprint = toolInfrastructureFingerprint(sourceFixture.root, before)
+  const afterFingerprint = toolInfrastructureFingerprint(sourceFixture.root, after)
+  assert.notEqual(beforeFingerprint, afterFingerprint)
+  assertRotationCode(() => assertToolInfrastructureTransition(sourceFixture.root, before, after), 'SOURCE_INPUT_DRIFT')
+  assert.equal(assertToolInfrastructureTransition(sourceFixture.root, before, after,
+    { allowReviewedPrincipalSmokeTransition: true }).disposition,
+  'DEV057_CENTRAL_EMPLOYEE_RECOVERY_WORKFLOW_APPEND')
+  assert.deepEqual(assertToolReceiptSourceSuccessor(sourceFixture.root, before, after), {
+    disposition: 'DEV057_PRINCIPAL_SMOKE_AND_RECOVERY_WORKFLOW_SUCCESSOR', beforeFingerprint, afterFingerprint,
+  })
+
+  const extraInput = commitProfileVariant(recoveryWorkflow, candidate => { candidate.workflow.inputs.push('stage') },
+    'add an unapproved recovery workflow input')
+  const extraInputSmoke = commitCandidateSmokeVariant(extraInput, file => {
+    const original = fs.readFileSync(file, 'utf8')
+    fs.writeFileSync(file, original.replace(/(- refresh_id_token:[\s\S]*?timeout:) 20/u, '$1 90'))
+  }, 'combine unknown workflow input with approved smoke callback')
+  assertRotationCode(() => assertToolInfrastructureTransition(sourceFixture.root, before, extraInputSmoke,
+    { allowReviewedPrincipalSmokeTransition: true }), 'SOURCE_INPUT_DRIFT')
+  assertRotationCode(() => assertToolReceiptSourceSuccessor(sourceFixture.root, before, extraInputSmoke), 'SOURCE_INPUT_DRIFT')
+
+  const smokeOnly = commitCandidateSmokeVariant(before, file => {
+    const original = fs.readFileSync(file, 'utf8')
+    fs.writeFileSync(file, original.replace(/(- refresh_id_token:[\s\S]*?timeout:) 20/u, '$1 90'))
+  }, 'smoke callback change without recovery selector')
+  assertRotationCode(() => assertToolInfrastructureTransition(sourceFixture.root, before, smokeOnly,
+    { allowReviewedPrincipalSmokeTransition: true }), 'SOURCE_INPUT_DRIFT')
+})
+
 test('keeps other profile, approved migration and non-recipe infrastructure comparisons strict with closed metadata', () => {
   const { legacy42, closed43 } = closedWorkflowAppendFixture()
   for (const [label, mutate] of [
