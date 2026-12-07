@@ -191,6 +191,11 @@ export function assertToolRecoveredControl({ profile, attemptIntent, attemptRef,
     || !same(terminal.previousReceiptRef, rollbackRead.ref)) fail('BASELINE_INVALID')
   return { prepare, rollback, terminal }
 }
+
+export function assertToolRecoveredControlFromBaseline({ baseline, baselineIntent, ...options }) {
+  return assertToolRecoveredControl({ ...options, baselineIntent,
+    baselineMigrationBundleRead: baseline?.bundle })
+}
 export function assertToolOwner(profile) {
   if (profile.application.id !== 'orgmaster' || profile.target.projectId !== 'jenfu-platform-prod'
     || profile.target.region !== 'asia-east1' || profile.target.serviceName !== 'orgmaster-prod'
@@ -722,10 +727,10 @@ export async function assertOrdinaryToolRotation({ root, profile, transport, int
       && rollbackRead.value.facts?.databaseDisposition === 'FORWARD_APPLIED'
       ? await readToolNoopCentralEmployeeRecoveryEvidence({ transport, profile, attemptIntent, attemptRef: attemptRead.ref })
       : null
-    assertToolRecoveredControl({ profile, attemptIntent, attemptRef: attemptRead.ref,
+    assertToolRecoveredControlFromBaseline({ profile, attemptIntent, attemptRef: attemptRead.ref,
       baselineIntentRef: proof.baselineIntentRef, infraRef: proof.baselineInfraRef, priorInfra,
       baselineActiveRevision: historicalActiveRevision, control: controlCore, prepareRead, rollbackRead, terminalRead,
-      root, baselineIntent: originalIntent, recoveryEvidence })
+      root, baselineIntent: originalIntent, baseline, recoveryEvidence })
     if (same(attemptIntent.infraReceiptRef, originalIntent.infraReceiptRef)) {
       if (!same(originalIntent.infraReceiptRef, proof.baselineInfraRef)) fail('BASELINE_INVALID')
       assertToolStateSourceContinuation(root, proof.baselineSourceRevision, originalIntent.sourceRevision, receipt.sourceRevision)
