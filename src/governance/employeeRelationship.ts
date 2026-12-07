@@ -3,6 +3,7 @@ export type EmployeeRelationship = {
   status: 'ACTIVE' | 'NONE' | 'UNAVAILABLE' | 'CONFLICT'
   employeeId: string | null
   observedAt: string | null
+  source?: 'CENTRAL' | 'CONFIRMED_LINK'
 }
 
 export function employeeIdentityKind(relationship?: EmployeeRelationship): 'employee' | 'nonemployee' | 'unknown' {

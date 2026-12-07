@@ -21,6 +21,17 @@ async function render(canManage=true,principalId='admin'){await act(async()=>roo
 async function click(label:string,scope:ParentNode=host){const button=[...scope.querySelectorAll('button')].find(node=>node.textContent===label);expect(button).toBeDefined();await act(async()=>button!.click())}
 async function select(index:number,value:string){const node=host.querySelectorAll('select')[index];Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value')!.set!.call(node,value);await act(async()=>node.dispatchEvent(new Event('change',{bubbles:true})))}
 
+it('uses effective central employment without asking employees to confirm an additional ProJED relationship',async()=>{
+ const snapshot=data(),person=snapshot.users[0]
+ person.employeeRelationship={...employeeRelationship,source:'CENTRAL'}
+ person.systems.find(app=>app.projed)!.projed={...account,employeeLink:{employeeId:'employee-1',employeeName:'測試員工',employeeNumber:'JFS0001',revision:'0',status:'AVAILABLE'}}
+ const fetcher=vi.fn().mockResolvedValue({ok:true,json:async()=>snapshot});vi.stubGlobal('fetch',fetcher)
+ await render();expect(host.textContent).toContain('依中央員工關係')
+ await click('查看');expect(host.querySelector('dialog')?.textContent).toContain('登入自動套用，無需重複確認')
+ expect(host.querySelector('dialog')?.textContent).not.toContain('確認員工關係')
+ expect(fetcher.mock.calls.every((args:unknown[])=>!args[1]||(args[1] as RequestInit).method!=='POST')).toBe(true)
+})
+
 it('confirms the verified employee candidate and preserves the original account identifiers in the command and readback',async()=>{
  const before=data();before.users[0].kind='nonemployee'
  const existing={...account,kind:'personal' as const,externalStatus:'NONE' as const,

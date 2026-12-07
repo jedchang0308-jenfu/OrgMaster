@@ -89,6 +89,24 @@ try {
   assert.equal(traffic.length,2)
   results.push({viewport,confirmBeforeWrite:true,originalIdentifiersPreserved:true,linkAndUnlink:true,dialogWithinViewport:true,
    centralClassificationStableAfterTabReloadAndProjedUnlink:true})
+  current=structuredClone(account);current.employeeRelationship.source='CENTRAL';traffic=[]
+  await page.goto(`http://127.0.0.1:${port}`,{waitUntil:'networkidle'})
+  for(const name of ['全部','ProJED','全部']){
+   await page.getByRole('tab',{name,exact:true}).click()
+   assert.deepEqual(await classification(),['員工','依中央員工關係'])
+   await Promise.all([page.waitForResponse(response=>response.url().endsWith(name==='ProJED'?'/api/orgmaster/projed-users/v1':'/api/orgmaster/users/v1')),
+    page.getByRole('button',{name:'重新載入',exact:true}).click()])
+   assert.deepEqual(await classification(),['員工','依中央員工關係'])
+  }
+  await page.getByRole('button',{name:'查看 測試員工',exact:true}).click()
+  await dialog.getByText('中央員工關係有效，ProJED 登入自動套用，無需重複確認。',{exact:true}).waitFor()
+  assert.equal(await dialog.getByRole('button',{name:'確認員工關係',exact:true}).count(),0)
+  assert.equal(await dialog.getByRole('button',{name:'停用員工關係',exact:true}).count(),0)
+  assert.equal(traffic.length,0)
+  await page.screenshot({path:join(output,`central-${viewport.width}.png`),fullPage:true})
+  await page.reload({waitUntil:'networkidle'})
+  assert.deepEqual(await classification(),['員工','依中央員工關係'])
+  results.push({viewport,centralAutomatic:true,manualConfirmations:0,tabSwitchAndReloadStable:true})
  }
  assert.deepEqual(errors,[])
 }catch(error){errors.push(error.stack??String(error));throw error}
