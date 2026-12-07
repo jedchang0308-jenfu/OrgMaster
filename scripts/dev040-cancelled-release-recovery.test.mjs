@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { canonicalize, sha256 } from './lib/dev012-owner-release-runtime.mjs'
-import { assertCancelledRecoveryPreflight, assertFailedRecoveryOwnerRun, assertFailedRecoveryWorkflowSource } from './dev040-cancelled-release-recovery.mjs'
+import { assertCancelledRecoveryPreflight, assertFailedRecoveryOwnerRun, assertFailedRecoveryOwnerWorkflowSource } from './dev040-cancelled-release-recovery.mjs'
 
 const profile = { application: { id: 'orgmaster', repository: 'jedchang0308-jenfu/OrgMaster', branch: 'master' }, target: { serviceName: 'orgmaster-prod' }, artifact: { releaseBucket: 'jenfu-platform-prod-orgmaster-release' } }
 const intent = { releaseId: 'ORGMASTER-REL-TEST-001', sourceRevision: 'a'.repeat(40) }
@@ -47,12 +47,14 @@ test('trusted owner workflow integrates only the exact cancelled rollback stage'
   await assert.rejects(readFile(new URL('../.github/workflows/recover-cancelled-orgmaster-production.yml', import.meta.url), 'utf8'), { code: 'ENOENT' })
 })
 
-test('failed-attempt recovery workflow is a separate exact-capsule, rollback-only protected workflow',async()=>{
-  const source=await readFile(new URL('../.github/workflows/recover-orgmaster-failed-release.yml',import.meta.url),'utf8')
-  assert.equal(assertFailedRecoveryWorkflowSource(source),true)
-  assert.throws(()=>assertFailedRecoveryWorkflowSource(source.replace('--stage rollback','--stage activate')),
+test('failed-attempt recovery uses the already trusted exact-capsule owner workflow and stays rollback-only',async()=>{
+  const source=await readFile(new URL('../.github/workflows/deploy-orgmaster-independent-production.yml',import.meta.url),'utf8')
+  assert.equal(assertFailedRecoveryOwnerWorkflowSource(source),true)
+  assert.throws(()=>assertFailedRecoveryOwnerWorkflowSource(source.replace('--stage rollback','--stage activate')),
     /FAILED_RECOVERY_WORKFLOW_CONTRACT_INVALID/u)
-  assert.throws(()=>assertFailedRecoveryWorkflowSource(source.replace('failedOwnerRunId:','extraInput:')),
+  assert.throws(()=>assertFailedRecoveryOwnerWorkflowSource(source.replace('--probe-failed --capsule-ref','--probe --capsule-ref')),
+    /FAILED_RECOVERY_WORKFLOW_CONTRACT_INVALID/u)
+  assert.throws(()=>assertFailedRecoveryOwnerWorkflowSource(source.replace('failedOwnerRunId:','extraInput:')),
     /FAILED_RECOVERY_WORKFLOW_CONTRACT_INVALID/u)
 })
 

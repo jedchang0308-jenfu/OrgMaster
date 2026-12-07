@@ -30,18 +30,29 @@ function assertRecoveryControlShape(profile, control) {
   return control
 }
 
-export function assertFailedRecoveryWorkflowSource(source){
-  const inputBlock=source.match(/workflow_dispatch:[^\S\r\n]*\r?\n\s*inputs:[^\S\r\n]*\r?\n([\s\S]*?)\r?\n\s*concurrency:/)?.[1]??''
-  const keys=[...inputBlock.matchAll(/^\s{6}([A-Za-z0-9_-]+):/gmu)].map(match=>match[1])
-  if(!same(keys,['releaseCapsuleRef','failedOwnerRunId'])||
-    !/^ {8}required: true\r?$/mu.test(inputBlock)||!/^ {8}type: string\r?$/mu.test(inputBlock)||
-    !source.includes('group: production-release-orgmaster-prod')||!source.includes('cancel-in-progress: false')||
-    !source.includes('environment: production')||!source.includes('id-token: write')||
-    !source.includes('dev012-verify-official-source.mjs')||!source.includes('--probe-failed')||
-    !source.includes('--stage rollback')||!source.includes('--verify-final')||
-    !source.includes("date -u -d '+15 minutes'")||
-    !source.includes('service_account: orgmaster-prod-deployer@jenfu-platform-prod.iam.gserviceaccount.com'))
+export function assertFailedRecoveryOwnerWorkflowSource(source) {
+  const inputBlock = source.match(/workflow_dispatch:[^\S\r\n]*\r?\n\s*inputs:[^\S\r\n]*\r?\n([\s\S]*?)\r?\n\s*concurrency:/)?.[1] ?? ''
+  const recoveryJob = source.match(/^  cancelled-recovery:\s*\r?\n([\s\S]*?)^  prepare:/mu)?.[1] ?? ''
+  const handledGate = "if: ${{ needs.cancelled-recovery.outputs.handled != 'true' }}"
+  if (!inputBlock.includes('failedOwnerRunId:') || !recoveryJob.includes("if: ${{ inputs.failedOwnerRunId != '' }}") ||
+      !recoveryJob.includes('id: probe-failed') || !recoveryJob.includes('test "$EXECUTION_MODE" = full_release') ||
+      !source.includes("handled: ${{ steps.probe-failed.outputs.handled || steps.probe-cancelled.outputs.handled || 'false' }}") ||
+      !recoveryJob.includes('--probe --capsule-ref "$RELEASE_CAPSULE_REF"') ||
+      !recoveryJob.includes('--probe-failed --capsule-ref "$RELEASE_CAPSULE_REF" --owner-run-id "$FAILED_OWNER_RUN_ID"') ||
+      !recoveryJob.includes("steps.probe-failed.outputs.eligible == 'true'") ||
+      !recoveryJob.includes("steps.probe-failed.outputs.handled == 'true'") ||
+      !recoveryJob.includes('ref="$RELEASE_CAPSULE_REF"') ||
+      !recoveryJob.includes('--verify-final --capsule-ref "$RELEASE_CAPSULE_REF"') ||
+      /^\s*(?:run:.*|ref=.*)\$\{\{\s*inputs\.releaseCapsuleRef/mu.test(recoveryJob) ||
+      (recoveryJob.match(/--stage rollback/gu) ?? []).length !== 1 ||
+      !source.includes(handledGate) || !source.includes('group: production-release-orgmaster-prod') ||
+      !source.includes('cancel-in-progress: false') || !recoveryJob.includes('environment: production') ||
+      !recoveryJob.includes('id-token: write') || !source.includes('dev012-verify-official-source.mjs') ||
+      !recoveryJob.includes('--probe-failed') || !recoveryJob.includes('--verify-final') ||
+      !recoveryJob.includes("date -u -d '+15 minutes'") ||
+      !recoveryJob.includes('service_account: orgmaster-prod-deployer@jenfu-platform-prod.iam.gserviceaccount.com')) {
     fail('FAILED_RECOVERY_WORKFLOW_CONTRACT_INVALID')
+  }
   return true
 }
 
@@ -163,7 +174,7 @@ async function main() {
   const args = parseArgs(process.argv.slice(2))
   const [profile, n1c] = await Promise.all([profilePath, n1cPath].map((file) => fs.readFile(file, 'utf8').then(JSON.parse)))
   assertDev040V3Profile(profile, n1c)
-  if(args.probeFailed)assertFailedRecoveryWorkflowSource(await fs.readFile(path.join(root,'.github/workflows/recover-orgmaster-failed-release.yml'),'utf8'))
+  if(args.probeFailed)assertFailedRecoveryOwnerWorkflowSource(await fs.readFile(path.join(root,'.github/workflows/deploy-orgmaster-independent-production.yml'),'utf8'))
   const transport = createOwnerTransport({ token: process.env.GOOGLE_OAUTH_ACCESS_TOKEN ?? '' })
   const [capsule, controlRead] = await Promise.all([
     transport.readJson({ uri: args.capsuleUri, sha256: args.capsuleSha256 }, profile.artifact.releaseBucket, ['receipts']),

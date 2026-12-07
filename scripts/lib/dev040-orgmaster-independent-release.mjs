@@ -123,7 +123,7 @@ export function assertDev040V3Profile(profile, n1c) {
   if (profile.identities?.smoke !== 'orgmaster-prod-smoke@jenfu-platform-prod.iam.gserviceaccount.com') fail('RUNTIME_OR_STATE_MISMATCH')
   if (profile.schemas?.releaseIntent !== 'jenfu.dev040.orgmaster-release-intent.v2' || profile.schemas?.deploymentCapsule !== 'jenfu.dev040.orgmaster-deployment-capsule.v2') fail('SCHEMA_PROFILE_MISMATCH')
   if (profile.workflow?.path !== '.github/workflows/deploy-orgmaster-independent-production.yml'
-    || JSON.stringify(profile.workflow.inputs) !== JSON.stringify(['releaseCapsuleRef', 'executionMode'])
+    || JSON.stringify(profile.workflow.inputs) !== JSON.stringify(['releaseCapsuleRef', 'failedOwnerRunId', 'executionMode'])
     || profile.workflow.defaultExecutionMode !== 'full_release'
     || JSON.stringify(profile.workflow.executionModes) !== JSON.stringify(OWNER_EXECUTION_MODES)
     || Object.hasOwn(profile.workflow, 'onlyInput')
@@ -182,7 +182,12 @@ export function verifyDev040MigrationBytes(profile, files) {
 export function assertDev040WorkflowSource(source) {
   const inputBlock = source.match(/workflow_dispatch:[^\S\r\n]*\r?\n\s*inputs:[^\S\r\n]*\r?\n([\s\S]*?)\r?\n\s*concurrency:/)?.[1] || ''
   const keys = [...inputBlock.matchAll(/^\s{6}([A-Za-z0-9_-]+):/gm)].map((match) => match[1])
-  if (JSON.stringify(keys) !== JSON.stringify(['releaseCapsuleRef', 'executionMode'])) fail('WORKFLOW_INPUT_DRIFT')
+  if (JSON.stringify(keys) !== JSON.stringify(['releaseCapsuleRef', 'failedOwnerRunId', 'executionMode'])) fail('WORKFLOW_INPUT_DRIFT')
+  const failedRunInput = inputBlock.split(/^      failedOwnerRunId:\s*\r?\n/mu)[1]?.split(/^      executionMode:\s*\r?\n/mu)[0] ?? ''
+  const failedRunKeys = [...failedRunInput.matchAll(/^ {8}([A-Za-z0-9_-]+):/gmu)].map(match => match[1])
+  if (JSON.stringify(failedRunKeys) !== JSON.stringify(['description', 'required', 'type', 'default']) ||
+      !/^ {8}required: false\r?$/mu.test(failedRunInput) || !/^ {8}type: string\r?$/mu.test(failedRunInput) ||
+      !/^ {8}default: ""\r?$/mu.test(failedRunInput)) fail('WORKFLOW_FAILED_RECOVERY_INPUT_DRIFT')
   const modeBlock = inputBlock.split(/^      executionMode:\s*\r?\n/mu)[1] ?? ''
   const modeKeys = [...modeBlock.matchAll(/^ {8}([A-Za-z0-9_-]+):/gmu)].map(match => match[1])
   if (JSON.stringify(modeKeys) !== JSON.stringify(['description', 'required', 'type', 'default', 'options']) ||

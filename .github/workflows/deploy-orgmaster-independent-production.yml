@@ -7,6 +7,11 @@ on:
         description: Immutable OrgMaster release-intent URI with sha256 fragment
         required: true
         type: string
+      failedOwnerRunId:
+        description: Exact failed owner run ID for rollback-only recovery; blank keeps the normal cancelled-run check
+        required: false
+        type: string
+        default: ""
       executionMode:
         description: Complete the owner release, or stop after the sealed migration receipt
         required: true
@@ -32,7 +37,7 @@ jobs:
     environment: production
     permissions: { contents: read, id-token: write }
     outputs:
-      handled: ${{ steps.probe.outputs.handled }}
+      handled: ${{ steps.probe-failed.outputs.handled || steps.probe-cancelled.outputs.handled || 'false' }}
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false, fetch-depth: 1 }
@@ -46,24 +51,42 @@ jobs:
           service_account: orgmaster-prod-deployer@jenfu-platform-prod.iam.gserviceaccount.com
           token_format: access_token
           create_credentials_file: false
-      - id: probe
+      - id: probe-cancelled
+        if: ${{ inputs.failedOwnerRunId == '' }}
         name: Detect an exact stopped cancelled attempt
         env:
           GOOGLE_OAUTH_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
-        run: node scripts/dev040-cancelled-release-recovery.mjs --probe --capsule-ref "${{ inputs.releaseCapsuleRef }}"
+          RELEASE_CAPSULE_REF: "${{ inputs.releaseCapsuleRef }}"
+        run: node scripts/dev040-cancelled-release-recovery.mjs --probe --capsule-ref "$RELEASE_CAPSULE_REF"
+      - id: probe-failed
+        if: ${{ inputs.failedOwnerRunId != '' }}
+        name: Verify the exact failed owner attempt for rollback-only recovery
+        env:
+          GOOGLE_OAUTH_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          RELEASE_CAPSULE_REF: "${{ inputs.releaseCapsuleRef }}"
+          FAILED_OWNER_RUN_ID: "${{ inputs.failedOwnerRunId }}"
+          EXECUTION_MODE: "${{ inputs.executionMode }}"
+        run: |
+          set -euo pipefail
+          test "$EXECUTION_MODE" = full_release
+          node scripts/dev040-cancelled-release-recovery.mjs --probe-failed --capsule-ref "$RELEASE_CAPSULE_REF" --owner-run-id "$FAILED_OWNER_RUN_ID"
       - name: Seal pre-activation abort with existing owner rollback
-        if: ${{ steps.probe.outputs.eligible == 'true' }}
+        if: ${{ steps.probe-cancelled.outputs.eligible == 'true' || steps.probe-failed.outputs.eligible == 'true' }}
         env:
           GOOGLE_OAUTH_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
           OWNER_EXECUTION_MODE: full_release
+          RELEASE_CAPSULE_REF: "${{ inputs.releaseCapsuleRef }}"
         run: |
-          ref="${{ inputs.releaseCapsuleRef }}"
+          set -euo pipefail
+          export OWNER_RECOVERY_DEADLINE_AT="$(date -u -d '+15 minutes' '+%Y-%m-%dT%H:%M:%SZ')"
+          ref="$RELEASE_CAPSULE_REF"
           node scripts/dev040-orgmaster-independent-release.mjs --stage rollback --capsule-ref "${ref%%#sha256=*}" --capsule-sha256 "${ref##*#sha256=}"
       - name: Verify finalized control readback
-        if: ${{ steps.probe.outputs.handled == 'true' }}
+        if: ${{ steps.probe-cancelled.outputs.handled == 'true' || steps.probe-failed.outputs.handled == 'true' }}
         env:
           GOOGLE_OAUTH_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
-        run: node scripts/dev040-cancelled-release-recovery.mjs --verify-final --capsule-ref "${{ inputs.releaseCapsuleRef }}"
+          RELEASE_CAPSULE_REF: "${{ inputs.releaseCapsuleRef }}"
+        run: node scripts/dev040-cancelled-release-recovery.mjs --verify-final --capsule-ref "$RELEASE_CAPSULE_REF"
 
   prepare:
     if: ${{ needs.cancelled-recovery.outputs.handled != 'true' }}
