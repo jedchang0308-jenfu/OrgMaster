@@ -1,3 +1,4 @@
+import { InlineSpinner } from './InlineSpinner'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link2, RefreshCw, ShieldCheck } from 'lucide-react'
 import type { Employee } from '../types'
@@ -36,7 +37,7 @@ export function EmployeeIdentitySection({ employee, accountMutationEnvironmentAl
   return <>
     <section className="inspector__section employee-identity-section" aria-labelledby={`employee-identity-heading-${employee.id}`}>
       <div className="section-heading"><span id={`employee-identity-heading-${employee.id}`}>登入帳號</span>{view && canSetup && view.accounts.length + view.enrollments.length > 0 && <button type="button" className="button button--quiet" disabled={busy} onClick={() => setDialogOpen(true)}>新增登入帳號</button>}</div>
-      {!view && !error && <div className="directory-detail__identity-state" role="status">載入登入帳號…</div>}
+      {busy && view && <p role="status"><InlineSpinner />處理中…</p>}{!view && !error && <div className="directory-detail__identity-state" role="status"><InlineSpinner />載入登入帳號…</div>}
       {error && <div className="directory-detail__identity-error" role="alert"><span>{visibleError(error)}</span><button type="button" className="button button--quiet" onClick={() => void reload()}><RefreshCw size={13} aria-hidden="true" />重新載入</button></div>}
       {view && view.accounts.length === 0 && view.enrollments.length === 0 && <div className="directory-detail__identity-empty"><Link2 size={15} aria-hidden="true" /><span>尚未設定登入帳號</span></div>}
       {view && (view.accounts.length > 0 || view.enrollments.length > 0) && <div className="directory-detail__identity-list">

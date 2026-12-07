@@ -1,3 +1,4 @@
+import { InlineSpinner } from './InlineSpinner'
 import { useState } from 'react'
 import {
   GovernanceApiError,
@@ -85,7 +86,7 @@ export function GovernanceFinancialInitialAuthority({ employeeId, employeeName, 
       <h3 id="governance-initial-authority-title">建立財務系統初始權限</h3>
       <p>目標員工：<strong>{employeeName}</strong>（{employeeId}）。角色固定為「負責人」與「財務主管」，範圍固定為 company-jenfu。</p>
     </div>
-    {!preview && <label>已簽署的 JF-FMS release JSON
+    {busy && <p role="status"><InlineSpinner />處理中…</p>}{!preview && <label>已簽署的 JF-FMS release JSON
       <textarea aria-label="已簽署的 JF-FMS release JSON" value={releaseText} onChange={(event) => setReleaseText(event.target.value)} spellCheck={false} disabled={busy || disabled} />
     </label>}
     {failure && <p className="governance-initial-authority__error" role="alert">{failure}</p>}

@@ -1,3 +1,4 @@
+import { InlineSpinner } from './InlineSpinner'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useAuthSession } from '../auth/AuthGate'
 import {
@@ -668,7 +669,7 @@ export function FmsRoleAssignmentWorkspace() {
           : <a href="/api/orgmaster/governance/applications/financial-management-system/return">返回 FMS</a>}
       </header>
 
-      {loading ? <p role="status">正在讀取任用資料…</p> : null}
+      {busy && !loading && <p role="status"><InlineSpinner />處理中…</p>}{loading ? <p role="status"><InlineSpinner />正在讀取任用資料…</p> : null}
       {error && !loading ? <p className="fms-role-assignment__error" role="alert">{error}</p> : null}
       {message ? <p className="fms-role-assignment__message" role="status">{message}</p> : null}
       {workspaceStale ? <button type="button" onClick={() => void retryWorkspaceRefresh()} disabled={busy}>重新載入現行任用</button> : null}

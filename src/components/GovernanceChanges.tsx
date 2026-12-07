@@ -1,3 +1,4 @@
+import { InlineSpinner } from './InlineSpinner'
 import { useEffect, useRef, useState } from 'react'
 import { loadGovernanceAudit, type GovernanceApiSnapshot } from '../governance/apiClient'
 import { formatGovernanceDateTime } from '../governance/governancePresentation'
@@ -71,7 +72,7 @@ export function GovernanceChanges({ snapshot, employees, principalId }: { snapsh
   return <section className="governance-section" aria-label="變更紀錄">
     <div className="governance-section-heading"><h2>變更紀錄</h2><button type="button" className="button" disabled={busy} onClick={() => void load(true)}>重新載入</button></div>
     {errors.map(error => <p key={error} role="alert">{error}</p>)}
-    {busy && <p role="status">載入變更紀錄…</p>}
+    {busy && <p role="status"><InlineSpinner />載入變更紀錄…</p>}
     {!busy && !records.length && !errors.length && <p className="governance-empty">尚無變更紀錄</p>}
     {!!records.length && <div className="governance-table-wrap"><table className="governance-table governance-changes-table">
       <thead><tr><th>時間</th><th>系統</th><th>角色</th><th>指派對象</th><th>變更內容</th><th>操作者</th><th>明細</th></tr></thead>

@@ -1,3 +1,4 @@
+import { InlineSpinner } from './InlineSpinner'
 import { ChevronDown, GitBranch } from 'lucide-react'
 import type { OrgWorkspaceVersionSummary, WorkspaceMode } from '../versionWorkspace'
 
@@ -26,10 +27,11 @@ interface VersionSwitcherProps {
   onSelect: (versionId: string) => void
   onOpenWorkspace: () => void
   onToggleCurrentMaintenance: () => void
+  busy?: boolean
   mutationAllowed?: boolean
 }
 
-export function VersionSwitcher({ versions, activeVersionId, mode, onSelect, onOpenWorkspace, onToggleCurrentMaintenance, mutationAllowed = true }: VersionSwitcherProps) {
+export function VersionSwitcher({ versions, activeVersionId, mode, onSelect, onOpenWorkspace, onToggleCurrentMaintenance, mutationAllowed = true, busy = false }: VersionSwitcherProps) {
   const active = versions.find((version) => version.id === activeVersionId) ?? versions[0]
   const status = MODE_STATUS[mode]
   const canToggleCurrentMaintenance = mutationAllowed && active?.kind === 'current' && (mode === 'current-view' || mode === 'current-maintenance')
@@ -39,8 +41,8 @@ export function VersionSwitcher({ versions, activeVersionId, mode, onSelect, onO
   return (
     <>
       <div className="version-switcher" data-workspace-mode={mode}>
-        <button type="button" className="version-switcher__button" onClick={onOpenWorkspace} aria-label="開啟版本工作區">
-          <GitBranch size={15} aria-hidden="true" />
+        <button type="button" className="version-switcher__button" onClick={onOpenWorkspace} aria-label="開啟版本工作區" aria-busy={busy} disabled={busy}>
+          {busy ? <InlineSpinner /> : <GitBranch size={15} aria-hidden="true" />}
           <span className="version-switcher__copy">
             <strong>{active?.name ?? '版本工作區'}</strong>
           </span>

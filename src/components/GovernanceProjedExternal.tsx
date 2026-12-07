@@ -1,3 +1,4 @@
+import { InlineSpinner } from './InlineSpinner'
 import { useEffect, useRef, useState } from 'react'
 import type { ProjedExternalDecision, ProjedExternalRecord } from '../governance/projedExternal'
 
@@ -40,8 +41,8 @@ export function GovernanceProjedExternal({ canManage, principalId }: { canManage
     <h2>ProJED 外部人員</h2>
     <button className="button" disabled={busy} onClick={() => void load()}>重新載入</button>
     {error && <p role="alert">{error}</p>}
-    {pending && <p role="status">操作結果尚未確認。<button className="button" disabled={busy} onClick={() => void decide(pending)}>查詢並重送原操作</button></p>}
-    {!loaded && !error && <p role="status">載入中…</p>}
+    {busy && loaded && <p role="status"><InlineSpinner />處理中…</p>}{pending && <p role="status">操作結果尚未確認。<button className="button" disabled={busy} onClick={() => void decide(pending)}>查詢並重送原操作</button></p>}
+    {!loaded && !error && <p role="status"><InlineSpinner />載入中…</p>}
     {loaded && rows.length === 0 && <p>尚無外部人員申請。</p>}
     {rows.length > 0 && <div className="governance-table-wrap"><table className="governance-table"><thead><tr>
       <th>登入識別／聯絡方式</th><th>邀請人／來源</th><th>狀態</th><th>核准人／時間</th><th>最近登入</th><th>公司／備註</th><th>操作</th>

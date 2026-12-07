@@ -1,3 +1,4 @@
+import { InlineSpinner } from './InlineSpinner'
 import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import { loadAdministrationWorkspace, type AdministrationWorkspace } from '../governance/apiClient'
@@ -70,7 +71,7 @@ export function GovernanceAdministrationAssignments() {
   const employeeName = (id: string) => workspace?.eligiblePrincipals?.find(person => person.employeeId === id)?.employeeName || '員工'
   return <section className="governance-section" aria-label="角色指派">
     {error && <p role="alert">{error}<button type="button" className="button" onClick={() => void refresh()}>重新載入</button></p>}
-    {!workspace && !error && <p role="status">載入管理員名單…</p>}
+    {!workspace && !error && <p role="status"><InlineSpinner />載入管理員名單…</p>}
     {workspace && !workspace.initialized && <p role="status">平台管理員尚未初始化，需由 owner 執行一次性初始化。</p>}
     {mobile && <p role="status">手機僅供閱讀</p>}
     {workspace && <div className="governance-matrix-scroll" role="region" aria-label="各系統角色指派" tabIndex={0}>{(['platform', ...ADMINISTRATIVE_APPLICATION_IDS] as const).map(applicationId =>

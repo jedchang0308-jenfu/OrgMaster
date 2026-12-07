@@ -1,3 +1,4 @@
+import { InlineSpinner } from './InlineSpinner'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Employee } from '../types'
 import { confirmManagedIdentityLink, findManagedIdentityCandidate, ManagedIdentityApiError } from '../managedIdentity/apiClient'
@@ -110,11 +111,11 @@ export function ManagedIdentityLinkDialog({ employee, view, open, onClose, onSuc
         {!candidate ? <>
           <label className="dialog-field"><span>Google 主帳號</span><input ref={inputRef} className={validationClass} value={primaryEmail} onChange={(event) => { setPrimaryEmail(event.target.value); setTouched(true); setError('') }} onBlur={() => setTouched(true)} placeholder={`name@${view.managedDomain ?? 'jenfu.com.tw'}`} autoComplete="off" inputMode="email" aria-invalid={touched && !parsed.ok} aria-describedby="managed-primary-email-help" /></label>
           <p id="managed-primary-email-help" className={error || touched && !parsed.ok ? 'dialog-field__help is-error' : 'dialog-field__help'} role={error || touched && !parsed.ok ? 'alert' : undefined}>{parsed.ok && !error ? <span className="sr-only">{helper}</span> : helper}</p>
-          <footer><button type="button" className="button button--quiet" disabled={busy} onClick={onClose}>取消</button><button type="submit" className="button button--primary" disabled={busy || !parsed.ok || view.employeeNumber.status !== 'assigned'}>{busy ? '查詢中…' : '查詢帳號'}</button></footer>
+          <footer><button type="button" className="button button--quiet" disabled={busy} onClick={onClose}>取消</button><button type="submit" className="button button--primary" disabled={busy || !parsed.ok || view.employeeNumber.status !== 'assigned'}>{busy ? <><InlineSpinner />查詢中…</> : '查詢帳號'}</button></footer>
         </> : <>
           <div className="managed-identity-confirmation"><span>員工</span><strong>{employee.name}</strong><span>OrgMaster 登入編號</span><strong>{candidate.employee.employeeNumber}</strong><span>Google 主帳號</span><strong>{candidate.directory.primaryEmail}</strong></div>
           {error && <p className="dialog-field__help is-error" role="alert">{error}</p>}
-          <footer><button type="button" className="button button--quiet" disabled={busy} onClick={back}>返回修改</button><button type="button" className="button button--quiet" disabled={busy} onClick={onClose}>取消</button><button ref={confirmRef} type="submit" className="button button--primary" disabled={busy}>{busy ? '確認中…' : '確認連結'}</button></footer>
+          <footer><button type="button" className="button button--quiet" disabled={busy} onClick={back}>返回修改</button><button type="button" className="button button--quiet" disabled={busy} onClick={onClose}>取消</button><button ref={confirmRef} type="submit" className="button button--primary" disabled={busy}>{busy ? <><InlineSpinner />確認中…</> : '確認連結'}</button></footer>
         </>}
       </form>
     </div>

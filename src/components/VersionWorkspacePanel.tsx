@@ -1,3 +1,4 @@
+import { InlineSpinner } from './InlineSpinner'
 import { Archive, Check, CopyPlus, RotateCcw, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { OrgWorkspaceVersionSummary } from '../versionWorkspace'
@@ -48,7 +49,7 @@ export function VersionWorkspacePanel({
     <div className="workspace-drawer-backdrop" role="presentation" onMouseDown={onClose}>
       <aside className="workspace-drawer" role="dialog" aria-modal="true" aria-labelledby="workspace-drawer-title" onMouseDown={(event) => event.stopPropagation()}>
         <header className="workspace-drawer__header">
-          <div><span>版本工作區</span><h2 id="workspace-drawer-title">組織方案</h2></div>
+          <div><span>{busy && <InlineSpinner />}版本工作區</span><h2 id="workspace-drawer-title">組織方案</h2></div>
           <button type="button" className="icon-button" onClick={onClose} aria-label="關閉版本工作區"><X size={17} /></button>
         </header>
 

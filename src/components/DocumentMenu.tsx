@@ -1,3 +1,4 @@
+import { InlineSpinner } from './InlineSpinner'
 import { useEffect, useRef, useState } from 'react'
 import { Archive, Copy, Save } from 'lucide-react'
 import type { OrgDocumentKind } from '../documentStorage'
@@ -77,7 +78,7 @@ export function DocumentMenu({
               {autoSaveError
                 ? '自動保存失敗'
                 : autoSavePending
-                  ? '自動保存中…'
+                  ? <><InlineSpinner />自動保存中…</>
                   : isDirty
                     ? '有未儲存變更'
                     : persistenceKind === 'draft'

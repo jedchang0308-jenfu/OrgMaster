@@ -1,3 +1,4 @@
+import { InlineSpinner } from './InlineSpinner'
 import { useEffect, useRef, useState } from 'react'
 import { useAuthSession } from '../auth/AuthGate'
 import { activateFmsCatalog, loadFmsCatalogActivationReceipt, loadFmsCatalogActivationWorkspace, previewFmsCatalogActivation,
@@ -145,7 +146,7 @@ export function FmsCatalogActivationWorkspace() {
   }
   return <main className="fms-role-assignment">
     <header className="fms-role-assignment__header"><h1>採用 FMS 角色目錄</h1></header>
-    {!handoff && !error ? <p role="status">{workspace ? '目前沒有待採用版本。請由 FMS 角色設定發起。' : '正在讀取角色目錄狀態…'}</p> : handoff ? <>
+    {!handoff && !error ? <p role="status">{workspace ? '目前沒有待採用版本。請由 FMS 角色設定發起。' : <><InlineSpinner />正在讀取角色目錄狀態…</>}</p> : handoff ? <>
       <section><h2>待採用版本</h2><p>發布於 {new Date(handoff.release.createdAt).toLocaleString('zh-TW')}</p><label htmlFor="catalog-reason">變更原因</label>
         <input id="catalog-reason" value={reason} maxLength={240} disabled={busy || unknown || !!message}
           onChange={event => { setReason(event.target.value); setPreview(null) }} />
@@ -163,6 +164,6 @@ export function FmsCatalogActivationWorkspace() {
       {unknown && <button disabled={busy} onClick={() => void observe()}>查詢原操作</button>}
     </> : null}
     {workspace?.initializationAdoption?.status === 'owner_readback_unavailable' && <p role="status">FMS 首次管理目錄尚待 owner 來源驗證連線，請待連線就緒後再採用。</p>}
-    {busy && <p role="status">處理中…</p>}{error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
+    {busy && <p role="status"><InlineSpinner />處理中…</p>}{error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
   </main>
 }

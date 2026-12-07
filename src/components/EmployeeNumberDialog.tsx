@@ -1,3 +1,4 @@
+import { InlineSpinner } from './InlineSpinner'
 import { useEffect, useRef, useState } from 'react'
 import type { Employee } from '../types'
 import { assignManagedEmployeeNumber, ManagedIdentityApiError } from '../managedIdentity/apiClient'
@@ -34,6 +35,6 @@ export function EmployeeNumberDialog({ employee, view, open, onClose, onSuccess 
     <header><h2 id="employee-number-dialog-title">設定員工編號</h2><p>{employee.name}</p></header>
     <label className="dialog-field"><span>JFS 員工編號</span><input ref={inputRef} value={value} onChange={(event) => { setValue(event.target.value); setError('') }} placeholder="JFS0001" autoComplete="off" /></label>
     <p className={error ? 'dialog-field__help is-error' : 'dialog-field__help'} role={error ? 'alert' : undefined}>{error || '格式為 JFS 加 4 位數字；舊編號永久保留，不能重複使用。'}</p>
-    <footer><button type="button" className="button button--quiet" disabled={busy} onClick={onClose}>取消</button><button type="submit" className="button button--primary" disabled={busy || !parsed.ok}>{busy ? '儲存中…' : '儲存編號'}</button></footer>
+    <footer><button type="button" className="button button--quiet" disabled={busy} onClick={onClose}>取消</button><button type="submit" className="button button--primary" disabled={busy || !parsed.ok}>{busy ? <><InlineSpinner />儲存中…</> : '儲存編號'}</button></footer>
   </form></div></WorkspacePortal>
 }

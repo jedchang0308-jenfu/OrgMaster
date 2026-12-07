@@ -1,3 +1,4 @@
+import { InlineSpinner } from '../InlineSpinner'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import type { OrgDirectoryState } from '../../types'
@@ -60,7 +61,7 @@ export function ManagementMethodDutyDrawer({ state, onClose, methodId, organizat
       <header><strong>職掌對照</strong><button type="button" aria-label="關閉職掌對照" onClick={onClose}><X size={16} /></button></header>
       <input aria-label="搜尋職掌或職位" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜尋職掌或職位" />
       {explicitMode && <>
-        {loading && <p role="status">載入對應職掌中</p>}
+        {loading && <p role="status"><InlineSpinner />載入對應職掌中</p>}
         {error && <p role="alert">{error}<button type="button" onClick={() => setReload(value => value + 1)}>重試</button></p>}
         {!loading && !error && (linkedRows.length ? <div className="management-method-duty-drawer__rows">
           {linkedRows.map(row => <div key={row.target.kind + ':' + row.target.id}>

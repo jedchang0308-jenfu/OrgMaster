@@ -1,0 +1,22 @@
+.inline-spinner {
+  display: inline-block;
+  width: 0.85em;
+  height: 0.85em;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  margin-inline-end: 0.4em;
+  vertical-align: -0.1em;
+  border: 1.5px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  animation: inline-spinner-turn 0.8s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes inline-spinner-turn {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inline-spinner { animation: none; }
+}

@@ -1,3 +1,4 @@
+import { InlineSpinner } from './InlineSpinner'
 import { useEffect, useRef, useState } from 'react'
 import type { Employee } from '../types'
 import { WorkspacePortal } from './workspace/WorkspaceOverlayHosts'
@@ -61,7 +62,7 @@ export function EmployeeAccountSetupDialog({ employee, view, open, onClose, onSu
         {mode === 'existing' && candidate && <div className="employee-account-dialog__candidate" role="status"><strong>{candidate.candidate.emailHint}</strong><small>{candidate.candidate.providerLabel} · 可連結</small></div>}
         {error && <div className="directory-detail__identity-error" role="alert">{error.code === 'WORK_EMAIL_INVALID' ? '請輸入有效公司 Email。' : error.code === 'WORK_EMAIL_DOMAIN_NOT_ALLOWED' ? '請使用公司管理的 Email 網域。' : error.code === 'ACCOUNT_ALREADY_EXISTS' ? '此 Email 已有帳號，請改用連結既有帳號。' : error.code === 'ACCOUNT_CANDIDATE_NOT_FOUND' ? '找不到可連結的帳號。' : '目前無法完成設定，請稍後再試。'}</div>}
         {view.deliveryMode === 'simulated' && <small className="employee-account-dialog__hint">地端模擬，不會寄出 Email</small>}
-        <footer><button type="button" className="button button--quiet" disabled={busy} onClick={onClose}>取消</button><button type="button" className="button button--primary" disabled={busy || !email.trim()} onClick={() => void submit()}>{busy ? '處理中…' : mode === 'existing' && !candidate ? '搜尋帳號' : mode === 'existing' ? '連結帳號' : '送出邀請'}</button></footer>
+        <footer><button type="button" className="button button--quiet" disabled={busy} onClick={onClose}>取消</button><button type="button" className="button button--primary" disabled={busy || !email.trim()} onClick={() => void submit()}>{busy ? <><InlineSpinner />處理中…</> : mode === 'existing' && !candidate ? '搜尋帳號' : mode === 'existing' ? '連結帳號' : '送出邀請'}</button></footer>
       </section>
     </div>
   </WorkspacePortal>

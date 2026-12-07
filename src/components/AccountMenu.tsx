@@ -1,3 +1,4 @@
+import { InlineSpinner } from './InlineSpinner'
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { Ellipsis } from 'lucide-react'
 import { useAuthSession } from '../auth/AuthGate'
@@ -84,7 +85,7 @@ export function AccountMenu({ employees, reloadBlocked }: { employees: Employee[
         if (update === 'checking') return
         if (update === 'available') { if (!reloadBlocked) window.location.reload(); return }
         void checkUpdate()
-      }}>{update === 'checking' ? '正在檢查更新…' : update === 'available' ? '更新並重新載入' : '立即檢查更新'}</button>
+      }}>{update === 'checking' ? <><InlineSpinner />正在檢查更新…</> : update === 'available' ? '更新並重新載入' : '立即檢查更新'}</button>
       {update !== 'idle' && update !== 'checking' && <p className={`account-menu__feedback${update === 'failed' ? ' is-error' : ''}`} role={update === 'failed' ? 'alert' : 'status'}>
         {update === 'current' ? '目前已是最新版本' : update === 'failed' ? '無法檢查更新，請再試一次' : reloadBlocked ? '請先儲存變更，再更新' : '有新版本可用'}
       </p>}
@@ -93,7 +94,7 @@ export function AccountMenu({ employees, reloadBlocked }: { employees: Employee[
         <div className="account-menu__account">
           <div className="account-menu__identity"><strong>{name}</strong><span>{email ?? (profile ? profile.roleName : '未提供信箱')}</span></div>
           <button type="button" role="menuitem" className="account-menu__logout" aria-disabled={auth.phase === 'processing'} onClick={() => { if (auth.phase !== 'processing') void auth.logout() }}>
-            {auth.phase === 'processing' ? '登出中…' : auth.phase === 'failed' ? '重試登出' : profile ? '切換角色' : '登出'}
+            {auth.phase === 'processing' ? <><InlineSpinner />登出中…</> : auth.phase === 'failed' ? '重試登出' : profile ? '切換角色' : '登出'}
           </button>
         </div>
         {auth.phase === 'failed' && <p className="account-menu__feedback is-error" role="alert">登出失敗，請再試一次</p>}
