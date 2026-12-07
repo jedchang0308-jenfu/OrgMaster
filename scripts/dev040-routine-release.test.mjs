@@ -2366,6 +2366,44 @@ test('DEV-014 replay requires the complete native image-only proof, not a digest
   }
 })
 
+test('DEV-014 replay accepts only the source-bound candidate-smoke timeout update beside runner rotation', () => {
+  const f = lifecycleReplayHarness()
+  const baselineRevision = '630f31a9f48fa090c0face46c667df3fff4836e2'
+  const sourceRevision = '0cfa23d1aa53bf0af5e48c660258bebdcdf59b9f'
+  const workflowAddress = 'google_workflows_workflow.candidate_smoke[0]'
+  const infraCore = structuredClone(f.next)
+  delete infraCore.receiptSha256
+  infraCore.sourceRevision = sourceRevision
+  infraCore.imageRotation.sourceRevision = sourceRevision
+  infraCore.imageRotation.addressActions.find(row => row[0] === workflowAddress)[1] = 'update'
+  const beforeSource = 'main:\n  steps:\n    - refresh_id_token:\n        call: http.post\n        args:\n          timeout: 20\n'
+  infraCore.imageRotation.updates.push({
+    address: workflowAddress,
+    before: { project: 'jenfu-platform-prod', region: 'asia-east1', name: 'orgmaster-prod-candidate-smoke', source_contents: beforeSource },
+    after: { project: 'jenfu-platform-prod', region: 'asia-east1', name: 'orgmaster-prod-candidate-smoke',
+      source_contents: beforeSource.replace('timeout: 20', 'timeout: 90') },
+  })
+  const previousCore = structuredClone(f.previous)
+  delete previousCore.receiptSha256
+  previousCore.sourceRevision = baselineRevision
+  const infra = f.seal(infraCore)
+  const previousInfra = f.seal(previousCore)
+  const input = { root: path.resolve('.'), profile,
+    intent: { ...f.h.input.intent, sourceRevision }, baselineIntent: { sourceRevision: baselineRevision },
+    infra, previousInfra, infraProfile: f.infraProfile }
+
+  assert.equal(assertDev014LifecycleReplayInfra(input).migrationRunnerDigest, infra.migrationRunnerDigest)
+
+  const changedWorkflow = structuredClone(infra)
+  changedWorkflow.imageRotation.updates.find(row => row.address === workflowAddress).after.source_contents =
+    changedWorkflow.imageRotation.updates.find(row => row.address === workflowAddress).after.source_contents.replace('timeout: 90', 'timeout: 91')
+  assert.throws(() => assertDev014LifecycleReplayInfra({ ...input, infra: f.seal((({ receiptSha256: _hash, ...core }) => core)(changedWorkflow)) }),
+    /DEV014_LIFECYCLE_REPLAY_INFRA_INVALID/u)
+
+  assert.throws(() => assertDev014LifecycleReplayInfra({ ...input, root: path.join(path.resolve('.'), 'missing-git-root') }),
+    /DEV014_LIFECYCLE_REPLAY_INFRA_INVALID/u)
+})
+
 test('DEV-014 replay preserves only the existing sealed applied-rotation recovery shape',()=>{
   const f=lifecycleReplayHarness(),input={profile,intent:f.h.input.intent,baselineIntent:{sourceRevision:oldSource},previousInfra:f.previous,infraProfile:f.infraProfile}
   const {receiptSha256:_hash,...core}=f.next

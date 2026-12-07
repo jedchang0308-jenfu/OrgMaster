@@ -30,6 +30,7 @@ export const TOOL_RECIPES = Object.freeze([
   'infra/google-cloud/dev-040-production-release/dev057-v4-catalog-readback.Dockerfile',
 ])
 export const MIGRATION_JOB_ADDRESS = 'google_cloud_run_v2_job.migration[0]'
+const PRINCIPAL_SMOKE_WORKFLOW_ADDRESS = 'google_workflows_workflow.candidate_smoke[0]'
 const H40 = /^[a-f0-9]{40}$/u
 const H64 = /^[a-f0-9]{64}$/u
 const PRODUCTION_PROFILE_PATH = 'config/release/dev040-orgmaster-independent-production-v3.json'
@@ -307,6 +308,12 @@ function revisionBlob(root, revision, file) {
   })
   return result.status === 0 ? result.stdout.trim() : null
 }
+export function hasReviewedPrincipalSmokeTransition(root, beforeRevision, afterRevision) {
+  return isDev057PrincipalSmokeBlobTransition(
+    revisionBlob(root, beforeRevision, DEV057_PRINCIPAL_SMOKE_RECIPE),
+    revisionBlob(root, afterRevision, DEV057_PRINCIPAL_SMOKE_RECIPE),
+  )
+}
 function nonRecipeInfrastructureEntries(root, revision, additionalExcludedPaths = []) {
   const excludedPaths = new Set(additionalExcludedPaths)
   return infrastructureTreeEntries(root, revision)
@@ -406,10 +413,7 @@ export function assertToolInfrastructureTransition(root, beforeRevision, afterRe
     && (reviewedClosedWorkflowTransition(beforeProfile.workflow, afterProfile.workflow) || reviewedRecoveryWorkflowAppend)
     && same({ ...beforeProfileWithoutMigrations, workflow: afterProfile.workflow }, afterProfileWithoutMigrations)
   const reviewedPrincipalSmokeTransition = allowReviewedPrincipalSmokeTransition
-    && isDev057PrincipalSmokeBlobTransition(
-      revisionBlob(root, beforeRevision, DEV057_PRINCIPAL_SMOKE_RECIPE),
-      revisionBlob(root, afterRevision, DEV057_PRINCIPAL_SMOKE_RECIPE),
-    )
+    && hasReviewedPrincipalSmokeTransition(root, beforeRevision, afterRevision)
   if (allowReviewedPrincipalSmokeTransition && (!reviewedRecoveryWorkflowAppend || !reviewedPrincipalSmokeTransition)) {
     fail('SOURCE_INPUT_DRIFT')
   }
@@ -429,10 +433,7 @@ export function assertToolReceiptSourceSuccessor(root, receiptRevision, currentR
   const beforeFingerprint = toolInfrastructureFingerprint(root, receiptRevision)
   const afterFingerprint = toolInfrastructureFingerprint(root, currentRevision)
   if (beforeFingerprint === afterFingerprint) return { disposition: 'UNCHANGED', beforeFingerprint, afterFingerprint }
-  const reviewedPrincipalSmokeTransition = isDev057PrincipalSmokeBlobTransition(
-    revisionBlob(root, receiptRevision, DEV057_PRINCIPAL_SMOKE_RECIPE),
-    revisionBlob(root, currentRevision, DEV057_PRINCIPAL_SMOKE_RECIPE),
-  )
+  const reviewedPrincipalSmokeTransition = hasReviewedPrincipalSmokeTransition(root, receiptRevision, currentRevision)
   const beforeProfile = readProductionProfile(root, receiptRevision)
   const afterProfile = readProductionProfile(root, currentRevision)
   if (!reviewedPrincipalSmokeTransition) fail('SOURCE_INPUT_DRIFT')
@@ -490,7 +491,23 @@ function candidateSmokeVersionFromState(state) {
   if (!match || !Number.isSafeInteger(Number(match[1]))) return null
   return match[1]
 }
-export function assertToolRotationPlan({ plan, infraProfile, previousImage, nextImage, allowNoop = false }) {
+export function isExactPrincipalSmokeWorkflowUpdate(row) {
+  const before = row.change?.before
+  const after = row.change?.after
+  if (row.address !== PRINCIPAL_SMOKE_WORKFLOW_ADDRESS || row.mode !== 'managed'
+    || before?.project !== 'jenfu-platform-prod' || after?.project !== 'jenfu-platform-prod'
+    || before?.region !== 'asia-east1' || after?.region !== 'asia-east1'
+    || before?.name !== 'orgmaster-prod-candidate-smoke' || after?.name !== 'orgmaster-prod-candidate-smoke'
+    || typeof before?.source_contents !== 'string' || typeof after?.source_contents !== 'string') return false
+  const normalizedSource = after.source_contents.replace(/(- refresh_id_token:[\s\S]*?timeout:) 90(?=\r?\n|$)/u, '$1 20')
+  if (normalizedSource === after.source_contents || normalizedSource !== before.source_contents) return false
+  const normalizedAfter = structuredClone(after)
+  normalizedAfter.source_contents = before.source_contents
+  return same(before, normalizedAfter)
+}
+
+export function assertToolRotationPlan({ plan, infraProfile, previousImage, nextImage, allowNoop = false,
+  allowReviewedPrincipalSmokeWorkflowUpdate = false }) {
   const imagePattern = /^asia-east1-docker\.pkg\.dev\/jenfu-platform-prod\/orgmaster-release\/orgmaster-migration-runner@sha256:[a-f0-9]{64}$/u
   if (![previousImage, nextImage].every(value => imagePattern.test(value ?? '')) || (!allowNoop && previousImage === nextImage)
     || plan.errored === true || plan.complete === false || !Array.isArray(plan.resource_changes)
@@ -513,7 +530,11 @@ export function assertToolRotationPlan({ plan, infraProfile, previousImage, next
   for (const row of rows) {
     if (!['managed', 'data'].includes(row.mode)) fail('ACTION_DENIED')
     const actions = row.change?.actions
+    const isPrincipalSmokeWorkflowUpdate = row.address === PRINCIPAL_SMOKE_WORKFLOW_ADDRESS && same(actions, ['update'])
+    if (isPrincipalSmokeWorkflowUpdate && (!allowReviewedPrincipalSmokeWorkflowUpdate
+      || !isExactPrincipalSmokeWorkflowUpdate(row))) fail('ACTION_DENIED')
     const expected = row.address === MIGRATION_JOB_ADDRESS && previousImage !== nextImage ? 'update'
+      : isPrincipalSmokeWorkflowUpdate ? 'update'
       : row.mode === 'data' ? ['read', 'no-op'].find(action => same(actions, [action])) : 'no-op'
     if (!expected || !same(actions, [expected]) || (row.mode === 'data') !== row.address.startsWith('data.')
       || (row.change?.importing != null) || (row.change?.replace_paths?.length ?? 0)) fail('ACTION_DENIED')
@@ -533,7 +554,10 @@ export function assertToolRotationPlan({ plan, infraProfile, previousImage, next
   if (!same(before, after)) fail('NON_IMAGE_CHANGE_DENIED')
   return { schemaVersion: 'jenfu.dev012.image-rotation-proof.v1',
     addressActions: rows.map(row => [row.address, row.change.actions[0]]).sort((a, b) => a[0].localeCompare(b[0])),
-    updates: previousImage === nextImage ? [] : [{ address: job.address, before: job.change.before, after: job.change.after }] }
+    updates: rows.filter(row => same(row.change.actions, ['update'])
+      && (row.address === job.address || row.address === PRINCIPAL_SMOKE_WORKFLOW_ADDRESS))
+      .map(row => ({ address: row.address, before: row.change.before, after: row.change.after }))
+      .sort((a, b) => a.address.localeCompare(b.address)) }
 }
 
 export async function assertToolBuildProof({ root, profile, build, sourceRevision, imageDigest, transport }) {
@@ -640,7 +664,10 @@ export async function assertOrdinaryToolRotation({ root, profile, transport, int
   if (sha256(binary.bytes) !== receipt.binaryPlanSha256 || sha256(planRead.bytes) !== receipt.planJsonSha256
     || sha256(stateRead.bytes) !== receipt.stateJsonSha256 || sha256(outputRead.bytes) !== receipt.outputManifestSha256) fail('PLAN_HASH_INVALID')
   const infraProfile = JSON.parse(readGitBlob(root, 'config/release/dev040-production-release-infra-plan.json', intent.sourceRevision))
-  const derived = assertToolRotationPlan({ plan: planRead.value, infraProfile, previousImage: proof.previousMigrationRunnerDigest, nextImage: receipt.migrationRunnerDigest })
+  const allowReviewedPrincipalSmokeWorkflowUpdate = hasReviewedPrincipalSmokeTransition(root,
+    proof.baselineSourceRevision, receipt.sourceRevision)
+  const derived = assertToolRotationPlan({ plan: planRead.value, infraProfile, previousImage: proof.previousMigrationRunnerDigest,
+    nextImage: receipt.migrationRunnerDigest, allowReviewedPrincipalSmokeWorkflowUpdate })
   if (!same(receipt.imageRotation, { ...derived, sourceRevision: receipt.sourceRevision, planJsonSha256: receipt.planJsonSha256 })
     || receipt.terraformAddressCount !== rotationAddresses(infraProfile).length
     || receipt.terraformAddressesSha256 !== sha256(canonicalize(rotationAddresses(infraProfile)))) fail('PLAN_PROOF_INVALID')
@@ -727,7 +754,8 @@ export async function assertOrdinaryToolRotation({ root, profile, transport, int
     || planRead.value.variables?.migration_runner_image_digest?.value !== receipt.migrationRunnerDigest
     || planRead.value.variables?.controller_image_digest?.value !== receipt.controllerImageDigest
     || planRead.value.variables?.foundation_manifest_sha256?.value !== receipt.foundationManifestSha256) fail('PLAN_PROOF_INVALID')
-  assertToolInfrastructureTransition(root, proof.baselineSourceRevision, receipt.sourceRevision)
+  assertToolInfrastructureTransition(root, proof.baselineSourceRevision, receipt.sourceRevision,
+    { allowReviewedPrincipalSmokeTransition: allowReviewedPrincipalSmokeWorkflowUpdate })
   // A current release may reuse an immutable tool-image receipt when only the
   // separately governed candidate-smoke workflow changed. The shared exact
   // transition authority rejects every unrelated infrastructure delta.
