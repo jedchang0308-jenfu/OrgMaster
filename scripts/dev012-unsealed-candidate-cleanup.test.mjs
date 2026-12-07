@@ -37,3 +37,52 @@ test('cleanup etag conflict is not retried',async()=>{const h=fixture(()=>{},()=
 test('already clean settled service is a no-op',async()=>{const h=fixture(b=>{b.traffic=[activeRow];b.terminalCondition.state='CONDITION_SUCCEEDED'});assert.equal((await h.run()).changed,false);assert.equal(h.calls.filter(c=>c.method==='PATCH').length,0)})
 
  test('a failed service cannot borrow a healthy candidate for cleanup',async()=>{const h=fixture(()=>{},()=>{},200,'CONDITION_SUCCEEDED');await assert.rejects(h.run);assert.equal(h.calls.filter(c=>c.method==='PATCH').length,0)})
+
+test('failed untagged candidate restores the exact prior template and keeps prior traffic',async()=>{
+  const failedProfile={...profile,runtime:{containerName:'app',cloudSqlProxyContainer:'proxy'},
+    environment:{candidateOriginEnvironmentName:'ORGMASTER_RELEASE_CANDIDATE_ORIGIN'}}
+  const appImage='asia-east1-docker.pkg.dev/jenfu-platform-prod/orgmaster-release/orgmaster@sha256:'+'a'.repeat(64)
+  const priorImage='asia-east1-docker.pkg.dev/jenfu-platform-prod/orgmaster-release/orgmaster@sha256:'+'b'.repeat(64)
+  const proxyImage='gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:'+'c'.repeat(64)
+  const origin='https://candidate-0123456789ab---orgmaster.example.com'
+  const serviceName='projects/jenfu-platform-prod/locations/asia-east1/services/orgmaster-prod'
+  const recovery='orgmaster-prod-recover-23456789ab'
+  const recoveryPath=serviceName+'/revisions/'+recovery
+  const ready={conditions:[{type:'Ready',state:'CONDITION_SUCCEEDED'}]}
+  const priorContainers=[{name:'app',image:priorImage,env:[{name:'ORGMASTER_RELEASE_CANDIDATE_ORIGIN',value:'https://orgmaster.example.com'}]},
+    {name:'proxy',image:proxyImage,env:[]}]
+  const candidateContainers=[{name:'app',image:appImage,env:[{name:'ORGMASTER_RELEASE_CANDIDATE_ORIGIN',value:origin}]},
+    {name:'proxy',image:proxyImage,env:[]}]
+  const templateFields={executionEnvironment:'EXECUTION_ENVIRONMENT_GEN2',maxInstanceRequestConcurrency:80,
+    scaling:{maxInstanceCount:10},serviceAccount:'orgmaster-runtime@jenfu-platform-prod.iam.gserviceaccount.com',
+    timeout:'300s',vpcAccess:{connector:'projects/jenfu-platform-prod/locations/asia-east1/connectors/orgmaster'}}
+  const previous={name:serviceName+'/revisions/'+active,service:serviceName,...ready,containers:priorContainers,...templateFields}
+  const failed={name:serviceName+'/revisions/'+candidateRevision,service:serviceName,
+    conditions:[{type:'Ready',state:'CONDITION_FAILED'}],containers:candidateContainers,...templateFields}
+  let service={name:serviceName,etag:'e1',generation:'2',observedGeneration:'2',reconciling:false,
+    terminalCondition:{state:'CONDITION_FAILED'},latestCreatedRevision:failed.name,
+    traffic:[activeRow],trafficStatuses:[activeRow],template:{revision:candidateRevision,containers:candidateContainers,...templateFields}}
+  const patches=[]
+  const transport={
+    getService:async()=>structuredClone(service),
+    effectiveRevision:value=>value.trafficStatuses[0].revision,
+    getRevision:async(_profile,revision)=>revision===active?previous:revision===candidateRevision?failed:
+      revision===recovery?{name:recoveryPath,service:serviceName,...ready,containers:priorContainers,...templateFields}:null,
+    candidateOrigin:()=>origin,
+    assertServiceSettled(value){if(value.reconciling||value.terminalCondition.state!=='CONDITION_SUCCEEDED')throw Error('not settled')},
+    async patchService(_profile,request,mask){
+      patches.push({request,mask})
+      service={...service,etag:'e2',generation:'3',observedGeneration:'3',reconciling:false,
+        terminalCondition:{state:'CONDITION_SUCCEEDED'},latestCreatedRevision:recoveryPath,template:request.template}
+      return {operationRef:{name:'operations/template-restore'}}
+    },
+  }
+  const result=await cleanupUnsealedCandidateTag({transport,profile:failedProfile,tag,candidateRevision,
+    allowedActiveRevisions:[active],previousRevision:active,candidateImage:appImage,candidateOrigin:origin,
+    recoveryRevision:recovery,deadlineAt:new Date(Date.now()+3000).toISOString()})
+  assert.equal(result.templateRecovery.revision,recovery)
+  assert.equal(result.service.traffic[0].revision,active)
+  assert.equal(patches.length,1)
+  assert.equal(patches[0].mask,'template')
+  assert.deepEqual(patches[0].request.template,{revision:recovery,containers:priorContainers,...templateFields})
+})

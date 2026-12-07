@@ -431,9 +431,20 @@ export async function assertSmokeRotationContinuation(input) {
   return assertAppliedSmokeRotation({ ...input, sourceReuse: input.sourceReuse === true })
 }
 
+function candidateSmokeVersionFromState(state) {
+  const resource=state?.resources?.find(row=>row.mode==='managed'&&row.type==='google_workflows_workflow'&&row.name==='candidate_smoke')
+  const source=resource?.instances?.[0]?.attributes?.source_contents
+  const marker='orgmaster-prod-smoke-firebase-refresh-token'
+  const offset=typeof source==='string'?source.indexOf(marker):-1
+  const match=offset<0?null:/\bversion\s*:\s*["']([1-9][0-9]*)["']/u.exec(source.slice(offset,offset+240))
+  if(!match||!Number.isSafeInteger(Number(match[1])))return null
+  return match[1]
+}
+
 // Source repair and credential rotation share the same complete-address plan check.
 export async function readSmokeWorkflowCorrectionBaseline({ root, profile, transport, priorRef, baselineIntentRef,
-  baseline, sourceRevision, readSourceFile = readReleaseSourceFile }) {
+  baseline, sourceRevision, toolRotationRef, toolRotationReceipt, toolAttemptIntent, toolVersion,
+  readSourceFile = readReleaseSourceFile }) {
   assertOwner(profile)
   const bucket = profile.artifact.releaseBucket
   assertImmutableRef(priorRef, bucket, ['receipts/releases'])
@@ -443,25 +454,44 @@ export async function readSmokeWorkflowCorrectionBaseline({ root, profile, trans
   const version = prior.candidateSmokeRefreshTokenSecretVersion
   if (prior.mutationProfile !== 'APP_INFRA_SMOKE_CREDENTIAL_ROTATION' ||
       proof?.schemaVersion !== 'orgmaster.smoke-credential-rotation.v1' ||
-      !same(proof.baselineIntentRef, baselineIntentRef) || !same(proof.toolRotationRef, baseline.intent.infraReceiptRef) ||
+      !same(proof.baselineIntentRef, baselineIntentRef) ||
+      !proof.toolRotationRef?.uri?.startsWith('gs://' + bucket + '/receipts/tool-rotations/') ||
+      !H64.test(proof.toolRotationRef?.sha256 ?? '') ||
       !same(prior.credentialEvidenceRef, proof.credentialEvidenceRef) || proof.nextVersion !== version ||
       !/^[1-9][0-9]*$/u.test(version ?? '') || !Number.isSafeInteger(Number(version)) ||
       proof.sourceProof?.sourceRevision !== prior.sourceRevision || proof.sourceProof.status !== 'OFFICIAL_MERGED_PR_VERIFIED' ||
       proof.sourceProof.branchProtected !== true || proof.sourceProof.requiredSourceQc !== 'SUCCESS' ||
-      !gitIsAncestor(root, prior.sourceRevision, sourceRevision)) fail('SMOKE_WORKFLOW_CORRECTION_BASELINE_INVALID')
-  const previousTree = readSmokeReuseInfrastructureTree(root, prior.sourceRevision).toString('utf8').split('\0')
+      !toolRotationRef || !same(toolAttemptIntent?.infraReceiptRef, toolRotationRef) ||
+      !same(toolAttemptIntent?.baselineIntentRef, baselineIntentRef) ||
+      toolRotationReceipt?.schemaVersion !== 'jenfu.dev012.app-infra-receipt.v1' ||
+      toolRotationReceipt.mutationProfile !== 'APP_INFRA_IMAGE_ROTATION' || toolRotationReceipt.status !== 'APPLIED' ||
+      toolRotationReceipt.evidenceScope !== 'PRODUCTION_PROVIDER' || toolRotationReceipt.ddlExecuted !== 0 ||
+      !gitIsAncestor(root,toolRotationReceipt.sourceRevision,toolAttemptIntent.sourceRevision)||
+      toolVersion !== version ||
+      !Number.isSafeInteger(toolRotationReceipt.stateSerial) || toolRotationReceipt.stateSerial <= prior.stateSerial ||
+      !gitIsAncestor(root, prior.sourceRevision, sourceRevision) ||
+      !gitIsAncestor(root, toolRotationReceipt.sourceRevision, sourceRevision)) fail('SMOKE_WORKFLOW_CORRECTION_BASELINE_INVALID')
+  const previousTree = readSmokeReuseInfrastructureTree(root, toolRotationReceipt.sourceRevision).toString('utf8').split('\0')
   const nextTree = readSmokeReuseInfrastructureTree(root, sourceRevision).toString('utf8').split('\0')
   const withoutRecipe = rows => rows.filter(row => !row.endsWith('\t' + RECIPE))
   if (!same(withoutRecipe(previousTree), withoutRecipe(nextTree))) fail('SMOKE_WORKFLOW_CORRECTION_INFRA_DRIFT')
-  const beforeBlob = gitBlobOid(readSourceFile(root, prior.sourceRevision, RECIPE))
+  const beforeBlob = gitBlobOid(readSourceFile(root, toolRotationReceipt.sourceRevision, RECIPE))
   const afterBlob = gitBlobOid(readSourceFile(root, sourceRevision, RECIPE))
   if (beforeBlob !== DEV057_PRINCIPAL_SMOKE_BLOBS.managedLogin ||
-      afterBlob !== DEV057_PRINCIPAL_SMOKE_BLOBS.corrected) fail('SMOKE_WORKFLOW_CORRECTION_SOURCE_INVALID')
+      afterBlob !== DEV057_PRINCIPAL_SMOKE_BLOBS.callback90s) fail('SMOKE_WORKFLOW_CORRECTION_SOURCE_INVALID')
   assertImmutableRef(proof.providerWorkflowAfterRef, bucket, ['receipts/releases'])
   const before = (await transport.readJson(proof.providerWorkflowAfterRef, bucket, ['receipts/releases'])).value
   assertCorrectionWorkflow(profile, before, expectedSmokeWorkflowSource({ root, profile,
-    sourceRevision: prior.sourceRevision, version, readSourceFile }))
-  return { prior, before, version }
+    sourceRevision: toolRotationReceipt.sourceRevision, version, readSourceFile }))
+  const stateBaseline = { ...prior, sourceRevision: toolRotationReceipt.sourceRevision,
+    stateLineage: toolRotationReceipt.stateLineage, stateSerial: toolRotationReceipt.stateSerial,
+    terraformAddressCount: toolRotationReceipt.terraformAddressCount,
+    terraformAddressesSha256: toolRotationReceipt.terraformAddressesSha256,
+    foundationManifestSha256: toolRotationReceipt.foundationManifestSha256,
+    migrationRunnerDigest: toolRotationReceipt.migrationRunnerDigest,
+    controllerImageDigest: toolRotationReceipt.controllerImageDigest }
+  return { prior, stateBaseline, before, version, workflowSourceRevision: toolRotationReceipt.sourceRevision,
+    toolRotationRef, toolRotationReceipt }
 }
 
 function assertCorrectionWorkflow(profile, workflow, source) {
@@ -514,12 +544,41 @@ export async function assertSmokeWorkflowContractCorrectionContinuation({ root, 
         !readSmokeReuseInfrastructureTree(root, receipt.sourceRevision).equals(readSmokeReuseInfrastructureTree(root, intent.sourceRevision)) ||
         executablePaths(from).some(file => !from(file).equals(to(file)))) fail('SMOKE_WORKFLOW_CORRECTION_SOURCE_DRIFT')
   }
-  const { prior, before, version } = await readSmokeWorkflowCorrectionBaseline({ root, profile, transport,
-    priorRef: proof.priorRef, baselineIntentRef: intent.baselineIntentRef, baseline, sourceRevision: receipt.sourceRevision, readSourceFile })
+  assertImmutableRef(proof.toolRotationRef, bucket, ['receipts/tool-rotations'])
+  assertImmutableRef(proof.toolAttemptIntentRef, bucket, ['receipts/releases'])
+  const [toolRead,toolAttemptRead]=await Promise.all([
+    transport.readJson(proof.toolRotationRef,bucket,['receipts/tool-rotations']),
+    transport.readJson(proof.toolAttemptIntentRef,bucket,['receipts/releases']),
+  ])
+  const tool=toolRead.value,toolAttempt=toolAttemptRead.value
+  sealedInfra(tool,profile)
+  assertImmutableRef(tool.toolRotation?.afterStateRef,bucket,['receipts'])
+  const toolState=(await transport.readJson(tool.toolRotation.afterStateRef,bucket,['receipts'])).value
+  const toolVersion=candidateSmokeVersionFromState(toolState.stateMeta)
+  if(tool.schemaVersion!=='jenfu.dev012.app-infra-receipt.v1'||tool.mutationProfile!=='APP_INFRA_IMAGE_ROTATION'||
+    tool.status!=='APPLIED'||tool.releaseAuthority!==true||tool.evidenceScope!=='PRODUCTION_PROVIDER'||tool.ddlExecuted!==0||
+    tool.toolRotation?.schemaVersion!=='orgmaster.ordinary-tool-image-rotation.v1'||
+    tool.toolRotation?.sourceProof?.sourceRevision!==tool.sourceRevision||
+    tool.toolRotation?.sourceProof?.status!=='OFFICIAL_MERGED_PR_VERIFIED'||
+    tool.toolRotation?.sourceProof?.branch!==profile.application.branch||
+    tool.toolRotation?.sourceProof?.branchProtected!==true||tool.toolRotation?.sourceProof?.requiredSourceQc!=='SUCCESS'||
+    tool.sourceRevision!==proof.toolRotationSourceRevision||tool.stateSerial!==proof.toolRotationStateSerial||
+    toolVersion!==receipt.candidateSmokeRefreshTokenSecretVersion||
+    toolAttempt?.schemaVersion!=='jenfu.dev040.orgmaster-release-intent.v2'||
+    toolAttempt.ownerApplicationId!==profile.application.id||!H40.test(toolAttempt.sourceRevision??'')||
+    !same(toolAttempt.infraReceiptRef,proof.toolRotationRef)||
+    !same(toolAttempt.baselineIntentRef,proof.baselineIntentRef))fail('SMOKE_WORKFLOW_CORRECTION_TOOL_PROOF_INVALID')
+  const { prior, stateBaseline, before, version, workflowSourceRevision } = await readSmokeWorkflowCorrectionBaseline({ root, profile, transport,
+    priorRef: proof.priorRef, baselineIntentRef: intent.baselineIntentRef, baseline, sourceRevision: receipt.sourceRevision,
+    toolRotationRef: proof.toolRotationRef, toolRotationReceipt: tool, toolAttemptIntent: toolAttempt,
+    toolVersion, readSourceFile })
   const unchanged = ['candidateSmokeRefreshTokenSecretVersion', 'credentialEvidenceRef', 'platformCredentialRef',
-    'stateLineage', 'terraformAddressCount', 'terraformAddressesSha256', 'foundationManifestSha256', 'migrationRunnerDigest', 'controllerImageDigest']
-  if (unchanged.some(key => !same(receipt[key] ?? null, prior[key] ?? null)) ||
-      !Number.isSafeInteger(proof.beforeSerial) || proof.beforeSerial < prior.stateSerial ||
+    'stateLineage', 'terraformAddressCount', 'terraformAddressesSha256']
+  if (unchanged.some(key => !same(receipt[key] ?? null, key in stateBaseline ? stateBaseline[key] ?? null : prior[key] ?? null)) ||
+      receipt.foundationManifestSha256!==tool.foundationManifestSha256||receipt.migrationRunnerDigest!==tool.migrationRunnerDigest||
+      receipt.controllerImageDigest!==tool.controllerImageDigest||receipt.stateLineage!==tool.stateLineage||
+      receipt.terraformAddressCount!==tool.terraformAddressCount||receipt.terraformAddressesSha256!==tool.terraformAddressesSha256||
+      !Number.isSafeInteger(proof.beforeSerial) || proof.beforeSerial !== tool.stateSerial ||
       !Number.isSafeInteger(receipt.stateSerial) || receipt.stateSerial <= proof.beforeSerial) fail('SMOKE_WORKFLOW_CORRECTION_DRIFT')
   const read = async ref => {
     assertImmutableRef(ref, bucket, ['receipts/releases'])
@@ -535,14 +594,14 @@ export async function assertSmokeWorkflowContractCorrectionContinuation({ root, 
       !same(afterState.manifest, manifest)) fail('SMOKE_WORKFLOW_CORRECTION_STATE_INVALID')
   const infraProfile = JSON.parse(readSourceFile(root, receipt.sourceRevision, INFRA_PROFILE))
   const planProof = assertSmokeCredentialRotationPlan({ root, profile, sourceRevision: receipt.sourceRevision,
-    previousSourceRevision: prior.sourceRevision, plan, infraProfile, previousVersion: version, nextVersion: version,
+    previousSourceRevision: workflowSourceRevision, plan, infraProfile, previousVersion: version, nextVersion: version,
     contractCorrection: true, readSourceFile })
   const addresses = planProof.addressActions.map(([address]) => address).sort()
   if (addresses.length !== receipt.terraformAddressCount || receipt.terraformAddressesSha256 !== sha256(canonicalize(addresses))) {
     fail('SMOKE_WORKFLOW_CORRECTION_ADDRESS_SET_INVALID')
   }
   assertSmokeWorkflowCorrectionReadback({ root, profile, before, after, sourceRevision: receipt.sourceRevision, version, readSourceFile })
-  assertSmokeWorkflowCorrectionState({ state: afterState, prior, beforeSerial: proof.beforeSerial,
+  assertSmokeWorkflowCorrectionState({ state: afterState, prior: stateBaseline, beforeSerial: proof.beforeSerial,
     sourceRevision: receipt.sourceRevision, workflow: after })
   return { evidenceScope: 'OWNER_SEALED_APPLIED_WORKFLOW_CONTRACT_CORRECTION', infraReceiptRef: intent.infraReceiptRef,
     sourceRevision: intent.sourceRevision, previousVersion: version, newVersion: version,

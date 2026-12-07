@@ -664,6 +664,12 @@ export async function executeOwnerStage({ stage, capsuleRef, capsuleSha256, prof
   assertOwnerExecutionMode(profile, environment, stage)
   const { intent, intentRef, paths } = await readIntentAndPaths({ transport, profile, capsuleRef, capsuleSha256, validateIntent })
   const fingerprint = sha256(canonicalize({ ownerApplicationId: profile.application.id, releaseId: intent.releaseId, sourceRevision: intent.sourceRevision, releaseIntentSha256: capsuleSha256 }))
+  let operationDeadlineAt = intent.deadlineAt
+  if (environment.OWNER_RECOVERY_DEADLINE_AT != null) {
+    const bounded = Date.parse(environment.OWNER_RECOVERY_DEADLINE_AT)
+    if (stage !== 'rollback' || !Number.isFinite(bounded) || bounded <= Date.now() || bounded > Date.now() + 20 * 60 * 1000) fail('RECOVERY_OPERATION_DEADLINE_INVALID')
+    operationDeadlineAt = new Date(bounded).toISOString()
+  }
 
   if (stage !== 'rollback') {
     assertProtectedGitHubContext(profile, intent, environment)
@@ -931,29 +937,41 @@ export async function executeOwnerStage({ stage, capsuleRef, capsuleSha256, prof
   const rollbackRevision = principalOnlyRollbackRevision(intent)
   let disposition = 'PRE_ACTIVATION_ABORTED'
   let entrypointRecovery = { changed: false, result: 'NOT_REQUIRED' }
+  let unsealedCandidateRecovery = null
   if (candidate) {
     assertStage(candidate.value, profile, intent, 'candidate')
     const facts = candidate.value.facts
     let service = await transport.getService(profile)
     if (transport.effectiveRevision(service) === facts.candidateRevision) {
-      service = await transport.setTraffic({ profile, revision: rollbackRevision, deadlineAt: intent.deadlineAt })
+      service = await transport.setTraffic({ profile, revision: rollbackRevision, deadlineAt: operationDeadlineAt })
       disposition = 'ROLLED_BACK'
     }
     const activeRevision = transport.effectiveRevision(service)
     // The abort controller may have restored maintenance before this workflow.
     if (intent.principalOnlyRecovery && activeRevision === rollbackRevision) disposition = 'ROLLED_BACK'
     if (![intent.previousRevision, rollbackRevision].includes(activeRevision)) fail('PRINCIPAL_ONLY_ROLLBACK_BASELINE_INVALID')
-    await transport.removeCandidateTag({ profile, tag: facts.tag, candidateRevision: facts.candidateRevision, expectedActiveRevision: activeRevision, deadlineAt: intent.deadlineAt })
+    await transport.removeCandidateTag({ profile, tag: facts.tag, candidateRevision: facts.candidateRevision, expectedActiveRevision: activeRevision, deadlineAt: operationDeadlineAt })
     if (!prepare) fail('PREPARE_RECEIPT_MISSING')
     assertStage(prepare.value, profile, intent, 'prepare')
     if (entrypoint) assertStage(entrypoint.value, profile, intent, 'entrypoint')
-    const restored = await transport.restoreEntrypoint({ profile, baseline: prepare.value.facts.entrypointBaseline, deadlineAt: intent.deadlineAt })
+    const restored = await transport.restoreEntrypoint({ profile, baseline: prepare.value.facts.entrypointBaseline, deadlineAt: operationDeadlineAt })
     entrypointRecovery = { changed: restored.changed, result: restored.changed ? 'BASELINE_RESTORED' : 'BASELINE_ALREADY_ACTIVE', providerOperationRef: restored.providerOperationRef }
   } else {
     const deterministicRevision = `${profile.target.serviceName}-${fingerprint.slice(0, 12)}`
     const deterministicTag = `candidate-${fingerprint.slice(0, 12)}`
-    await cleanupUnsealedCandidateTag({ transport, profile, tag: deterministicTag, candidateRevision: deterministicRevision,
-      allowedActiveRevisions: [intent.previousRevision, rollbackRevision], deadlineAt: intent.deadlineAt })
+    const deployment = await optionalNamedJson(transport, paths.deployment, profile)
+    if (deployment) assertDeployment(deployment.value, profile, intent, intentRef, capsuleSha256)
+    const cleanup = await cleanupUnsealedCandidateTag({ transport, profile, tag: deterministicTag, candidateRevision: deterministicRevision,
+      allowedActiveRevisions: [intent.previousRevision, rollbackRevision], deadlineAt: operationDeadlineAt,
+      ...(deployment ? { previousRevision: intent.previousRevision, candidateImage: deployment.value.artifactDigest,
+        candidateOrigin: transport.candidateOrigin(profile, deterministicTag),
+        recoveryRevision: profile.target.serviceName + '-recover-' + deterministicTag.slice(-10) } : {}) })
+    if (cleanup.templateRecovery) {
+      const recovery = cleanup.templateRecovery
+      unsealedCandidateRecovery = { result: 'FAILED_TEMPLATE_RESTORED', failedRevision: recovery.failedRevision,
+        previousRevision: recovery.previousRevision, recoveryRevision: recovery.revision,
+        providerOperationRef: recovery.operationRef }
+    }
   }
   let maintenanceRecovery = null
   if(intent.dbFreeMaintenance){
@@ -972,12 +990,12 @@ export async function executeOwnerStage({ stage, capsuleRef, capsuleSha256, prof
   // Do not label an unprovable/unknown migration outcome as a deployed baseline.
   if (candidate && intent.principalOnlyRecovery && lifecycleV2Remediation) {
     const proof = await transport.readJson(intent.principalOnlyRecovery.receiptRef, profile.artifact.releaseBucket, ['receipts'])
-    const restored = await transport.restorePrincipalOnlyMaintenance({ profile, intent, proof: proof.value, deadlineAt: intent.deadlineAt })
+    const restored = await transport.restorePrincipalOnlyMaintenance({ profile, intent, proof: proof.value, deadlineAt: operationDeadlineAt })
     maintenanceRecovery = { revision: rollbackRevision, providerOperationRef: restored.operationRef, status: 'PRINCIPAL_ONLY_MAINTENANCE_READ_BACK' }
     disposition = 'ROLLED_BACK'
   }
-  const rollback = await writeStage(transport, paths, profile, intent, 'rollback', entrypoint?.ref ?? candidate?.ref ?? migration?.ref ?? null, { result: disposition, previousRevision: rollbackRevision, recoveryOrder: ['TRAFFIC_ROLLBACK', 'TAG_CLEANUP', 'ENTRYPOINT_BASELINE_RESTORE'], entrypointRecovery, databaseDisposition, ...(administrationRecovery?{administrationRecovery}:{}), ...(maintenanceRecovery ? { maintenanceRecovery } : {}) })
-  const terminal = stageReceipt({ profile, intent, stage: 'terminal', previousReceiptRef: rollback.ref, facts: { result: disposition, previousRevision: rollbackRevision, entrypointRecovery, databaseDisposition,...(administrationRecovery?{administrationRecovery}:{}) }, observedAt: transport.now() })
+  const rollback = await writeStage(transport, paths, profile, intent, 'rollback', entrypoint?.ref ?? candidate?.ref ?? migration?.ref ?? null, { result: disposition, previousRevision: rollbackRevision, recoveryOrder: ['TRAFFIC_ROLLBACK', 'TAG_CLEANUP', 'ENTRYPOINT_BASELINE_RESTORE'], entrypointRecovery, databaseDisposition, ...(unsealedCandidateRecovery ? { unsealedCandidateRecovery } : {}), ...(administrationRecovery?{administrationRecovery}:{}), ...(maintenanceRecovery ? { maintenanceRecovery } : {}) })
+  const terminal = stageReceipt({ profile, intent, stage: 'terminal', previousReceiptRef: rollback.ref, facts: { result: disposition, previousRevision: rollbackRevision, entrypointRecovery, databaseDisposition,...(unsealedCandidateRecovery ? { unsealedCandidateRecovery } : {}),...(administrationRecovery?{administrationRecovery}:{}) }, observedAt: transport.now() })
   const terminalResult = await transport.putJson(paths.terminal, terminal, { bucket: profile.artifact.releaseBucket, prefix: 'receipts' })
   await transport.publishIncident(profile, { correlationId: `${intent.releaseId}-${environment.GITHUB_RUN_ATTEMPT ?? '1'}`, ownerApplicationId: profile.application.id, sourceLockSha256: intent.sourceLockRef.sha256, eventRef: terminalResult.ref, occurredAt: transport.now() })
   await writeControl({ transport, paths, profile, intent, fingerprint, candidate: candidate?.value?.facts ?? null, state: 'FINALIZED', result: disposition, environment })

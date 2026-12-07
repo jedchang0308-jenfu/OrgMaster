@@ -4,7 +4,8 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { assertDev040ReleaseIntent, assertDev040V3Profile } from './lib/dev040-orgmaster-independent-release.mjs'
-import { canonicalize, createOwnerTransport, sha256 } from './lib/dev012-owner-release-runtime.mjs'
+import { canonicalize, createOwnerTransport, releasePaths, sha256 } from './lib/dev012-owner-release-runtime.mjs'
+import { inspectUnsealedCandidateTemplate } from './lib/dev012-unsealed-candidate-cleanup.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const profilePath = path.join(root, 'config/release/dev040-orgmaster-independent-production-v3.json')
@@ -18,6 +19,7 @@ function fail(code) {
   error.code = code
   throw error
 }
+const same=(left,right)=>canonicalize(left)===canonicalize(right)
 
 function assertRecoveryControlShape(profile, control) {
   if (Object.keys(control ?? {}).sort().join('\n') !== CONTROL_KEYS.join('\n')) fail('RECOVERY_CONTROL_INVALID')
@@ -26,6 +28,29 @@ function assertRecoveryControlShape(profile, control) {
       control.service !== profile.target.serviceName || control.controlBucket !== profile.artifact.releaseBucket ||
       !H64.test(controlSha256 ?? '') || sha256(canonicalize(core)) !== controlSha256) fail('RECOVERY_CONTROL_INVALID')
   return control
+}
+
+export function assertFailedRecoveryWorkflowSource(source){
+  const inputBlock=source.match(/workflow_dispatch:[^\S\r\n]*\r?\n\s*inputs:[^\S\r\n]*\r?\n([\s\S]*?)\r?\n\s*concurrency:/)?.[1]??''
+  const keys=[...inputBlock.matchAll(/^\s{6}([A-Za-z0-9_-]+):/gmu)].map(match=>match[1])
+  if(!same(keys,['releaseCapsuleRef','failedOwnerRunId'])||
+    !/^ {8}required: true\r?$/mu.test(inputBlock)||!/^ {8}type: string\r?$/mu.test(inputBlock)||
+    !source.includes('group: production-release-orgmaster-prod')||!source.includes('cancel-in-progress: false')||
+    !source.includes('environment: production')||!source.includes('id-token: write')||
+    !source.includes('dev012-verify-official-source.mjs')||!source.includes('--probe-failed')||
+    !source.includes('--stage rollback')||!source.includes('--verify-final')||
+    !source.includes("date -u -d '+15 minutes'")||
+    !source.includes('service_account: orgmaster-prod-deployer@jenfu-platform-prod.iam.gserviceaccount.com'))
+    fail('FAILED_RECOVERY_WORKFLOW_CONTRACT_INVALID')
+  return true
+}
+
+export function assertFailedRecoveryOwnerRun({run,ownerRunId,intent,profile}){
+  if(!/^[1-9][0-9]*$/u.test(ownerRunId??'')||String(run?.id??'')!==ownerRunId||
+    run.status!=='completed'||run.conclusion!=='failure'||run.event!=='workflow_dispatch'||
+    run.headSha!==intent.sourceRevision||run.headBranch!==profile.application.branch||
+    run.workflowPath!=='.github/workflows/deploy-orgmaster-independent-production.yml')fail('FAILED_RECOVERY_OWNER_RUN_INVALID')
+  return true
 }
 
 export function assertCancelledRecoveryPreflight({ profile, intent, control, run, ownerRunId, nowMs = Date.now(), final = false }) {
@@ -47,16 +72,19 @@ export function assertCancelledRecoveryPreflight({ profile, intent, control, run
 }
 
 function parseArgs(argv) {
-  const result = { final: false, probe: false }
+  const result = { final: false, probe: false, probeFailed: false }
   for (let index = 0; index < argv.length; index += 1) {
     if (argv[index] === '--verify-final') result.final = true
     else if (argv[index] === '--probe') result.probe = true
+    else if (argv[index] === '--probe-failed') result.probeFailed = true
     else if (argv[index] === '--capsule-ref') result.capsuleRef = argv[++index]
     else if (argv[index] === '--owner-run-id') result.ownerRunId = argv[++index]
     else fail('RECOVERY_ARGUMENT_INVALID')
   }
   const match = /^(gs:\/\/[^#]+\.json)#sha256=([a-f0-9]{64})$/u.exec(result.capsuleRef ?? '')
-  if (!match || (result.final && result.probe) || (!result.probe && !result.final && !/^[1-9][0-9]*$/u.test(result.ownerRunId ?? ''))) fail('RECOVERY_ARGUMENT_INVALID')
+  if (!match || Number(result.final)+Number(result.probe)+Number(result.probeFailed)>1 ||
+      (result.probeFailed ? !/^[1-9][0-9]*$/u.test(result.ownerRunId ?? '') :
+        !result.probe && !result.final && !/^[1-9][0-9]*$/u.test(result.ownerRunId ?? ''))) fail('RECOVERY_ARGUMENT_INVALID')
   return { ...result, capsuleUri: match[1], capsuleSha256: match[2] }
 }
 
@@ -65,10 +93,77 @@ async function writeProbeOutputs(eligible, handled, ownerRunId = '') {
   await fs.appendFile(process.env.GITHUB_OUTPUT, `eligible=${eligible ? 'true' : 'false'}\nhandled=${handled ? 'true' : 'false'}\nowner_run_id=${ownerRunId}\n`)
 }
 
+async function readObject(transport,uri,bucket){
+  const read=await transport.readBytes(uri,{prefixes:['receipts']})
+  let value
+  try{value=JSON.parse(read.bytes.toString('utf8'))}catch{fail('FAILED_RECOVERY_RECEIPT_INVALID')}
+  if(read.ref.uri!==uri||read.ref.uri.split('/')[2]!==bucket)fail('FAILED_RECOVERY_RECEIPT_INVALID')
+  return {...read,value}
+}
+
+function assertStage(value,profile,intent,stage){
+  const {receiptSha256,...core}=value??{}
+  if(value?.schemaVersion!=='jenfu.dev012.stage-receipt.v1'||value.ownerApplicationId!==profile.application.id||
+    value.releaseId!==intent.releaseId||value.sourceRevision!==intent.sourceRevision||value.stage!==stage||
+    value.status!=='PASS'||receiptSha256!==sha256(canonicalize(core)))fail('FAILED_RECOVERY_STAGE_INVALID')
+}
+
+async function assertExactFailedCandidateAttempt({profile,transport,intent,intentRef,control,ownerRunId}){
+  const ownerRunRef='https://api.github.com/repos/'+profile.application.repository+'/actions/runs/'+ownerRunId
+  const run=await transport.readOwnerRun(profile,ownerRunRef)
+  assertFailedRecoveryOwnerRun({run,ownerRunId,intent,profile})
+  if(control.state!=='FINALIZED'||!['RELEASED','PRE_ACTIVATION_ABORTED'].includes(control.result)||control.releaseId===intent.releaseId)
+    fail('FAILED_RECOVERY_CONTROL_INVALID')
+  const paths=releasePaths(profile,intent,intentRef.sha256)
+  const [prepare,build,deployment,migration]=await Promise.all([
+    readObject(transport,paths.prepare,profile.artifact.releaseBucket),
+    readObject(transport,paths.build,profile.artifact.releaseBucket),
+    readObject(transport,paths.deployment,profile.artifact.releaseBucket),
+    readObject(transport,paths.migrate,profile.artifact.releaseBucket),
+  ])
+  assertStage(prepare.value,profile,intent,'prepare')
+  assertStage(build.value,profile,intent,'build')
+  if(build.value.previousReceiptRef?.uri!==prepare.ref.uri||build.value.previousReceiptRef?.sha256!==prepare.ref.sha256||
+    deployment.value.schemaVersion!==profile.schemas.deploymentCapsule||deployment.value.ownerApplicationId!==profile.application.id||
+    deployment.value.sourceRevision!==intent.sourceRevision||deployment.value.releaseIntentRef?.uri!==intentRef.uri||
+    deployment.value.releaseIntentRef?.sha256!==intentRef.sha256||deployment.value.releaseIntentSha256!==intentRef.sha256||
+    deployment.value.deadlineAt!==intent.deadlineAt||deployment.value.buildReceiptRef?.uri!==build.ref.uri||
+    deployment.value.buildReceiptRef?.sha256!==build.ref.sha256||
+    deployment.value.artifactDigest!==build.value.facts?.artifactDigest||
+    !deployment.value.artifactDigest?.startsWith(profile.artifact.uri+'@sha256:'))fail('FAILED_RECOVERY_DEPLOYMENT_INVALID')
+  if(migration.value?.schemaVersion==='jenfu.dev012.stage-receipt.v1'){
+    assertStage(migration.value,profile,intent,'migrate')
+    if(migration.value.facts?.manifestSha256!==intent.migrationManifestSha256)fail('FAILED_RECOVERY_MIGRATION_INVALID')
+  }else if(migration.value?.schemaVersion!=='jenfu.dev012.migration-receipt.v1'||
+    migration.value.ownerApplicationId!==profile.application.id||migration.value.sourceRevision!==intent.sourceRevision||
+    migration.value.manifestSha256!==intent.migrationManifestSha256||migration.value.status!=='PASS'||
+    migration.value.boundaryStatus!=='PASS')fail('FAILED_RECOVERY_MIGRATION_INVALID')
+  const optional=await Promise.all(['candidate','entrypoint','verify','decision','activate','canonical','finalize','rollback','terminal']
+    .map(async stage=>{try{return await readObject(transport,paths[stage],profile.artifact.releaseBucket)}catch(error){if(error?.code==='MISSING')return null;throw error}}))
+  if(optional.some(Boolean))fail('FAILED_RECOVERY_ALREADY_ADVANCED')
+  const fingerprint=sha256(canonicalize({ownerApplicationId:profile.application.id,releaseId:intent.releaseId,
+    sourceRevision:intent.sourceRevision,releaseIntentSha256:intentRef.sha256}))
+  const tag='candidate-'+fingerprint.slice(0,12)
+  const candidateRevision=profile.target.serviceName+'-'+fingerprint.slice(0,12)
+  const recoveryRevision=profile.target.serviceName+'-recover-'+tag.slice(-10)
+  const service=await transport.getService(profile)
+  if(transport.effectiveRevision(service)!==intent.previousRevision||service.traffic?.length!==1||
+    service.traffic?.[0]?.revision!==intent.previousRevision||Number(service.traffic?.[0]?.percent)!==100||
+    service.traffic?.some(row=>row.tag)||service.trafficStatuses?.some(row=>row.tag))fail('FAILED_RECOVERY_TRAFFIC_INVALID')
+  const inspected=await inspectUnsealedCandidateTemplate({transport,profile,tag,candidateRevision,
+    previousRevision:intent.previousRevision,candidateImage:deployment.value.artifactDigest,
+    candidateOrigin:transport.candidateOrigin(profile,tag),recoveryRevision})
+  if(!['NEEDS_RESTORE','RESTORE_PENDING','RESTORED'].includes(inspected.phase))fail('FAILED_RECOVERY_CANDIDATE_INVALID')
+  return {runId:ownerRunId,releaseId:intent.releaseId,sourceRevision:intent.sourceRevision,tag,candidateRevision,
+    previousRevision:intent.previousRevision,recoveryRevision,artifactDigest:deployment.value.artifactDigest,
+    prepareRef:prepare.ref,buildRef:build.ref,deploymentRef:deployment.ref,migrationRef:migration.ref}
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2))
   const [profile, n1c] = await Promise.all([profilePath, n1cPath].map((file) => fs.readFile(file, 'utf8').then(JSON.parse)))
   assertDev040V3Profile(profile, n1c)
+  if(args.probeFailed)assertFailedRecoveryWorkflowSource(await fs.readFile(path.join(root,'.github/workflows/recover-orgmaster-failed-release.yml'),'utf8'))
   const transport = createOwnerTransport({ token: process.env.GOOGLE_OAUTH_ACCESS_TOKEN ?? '' })
   const [capsule, controlRead] = await Promise.all([
     transport.readJson({ uri: args.capsuleUri, sha256: args.capsuleSha256 }, profile.artifact.releaseBucket, ['receipts']),
@@ -78,6 +173,12 @@ async function main() {
   try { control = JSON.parse(controlRead.bytes.toString('utf8')) } catch { fail('RECOVERY_CONTROL_INVALID') }
   const intent = assertDev040ReleaseIntent(capsule.value, profile)
   assertRecoveryControlShape(profile, control)
+  if(args.probeFailed){
+    const proof=await assertExactFailedCandidateAttempt({profile,transport,intent,intentRef:capsule.ref,control,ownerRunId:args.ownerRunId})
+    await writeProbeOutputs(true,true,args.ownerRunId)
+    process.stdout.write(JSON.stringify({status:'PASS',mode:'failed-candidate-recovery',eligible:true,handled:true,...proof})+'\n')
+    return
+  }
   if (args.probe && (control.releaseId !== intent.releaseId || control.sourceRevision !== intent.sourceRevision)) {
     await writeProbeOutputs(false, false)
     process.stdout.write(`${JSON.stringify({ status: 'PASS', mode: 'probe', eligible: false, handled: false })}\n`)

@@ -1,0 +1,66 @@
+name: Recover exact failed OrgMaster release
+
+on:
+  workflow_dispatch:
+    inputs:
+      releaseCapsuleRef:
+        description: Exact immutable release intent URI with sha256 fragment
+        required: true
+        type: string
+      failedOwnerRunId:
+        description: Exact failed owner workflow run ID
+        required: true
+        type: string
+
+concurrency:
+  group: production-release-orgmaster-prod
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "24.11.0"
+  WIF_PROVIDER: ${{ vars.ORGMASTER_PROD_WIF_PROVIDER }}
+
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    environment: production
+    permissions: { contents: read, pull-requests: read, checks: read, id-token: write }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: "24.11.0", cache: npm }
+      - run: npm ci
+      - name: Verify official merged source and required Source QC
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: node scripts/dev012-verify-official-source.mjs
+      - id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: orgmaster-prod-deployer@jenfu-platform-prod.iam.gserviceaccount.com
+          token_format: access_token
+          create_credentials_file: false
+      - name: Probe exact failed attempt and provider boundary
+        env:
+          GOOGLE_OAUTH_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          RELEASE_CAPSULE_REF: ${{ inputs.releaseCapsuleRef }}
+          FAILED_OWNER_RUN_ID: ${{ inputs.failedOwnerRunId }}
+        run: node scripts/dev040-cancelled-release-recovery.mjs --probe-failed --capsule-ref "$RELEASE_CAPSULE_REF" --owner-run-id "$FAILED_OWNER_RUN_ID"
+      - name: Restore the failed candidate template and seal abort
+        env:
+          GOOGLE_OAUTH_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          OWNER_EXECUTION_MODE: full_release
+          RELEASE_CAPSULE_REF: ${{ inputs.releaseCapsuleRef }}
+        run: |
+          set -euo pipefail
+          export OWNER_RECOVERY_DEADLINE_AT="$(date -u -d '+15 minutes' '+%Y-%m-%dT%H:%M:%SZ')"
+          node scripts/dev040-orgmaster-independent-release.mjs --stage rollback --capsule-ref "${RELEASE_CAPSULE_REF%%#sha256=*}" --capsule-sha256 "${RELEASE_CAPSULE_REF##*#sha256=}"
+      - name: Verify finalized control and service readback
+        env:
+          GOOGLE_OAUTH_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          RELEASE_CAPSULE_REF: ${{ inputs.releaseCapsuleRef }}
+        run: node scripts/dev040-cancelled-release-recovery.mjs --verify-final --capsule-ref "$RELEASE_CAPSULE_REF"

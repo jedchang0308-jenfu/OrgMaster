@@ -8,7 +8,15 @@
 
 若已套用的候選 Workflow 仍送 Google managed-login intent，而既有 smoke 憑證是 Firebase password provider，使用 `node scripts/dev057-smoke-credential-rotation.mjs --check --correct-workflow-from=URI#sha256=HASH` 驗證上一份已套用的輪替收據、現行 released baseline、正式 Workflow 與完整 75-address Terraform 計畫。通過後用同一指令的 `--apply` 套用凍結的計畫。只允許已審查的 managed-login → password-provider Workflow source 變更，沿用同一個已啟用的數字 Secret 版本與原憑證證據。未知套用結果先回讀，既有 apply fence 禁止重送。
 
+若目前已套用的 tool-image receipt 已推進 Terraform state／migration-runner，而密碼 smoke credential receipt仍是V22，修正器須把該次 finalized pre-activation attempt的 `infraReceiptRef` 當作目前 predecessor，先完整驗證該 tool rotation，再以其 state serial、runner digest、75-address manifest作新基準；V22 credential receipt僅提供原 credential、Secret version及歷史 smoke source。只允許 `candidate-smoke.tf` Git blob `1d5ee4a8bd0958ef59ebe8db05a19e24b1837851` → `e583b9eade69df39c415cd13c6686a2e5231f1e5`（`candidate_sso_callback` timeout 20→90 秒）這一個 source delta。Terraform仍須完整 75 addresses，僅更新既有 Workflow，保持 Secret numeric version 22、無新 credential、無 image／DDL／IAM／data／service／traffic mutation。候選 SSO callback 保留 303、cookie/session reload、Principal continuity、authorization及negative checks；90 秒是 bounded timeout，不放寬回應內容或授權判定。
+
 使用結果的 `APP_INFRA_SMOKE_WORKFLOW_CONTRACT_CORRECTION` 收據作為 `npm run deploy:production -- --smoke-rotation-ref=URI#sha256=HASH` 的參照，仍由原發布流程執行候選 smoke 與切換。這個修正不屬於新憑證輪替。
+
+## 精確失敗候選復原
+
+原 `deploy-orgmaster-independent-production.yml` 仍只接受原 immutable capsule與封閉的 `full_release|migration_only` modes。僅在某次精確 `workflow_dispatch` run已失敗、同一 capsule具備成功 prepare/build/migrate及deployment receipts、沒有 candidate／entrypoint／terminal receipts時，才可手動 dispatch `recover-orgmaster-failed-release.yml`，同時提供該 capsule ref及failed owner run ID。Recovery job先核對 run ID、原 owner workflow path、head branch/SHA、provider receipts與現況；run與capsule不吻合即拒絕。
+
+未封存候選僅在Cloud Run仍以100%流量指向 capsule.previousRevision、無tag、最新建立revision恰為該候選且Ready=FAILED、candidate image與deployment digest相符時復原。復原器逐欄比對候選與舊revision，僅恢復舊container template並建立確定命名的recovery revision；路由流量不變。以15分鐘的單次bounded deadline等待provider readback，保留原capsule expiry及原失敗證據，成功後只封存 `PRE_ACTIVATION_ABORTED` terminal/control，不重跑migration、不啟動candidate、不部署新版本。新正式發布需另行使用原 normal owner workflow。
 
 ## 原始精確限制（2026-10-22 移存）
 

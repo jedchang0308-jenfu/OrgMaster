@@ -392,7 +392,8 @@ export function createOwnerTransport({ token, fetchImpl = fetch, sleep = sleepDe
     if (!response.ok) fail('CONTROL_OWNER_RUN_READBACK_FAILED', String(response.status))
     const value = await response.json()
     if (String(value?.id ?? '') !== runId) fail('CONTROL_OWNER_RUN_READBACK_FAILED', 'id')
-    return { id: String(value.id), status: value.status, conclusion: value.conclusion, event: value.event, headSha: value.head_sha }
+    return { id: String(value.id), status: value.status, conclusion: value.conclusion, event: value.event, headSha: value.head_sha,
+      workflowPath: value.path, workflowId: value.workflow_id, headBranch: value.head_branch }
   }
 
   async function readBytes(uri, { prefixes = ['receipts'], expectedSha256 = null } = {}) {

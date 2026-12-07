@@ -29,6 +29,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import {routineInfrastructureFingerprint,controlledInfrastructureFingerprint} from './lib/dev040-routine-release.mjs'
 import {readSmokeReuseInfrastructureTree} from './lib/dev057-smoke-rotation-continuation.mjs'
+import {DEV057_PRINCIPAL_SMOKE_BLOBS,isDev057PrincipalSmokeBlobTransition} from './lib/dev057-principal-smoke-transition.mjs'
 import {DEV070_CATALOG_PACKAGING} from './lib/dev070-catalog-packaging-inputs.mjs'
 import { assertMigrationReceipt, assertPreparePrerequisites, createGitArchive, createGitSourceIdentity, executeOwnerStage } from './lib/dev012-owner-stage-executor.mjs'
 import { buildOrgmasterPackage } from './dev010-n1c-orgmaster-package.mjs'
@@ -2053,9 +2054,9 @@ test('immutable-ref corruption or provider transport fault fails closed and neve
   await assert.rejects(() => verifyDeployProductionRelease({ options: offline.options, ...offline.input }))
 })
 
-test('Workflow source renderer reproduces the sealed existing Org numeric-7 source bytes', () => {
+test('Workflow source renderer reproduces the reviewed callback-timeout Org numeric-7 source bytes', () => {
   const value = expectedSmokeWorkflowSource({ root: '.', sourceRevision: newSource, profile, version: '7', readSourceFile: (_root, _revision, file) => fs.readFileSync(file) })
-  assert.equal(sha256(value), '9ba919ee180f6b5d7a7cc068dc1b402271c9dfeff61a7a3e5d9b9f048e15a559')
+  assert.equal(sha256(value), 'f2a777d8dc35839a66d91e8efd41a5c84dc6529766bf8c3893f42b61331471c8')
 })
 
 
@@ -2525,6 +2526,13 @@ test('smoke credential rotation plan admits exactly one Workflow version update 
     const changed = structuredClone(plan); mutate(changed)
     assert.throws(() => assertSmokeCredentialRotationPlan({ root: process.cwd(), profile, sourceRevision, plan: changed, infraProfile, previousVersion: '10', nextVersion: '11' }))
   }
+})
+
+test('smoke workflow correction admits only the exact bounded callback timeout source successor',()=>{
+  assert.equal(DEV057_PRINCIPAL_SMOKE_BLOBS.callback90s,'e583b9eade69df39c415cd13c6686a2e5231f1e5')
+  assert.equal(isDev057PrincipalSmokeBlobTransition(DEV057_PRINCIPAL_SMOKE_BLOBS.managedLogin,
+    DEV057_PRINCIPAL_SMOKE_BLOBS.callback90s),true)
+  assert.equal(isDev057PrincipalSmokeBlobTransition(DEV057_PRINCIPAL_SMOKE_BLOBS.managedLogin,'0'.repeat(40)),false)
 })
 
 test('app artifact reuse accepts only the fixed release-executor path set', () => {
