@@ -7,6 +7,8 @@ const repository = 'jedchang0308-jenfu/OrgMaster'
 const branch = 'master'
 const revision = 'a'.repeat(40)
 const sourceTree = 'b'.repeat(40)
+const baseRevision = 'd'.repeat(40)
+const reviewedHeadRevision = 'c'.repeat(40)
 const input = { repository, branch, revision, sourceTree, token: 'x'.repeat(25),
   rulesetId: 24077876 }
 
@@ -52,14 +54,15 @@ function provider({ officialChange = {}, rulesChange = null, commitChange = {}, 
         } },
       ]))
     if (url.endsWith(`/git/commits/${revision}`)) return new Response(JSON.stringify({
-      sha: revision, tree: { sha: sourceTree }, ...commitChange,
+      sha: revision, tree: { sha: sourceTree }, parents: [{ sha: baseRevision }, { sha: reviewedHeadRevision }], ...commitChange,
     }))
     if (url.includes(`/commits/${revision}/pulls?`)) return new Response(JSON.stringify(
       pullsChange ?? [{ number: 64, state: 'closed',
-        base: { repo: { full_name: repository }, ref: branch },
+        base: { repo: { full_name: repository }, ref: branch, sha: baseRevision },
+        head: { sha: reviewedHeadRevision },
         merge_commit_sha: revision, merged_at: '2026-09-27T11:38:10Z',
         html_url: 'https://github.com/jedchang0308-jenfu/OrgMaster/pull/64' }] ))
-    if (url.endsWith(`/commits/${revision}/check-runs?filter=all&per_page=100`)) return new Response(JSON.stringify(checks))
+    if (url.endsWith(`/commits/${reviewedHeadRevision}/check-runs?filter=all&per_page=100`)) return new Response(JSON.stringify(checks))
     throw new Error('UNEXPECTED_PROVIDER_URL')
   }
   return { fetchImpl, requests: () => requests }
@@ -71,22 +74,24 @@ test('accepts an exact merged PR on the protected official branch', async () => 
   assert.equal(result.status, 'OFFICIAL_MERGED_PR_VERIFIED')
   assert.equal(result.branchProtected, true)
   assert.equal(result.pullRequestNumber, 64)
+  assert.equal(result.reviewedSourceRevision, reviewedHeadRevision)
   assert.equal(result.reviewMode, 'SOLO_MAINTAINER_NO_HUMAN_APPROVAL_REQUIRED')
   assert.equal(fake.requests(), 4)
 })
 
-test('prepare reuses only the latest successful required check for the exact reviewed source', async () => {
-  const required = { id: 101, name: 'Production Source QC', app: { id: 15368 }, head_sha: revision,
+test('prepare reuses only the latest successful required check for the exact merged PR head', async () => {
+  const required = { id: 101, name: 'Production Source QC', app: { id: 15368 }, head_sha: reviewedHeadRevision,
     status: 'completed', conclusion: 'success' }
   const fake = provider({ checks: { total_count: 1, check_runs: [required] } })
   const accepted = await verifyOfficialMergedSource({ ...input, requireSourceQc: true, fetchImpl: fake.fetchImpl })
   assert.equal(accepted.requiredSourceQc, 'SUCCESS')
   assert.equal(accepted.requiredSourceQcCheckId, required.id)
+  assert.equal(accepted.reviewedSourceRevision, reviewedHeadRevision)
   assert.equal(fake.requests(), 5)
   for (const checks of [
     { check_runs: [] },
     { total_count: 2, check_runs: [required] },
-    { check_runs: [{ ...required, head_sha: 'c'.repeat(40) }] },
+    { check_runs: [{ ...required, head_sha: revision }] },
     { check_runs: [{ ...required, app: { id: 1 } }] },
     { check_runs: [required, { ...required, id: 102, conclusion: 'failure' }] },
     { check_runs: [required, { ...required, id: 102, status: 'queued', conclusion: null }] },
@@ -125,6 +130,9 @@ test('rejects direct push, wrong base, ambiguous PR and source drift', async () 
   await assert.rejects(verifyOfficialMergedSource({ ...input,
     fetchImpl: provider({ commitChange: { tree: { sha: 'c'.repeat(40) } } }).fetchImpl }),
   /OFFICIAL_REF_MISMATCH/u)
+  await assert.rejects(verifyOfficialMergedSource({ ...input,
+    fetchImpl: provider({ commitChange: { parents: [{ sha: baseRevision }, { sha: 'f'.repeat(40) }] } }).fetchImpl }),
+  /MERGED_PR_PARENT_MISMATCH/u)
 })
 
 test('provider denial fails closed and malformed input makes no request', async () => {
