@@ -126,6 +126,11 @@ export async function executeToolImageRotation({ root, profile, git, sourceProof
   let previousInfraRef = baseline.intent.infraReceiptRef
   let previousInfra = (await transport.readJson(previousInfraRef, bucket, ['receipts'])).value
   const existing = await optionalJson(transport, `${prefix}/app-infra.json`, bucket)
+  // Once this rotation has an immutable apply fence, the preceding image is
+  // historical. Validate its sealed proof without comparing it to the new
+  // live image. The fence, prepared plan, applied state and current Job are
+  // still verified below before an authority receipt can be published.
+  const applyFenceRead = await optionalJson(transport, `${prefix}/apply-attempt.json`, bucket)
   let appliedInfraBaseline = null
   if (appliedInfraBaselineSource) {
     if (controlAttemptIntent) fail('APPLIED_INFRA_BASELINE_CONTROL_INVALID')
@@ -136,7 +141,7 @@ export async function executeToolImageRotation({ root, profile, git, sourceProof
       sourceRevision: appliedInfraBaselineSource, infraReceiptRef: appliedRead.ref,
       serviceDataBaselineIntentRef: baselineIntentRef }
     const validated = await validateAppliedInfraBaseline({ root, profile, transport, appliedBaseline: appliedInfraBaseline,
-      currentSourceRevision: git.sourceRevision, baselineIntentRef, baseline, readLiveJob: !existing,
+      currentSourceRevision: git.sourceRevision, baselineIntentRef, baseline, readLiveJob: !existing && !applyFenceRead,
       receiptRead: appliedRead,readHistoricalBaseline:readBaseline })
     previousInfraRef = validated.ref
     previousInfra = validated.receipt
@@ -144,7 +149,7 @@ export async function executeToolImageRotation({ root, profile, git, sourceProof
   if (controlAttemptIntent && !same(controlAttemptIntent.infraReceiptRef, previousInfraRef)) {
     const appliedRotation = await transport.readJson(controlAttemptIntent.infraReceiptRef, bucket, ['receipts'])
     await validateExistingRotation({ root, profile, transport, intent: controlAttemptIntent,
-      receipt: appliedRotation.value, baseline, readLiveJob: !existing,readHistoricalBaseline:readBaseline })
+      receipt: appliedRotation.value, baseline, readLiveJob: !existing && !applyFenceRead,readHistoricalBaseline:readBaseline })
     previousInfraRef = appliedRotation.ref
     previousInfra = appliedRotation.value
   }
@@ -262,7 +267,7 @@ export async function executeToolImageRotation({ root, profile, git, sourceProof
       infra:previousInfra,currentSourceRevision:git.sourceRevision,beforeState:recordedBefore.value,readHistoricalBaseline:readBaseline})
   }
   if (!apply) return { status: 'PREPARED', releaseAuthority: false, sourceRevision: git.sourceRevision }
-  const fence = await optionalJson(transport, `${prefix}/apply-attempt.json`, bucket)
+  const fence = applyFenceRead
   if (fence && (fence.value.sourceRevision !== git.sourceRevision || !same(fence.value.binaryPlanRef, prepared.binaryPlanRef)
     || fence.value.preparedReceiptSha256 !== prepared.receiptSha256 || fence.value.expectedStateSerial !== prepared.beforeSerial)) fail('APPLY_FENCE_INVALID')
   const [savedPlan, savedBuild] = await Promise.all([

@@ -639,6 +639,28 @@ test('a published successor treats the aborted-attempt rotation as historical be
   assert.equal(priorLiveReadback, false)
   assert.equal(h.calls.builds, 0); assert.equal(h.calls.applies, 0)
 })
+test('a fenced successor validates the prior image historically and still rejects a corrupted fence', async () => {
+  const h = harness()
+  const appliedInfra = { ownerApplicationId: 'orgmaster', sourceRevision: sourceFixture.rotationSourceRevision,
+    migrationRunnerDigest: oldImage, controllerImageDigest: controllerImage, foundationManifestSha256: FOUNDATION }
+  const appliedInfraRef = h.seed(`gs://${bucket}/receipts/tool-rotations/${sourceFixture.rotationSourceRevision}/app-infra.json`, appliedInfra)
+  bindProducerAbort(h, { releaseId: 'ORGMASTER-ABORTED-FENCED-SUCCESSOR', infraRef: appliedInfraRef })
+  const liveChecks = []
+  h.input.validateExistingRotation = async ({ readLiveJob }) => {
+    liveChecks.push(readLiveJob)
+    if (readLiveJob) assert.equal((await h.input.transport.request(`https://run.googleapis.com/v2/${JOB_NAME}`)).template.template.containers[0].image, oldImage)
+  }
+  h.state.manifest.source_revision = sourceFixture.rotationSourceRevision
+  await stopAt(h, 'fence')
+  h.markApplied()
+  h.seed(`${h.prefix}/apply-attempt.json`, { ...h.json('apply-attempt'), sourceRevision: 'f'.repeat(40) })
+  const before = { ...h.calls }
+  await assert.rejects(executeToolImageRotation({ ...h.input, apply: true }), /TOOL_ROTATION_APPLY_FENCE_INVALID/u)
+  assert.deepEqual(liveChecks, [true, false])
+  assert.deepEqual(h.calls, before)
+  assert.equal(h.store.has(`${h.prefix}/app-infra.json`), false)
+})
+
 test('non-protected source and non-finalized control stop before provider builds or apply', async () => {
   const h = harness()
   await assert.rejects(executeToolImageRotation({ ...h.input, sourceProof: {} }), /OFFICIAL_SOURCE_REQUIRED/u)
