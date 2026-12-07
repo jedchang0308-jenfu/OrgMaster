@@ -79,7 +79,6 @@ export class OrgmasterAuthError extends Error {
 export type OrgmasterAuthRuntime = {
   standalone?: ReturnType<typeof createStandaloneAuth>
   configResult: OrgmasterAuthConfigResult
-  startupReadiness?: () => Promise<void>
   localSandbox?: OrgmasterLocalPrincipalSandbox
   firebase?: FirebaseIdentityProvider
   principals?: PrincipalAdmissionRepository
@@ -476,7 +475,6 @@ export function createOrgmasterAuthRuntime(environment: NodeJS.ProcessEnv = proc
   })
   return {
     configResult,
-    startupReadiness: async () => { await database.query('SELECT 1') },
     firebase,
     principals: createPrincipalAdmissionRepository(database),
     epochs: createAuthEpochRepository(database),

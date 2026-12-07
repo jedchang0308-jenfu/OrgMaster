@@ -108,7 +108,7 @@ resource "google_workflows_workflow" "candidate_smoke" {
               headers:
                 Content-Type: "application/x-www-form-urlencoded"
               body: $${"grant_type=refresh_token&refresh_token=" + text.url_encode(refresh_token)}
-              timeout: 20
+              timeout: 90
             result: token_response
         - bind_token:
             assign:

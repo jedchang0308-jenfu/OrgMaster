@@ -8,6 +8,7 @@ import { readGitAuthority } from './lib/dev012-owner-prerequisite-producer.mjs'
 import { readGitBlob } from './lib/dev012-owner-stage-executor.mjs'
 import { verifyOfficialMergedSource } from './lib/dev012-official-source-review.mjs'
 import { readRoutineBaseline, resolveRoutineControlBaseline } from './lib/dev040-routine-release.mjs'
+import { assertDev040ReleaseIntent } from './lib/dev040-orgmaster-independent-release.mjs'
 import { assertOrdinaryToolRotation } from './lib/dev040-tool-image-rotation.mjs'
 import { assertRequiredToolSourceQc } from './dev040-tool-image-rotation.mjs'
 import { createToolTerraform, terraformVariablesFromState } from './lib/dev040-tool-terraform.mjs'
@@ -396,14 +397,29 @@ async function executeSmokeWorkflowCorrection({ root, profile, git, sourceProof,
   const baselineIntentRef = await resolveRoutineControlBaseline({ profile, transport, control,
     attempt: { ...attempted, value: JSON.parse(attempted.bytes.toString('utf8')) } })
   const baseline = await readRoutineBaseline({ profile, transport, baselineIntentRef })
+  const attemptIntent = assertDev040ReleaseIntent(JSON.parse(attempted.bytes.toString('utf8')), profile)
   const controlProof = await readSmokeReuseControl({ profile, transport, baselineIntentRef, baseline })
   if (!same(controlProof.ref, head.ref)) fail('SMOKE_WORKFLOW_CORRECTION_CONTROL_INVALID')
+  if (!attemptIntent.infraReceiptRef?.uri?.startsWith('gs://' + bucket + '/receipts/tool-rotations/')) fail('SMOKE_WORKFLOW_CORRECTION_TOOL_BASELINE_INVALID')
+  const toolRead = await transport.readJson(attemptIntent.infraReceiptRef, bucket, ['receipts/tool-rotations'])
+  const toolRotation = await assertOrdinaryToolRotation({ root, profile, transport, intent: attemptIntent, receipt: toolRead.value,
+    baseline, readLiveJob: true, readHistoricalBaseline: readRoutineBaseline })
   const { prior, before, version } = await readSmokeWorkflowCorrectionBaseline({ root, profile, transport, priorRef,
-    baselineIntentRef, baseline, sourceRevision: git.sourceRevision })
+    baselineIntentRef, baseline, sourceRevision: git.sourceRevision, toolRotationRef: attemptIntent.infraReceiptRef,
+    toolRotationReceipt: toolRead.value, toolAttemptIntent: attemptIntent,
+    toolVersion: toolRotation.candidateSmokeRefreshTokenSecretVersion })
+  const correctionBaseline = { ...prior, sourceRevision: toolRead.value.sourceRevision,
+    stateLineage: toolRead.value.stateLineage, stateSerial: toolRead.value.stateSerial,
+    terraformAddressCount: toolRead.value.terraformAddressCount,
+    terraformAddressesSha256: toolRead.value.terraformAddressesSha256,
+    foundationManifestSha256: toolRead.value.foundationManifestSha256,
+    migrationRunnerDigest: toolRead.value.migrationRunnerDigest,
+    controllerImageDigest: toolRead.value.controllerImageDigest }
   const prefix = `gs://${bucket}/receipts/releases/ORGMASTER-SMOKE-FIX-V${version}-${git.sourceRevision.slice(0, 12).toUpperCase()}`
   const put = (name, value) => transport.putJson(`${prefix}/${name}.json`, value, { bucket, prefix: 'receipts' })
   const get = name => optionalJson(transport, `${prefix}/${name}.json`, bucket)
-  const boundSource = { sourceRevision: git.sourceRevision, baselineIntentRef }
+  const boundSource = { sourceRevision: git.sourceRevision, baselineIntentRef,
+    toolRotationRef: attemptIntent.infraReceiptRef, toolAttemptIntentRef: attempted.ref }
   const verifyReceipt = ({ ref, value }) => assertSmokeWorkflowContractCorrectionContinuation({
     root, profile, transport, intent: { ...boundSource, infraReceiptRef: ref }, values: { infra: value }, baseline,
   })
@@ -436,14 +452,14 @@ async function executeSmokeWorkflowCorrection({ root, profile, git, sourceProof,
   await terraform.initialize()
   const infraProfile = JSON.parse(readGitBlob(root, 'config/release/dev040-production-release-infra-plan.json', git.sourceRevision))
   const checkPlan = plan => assertSmokeCredentialRotationPlan({ root, profile, sourceRevision: git.sourceRevision,
-    previousSourceRevision: prior.sourceRevision, plan, infraProfile, previousVersion: version, nextVersion: version,
+    previousSourceRevision: toolRead.value.sourceRevision, plan, infraProfile, previousVersion: version, nextVersion: version,
     contractCorrection: true })
   const checkBefore = async state => {
-    if (state.stateMeta.lineage !== prior.stateLineage || state.stateMeta.serial < prior.stateSerial ||
-        state.manifest.source_revision !== prior.sourceRevision ||
-        state.manifest.migration_runner_digest !== prior.migrationRunnerDigest ||
-        state.manifest.controller_image_digest !== prior.controllerImageDigest ||
-        state.manifest.foundation_manifest_sha256 !== prior.foundationManifestSha256 ||
+    if (state.stateMeta.lineage !== correctionBaseline.stateLineage || state.stateMeta.serial !== correctionBaseline.stateSerial ||
+        state.manifest.source_revision !== toolRead.value.sourceRevision ||
+        state.manifest.migration_runner_digest !== correctionBaseline.migrationRunnerDigest ||
+        state.manifest.controller_image_digest !== correctionBaseline.controllerImageDigest ||
+        state.manifest.foundation_manifest_sha256 !== correctionBaseline.foundationManifestSha256 ||
         !same(await readWorkflow(transport, profile), before)) fail('SMOKE_WORKFLOW_CORRECTION_BASELINE_DRIFT')
   }
   const priorPrepared = await get('prepared')
@@ -489,18 +505,24 @@ async function executeSmokeWorkflowCorrection({ root, profile, git, sourceProof,
   })
   const [state, workflow] = await Promise.all([terraform.read(), readWorkflow(transport, profile)])
   assertSmokeWorkflowCorrectionReadback({ root, profile, before, after: workflow, sourceRevision: git.sourceRevision, version })
-  assertSmokeWorkflowCorrectionState({ state, prior, beforeSerial: prepared.beforeSerial, sourceRevision: git.sourceRevision, workflow })
+  assertSmokeWorkflowCorrectionState({ state, prior: correctionBaseline, beforeSerial: prepared.beforeSerial, sourceRevision: git.sourceRevision, workflow })
   await assertCurrentBoundary()
   const [stateRead, manifestRead, workflowRead] = await Promise.all([
     put('after-state', state), put('output-manifest', state.manifest), put('provider-workflow-after', workflow),
   ])
   const { receiptSha256, smokeRotation, ...priorCore } = prior
   const receipt = seal({ ...priorCore, sourceRevision: git.sourceRevision, stateSerial: state.stateMeta.serial,
+    stateLineage: correctionBaseline.stateLineage, terraformAddressCount: correctionBaseline.terraformAddressCount,
+    terraformAddressesSha256: correctionBaseline.terraformAddressesSha256,
+    foundationManifestSha256: correctionBaseline.foundationManifestSha256,
+    migrationRunnerDigest: correctionBaseline.migrationRunnerDigest, controllerImageDigest: correctionBaseline.controllerImageDigest,
     mutationProfile: SMOKE_WORKFLOW_CONTRACT_CORRECTION_PROFILE, observedAt: prepared.observedAt,
     binaryPlanSha256: prepared.binaryPlanRef.sha256, planJsonSha256: prepared.planRef.sha256,
     stateJsonSha256: stateRead.ref.sha256, outputManifestSha256: manifestRead.ref.sha256,
     workflowContractCorrection: { schemaVersion: 'orgmaster.smoke-workflow-contract-correction.v1', priorRef,
-      baselineIntentRef, sourceProof, beforeSerial: prepared.beforeSerial, planRef: prepared.planRef,
+      baselineIntentRef, sourceProof, toolRotationRef: attemptIntent.infraReceiptRef, toolAttemptIntentRef: attempted.ref,
+      toolRotationSourceRevision: toolRead.value.sourceRevision, toolRotationStateSerial: toolRead.value.stateSerial,
+      beforeSerial: prepared.beforeSerial, planRef: prepared.planRef,
       binaryPlanRef: prepared.binaryPlanRef, stateRef: stateRead.ref, manifestRef: manifestRead.ref, workflowRef: workflowRead.ref },
   })
   const ref = (await put('app-infra', receipt)).ref

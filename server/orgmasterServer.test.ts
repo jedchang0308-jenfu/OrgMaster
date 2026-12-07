@@ -27,8 +27,8 @@ async function listen(server: ReturnType<typeof createOrgmasterServer>, port = 0
 }
 
 describe('OrgMaster production server', () => {
-  it('fails production startup preflight when auth configuration is missing', async () => {
-    await expect(startOrgmasterServer({ NODE_ENV: 'production' })).rejects.toThrow(/auth preflight failed/i)
+  it('fails production startup preflight when auth configuration is missing', () => {
+    expect(() => startOrgmasterServer({ NODE_ENV: 'production' })).toThrow(/auth preflight failed/i)
   })
 
   it('serves employee-number reads with DWD off, preserves service errors, and denies unauthenticated reads', async () => {

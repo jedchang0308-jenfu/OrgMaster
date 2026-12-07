@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { canonicalize, sha256 } from './lib/dev012-owner-release-runtime.mjs'
-import { assertCancelledRecoveryPreflight } from './dev040-cancelled-release-recovery.mjs'
+import { assertCancelledRecoveryPreflight, assertFailedRecoveryOwnerRun, assertFailedRecoveryWorkflowSource } from './dev040-cancelled-release-recovery.mjs'
 
-const profile = { application: { id: 'orgmaster', repository: 'jedchang0308-jenfu/OrgMaster' }, target: { serviceName: 'orgmaster-prod' }, artifact: { releaseBucket: 'jenfu-platform-prod-orgmaster-release' } }
+const profile = { application: { id: 'orgmaster', repository: 'jedchang0308-jenfu/OrgMaster', branch: 'master' }, target: { serviceName: 'orgmaster-prod' }, artifact: { releaseBucket: 'jenfu-platform-prod-orgmaster-release' } }
 const intent = { releaseId: 'ORGMASTER-REL-TEST-001', sourceRevision: 'a'.repeat(40) }
 const run = { id: '42494658983', headSha: intent.sourceRevision, event: 'workflow_dispatch', status: 'completed', conclusion: 'cancelled' }
 const recoveryRun = { id: '42500606458', headSha: 'd'.repeat(40), event: 'workflow_dispatch', status: 'completed', conclusion: 'failure' }
@@ -45,4 +45,26 @@ test('trusted owner workflow integrates only the exact cancelled rollback stage'
   assert.match(workflow, /needs\.cancelled-recovery\.outputs\.handled != 'true'/u)
   assert.match(workflow, /cancel-in-progress: false/u)
   await assert.rejects(readFile(new URL('../.github/workflows/recover-cancelled-orgmaster-production.yml', import.meta.url), 'utf8'), { code: 'ENOENT' })
+})
+
+test('failed-attempt recovery workflow is a separate exact-capsule, rollback-only protected workflow',async()=>{
+  const source=await readFile(new URL('../.github/workflows/recover-orgmaster-failed-release.yml',import.meta.url),'utf8')
+  assert.equal(assertFailedRecoveryWorkflowSource(source),true)
+  assert.throws(()=>assertFailedRecoveryWorkflowSource(source.replace('--stage rollback','--stage activate')),
+    /FAILED_RECOVERY_WORKFLOW_CONTRACT_INVALID/u)
+  assert.throws(()=>assertFailedRecoveryWorkflowSource(source.replace('failedOwnerRunId:','extraInput:')),
+    /FAILED_RECOVERY_WORKFLOW_CONTRACT_INVALID/u)
+})
+
+test('failed candidate recovery binds run ID, dispatch result, source and owner workflow path exactly',()=>{
+  const exact={id:'47779497223',status:'completed',conclusion:'failure',event:'workflow_dispatch',
+    headSha:intent.sourceRevision,headBranch:'master',workflowPath:'.github/workflows/deploy-orgmaster-independent-production.yml'}
+  assert.equal(assertFailedRecoveryOwnerRun({run:exact,ownerRunId:exact.id,intent,profile}),true)
+  for(const change of [{id:'47779497224'},{status:'in_progress'},{conclusion:'cancelled'},
+    {event:'push'},{headSha:'f'.repeat(40)},{headBranch:'feature'},{workflowPath:'.github/workflows/other.yml'}]){
+    assert.throws(()=>assertFailedRecoveryOwnerRun({run:{...exact,...change},ownerRunId:exact.id,intent,profile}),
+      /FAILED_RECOVERY_OWNER_RUN_INVALID/u)
+  }
+  assert.throws(()=>assertFailedRecoveryOwnerRun({run:exact,ownerRunId:'0',intent,profile}),
+    /FAILED_RECOVERY_OWNER_RUN_INVALID/u)
 })

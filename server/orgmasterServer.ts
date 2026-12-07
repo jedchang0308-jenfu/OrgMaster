@@ -7,7 +7,6 @@ import { pathToFileURL } from 'node:url'
 import type { Connect } from 'vite'
 import { createOrgmasterApiMiddleware } from './orgmasterApi'
 import { createOrgmasterAuthMiddleware, createOrgmasterAuthRuntime, type OrgmasterAuthRuntime } from './orgmasterAuthApi'
-import { closeOrgmasterDatabase } from './orgmasterDatabase'
 import { createOrgmasterGovernanceMiddleware } from './orgmasterGovernanceApi'
 import { createOrgmasterManagementMethodMiddleware } from './managementMethodApi'
 import { createOrgmasterMigrationGateMiddleware } from './orgmasterMigrationGate'
@@ -138,7 +137,7 @@ export function createOrgmasterServer(options: OrgmasterServerOptions = {}) {
   return server
 }
 
-export async function startOrgmasterServer(environment: NodeJS.ProcessEnv = process.env) {
+export function startOrgmasterServer(environment: NodeJS.ProcessEnv = process.env) {
   const runtime = createOrgmasterAuthRuntime(environment)
   if (!runtime.configResult.configured) {
     const detail = runtime.configResult.missing.length ? ` Missing: ${runtime.configResult.missing.join(', ')}` : ''
@@ -147,27 +146,9 @@ export async function startOrgmasterServer(environment: NodeJS.ProcessEnv = proc
   const port = Number(environment.PORT ?? 8080)
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer from 1 to 65535.')
   const host = environment.ORGMASTER_HOST?.trim() || '0.0.0.0'
-  const readinessStartedAt = Date.now()
-  try {
-    await runtime.startupReadiness?.()
-  } catch {
-    await runtime.administrationLifecycle?.close()
-    await closeOrgmasterDatabase()
-    throw new Error('OrgMaster database startup readiness failed.')
-  }
-  process.stdout.write(`OrgMaster database startup readiness passed in ${Date.now() - readinessStartedAt} ms.\n`)
   const server = createOrgmasterServer({ authRuntime: runtime })
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject)
-    server.listen(port, host, resolve)
-  })
-  process.stdout.write(`OrgMaster listening on ${host}:${port}\n`)
+  server.listen(port, host, () => process.stdout.write(`OrgMaster listening on ${host}:${port}\n`))
   return server
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  void startOrgmasterServer().catch(() => {
-    process.stderr.write('OrgMaster startup failed.\n')
-    process.exitCode = 1
-  })
-}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) startOrgmasterServer()
