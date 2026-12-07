@@ -21,6 +21,7 @@ export function isDev057PrincipalSmokeBlobTransition(before, after) {
     // contract with no other workflow or infrastructure field change.
     || (before === blobs.managedLogin && after === blobs.corrected)
     || (before === blobs.managedLogin && after === blobs.callback90s)
+    || (before === blobs.corrected && after === blobs.callback90s)
 }
 
 export function gitBlobOid(bytes) {

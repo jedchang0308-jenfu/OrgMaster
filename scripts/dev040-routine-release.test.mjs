@@ -2532,7 +2532,11 @@ test('smoke workflow correction admits only the exact bounded callback timeout s
   assert.equal(DEV057_PRINCIPAL_SMOKE_BLOBS.callback90s,'e583b9eade69df39c415cd13c6686a2e5231f1e5')
   assert.equal(isDev057PrincipalSmokeBlobTransition(DEV057_PRINCIPAL_SMOKE_BLOBS.managedLogin,
     DEV057_PRINCIPAL_SMOKE_BLOBS.callback90s),true)
+  assert.equal(isDev057PrincipalSmokeBlobTransition(DEV057_PRINCIPAL_SMOKE_BLOBS.corrected,
+    DEV057_PRINCIPAL_SMOKE_BLOBS.callback90s),true)
   assert.equal(isDev057PrincipalSmokeBlobTransition(DEV057_PRINCIPAL_SMOKE_BLOBS.managedLogin,'0'.repeat(40)),false)
+  assert.equal(isDev057PrincipalSmokeBlobTransition(DEV057_PRINCIPAL_SMOKE_BLOBS.callback90s,
+    DEV057_PRINCIPAL_SMOKE_BLOBS.corrected),false)
 })
 
 test('app artifact reuse accepts only the fixed release-executor path set', () => {
