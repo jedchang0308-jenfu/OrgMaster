@@ -559,7 +559,15 @@ function commitCandidateSmokeVariant(baseRevision, mutate, message) {
 }
 
 function closedWorkflowAppendFixture() {
-  const closedWorkflow = productionProfile().workflow
+  const closedWorkflow = {
+    path: '.github/workflows/deploy-orgmaster-independent-production.yml',
+    inputs: ['releaseCapsuleRef', 'executionMode'],
+    defaultExecutionMode: 'full_release',
+    executionModes: productionProfile().workflow.executionModes,
+    concurrency: 'production-release-orgmaster-prod',
+    jobs: ['prepare', 'build', 'migrate', 'candidate', 'entrypoint', 'verify', 'decision', 'activate', 'canonical', 'finalize'],
+    failureJobs: ['readback', 'abort-or-rollback', 'publish-terminal'],
+  }
   const legacyWorkflow = {
     path: '.github/workflows/deploy-orgmaster-independent-production.yml',
     onlyInput: 'releaseCapsuleRef',
@@ -588,12 +596,12 @@ test('admits only the reviewed legacy single-input to closed recovery workflow m
   })
 })
 
-test('rejects unknown workflow keys, inputs, modes and every fixed workflow value during that transition', () => {
+test('rejects unknown workflow keys, inputs, modes and every fixed workflow value during the legacy transition', () => {
   const { legacy42, closed43, legacyWorkflow, closedWorkflow } = closedWorkflowAppendFixture()
   const mutations = [
     ['extra input', workflow => { workflow.inputs.push('stage') }],
-    ['missing failed-run input', workflow => { workflow.inputs.splice(1, 1) }],
-    ['reordered failed-run input', workflow => { workflow.inputs.reverse() }],
+    ['missing execution-mode input', workflow => { workflow.inputs.splice(1, 1) }],
+    ['reordered inputs', workflow => { workflow.inputs.reverse() }],
     ['extra mode', workflow => { workflow.executionModes.build_only = ['prepare', 'build'] }],
     ['expanded migration mode', workflow => { workflow.executionModes.migration_only.push('candidate') }],
     ['reordered full mode', workflow => { workflow.executionModes.full_release.reverse() }],
@@ -627,6 +635,43 @@ test('rejects unknown workflow keys, inputs, modes and every fixed workflow valu
   const changedClosedPath = commitProfileVariant(closed43,
     profile => { profile.workflow.path = '.github/workflows/other.yml' }, 'other closed workflow path')
   assertRotationCode(() => assertToolInfrastructureTransition(sourceFixture.root, changedLegacyPath, changedClosedPath), 'SOURCE_INPUT_DRIFT')
+})
+
+test('admits the exact 85-to-86 employee migration, recovery-input append and callback-smoke correction together', () => {
+  const profile = productionProfile()
+  const closedWorkflow = structuredClone(profile.workflow)
+  closedWorkflow.inputs = ['releaseCapsuleRef', 'executionMode']
+  const before = commitProfileVariant(sourceFixture.correctedSmokeSourceRevision, candidate => {
+    candidate.migrations.entries = profile.migrations.entries.slice(0, 85)
+    candidate.workflow = structuredClone(closedWorkflow)
+  }, 'exact reviewed 85-entry closed workflow source')
+  const profileSuccessor = commitProfileVariant(before, candidate => {
+    candidate.migrations.entries = profile.migrations.entries.slice(0, 86)
+    candidate.workflow = structuredClone(profile.workflow)
+  }, 'append exact central employee migration and failed-run recovery selector')
+  const after = commitCandidateSmokeVariant(profileSuccessor, file => {
+    const original = fs.readFileSync(file, 'utf8')
+    const corrected = original.replace(/(- refresh_id_token:[\s\S]*?timeout:) 20/u, '$1 90')
+    assert.notEqual(corrected, original)
+    fs.writeFileSync(file, corrected)
+  }, 'extend exact principal smoke callback deadline')
+
+  const beforeFingerprint = toolInfrastructureFingerprint(sourceFixture.root, before)
+  const afterFingerprint = toolInfrastructureFingerprint(sourceFixture.root, after)
+  assert.notEqual(beforeFingerprint, afterFingerprint)
+  assert.deepEqual(assertToolReceiptSourceSuccessor(sourceFixture.root, before, after), {
+    disposition: 'DEV057_PRINCIPAL_SMOKE_AND_CENTRAL_EMPLOYEE_SUCCESSOR', beforeFingerprint, afterFingerprint,
+  })
+
+  const extraInput = commitProfileVariant(after, candidate => { candidate.workflow.inputs.push('stage') }, 'extra recovery workflow input')
+  const changedMigration = commitProfileVariant(after,
+    candidate => { candidate.migrations.entries[85].sourceSha256 = 'f'.repeat(64) }, 'changed central employee migration hash')
+  const profileDrift = commitProfileVariant(after, candidate => { candidate.runtime.timeoutSeconds += 1 }, 'runtime drift with approved successor')
+  const unknownSmoke = commitCandidateSmokeVariant(profileSuccessor,
+    file => fs.appendFileSync(file, '\n# unreviewed smoke transition\n'), 'unreviewed smoke transition')
+  for (const successor of [extraInput, changedMigration, profileDrift, unknownSmoke]) {
+    assertRotationCode(() => assertToolReceiptSourceSuccessor(sourceFixture.root, before, successor), 'SOURCE_INPUT_DRIFT')
+  }
 })
 
 test('keeps other profile, approved migration and non-recipe infrastructure comparisons strict with closed metadata', () => {
