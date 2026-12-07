@@ -13,7 +13,7 @@ export function latestSuccessfulProductionSourceQc(checks, revision) {
     latest.status === 'completed' && latest.conclusion === 'success' ? latest : null
 }
 
-/** Provider readback for the owner workflow's exact official merge commit. */
+/** Provider readback for the owner workflow's exact official merge commit and reviewed PR head. */
 export async function verifyOfficialMergedSource({ repository, branch, revision,
   sourceTree, token, rulesetId = null, requireSourceQc = false, fetchImpl = fetch }) {
   if (!REPOSITORY.test(repository ?? '') || !BRANCH.test(branch ?? '') ||
@@ -69,9 +69,17 @@ export async function verifyOfficialMergedSource({ repository, branch, revision,
     Number.isInteger(pull?.number) && pull.number > 0 &&
     Number.isFinite(Date.parse(pull?.merged_at)))
   if (matches.length !== 1) fail('MERGED_PR_NOT_UNIQUE')
+  const parents = commit.parents
+  const baseParent = parents?.[0]?.sha
+  const reviewedHead = parents?.[1]?.sha
+  if (!Array.isArray(parents) || parents.length !== 2 ||
+      !REVISION.test(baseParent ?? '') || !REVISION.test(reviewedHead ?? '') ||
+      matches[0].base?.sha !== baseParent || matches[0].head?.sha !== reviewedHead) {
+    fail('MERGED_PR_PARENT_MISMATCH')
+  }
   let sourceQc = null
   if (requireSourceQc) {
-    sourceQc = latestSuccessfulProductionSourceQc(await read(`commits/${revision}/check-runs?filter=all&per_page=100`), revision)
+    sourceQc = latestSuccessfulProductionSourceQc(await read(`commits/${reviewedHead}/check-runs?filter=all&per_page=100`), reviewedHead)
     if (!sourceQc) fail('REQUIRED_SOURCE_QC_MISSING')
   }
   return { schemaVersion: 'jenfu.dev012.official-merged-source.v1',
@@ -80,6 +88,7 @@ export async function verifyOfficialMergedSource({ repository, branch, revision,
     reviewMode: 'SOLO_MAINTAINER_NO_HUMAN_APPROVAL_REQUIRED',
     rulesetId: expectedRulesetId,
     requiredChecks,
+    reviewedSourceRevision: reviewedHead,
     pullRequestNumber: matches[0].number,
     pullRequestUrl: matches[0].html_url,
     mergedAt: matches[0].merged_at,
