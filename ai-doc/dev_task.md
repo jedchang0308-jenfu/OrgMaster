@@ -1,5 +1,7 @@
 # OrgMaster 開發任務
 
+- 2026-12-07 DEV-021：新增 `npm run dev:local solo`／`joint` 直達既有 local:host；無模式沿舊入口。模式與私有設定分開驗證，不啟動 DB／runtime、不發布。
+
 - **2026-12-06 / DEV-057 #313 發布必要安全修補**：#313 已合併為 `784ef73`，首次正常發布 `ORGMASTER-REL-20261206153529273-784EF73` 在 build 的 `ARTIFACT_POLICY_FAILED` 啟用前中止；terminal 為 `PRE_ACTIVATION_ABORTED`／DB `NOT_APPLIED`，未建立 candidate 或切流，原 `orgmaster-prod-84fc04c00ee6` 保留。provider 掃描定位既有 Firebase 傳遞依賴 websocket-driver 0.8.2 的 CVE-2026-144302／144303，依[上游公告一](https://github.com/advisories/GHSA-pgmr-8h6h-x8vv)／[公告二](https://github.com/advisories/GHSA-mxfr-rg9v-vp3c)及 npm registry SHA-512，只將既有 override／lock 固定到 0.8.3；依賴、Node 範圍及授權條款未改。未調整安全門檻、員工判定、帳號／UUID、App 授權、schema 或資料。原中止與掃描證據保存於本次發布證據，後續正常 CI、映像掃描與正式驗證仍須通過。
   - 此安全修補 RD 自查：精確 lock `npm ci`、154 項員工分類／整合／Auth／SSO 回歸、型別與前後端 build 通過；`npm audit --omit=dev` 高／重大風險均為 0（11 項 moderate 留原門檻）。既有 SQL／資料不變條件證據沿用，不把本機稽核代替正式映像掃描或正式畫面驗收。
 

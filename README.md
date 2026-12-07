@@ -4,6 +4,8 @@
 
 ## 本機啟動
 
+`npm run dev:local solo` 使用 `.local-host.local.json`；`npm run dev:local joint` 使用 `.local-host.integrated.local.json`。可用既有 `--config <path>` 或 `ORGMASTER_LOCAL_HOST_CONFIG` 覆寫，但設定模式須與指令一致。私有設定不入版控。
+
 在本專案根目錄雙擊 `啟動本系統.bat`。啟動器使用目前工作樹，背景開啟必要服務。開啟 `http://localhost:1011`，需要登入時會轉到 Platform 的 `http://localhost:1001/login`，登入後返回 OrgMaster。關閉啟動視窗後可繼續使用。
 
 雙擊本專案的 `停止本系統.bat` 可停止這次單機環境。命令列可執行下列指令。
