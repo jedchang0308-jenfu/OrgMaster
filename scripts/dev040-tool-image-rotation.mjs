@@ -160,7 +160,7 @@ export async function executeToolImageRotation({ root, profile, git, sourceProof
       baselineIntentRef, infraRef: previousInfraRef, priorInfra: previousInfra,
       baselineActiveRevision: baseline.activeRevision, control: controlCore,
       prepareRead: stageRead(controlPrepareRead), rollbackRead: rollbackStage, terminalRead: stageRead(controlTerminalRead),
-      root, baselineIntent: baseline.intent, recoveryEvidence })
+      root, baselineIntent: baseline.intent, baselineMigrationBundleRead: baseline.bundle, recoveryEvidence })
   }
   assertToolInfrastructureTransition(root, previousInfra.sourceRevision, git.sourceRevision,
     { allowReviewedPrincipalSmokeTransition: true })

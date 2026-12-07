@@ -276,6 +276,15 @@ test('only accepts the exact 088 zero-DDL replay receipt when recovering FORWARD
     .map(entry => [entry.path, fs.readFileSync(path.join(ROOT, ...entry.path.split('/')))]))
   const built = buildDev040MigrationBundle(profile, buildOrgmasterPackage(loadN1cOrgmasterConfig()),
     migrationFiles, sourceRevision, { releaseMode: CENTRAL_EMPLOYEE_MODE })
+  const { manifestSha256: _manifestSha256, ...baselineBundleCore } = built.bundle
+  const baselineBundleWithoutManifest = { ...baselineBundleCore, sourceRevision: baselineSourceRevision,
+    entries: built.bundle.entries.slice(0, 85) }
+  const baselineMigrationBundle = { ...baselineBundleWithoutManifest,
+    manifestSha256: sha256(canonicalize(baselineBundleWithoutManifest)) }
+  const baselineMigrationBundleBytes = Buffer.from(`${canonicalize(baselineMigrationBundle)}\n`)
+  const baselineMigrationBundleRead = { value: baselineMigrationBundle, bytes: baselineMigrationBundleBytes,
+    ref: { uri: `gs://${BUCKET}/source/migration-bundles/${baselineSourceRevision}.json`,
+      sha256: sha256(baselineMigrationBundleBytes) } }
   const releaseId = 'ORGMASTER-088-NOOP-RECOVERY-TEST'
   const deadlineAt = '2026-12-07T00:00:00.000Z'
   const baselineIntentRef = { uri: `gs://${BUCKET}/receipts/releases/BASELINE/release-intent.json`, sha256: 'b'.repeat(64) }
@@ -285,9 +294,10 @@ test('only accepts the exact 088 zero-DDL replay receipt when recovering FORWARD
     previousRevision: 'orgmaster-prod-baseline' }
   const attemptRef = { uri: `gs://${BUCKET}/receipts/releases/${releaseId}/release-intent.json`,
     sha256: sha256(Buffer.from(canonicalize(attemptIntent))) }
-  const baselineIntent = { sourceRevision: baselineSourceRevision, infraReceiptRef: infraRef }
+  const baselineIntent = { sourceRevision: baselineSourceRevision,
+    migrationManifestSha256: baselineMigrationBundle.manifestSha256, infraReceiptRef: infraRef }
   const paths = releasePaths(profile, attemptIntent, attemptRef.sha256)
-  const append = assertCentralEmployeeAppend(baselineProfile.migrations, sourceProfile.migrations)
+  const append = assertCentralEmployeeAppend(baselineMigrationBundle, built.bundle)
   const prepare = { facts: { routine: { releaseMode: CENTRAL_EMPLOYEE_MODE,
     controlledTransition: { releaseMode: CENTRAL_EMPLOYEE_MODE, remediation: CENTRAL_EMPLOYEE_REMEDIATION },
     baselineIntentRef, ...append } } }
@@ -317,7 +327,8 @@ test('only accepts the exact 088 zero-DDL replay receipt when recovering FORWARD
   } }
   const evidence = await readToolNoopCentralEmployeeRecoveryEvidence({ transport, profile, attemptIntent, attemptRef })
   assert.equal(assertNoopCentralEmployeeMigrationRecovery({ root: recoveryFixtureRoot, profile,
-    attemptIntent, attemptRef, baselineIntent, baselineIntentRef, prepare, recoveryEvidence: evidence }).status,
+    attemptIntent, attemptRef, baselineIntent, baselineIntentRef, baselineMigrationBundleRead,
+    prepare, recoveryEvidence: evidence }).status,
   'VERIFIED_NOOP_CENTRAL_EMPLOYEE_REPLAY')
 
   const makeStageRead = (stage, facts, previousReceiptRef = null) => {
@@ -337,7 +348,8 @@ test('only accepts the exact 088 zero-DDL replay receipt when recovering FORWARD
     sourceLockSha256: infraRef.sha256, previousRevision: 'orgmaster-prod-baseline', candidateRevision: null }
   assert.doesNotThrow(() => assertToolRecoveredControl({ profile, attemptIntent, attemptRef, baselineIntentRef,
     infraRef, priorInfra: { migrationRunnerDigest: PREVIOUS_IMAGE }, baselineActiveRevision: 'orgmaster-prod-baseline',
-    control, prepareRead, rollbackRead, terminalRead, root: recoveryFixtureRoot, baselineIntent, recoveryEvidence: evidence }))
+    control, prepareRead, rollbackRead, terminalRead, root: recoveryFixtureRoot, baselineIntent,
+    baselineMigrationBundleRead, recoveryEvidence: evidence }))
 
   const appliedReceipt = { ...receiptCore, applied: 1, replayed: 85 }
   appliedReceipt.receiptSha256 = sha256(canonicalize(appliedReceipt))
@@ -346,12 +358,13 @@ test('only accepts the exact 088 zero-DDL replay receipt when recovering FORWARD
     ref: { uri: paths.migrate, sha256: sha256(appliedBytes) } })
   const appliedEvidence = await readToolNoopCentralEmployeeRecoveryEvidence({ transport, profile, attemptIntent, attemptRef })
   assert.throws(() => assertNoopCentralEmployeeMigrationRecovery({ root: recoveryFixtureRoot, profile,
-    attemptIntent, attemptRef, baselineIntent, baselineIntentRef, prepare, recoveryEvidence: appliedEvidence }),
+    attemptIntent, attemptRef, baselineIntent, baselineIntentRef, baselineMigrationBundleRead,
+    prepare, recoveryEvidence: appliedEvidence }),
   /TOOL_ROTATION_BASELINE_INVALID/)
   assert.throws(() => assertToolRecoveredControl({ profile, attemptIntent, attemptRef, baselineIntentRef,
     infraRef, priorInfra: { migrationRunnerDigest: PREVIOUS_IMAGE }, baselineActiveRevision: 'orgmaster-prod-baseline',
     control, prepareRead, rollbackRead, terminalRead, root: recoveryFixtureRoot, baselineIntent,
-    recoveryEvidence: appliedEvidence }), /TOOL_ROTATION_BASELINE_INVALID/)
+    baselineMigrationBundleRead, recoveryEvidence: appliedEvidence }), /TOOL_ROTATION_BASELINE_INVALID/)
 })
 
 function infraProfileAt(revision = sourceFixture.rotationSourceRevision) {
