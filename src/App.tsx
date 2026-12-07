@@ -3440,6 +3440,7 @@ function ProtectedApp() {
            onBackup={backupDocument}
            workspaceMutationAllowed={workspaceMutationAllowed}
            versionMutationAllowed={versionMutationAllowed}
+          workspaceBusy={workspaceBusy}
           versions={workspaceIndex?.versions ?? []}
           activeVersionId={activeVersionId}
           workspaceMode={workspaceMode}
@@ -3471,7 +3472,6 @@ function ProtectedApp() {
           onSubmit={createEmployee}
         />)
       )}
-          workspaceBusy={workspaceBusy}
 
       {directoryDialog?.type === 'add-department' && (
         renderGlobalOverlay(<AddDepartmentDialog
