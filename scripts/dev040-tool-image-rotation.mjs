@@ -154,7 +154,8 @@ export async function executeToolImageRotation({ root, profile, git, sourceProof
       baselineActiveRevision: baseline.activeRevision, control: controlCore,
       prepareRead: stageRead(controlPrepareRead), rollbackRead: stageRead(controlRollbackRead), terminalRead: stageRead(controlTerminalRead) })
   }
-  assertToolInfrastructureTransition(root, previousInfra.sourceRevision, git.sourceRevision)
+  assertToolInfrastructureTransition(root, previousInfra.sourceRevision, git.sourceRevision,
+    { allowReviewedPrincipalSmokeTransition: true })
   const previousImage = previousInfra.migrationRunnerDigest
   const controllerImage = previousInfra.controllerImageDigest
   const jobName = `projects/${profile.target.projectId}/locations/${profile.target.region}/jobs/orgmaster-prod-migration-runner`

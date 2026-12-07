@@ -309,6 +309,9 @@ export function assertToolInfrastructureTransition(root, beforeRevision, afterRe
       revisionBlob(root, beforeRevision, DEV057_PRINCIPAL_SMOKE_RECIPE),
       revisionBlob(root, afterRevision, DEV057_PRINCIPAL_SMOKE_RECIPE),
     )
+  if (allowReviewedPrincipalSmokeTransition && (!reviewedRecoveryWorkflowAppend || !reviewedPrincipalSmokeTransition)) {
+    fail('SOURCE_INPUT_DRIFT')
+  }
   if ((!exactProfileMatch && !reviewedWorkflowMatch && !reviewedFmsRevocationProfileAppend(beforeProfile, afterProfile) && !callerProfileAppend)
     || !same(
       nonRecipeInfrastructureEntries(root, beforeRevision, reviewedPrincipalSmokeTransition ? [DEV057_PRINCIPAL_SMOKE_RECIPE] : []),

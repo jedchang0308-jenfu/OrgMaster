@@ -8,6 +8,7 @@ import { after, before, test } from 'node:test'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import {DEV070_MIGRATION_ENTRIES,DEV070_RELEASE_MODE} from './dev070-administration-migration.mjs'
 import { DEV057_PRINCIPAL_SMOKE_BLOBS } from './dev057-principal-smoke-transition.mjs'
+import { CENTRAL_EMPLOYEE_MODE } from './dev057-central-employee-migration.mjs'
 
 import { canonicalize, sha256, releasePaths } from './dev012-owner-release-runtime.mjs'
 import { createGitSourceIdentity } from './dev012-owner-stage-executor.mjs'
@@ -659,6 +660,9 @@ test('admits the exact 85-to-86 employee migration, recovery-input append and ca
   const beforeFingerprint = toolInfrastructureFingerprint(sourceFixture.root, before)
   const afterFingerprint = toolInfrastructureFingerprint(sourceFixture.root, after)
   assert.notEqual(beforeFingerprint, afterFingerprint)
+  assertRotationCode(() => assertToolInfrastructureTransition(sourceFixture.root, before, after), 'SOURCE_INPUT_DRIFT')
+  assert.equal(assertToolInfrastructureTransition(sourceFixture.root, before, after,
+    { allowReviewedPrincipalSmokeTransition: true }).disposition, CENTRAL_EMPLOYEE_MODE)
   assert.deepEqual(assertToolReceiptSourceSuccessor(sourceFixture.root, before, after), {
     disposition: 'DEV057_PRINCIPAL_SMOKE_AND_CENTRAL_EMPLOYEE_SUCCESSOR', beforeFingerprint, afterFingerprint,
   })
@@ -672,6 +676,17 @@ test('admits the exact 85-to-86 employee migration, recovery-input append and ca
   for (const successor of [extraInput, changedMigration, profileDrift, unknownSmoke]) {
     assertRotationCode(() => assertToolReceiptSourceSuccessor(sourceFixture.root, before, successor), 'SOURCE_INPUT_DRIFT')
   }
+
+  const wrongMigrationCount = commitProfileVariant(sourceFixture.correctedSmokeSourceRevision, candidate => {
+    candidate.migrations.entries = profile.migrations.entries.slice(0, 79)
+    candidate.workflow = structuredClone(closedWorkflow)
+  }, 'unrelated migration profile for smoke transition')
+  const wrongMigrationSmoke = commitCandidateSmokeVariant(wrongMigrationCount, file => {
+    const original = fs.readFileSync(file, 'utf8')
+    fs.writeFileSync(file, original.replace(/(- refresh_id_token:[\s\S]*?timeout:) 20/u, '$1 90'))
+  }, 'smoke transition with unrelated migration count')
+  assertRotationCode(() => assertToolInfrastructureTransition(sourceFixture.root, wrongMigrationCount, wrongMigrationSmoke,
+    { allowReviewedPrincipalSmokeTransition: true }), 'SOURCE_INPUT_DRIFT')
 })
 
 test('keeps other profile, approved migration and non-recipe infrastructure comparisons strict with closed metadata', () => {
