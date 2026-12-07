@@ -86,15 +86,29 @@ export async function readToolNoopCentralEmployeeRecoveryEvidence({ transport, p
 }
 
 export function assertNoopCentralEmployeeMigrationRecovery({ root, profile, attemptIntent, attemptRef,
-  baselineIntent, baselineIntentRef, prepare, recoveryEvidence }) {
+  baselineIntent, baselineIntentRef, baselineMigrationBundleRead, prepare, recoveryEvidence }) {
   const paths = releasePaths(profile, attemptIntent, attemptRef.sha256)
   const sourceProfile = JSON.parse(readGitBlob(root, PRODUCTION_PROFILE_PATH, attemptIntent.sourceRevision).toString('utf8'))
   const baselineProfile = JSON.parse(readGitBlob(root, PRODUCTION_PROFILE_PATH, baselineIntent.sourceRevision).toString('utf8'))
   const routine = prepare.facts?.routine
-  const append = assertCentralEmployeeAppend(baselineProfile.migrations, sourceProfile.migrations)
+  const baselineMigrationBundle = baselineMigrationBundleRead?.value
   const { deploymentRead, migrationRead, bundleRead } = recoveryEvidence ?? {}
   const deployment = deploymentRead?.value, migration = migrationRead?.value, bundle = bundleRead?.value
   const bundleRef = deployment?.migrationBundleRef
+  if (!baselineMigrationBundleRead?.ref || !Buffer.isBuffer(baselineMigrationBundleRead.bytes)
+    || sha256(baselineMigrationBundleRead.bytes) !== baselineMigrationBundleRead.ref.sha256
+    || !same(readJsonBytes(baselineMigrationBundleRead, 'BASELINE_INVALID'), baselineMigrationBundle)) fail('BASELINE_INVALID')
+  assertImmutableRef(baselineMigrationBundleRead.ref, profile.artifact.releaseBucket, [profile.artifact.migrationBundlePrefix])
+  assertMigrationBundle(baselineMigrationBundle, {
+    target: { ownerApplicationId: profile.application.id, ledger: baselineProfile.migrations.ledger,
+      baselineCount: baselineProfile.migrations.baselineCount },
+    sourceRevision: baselineIntent.sourceRevision, bundleSha256: baselineMigrationBundleRead.ref.sha256,
+    bytes: baselineMigrationBundleRead.bytes,
+  })
+  if (baselineMigrationBundle.manifestSha256 !== baselineIntent.migrationManifestSha256) fail('BASELINE_INVALID')
+  const identity = ({ order, version, path, sourceSha256, appliedSha256 }) => ({ order, version, path, sourceSha256, appliedSha256 })
+  if (!same(baselineMigrationBundle.entries.map(identity), baselineProfile.migrations.entries.map(identity))) fail('BASELINE_INVALID')
+  const append = assertCentralEmployeeAppend(baselineMigrationBundle, bundle)
   if (attemptIntent.baselineIntentRef == null || !same(attemptIntent.baselineIntentRef, baselineIntentRef)
     || !H40.test(baselineIntent.sourceRevision ?? '') || !H40.test(attemptIntent.sourceRevision ?? '')
     || routine?.releaseMode !== CENTRAL_EMPLOYEE_MODE
@@ -123,7 +137,6 @@ export function assertNoopCentralEmployeeMigrationRecovery({ root, profile, atte
     sourceRevision: attemptIntent.sourceRevision, bundleSha256: bundleRead.ref.sha256, bytes: bundleRead.bytes,
   })
   assertCentralEmployeeEntries(bundle.entries)
-  const identity = ({ order, version, path, sourceSha256, appliedSha256 }) => ({ order, version, path, sourceSha256, appliedSha256 })
   if (!same(bundle.entries.map(identity), sourceProfile.migrations.entries.map(identity))) fail('BASELINE_INVALID')
   assertMigrationReceipt(migration, sourceProfile, attemptIntent, {
     allowForward: true, forwardPlan: { releaseMode: CENTRAL_EMPLOYEE_MODE, pendingMigrationCount: 1 },
@@ -134,7 +147,7 @@ export function assertNoopCentralEmployeeMigrationRecovery({ root, profile, atte
 
 export function assertToolRecoveredControl({ profile, attemptIntent, attemptRef, baselineIntentRef,
   infraRef, priorInfra, baselineActiveRevision, control, prepareRead, rollbackRead, terminalRead,
-  root, baselineIntent, recoveryEvidence = null }) {
+  root, baselineIntent, baselineMigrationBundleRead, recoveryEvidence = null }) {
   const paths = releasePaths(profile, attemptIntent, attemptRef.sha256)
   const prepare = assertToolControlStage(prepareRead.value, profile, attemptIntent, 'prepare')
   const rollback = assertToolControlStage(rollbackRead.value, profile, attemptIntent, 'rollback')
@@ -149,7 +162,7 @@ export function assertToolRecoveredControl({ profile, attemptIntent, attemptRef,
   const aborted = control.result === 'PRE_ACTIVATION_ABORTED'
   const noOpMigrationProof = aborted && rollbackFacts?.databaseDisposition === 'FORWARD_APPLIED'
     ? assertNoopCentralEmployeeMigrationRecovery({ root, profile, attemptIntent, attemptRef,
-      baselineIntent, baselineIntentRef, prepare, recoveryEvidence })
+      baselineIntent, baselineIntentRef, baselineMigrationBundleRead, prepare, recoveryEvidence })
     : null
   const verifiedRecovery = aborted
     ? (control.candidateRevision === null || serviceCandidate)
