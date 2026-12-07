@@ -228,7 +228,7 @@ function reviewedClosedWorkflowTransition(before, after) {
     failureJobs: ['readback', 'abort-or-rollback', 'publish-terminal'],
   }
   return same(before, { ...fixed, onlyInput: 'releaseCapsuleRef' })
-    && same(after, { ...fixed, inputs: ['releaseCapsuleRef', 'executionMode'],
+    && same(after, { ...fixed, inputs: ['releaseCapsuleRef', 'failedOwnerRunId', 'executionMode'],
       defaultExecutionMode: 'full_release', executionModes: OWNER_EXECUTION_MODES })
 }
 

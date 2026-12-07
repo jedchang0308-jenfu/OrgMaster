@@ -133,6 +133,7 @@
     ],
     "inputs": [
       "releaseCapsuleRef",
+      "failedOwnerRunId",
       "executionMode"
     ],
     "defaultExecutionMode": "full_release",

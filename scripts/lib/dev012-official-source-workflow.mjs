@@ -3,7 +3,6 @@ const branch = 'master'
 
 export const DEV012_OFFICIAL_SOURCE_REVIEW_WORKFLOW_REFS = Object.freeze([
   `${repository}/.github/workflows/deploy-orgmaster-independent-production.yml@refs/heads/${branch}`,
-  `${repository}/.github/workflows/recover-orgmaster-failed-release.yml@refs/heads/${branch}`,
 ])
 
 export function isOfficialSourceReviewWorkflow(environment = process.env) {

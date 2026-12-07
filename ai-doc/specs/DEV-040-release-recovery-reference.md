@@ -14,7 +14,7 @@
 
 ## 精確失敗候選復原
 
-原 `deploy-orgmaster-independent-production.yml` 仍只接受原 immutable capsule與封閉的 `full_release|migration_only` modes。僅在某次精確 `workflow_dispatch` run已失敗、同一 capsule具備成功 prepare/build/migrate及deployment receipts、沒有 candidate／entrypoint／terminal receipts時，才可手動 dispatch `recover-orgmaster-failed-release.yml`，同時提供該 capsule ref及failed owner run ID。Recovery job先核對 run ID、原 owner workflow path、head branch/SHA、provider receipts與現況；run與capsule不吻合即拒絕。
+失敗候選復原沿用 `deploy-orgmaster-independent-production.yml` 的既有 production environment、deployer身分與workflow_ref。只在選填的 `failedOwnerRunId` 非空時，owner workflow以同一 immutable capsule與exact failed owner run ID執行 rollback-only probe；同一 capsule具備成功 prepare/build/migrate及deployment receipts、沒有 candidate／entrypoint／terminal receipts時才可繼續，並核對原 owner workflow path、head branch/SHA、provider receipts與現況。run與capsule不吻合、execution mode不是 `full_release` 或復原前置條件不成立都拒絕；probe成功後只執行rollback與final readback，owner workflow的其他release jobs因 `handled=true` 跳過。不新增workflow_ref、WIF/IAM、secret或服務帳號授權。
 
 未封存候選僅在Cloud Run仍以100%流量指向 capsule.previousRevision、無tag、最新建立revision恰為該候選且Ready=FAILED、candidate image與deployment digest相符時復原。復原器逐欄比對候選與舊revision，僅恢復舊container template並建立確定命名的recovery revision；路由流量不變。以15分鐘的單次bounded deadline等待provider readback，保留原capsule expiry及原失敗證據，成功後只封存 `PRE_ACTIVATION_ABORTED` terminal/control，不重跑migration、不啟動candidate、不部署新版本。新正式發布需另行使用原 normal owner workflow。
 

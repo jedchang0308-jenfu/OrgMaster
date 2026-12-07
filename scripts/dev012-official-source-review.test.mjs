@@ -12,10 +12,10 @@ const reviewedHeadRevision = 'c'.repeat(40)
 const input = { repository, branch, revision, sourceTree, token: 'x'.repeat(25),
   rulesetId: 24077876 }
 
-test('official source review accepts only the production owner or rollback-only recovery workflow on master', () => {
+test('official source review accepts only the trusted production owner workflow on master', () => {
   const base = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch',
     GITHUB_REPOSITORY: repository, GITHUB_REF: 'refs/heads/master' }
-  assert.equal(DEV012_OFFICIAL_SOURCE_REVIEW_WORKFLOW_REFS.length, 2)
+  assert.equal(DEV012_OFFICIAL_SOURCE_REVIEW_WORKFLOW_REFS.length, 1)
   for (const GITHUB_WORKFLOW_REF of DEV012_OFFICIAL_SOURCE_REVIEW_WORKFLOW_REFS) {
     assert.equal(isOfficialSourceReviewWorkflow({ ...base, GITHUB_WORKFLOW_REF }), true)
   }

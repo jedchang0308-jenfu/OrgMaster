@@ -578,7 +578,7 @@ function closedWorkflowAppendFixture() {
   return { legacy42, closed43, legacyWorkflow, closedWorkflow }
 }
 
-test('admits only the reviewed legacy five-key to closed seven-key workflow metadata alongside an approved append', () => {
+test('admits only the reviewed legacy single-input to closed recovery workflow metadata alongside an approved append', () => {
   const { legacy42, closed43 } = closedWorkflowAppendFixture()
   const beforeFingerprint = toolInfrastructureFingerprint(sourceFixture.root, legacy42)
   const afterFingerprint = toolInfrastructureFingerprint(sourceFixture.root, closed43)
@@ -592,6 +592,8 @@ test('rejects unknown workflow keys, inputs, modes and every fixed workflow valu
   const { legacy42, closed43, legacyWorkflow, closedWorkflow } = closedWorkflowAppendFixture()
   const mutations = [
     ['extra input', workflow => { workflow.inputs.push('stage') }],
+    ['missing failed-run input', workflow => { workflow.inputs.splice(1, 1) }],
+    ['reordered failed-run input', workflow => { workflow.inputs.reverse() }],
     ['extra mode', workflow => { workflow.executionModes.build_only = ['prepare', 'build'] }],
     ['expanded migration mode', workflow => { workflow.executionModes.migration_only.push('candidate') }],
     ['reordered full mode', workflow => { workflow.executionModes.full_release.reverse() }],
