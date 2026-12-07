@@ -14,7 +14,8 @@ import { assertDev040ReleaseIntent } from './lib/dev040-orgmaster-independent-re
 import { assertToolOwner, assertToolRotationPlan, assertToolRotationState, sealToolEvidence,
   assertToolInfrastructureTransition, rotationAddresses, assertOrdinaryToolRotation, assertToolSeal, assertToolBuildProof,
   assertToolArtifactAssociation, assertToolRecoveredControl, assertToolStateSourceContinuation, TOOL_ROTATION_FINAL_CONTROL_RESULTS,
-  assertAppliedToolInfrastructureBaseline,assertReusableAfterStateEvidence,assertToolInfrastructureBasis } from './lib/dev040-tool-image-rotation.mjs'
+  assertAppliedToolInfrastructureBaseline,assertReusableAfterStateEvidence,assertToolInfrastructureBasis,
+  readToolNoopCentralEmployeeRecoveryEvidence } from './lib/dev040-tool-image-rotation.mjs'
 export {assertReusableAfterStateEvidence} from './lib/dev040-tool-image-rotation.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -149,10 +150,17 @@ export async function executeToolImageRotation({ root, profile, git, sourceProof
   }
   if (controlAttemptIntent) {
     const stageRead = read => ({ ...read, value: JSON.parse(read.bytes.toString('utf8')) })
+    const rollbackStage = stageRead(controlRollbackRead)
+    const recoveryEvidence = controlCore.result === 'PRE_ACTIVATION_ABORTED'
+      && rollbackStage.value.facts?.databaseDisposition === 'FORWARD_APPLIED'
+      ? await readToolNoopCentralEmployeeRecoveryEvidence({ transport, profile,
+        attemptIntent: controlAttemptIntent, attemptRef: intentRead.ref })
+      : null
     assertToolRecoveredControl({ profile, attemptIntent: controlAttemptIntent, attemptRef: intentRead.ref,
       baselineIntentRef, infraRef: previousInfraRef, priorInfra: previousInfra,
       baselineActiveRevision: baseline.activeRevision, control: controlCore,
-      prepareRead: stageRead(controlPrepareRead), rollbackRead: stageRead(controlRollbackRead), terminalRead: stageRead(controlTerminalRead) })
+      prepareRead: stageRead(controlPrepareRead), rollbackRead: rollbackStage, terminalRead: stageRead(controlTerminalRead),
+      root, baselineIntent: baseline.intent, recoveryEvidence })
   }
   assertToolInfrastructureTransition(root, previousInfra.sourceRevision, git.sourceRevision,
     { allowReviewedPrincipalSmokeTransition: true })
