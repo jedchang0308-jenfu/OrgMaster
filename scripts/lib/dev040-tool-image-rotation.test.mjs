@@ -1046,6 +1046,44 @@ test('accepts the frozen complete profile-address plan with one migration image 
     .every(row => row.change.actions[0] === 'no-op'))
 })
 
+test('allows only the reviewed candidate-smoke refresh timeout update with source-transition authority', () => {
+  const address = 'google_workflows_workflow.candidate_smoke[0]'
+  const makeReviewedPlan = () => {
+    const plan = makePlan()
+    const beforeSource = 'main:\n  steps:\n    - refresh_id_token:\n        call: http.post\n        args:\n          timeout: 20\n'
+    const afterSource = beforeSource.replace('timeout: 20', 'timeout: 90')
+    const row = rowFor(plan, address)
+    row.change.actions = ['update']
+    row.change.before = { project: 'jenfu-platform-prod', region: 'asia-east1',
+      name: 'orgmaster-prod-candidate-smoke', source_contents: beforeSource }
+    row.change.after = { ...row.change.before, source_contents: afterSource }
+    return plan
+  }
+
+  const plan = makeReviewedPlan()
+  const proof = assertToolRotationPlan({ ...planInput({ plan }), allowReviewedPrincipalSmokeWorkflowUpdate: true })
+  assert.deepEqual(proof.updates.map(row => row.address), [MIGRATION_JOB_ADDRESS, address])
+  assert.deepEqual(rowFor(plan, address).change.actions, ['update'])
+
+  assertRotationCode(() => assertToolRotationPlan(planInput({ plan: makeReviewedPlan() })), 'ACTION_DENIED')
+
+  const changedIdentity = makeReviewedPlan()
+  rowFor(changedIdentity, address).change.after.project = 'other-project'
+  assertRotationCode(() => assertToolRotationPlan({ ...planInput({ plan: changedIdentity }),
+    allowReviewedPrincipalSmokeWorkflowUpdate: true }), 'ACTION_DENIED')
+
+  const changedRecipe = makeReviewedPlan()
+  rowFor(changedRecipe, address).change.after.source_contents = rowFor(changedRecipe, address).change.after.source_contents
+    .replace('timeout: 90', 'timeout: 91')
+  assertRotationCode(() => assertToolRotationPlan({ ...planInput({ plan: changedRecipe }),
+    allowReviewedPrincipalSmokeWorkflowUpdate: true }), 'ACTION_DENIED')
+
+  const secondWorkflowChange = makeReviewedPlan()
+  rowFor(secondWorkflowChange, address).change.after.labels = { additional: 'change' }
+  assertRotationCode(() => assertToolRotationPlan({ ...planInput({ plan: secondWorkflowChange }),
+    allowReviewedPrincipalSmokeWorkflowUpdate: true }), 'ACTION_DENIED')
+})
+
 test('rejects an omitted, duplicated, or substituted address from the complete configured set', () => {
   const omitted = makePlan()
   omitted.resource_changes.pop()

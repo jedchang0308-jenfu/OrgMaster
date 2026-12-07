@@ -15,7 +15,8 @@ import { principalOnlyRollbackRevision } from './dev057-principal-only-release.m
 import { spawnSync } from 'node:child_process'
 import {normalizeCatalogPackagingResourceTree} from './dev070-catalog-packaging-inputs.mjs'
 import { isDev057PrincipalSmokeBlobTransition } from './dev057-principal-smoke-transition.mjs'
-import { assertOrdinaryToolRotation } from './dev040-tool-image-rotation.mjs'
+import { assertOrdinaryToolRotation, assertToolInfrastructureTransition,
+  isExactPrincipalSmokeWorkflowUpdate } from './dev040-tool-image-rotation.mjs'
 import { assertImmutableRef, assertRuntimeConfig, buildRuntimeConfig, canonicalize, releasePaths, resolvePlainEnvironment, sha256 } from './dev012-owner-release-runtime.mjs'
 import { assertMigrationBundle } from './dev012-production-migration-runner.mjs'
 import { assertDev040ReleaseIntent } from './dev040-orgmaster-independent-release.mjs'
@@ -545,7 +546,7 @@ export function assertDev013MigrationInfraReceipt(value, profile, sourceRevision
  * The existing complete-set Terraform gate remains the mutation authority;
  * this join admits its current-source receipt only in the default-off 031
  * correction. Runtime enablement and ordinary releases retain their gates. */
-export function assertDev014LifecycleReplayInfra({ profile, intent, baselineIntent, infra, previousInfra, infraProfile }) {
+export function assertDev014LifecycleReplayInfra({ root, profile, intent, baselineIntent, infra, previousInfra, infraProfile }) {
   const keys = ['schemaVersion','ownerApplicationId','projectId','region','sourceRevision','foundationManifestSha256',
     'migrationRunnerDigest','controllerImageDigest','terraformAddressCount','terraformAddressesSha256','binaryPlanSha256',
     'planJsonSha256','stateLineage','stateSerial','stateJsonSha256','outputManifestSha256','status','releaseAuthority','evidenceScope','observedAt','receiptSha256'].sort()
@@ -577,16 +578,36 @@ export function assertDev014LifecycleReplayInfra({ profile, intent, baselineInte
     || infra.stateSerial <= previousInfra.stateSerial || Date.parse(infra.observedAt) < Date.parse(previousInfra.observedAt)
     || infra.migrationRunnerDigest === previousInfra.migrationRunnerDigest) fail('DEV014_LIFECYCLE_REPLAY_INFRA_INVALID')
   const proof = infra.imageRotation
+  const smokeWorkflowAddress = 'google_workflows_workflow.candidate_smoke[0]'
+  const updateAddresses = Array.isArray(proof?.addressActions)
+    ? proof.addressActions.filter(row => row?.[1] === 'update').map(row => row[0]) : []
+  const hasSmokeWorkflowUpdate = updateAddresses.includes(smokeWorkflowAddress)
+  const expectedUpdateAddresses = ['google_cloud_run_v2_job.migration[0]',
+    ...(hasSmokeWorkflowUpdate ? [smokeWorkflowAddress] : [])].sort()
   if (infra.mutationProfile !== 'APP_INFRA_IMAGE_ROTATION' || proof?.schemaVersion !== 'jenfu.dev012.image-rotation-proof.v1'
     || !same(Object.keys(proof).sort(), ['schemaVersion','sourceRevision','planJsonSha256','addressActions','updates'].sort())
     || proof.sourceRevision !== intent.sourceRevision || proof.planJsonSha256 !== infra.planJsonSha256
     || !Array.isArray(proof.addressActions) || proof.addressActions.some(row => !Array.isArray(row) || row.length !== 2
       || !['read','no-op','update'].includes(row[1]) || (row[1] === 'read' && !row[0]?.startsWith('data.')))
     || !same(proof.addressActions.map(row => row[0]).sort(), addresses)
-    || !same(proof.addressActions.filter(row => row[1] === 'update').map(row => row[0]), ['google_cloud_run_v2_job.migration[0]'])
-    || !Array.isArray(proof.updates) || proof.updates.length !== 1) fail('DEV014_LIFECYCLE_REPLAY_INFRA_INVALID')
-  const change = proof.updates[0]
-  if (!same(Object.keys(change).sort(), ['address','before','after'].sort()) || change.address !== 'google_cloud_run_v2_job.migration[0]') fail('DEV014_LIFECYCLE_REPLAY_INFRA_INVALID')
+    || !same(updateAddresses.sort(), expectedUpdateAddresses)
+    || !Array.isArray(proof.updates) || proof.updates.length !== expectedUpdateAddresses.length) fail('DEV014_LIFECYCLE_REPLAY_INFRA_INVALID')
+  const change = proof.updates.find(row => row.address === 'google_cloud_run_v2_job.migration[0]')
+  if (!change || !same(Object.keys(change).sort(), ['address','before','after'].sort())
+    || change.address !== 'google_cloud_run_v2_job.migration[0]') fail('DEV014_LIFECYCLE_REPLAY_INFRA_INVALID')
+  if (hasSmokeWorkflowUpdate) {
+    const workflowChange = proof.updates.find(row => row.address === smokeWorkflowAddress)
+    if (!workflowChange || !same(Object.keys(workflowChange).sort(), ['address','before','after'].sort())
+      || !isExactPrincipalSmokeWorkflowUpdate({ address: smokeWorkflowAddress, mode: 'managed', change: workflowChange })) {
+      fail('DEV014_LIFECYCLE_REPLAY_INFRA_INVALID')
+    }
+    try {
+      assertToolInfrastructureTransition(root, baselineIntent.sourceRevision, intent.sourceRevision,
+        { allowReviewedPrincipalSmokeTransition: true })
+    } catch {
+      fail('DEV014_LIFECYCLE_REPLAY_INFRA_INVALID')
+    }
+  }
   const before = structuredClone(change.before), after = structuredClone(change.after)
   const beforeContainer = before?.template?.[0]?.template?.[0]?.containers?.[0]
   const afterContainer = after?.template?.[0]?.template?.[0]?.containers?.[0]
@@ -844,7 +865,7 @@ export async function resolveRoutineControlBaseline({ profile, transport, contro
   return intent.baselineIntentRef
 }
 
-export async function readAppliedAbortInfraBaseline({profile,transport,baseline,intent,values,infraProfile}) {
+export async function readAppliedAbortInfraBaseline({root,profile,transport,baseline,intent,values,infraProfile}) {
   const anchor=values.readiness?.appliedAbortInfraBaseline
   if(!anchor && !values.authorization?.appliedAbortInfraBaseline) return null
   if(!anchor || canonicalize(anchor)!==canonicalize(values.authorization?.appliedAbortInfraBaseline)) fail('DEV014_ABORT_INFRA_BASELINE_INVALID')
@@ -905,7 +926,7 @@ export async function readAppliedAbortInfraBaseline({profile,transport,baseline,
     if(!same(parent??null,authorization.appliedAbortInfraBaseline??null))fail('DEV014_ABORT_INFRA_BASELINE_INVALID')
     const previous=parent?await chain(parent,depth+1):{ref:baseline.intent.infraReceiptRef,sourceRevision:baseline.intent.sourceRevision,value:(await transport.readJson(baseline.intent.infraReceiptRef,bucket,['receipts'])).value}
     const infra=(await transport.readJson(bound.infraReceiptRef,bucket,['receipts'])).value
-    assertDev014LifecycleReplayInfra({profile,intent:attempt,baselineIntent:{sourceRevision:previous.sourceRevision},infra,previousInfra:previous.value,infraProfile})
+    assertDev014LifecycleReplayInfra({root,profile,intent:attempt,baselineIntent:{sourceRevision:previous.sourceRevision},infra,previousInfra:previous.value,infraProfile})
     if(prepare.value.facts.migrationRunnerDigest!==infra.migrationRunnerDigest)fail('DEV014_ABORT_INFRA_BASELINE_INVALID')
     return {ref:bound.infraReceiptRef,sourceRevision:attempt.sourceRevision,value:infra,attemptIntentRef:bound.attemptIntentRef,terminalRef:terminal.ref,prepareRef:prepare.ref}
   }
@@ -1196,9 +1217,9 @@ export async function verifyRoutineRelease({ root, profile, transport, intent, v
     }))
     if (migration.replayOnly) {
       const infraProfile = JSON.parse(readSourceFile(root, intent.sourceRevision, 'config/release/dev040-production-release-infra-plan.json'))
-      const applied = await readAppliedAbortInfraBaseline({profile,transport,baseline,intent,values,infraProfile})
+      const applied = await readAppliedAbortInfraBaseline({root,profile,transport,baseline,intent,values,infraProfile})
       const previousInfra = applied?.value ?? (await transport.readJson(baseline.intent.infraReceiptRef, profile.artifact.releaseBucket, ['receipts'])).value
-      assertDev014LifecycleReplayInfra({ profile, intent, baselineIntent: {sourceRevision:applied?.sourceRevision ?? baseline.intent.sourceRevision}, infra: values.infra, previousInfra, infraProfile })
+      assertDev014LifecycleReplayInfra({ root, profile, intent, baselineIntent: {sourceRevision:applied?.sourceRevision ?? baseline.intent.sourceRevision}, infra: values.infra, previousInfra, infraProfile })
       if (applied) appliedAbortInfraBaseline = {infraReceiptRef:applied.ref,attemptIntentRef:applied.attemptIntentRef,terminalRef:applied.terminalRef,prepareRef:applied.prepareRef,sourceRevision:applied.sourceRevision}
     }
   } else if (controlledTransition?.releaseMode === 'DEV014_MANAGED_DIRECTORY_ACTIVATION') {

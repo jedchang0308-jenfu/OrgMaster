@@ -12,7 +12,7 @@ import { buildMigrationToolImage, reuseMigrationToolImage } from './lib/dev040-t
 import { createToolTerraform, terraformVariablesFromState } from './lib/dev040-tool-terraform.mjs'
 import { assertDev040ReleaseIntent } from './lib/dev040-orgmaster-independent-release.mjs'
 import { assertToolOwner, assertToolRotationPlan, assertToolRotationState, sealToolEvidence,
-  assertToolInfrastructureTransition, rotationAddresses, assertOrdinaryToolRotation, assertToolSeal, assertToolBuildProof,
+  assertToolInfrastructureTransition, hasReviewedPrincipalSmokeTransition, rotationAddresses, assertOrdinaryToolRotation, assertToolSeal, assertToolBuildProof,
   assertToolArtifactAssociation, assertToolRecoveredControl, assertToolStateSourceContinuation, TOOL_ROTATION_FINAL_CONTROL_RESULTS,
   assertAppliedToolInfrastructureBaseline,assertReusableAfterStateEvidence,assertToolInfrastructureBasis,
   readToolNoopCentralEmployeeRecoveryEvidence } from './lib/dev040-tool-image-rotation.mjs'
@@ -162,8 +162,10 @@ export async function executeToolImageRotation({ root, profile, git, sourceProof
       prepareRead: stageRead(controlPrepareRead), rollbackRead: rollbackStage, terminalRead: stageRead(controlTerminalRead),
       root, baselineIntent: baseline.intent, baselineMigrationBundleRead: baseline.bundle, recoveryEvidence })
   }
+  const allowReviewedPrincipalSmokeWorkflowUpdate = hasReviewedPrincipalSmokeTransition(root,
+    previousInfra.sourceRevision, git.sourceRevision)
   assertToolInfrastructureTransition(root, previousInfra.sourceRevision, git.sourceRevision,
-    { allowReviewedPrincipalSmokeTransition: true })
+    { allowReviewedPrincipalSmokeTransition: allowReviewedPrincipalSmokeWorkflowUpdate })
   const previousImage = previousInfra.migrationRunnerDigest
   const controllerImage = previousInfra.controllerImageDigest
   const jobName = `projects/${profile.target.projectId}/locations/${profile.target.region}/jobs/orgmaster-prod-migration-runner`
@@ -213,7 +215,8 @@ export async function executeToolImageRotation({ root, profile, git, sourceProof
     }
     const variables = variablesFromState({ state: beforeState.stateMeta, profile, sourceRevision: git.sourceRevision, nextImage: previousImage })
     const readinessPlan = await terraform.plan({ variables })
-    assertToolRotationPlan({ plan: readinessPlan.plan, infraProfile, previousImage, nextImage: previousImage, allowNoop: true })
+    assertToolRotationPlan({ plan: readinessPlan.plan, infraProfile, previousImage, nextImage: previousImage, allowNoop: true,
+      allowReviewedPrincipalSmokeWorkflowUpdate })
     await sameControl()
     if (!apply) return { status: reuseBuild ? 'READY_FOR_EXISTING_BUILD_REUSE' : 'READY_FOR_IMAGE_BUILD', releaseAuthority: false, sourceRevision: git.sourceRevision,
       ...(reuseBuild ? { buildSourceRevision: reuseBuild.sourceRevision, buildId: reuseBuild.providerBuild.id } : {}),
@@ -226,7 +229,8 @@ export async function executeToolImageRotation({ root, profile, git, sourceProof
       deadlineAt: new Date(Date.now() + 60 * 60 * 1000).toISOString() })
     const nextImage = buildResult.imageDigest
     const imagePlan = await terraform.plan({ variables: { ...variables, migration_runner_image_digest: nextImage } })
-    const rotation = assertToolRotationPlan({ plan: imagePlan.plan, infraProfile, previousImage, nextImage })
+    const rotation = assertToolRotationPlan({ plan: imagePlan.plan, infraProfile, previousImage, nextImage,
+      allowReviewedPrincipalSmokeWorkflowUpdate })
     const freshState = await terraform.read()
     if (freshState.stateMeta.serial !== beforeState.stateMeta.serial || freshState.stateMeta.lineage !== beforeState.stateMeta.lineage) fail('STATE_CAS_CHANGED')
     const beforeJob = await readJob()
@@ -264,7 +268,8 @@ export async function executeToolImageRotation({ root, profile, git, sourceProof
   const [savedPlan, savedBuild] = await Promise.all([
     transport.readJson(prepared.planJsonRef, bucket, ['receipts']), transport.readJson(prepared.buildProofRef, bucket, ['receipts']),
   ])
-  const rotation = assertToolRotationPlan({ plan: savedPlan.value, infraProfile, previousImage, nextImage: prepared.nextImage })
+  const rotation = assertToolRotationPlan({ plan: savedPlan.value, infraProfile, previousImage, nextImage: prepared.nextImage,
+    allowReviewedPrincipalSmokeWorkflowUpdate })
   if (!same(prepared.imageRotation, { ...rotation, sourceRevision: git.sourceRevision, planJsonSha256: prepared.planJsonRef.sha256 })
     || prepared.previousImage !== previousImage || prepared.controllerImage !== controllerImage
     || prepared.foundationHash !== previousInfra.foundationManifestSha256
