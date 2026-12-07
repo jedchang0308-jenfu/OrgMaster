@@ -1,3 +1,4 @@
+import { InlineSpinner } from '../components/InlineSpinner'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { AuthApiError, getAuthMode, getCurrentSession, getDevelopmentAuthMode, loginDevelopmentProfile, logoutCurrentSession, type AuthModeResponse, type AuthSessionView, type DevelopmentAuthMode, type DevelopmentAuthProfileView } from './authApiClient'
 
@@ -184,7 +185,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     </AuthSessionContext.Provider>
   }
 
-  if (state.kind === 'loading') return <main className="auth-gate" aria-busy="true"><p>正在確認登入狀態…</p></main>
+  if (state.kind === 'loading') return <main className="auth-gate" aria-busy="true"><p><InlineSpinner />正在確認登入狀態…</p></main>
   if (state.kind === 'logout-complete') return <main className="auth-gate"><h1>已安全登出</h1><p>重新整理頁面即可再次登入。</p><button type="button" onClick={() => window.location.reload()}>返回登入</button></main>
   if (state.kind === 'blocked') return <main className="auth-gate"><h1>目前無法進入 OrgMaster</h1><p>{state.code === 'principal_ambiguous' ? '帳號對應存在衝突，請聯絡管理員處理。' : '帳號尚未連結有效員工，請聯絡管理員。'}</p>{state.correlationId && <small>追蹤碼：{state.correlationId}</small>}</main>
   if (state.kind === 'unavailable') return <main className="auth-gate"><h1>登入服務暫時無法使用</h1><p>系統採安全關閉，尚未載入任何組織資料。請稍後再試。</p>{state.correlationId && <small>追蹤碼：{state.correlationId}</small>}</main>
@@ -200,7 +201,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
           disabled={busy}
           onClick={() => { void submitDevelopmentLogin(profile.id) }}
         >
-          <strong>{busyProfileId === profile.id ? '登入中…' : profile.roleName}</strong>
+          <strong>{busyProfileId === profile.id ? <><InlineSpinner />登入中…</> : profile.roleName}</strong>
           <span>{profile.employeeName}</span>
           <small>{profile.description}</small>
         </button>)}
@@ -211,14 +212,14 @@ export function AuthGate({ children }: { children: ReactNode }) {
     <section className="auth-login auth-login--managed" aria-labelledby="local-sandbox-login-title">
       <div><p className="auth-login__eyebrow">隔離地端測試環境</p><h1 id="local-sandbox-login-title">使用本機測試身分登入</h1><p>登入會沿用 OrgMaster 原生權限與工作階段檢查。</p></div>
       {state.message && <p className="auth-login__error" role="alert">{state.message}</p>}
-      <button type="button" disabled={busy} onClick={() => { window.location.assign(`/api/auth/local-sandbox/start?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`) }}>{busy ? '準備登入…' : '使用本機測試身分登入'}</button>
+      <button type="button" disabled={busy} onClick={() => { setBusy(true); window.location.assign(`/api/auth/local-sandbox/start?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`) }}>{busy ? <><InlineSpinner />準備登入…</> : '使用本機測試身分登入'}</button>
     </section>
   </main>
   if (state.mode.ssoHandoffEnabled) return <main className="auth-gate">
     <section className="auth-login auth-login--managed" aria-labelledby="sso-login-title">
       <div><p className="auth-login__eyebrow">OrgMaster</p><h1 id="sso-login-title">登入 OrgMaster</h1><p>{state.mode.localHostIntegrated ? '透過 Platform 選擇 Google 或中央測試身分，登入後返回此頁。' : '使用公司 Google 帳號登入後，回到原本的頁面。'}</p></div>
       {state.message && <p className="auth-login__error" role="alert">{state.message}</p>}
-      <button type="button" disabled={busy} onClick={() => { window.location.assign(`/api/auth/jenfu-sso/start?returnTo=${encodeURIComponent(ssoLoginReturnTo())}`) }}>{busy ? '準備登入…' : state.mode.localHostIntegrated ? '由 Platform 登入' : '使用 Google 登入'}</button>
+      <button type="button" disabled={busy} onClick={() => { setBusy(true); window.location.assign(`/api/auth/jenfu-sso/start?returnTo=${encodeURIComponent(ssoLoginReturnTo())}`) }}>{busy ? <><InlineSpinner />準備登入…</> : state.mode.localHostIntegrated ? '由 Platform 登入' : '使用 Google 登入'}</button>
       {ssoLoginMessage() && <a href={`/api/auth/jenfu-sso/start?reauth=1&returnTo=${encodeURIComponent(ssoLoginReturnTo())}`}>改用其他 Google 帳號</a>}
     </section>
   </main>

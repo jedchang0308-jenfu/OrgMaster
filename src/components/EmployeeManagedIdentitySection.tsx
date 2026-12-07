@@ -1,3 +1,4 @@
+import { InlineSpinner } from './InlineSpinner'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Hash, ShieldCheck } from 'lucide-react'
 import type { Employee } from '../types'
@@ -135,20 +136,20 @@ function NumberDialog({ employee, view, open, onClose, onSuccess }: {
             <small>預計登入名稱：{deriveManagedUsername(confirmation, managedDomain)}</small>
           </div>
           <p id="employee-number-change-impact" className="dialog-field__help is-warning">儲存後舊編號將永久保留且不得重用；已連結的 Google 帳號可能需由 Google Admin 同步改名。</p>
-          <footer><button type="button" className="button button--quiet" disabled={busy} onClick={() => { setConfirmation(null); window.requestAnimationFrame(() => inputRef.current?.focus()) }}>返回修改</button><button ref={confirmRef} type="submit" className="button button--primary" disabled={busy}>{busy ? '儲存中…' : '確認變更'}</button></footer>
+          <footer><button type="button" className="button button--quiet" disabled={busy} onClick={() => { setConfirmation(null); window.requestAnimationFrame(() => inputRef.current?.focus()) }}>返回修改</button><button ref={confirmRef} type="submit" className="button button--primary" disabled={busy}>{busy ? <><InlineSpinner />儲存中…</> : '確認變更'}</button></footer>
         </> : <>
           <label className="dialog-field"><span>JFS 員工編號</span><input ref={inputRef} value={value} className={inputValidationState} onChange={(event) => { setValue(event.target.value); setError(''); setConfirmation(null) }} placeholder="JFS0001" autoComplete="off" inputMode="text" aria-describedby="employee-number-help" aria-invalid={inputValidationState === 'is-invalid'} /></label>
           <p id="employee-number-help" className={error ? 'dialog-field__help is-error' : 'dialog-field__help'} role={error ? 'alert' : undefined}>{error || (preview ? '預計登入名稱：' + preview : '格式為 JFS 加 4 位數字；舊編號永久保留，不能重複使用。')}</p>
           <div className="employee-number-dialog__existing-label">已存在編號</div>
           <div id="employee-number-existing-list" className="employee-number-dialog__existing-popover" role="region" aria-label="已存在編號清單">
-            {existingNumbersLoading && <div role="status">讀取中…</div>}
+            {existingNumbersLoading && <div role="status"><InlineSpinner />讀取中…</div>}
             {!existingNumbersLoading && existingNumbersError && <div className="employee-number-dialog__existing-error" role="alert"><span>目前無法讀取已存在編號。</span><button type="button" className="button button--quiet" onClick={() => void loadExistingNumbers()}>重試</button></div>}
             {!existingNumbersLoading && !existingNumbersError && existingNumbers?.length === 0 && <div className="employee-number-dialog__existing-empty">目前沒有已存在的員工編號。</div>}
             {!existingNumbersLoading && !existingNumbersError && sortedExistingNumbers && sortedExistingNumbers.length > 0 && <ul>
               {sortedExistingNumbers.map((item) => <li key={`${item.employeeId}-${item.employeeNumber}`}><div className="employee-number-dialog__existing-main"><strong>{item.employeeNumber}</strong><span>{item.employeeName}</span></div><small>{item.status === 'retired' ? '歷史保留' : item.employeeId === employee.id ? '目前編號' : '使用中'}</small></li>)}
             </ul>}
           </div>
-          <footer><button type="button" className="button button--quiet" disabled={busy} onClick={onClose}>取消</button><button type="submit" className="button button--primary" disabled={busy || !parsed.ok || unchanged}>{busy ? '儲存中…' : changingNumber ? '繼續' : '儲存編號'}</button></footer>
+          <footer><button type="button" className="button button--quiet" disabled={busy} onClick={onClose}>取消</button><button type="submit" className="button button--primary" disabled={busy || !parsed.ok || unchanged}>{busy ? <><InlineSpinner />儲存中…</> : changingNumber ? '繼續' : '儲存編號'}</button></footer>
         </>}
       </form>
     </div>
@@ -186,7 +187,7 @@ export function EmployeeManagedIdentitySection({ employee, mutationAllowed = fal
     return () => media.removeEventListener('change', update)
   }, [])
   if (error?.code === 'IDENTITY_VIEW_REQUIRED') return null
-  if (!view && !error) return <section className="inspector__section employee-identity-section" aria-label="員工編號與登入身分"><div className="section-heading"><span>員工編號與登入身分</span></div><div className="directory-detail__identity-state">載入員工身分…</div></section>
+  if (!view && !error) return <section className="inspector__section employee-identity-section" aria-label="員工編號與登入身分"><div className="section-heading"><span>員工編號與登入身分</span></div><div className="directory-detail__identity-state"><InlineSpinner />載入員工身分…</div></section>
   if (!view) return <section className="inspector__section employee-identity-section" aria-label="員工編號與登入身分"><div className="section-heading"><span>員工編號與登入身分</span></div><div className="directory-detail__identity-error" role="alert"><span>{error ? errorMessage(error) : '目前無法讀取公司身分設定。'}</span><button type="button" className="button button--quiet" onClick={() => void reload()}>重新載入</button></div></section>
   const canManage = mutationAllowed && desktopMutationSurface && view.capabilities.manageNumber
   const assigned = view.employeeNumber.status === 'assigned'
@@ -212,7 +213,7 @@ export function EmployeeManagedIdentitySection({ employee, mutationAllowed = fal
       <ShieldCheck size={15} aria-hidden="true" />
       <div className="directory-detail__identity-copy"><small>Google 主帳號</small><strong>{view.identity.primaryEmail ?? '尚未連結'}</strong></div>
       {canLink && <button type="button" className="button button--quiet" onClick={() => setLinkDialogOpen(true)}>連結 Google 主帳號</button>}
-      {canRefresh && <button type="button" className="button button--quiet" disabled={refreshBusy} onClick={() => { void refresh() }}>{refreshBusy ? '排程中…' : '重新整理狀態'}</button>}
+      {canRefresh && <button type="button" className="button button--quiet" disabled={refreshBusy} onClick={() => { void refresh() }}>{refreshBusy ? <><InlineSpinner />排程中…</> : '重新整理狀態'}</button>}
     </div>
     {assigned && <div className="directory-detail__identity-note">{linked ? 'Google 主帳號已啟用。' : view.identity.state === 'directory_linked_pending_auth' ? 'Google 主帳號連結已保存；登入與權限依已發布的身分與權限判定。' : view.identity.state === 'conflict' ? '帳號連結有衝突，請由管理者核對；未變更登入權限。' : '尚未連結 Google 主帳號。'}</div>}
     {!assigned && !canManage && <div className="directory-detail__identity-note">尚未設定員工編號，請聯絡具員工身分管理權限的管理者。</div>}

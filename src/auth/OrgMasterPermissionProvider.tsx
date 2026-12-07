@@ -1,3 +1,4 @@
+import { InlineSpinner } from '../components/InlineSpinner'
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useAuthSession } from './AuthGate'
 import { GovernanceApiError, loadGovernanceSession } from '../governance/apiClient'
@@ -75,7 +76,7 @@ function SessionPermissionProvider({ principalId, active, failed, recoverSession
     : visibleState.kind === 'unauthenticated'
       ? <>登入已失效，請重新登入。<button type="button" onClick={() => window.location.reload()}>返回登入</button></>
       : permissionChanged ? <>操作權限可能已變更。請確認目前可用的操作後再繼續。</>
-        : visibleState.kind === 'loading' ? <>正在確認操作權限…</> : null
+        : visibleState.kind === 'loading' ? <><InlineSpinner />正在確認操作權限…</> : null
   return <Context.Provider value={value}>
     {feedback ? <div className="orgmaster-permission-feedback" role={visibleState.kind === 'loading' && !permissionChanged ? 'status' : 'alert'}>{feedback}</div> : null}
     {visibleState.kind !== 'unauthenticated' && children}

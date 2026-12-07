@@ -1,3 +1,4 @@
+import { InlineSpinner } from './InlineSpinner'
 import {useEffect,useRef,useState} from 'react'
 import {commitAdministration,GovernanceApiError,loadAdministrationCommand,loadAdministrationWorkspace,previewAdministration,type AdministrationCommandReceipt,type AdministrationPreview,type AdministrationWorkspace} from '../governance/apiClient'
 import {ADMINISTRATION_BATCH_COMMAND_CONTRACT,ADMINISTRATION_COMMAND_CONTRACT,ADMINISTRATIVE_APPLICATION_IDS} from '../governance/administrationContract'
@@ -49,8 +50,8 @@ export function GovernanceAdministrators({employees,onChanged,initialApplication
  }
  return <section className="governance-section" aria-label={context ? labels[initialApplicationId]+'設定' : '管理員任免'}>{!context&&<h2>管理員任免</h2>}
  {error&&<p role="alert">{error}{needsReauth?<button type="button" onClick={startReauthentication}>前往平台重新驗證並返回</button>:<button type="button" disabled={busy} onClick={()=>void refresh()}>重新載入</button>}</p>}
- {!workspace&&!error&&<p role="status">載入管理授權…</p>}
- {workspace&&!workspace.initialized&&<p role="status">平台管理員尚未初始化，需由 owner 執行一次性初始化。</p>}
+ {!workspace&&!error&&<p role="status"><InlineSpinner />載入管理授權…</p>}
+ {busy && workspace && <p role="status"><InlineSpinner />處理中…</p>}{workspace&&!workspace.initialized&&<p role="status">平台管理員尚未初始化，需由 owner 執行一次性初始化。</p>}
  {workspace&&<><div className="governance-table-wrap"><table className="governance-table"><thead><tr><th>管理身分</th><th>員工</th><th>狀態</th><th>任期</th><th>操作</th></tr></thead><tbody>{workspace.grants.filter(grant => grant.status !== 'revoked' && (!context || (initialApplicationId === 'platform' ? grant.roleCode === 'platform_super_admin' : grant.applicationId === initialApplicationId) && (!context.employeeId || grant.employeeId === context.employeeId))).map(grant=><tr key={grant.id}><td>{grant.roleCode==='platform_super_admin'?'平台超級管理員':labels[grant.applicationId!]}</td><td>{name(grant.employeeId)}</td><td>{Date.parse(grant.validFrom)>Date.now()?'尚未生效':grant.validTo&&Date.parse(grant.validTo)<=Date.now()?'已到期':'有效'}</td><td>{grant.validFrom && new Date(grant.validFrom).toLocaleString()} 至 {grant.validTo ? new Date(grant.validTo).toLocaleString() : '無期限'}</td><td>{mutationAllowed&&grant.status==='active'&&<><button type="button" disabled={busy||unknown||!reason.trim()} onClick={()=>void makePreview(grant)}>預覽撤銷</button>{grant.applicationId&&<button type="button" disabled={busy||unknown} onClick={()=>editLifetime(grant)}>{matchesFullAccessDefinition(grant.applicationId,grant.catalogBinding)?'調整期限':'升級為全權管理員'}</button>}</>}</td></tr>)}</tbody></table></div>
  {workspace.initialized&&mutationAllowed&&!workspace.catalogBindings['financial-management-system']&&<p role="status">FMS 管理目錄尚未由系統發布流程採用；目前不能授予 FMS 系統管理員，無需由使用者另行安裝。</p>}
  {workspace.initialized&&mutationAllowed&&<form className="governance-assignment-form governance-administration-form" onSubmit={event=>{event.preventDefault();if (!context?.employeeId || replacement) void makePreview()}}>

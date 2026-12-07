@@ -1,3 +1,4 @@
+import { InlineSpinner } from './InlineSpinner'
 import { useEffect, useRef, useState } from 'react'
 import {
   GREASE_TRAP_QUALIFICATIONS_VERSION,
@@ -223,7 +224,7 @@ export function GovernanceGreaseTrap({
         const assigned = (rowRole === 'administrator' ? administrators : rows).filter(row => row.status === 'active')
         return <tr key={rowRole}><th scope="row">{label}</th><td>
         {loaded && rowRole === 'administrator' && !assigned.some(row => row.eligible) && <span className="governance-matrix__admin-warning" role="status">尚無有效管理員，請指定人選</span>}
-        {!loaded && !error && <span role="status">載入資格中…</span>}
+        {busy && loaded && <span role="status"><InlineSpinner />處理中…</span>}{!loaded && !error && <span role="status"><InlineSpinner />載入資格中…</span>}
         {loaded && rowRole === 'user' && !assigned.length && <span className="governance-matrix__no-assignments">尚無指派員工</span>}
         {assigned.length > 0 && <ul className="governance-matrix__people">{assigned.map(row =>
           <li key={row.principalId} className="governance-matrix__person">

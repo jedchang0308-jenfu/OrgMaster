@@ -1,3 +1,4 @@
+import { InlineSpinner } from './InlineSpinner'
 import { useEffect, useRef, useState } from 'react'
 import { Sparkles } from 'lucide-react'
 import { recommendGovernanceEmployees } from '../governance/apiClient'
@@ -46,10 +47,10 @@ export function GovernanceEmployeeRecommendations({ request, selectedEmployeeId,
 
   return <section className="governance-recommendations" aria-label="員工推薦" aria-busy={loading}>
     <div className="governance-recommendations__heading">
-      <button type="button" className="button button--quiet" disabled={disabled || !request || loading} onClick={() => void recommend()}><Sparkles size={14} aria-hidden="true" />{loading ? '辨識中…' : result || failure ? '重新推薦' : '智慧推薦'}</button>
+      <button type="button" className="button button--quiet" disabled={disabled || !request || loading} onClick={() => void recommend()}><Sparkles size={14} aria-hidden="true" />{loading ? <><InlineSpinner />辨識中…</> : result || failure ? '重新推薦' : '智慧推薦'}</button>
       <span>{result ? `${result.method === 'ai-assisted' ? 'AI 輔助推薦' : '規則推薦'} · 組織更新 ${formatGovernanceDateTime(result.sourceDataAt)}` : request ? '依已儲存的現行組織推薦' : '請先儲存組織並完成範圍與生效期間'}</span>
     </div>
-    {loading && <p className="governance-recommendations__message" role="status">正在比對職位與職掌…</p>}
+    {loading && <p className="governance-recommendations__message" role="status"><InlineSpinner />正在比對職位與職掌…</p>}
     {failure && <p className="governance-recommendations__message governance-recommendations__message--error" role="alert">{failure}</p>}
     {result && <>
       {result.fallback && <p className="governance-recommendations__message" role="status">{result.fallback === 'not-configured' ? 'AI 尚未設定，使用職位與職掌規則推薦。' : result.fallback === 'context-limit' ? '組織資料較多，本次使用規則推薦。' : 'AI 暫時無法使用，本次改用規則推薦。'}</p>}

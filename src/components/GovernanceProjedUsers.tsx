@@ -1,3 +1,4 @@
+import { InlineSpinner } from './InlineSpinner'
 import { useEffect, useRef, useState } from 'react'
 import { PROJED_USERS_VERSION, type ProjedUserCommand, type ProjedUserRecord, type ProjedUsersSnapshot } from '../governance/projedUsers'
 
@@ -119,13 +120,13 @@ export function GovernanceProjedUsers({ canManage, principalId }: { canManage: b
     </div>
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
-    {pending && !busy && <p role="status">操作結果尚未確認。{canManage && <button className="button" onClick={() => void decide(pending, true)}>查詢並重送原操作</button>}</p>}
+    {busy && loaded && <p role="status"><InlineSpinner />處理中…</p>}{pending && !busy && <p role="status">操作結果尚未確認。{canManage && <button className="button" onClick={() => void decide(pending, true)}>查詢並重送原操作</button>}</p>}
     {canManage && confirmRow && <div role="group" aria-label="確認停用">
       <p style={{ overflowWrap: 'anywhere' }}>確認停用 {userLabel(confirmRow)} 的 ProJED 登入資格？</p>
       <button className="button" autoFocus disabled={busy || !!pending} onClick={() => start(confirmRow, 'disable')}>確認停用</button>
       <button className="button" disabled={busy} onClick={() => setConfirmSubject(null)}>取消</button>
     </div>}
-    {!loaded && !error && <p role="status">載入中…</p>}
+    {!loaded && !error && <p role="status"><InlineSpinner />載入中…</p>}
     {loaded && !filtered.length && <p>{rows.length ? '沒有符合條件的使用者。' : '尚無 ProJED 使用者。'}</p>}
     {filtered.length > 0 && <div className="governance-table-wrap"><table className="governance-table"><thead><tr>
       <th scope="col">使用者</th><th scope="col">類型</th><th scope="col">啟用狀態</th><th scope="col">身分狀態</th><th scope="col">登入資格</th><th scope="col">外部資格</th>{canManage && <th scope="col">操作</th>}

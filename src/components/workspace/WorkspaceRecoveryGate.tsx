@@ -1,3 +1,4 @@
+import { InlineSpinner } from '../InlineSpinner'
 import type { WorkspaceHydrationState } from '../../workspace/types'
 
 interface Props {
@@ -10,7 +11,7 @@ interface Props {
 
 export function WorkspaceRecoveryGate({ state, onRetry, onDownloadCopy, onSwitchToCurrent, children }: Props) {
   if (state.kind === 'ready') return <>{children}</>
-  if (state.kind === 'loading') return <main className="workspace-recovery" aria-busy="true"><strong>正在載入版本工作區</strong></main>
+  if (state.kind === 'loading') return <main className="workspace-recovery" aria-busy="true"><strong><InlineSpinner />正在載入版本工作區</strong></main>
   const title = state.kind === 'index-unavailable' ? '無法讀取版本工作區'
     : state.kind === 'workspace-invalid' ? '版本工作區資料無效'
       : state.kind === 'version-invalid' ? (state.isCurrent ? '現行版本無法載入' : '選取的草稿無法載入')

@@ -1,3 +1,4 @@
+import { InlineSpinner } from './InlineSpinner'
 import { useEffect, useState } from 'react'
 
 export type GovernanceDialogSummaryItem = { label: string; value: string | number }
@@ -51,7 +52,7 @@ export function GovernanceConfirmDialog({
         {error && <div className="governance-dialog-error" role="alert">{error}</div>}
         <div className="governance-modal__actions">
           <button type="button" className="button button--quiet" onClick={onCancel} disabled={busy}>取消</button>
-          <button type="submit" className="button button--primary" disabled={blocked || busy}>{busy ? '處理中…' : confirmLabel}</button>
+          <button type="submit" className="button button--primary" disabled={blocked || busy}>{busy ? <><InlineSpinner />處理中…</> : confirmLabel}</button>
         </div>
       </form>
     </div>

@@ -1,3 +1,4 @@
+import { InlineSpinner } from './InlineSpinner'
 import { useEffect, useRef, useState } from 'react'
 import { USERS_VERSION, USER_SYSTEMS, directoryUserLabel, userStatusLabel, userSystemName, type DirectoryUser, type UsersSnapshot, type UserSystemId } from '../governance/users'
 import type { ProjedUserCommand, ProjedUsersSnapshot } from '../governance/projedUsers'
@@ -169,11 +170,11 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
       <label>登入資格<select value={status} onChange={event => setStatus(event.target.value)}><option value="all">全部狀態</option><option value="ELIGIBLE">具登入資格</option><option value="INELIGIBLE">不具登入資格</option><option value="DISABLED">已停用</option></select></label>
     </div>
     {system === 'projed' && <button className="users-link users-review" onClick={onExternal}>外部協作資格審核 →</button>}
-    {snapshot && unavailable.filter(app => system === 'all' || system === app.id).map(app => <p role="status" key={app.id}>{app.name}：無法取得資格資料。<button className="users-link" disabled={busy} onClick={() => void load()}>重新載入</button></p>)}
+    {snapshot && (busy || identityBusy) && <p role="status"><InlineSpinner />處理中…</p>}{snapshot && unavailable.filter(app => system === 'all' || system === app.id).map(app => <p role="status" key={app.id}>{app.name}：無法取得資格資料。<button className="users-link" disabled={busy} onClick={() => void load()}>重新載入</button></p>)}
     {!current && feedback}
     {users.some(row => !row.employeeRelationship || row.employeeRelationship.status === 'UNAVAILABLE') && <p role="status">中央員工關係目前無法確認，請重新載入。</p>}
     {users.some(row => row.employeeRelationship?.status === 'CONFLICT') && <p role="status">中央員工關係有衝突，請確認綁定。</p>}
-    {!snapshot && !error && <p role="status">載入中…</p>}
+    {!snapshot && !error && <p role="status"><InlineSpinner />載入中…</p>}
     {snapshot && !rows.length && <p>{users.length ? '沒有符合條件的使用者。' : '尚無使用者。'}</p>}
     {!!rows.length && <div className="users-table"><table><thead><tr><th scope="col">使用者</th><th scope="col">身分類型</th><th scope="col">ProJED 員工連結</th><th scope="col">{system === 'all' ? '子系統資格' : '登入資格'}</th><th scope="col"><span className="users-sr-only">操作</span></th></tr></thead><tbody>{rows.map(row => <tr key={row.id}>
       <td><strong>{directoryUserLabel(row)}</strong>{row.email && row.email !== directoryUserLabel(row) && <small>{row.email}</small>}{!row.email && row.principalId && row.principalId !== directoryUserLabel(row) && <small>{row.principalId}</small>}</td>

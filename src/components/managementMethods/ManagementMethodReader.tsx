@@ -1,3 +1,4 @@
+import { InlineSpinner } from '../InlineSpinner'
 import { useEffect, useState, type ReactNode } from 'react'
 import { managementMethodApi } from '../../managementMethods/apiClient'
 import { managementMethodHeadingId } from '../../managementMethods/headings'
@@ -36,7 +37,7 @@ function ManagementMethodImage({ method, node, view, onImage }: { method: Manage
     }
   }, [mediaId, method.id, view])
 
-  return <figure className="management-method-image"><button type="button" disabled={!source} onClick={() => onImage?.(mediaId)} style={width ? { width: `${width}px` } : undefined}>{source ? <img src={source} alt={altText} /> : <span role={failed ? 'alert' : 'status'}>{failed ? '圖片無法載入' : '圖片載入中'}</span>}</button>{caption ? <figcaption>{caption}</figcaption> : null}</figure>
+  return <figure className="management-method-image"><button type="button" disabled={!source} onClick={() => onImage?.(mediaId)} style={width ? { width: `${width}px` } : undefined}>{source ? <img src={source} alt={altText} /> : <span role={failed ? 'alert' : 'status'}>{failed ? '圖片無法載入' : <><InlineSpinner />圖片載入中</>}</span>}</button>{caption ? <figcaption>{caption}</figcaption> : null}</figure>
 }
 
 function renderNode(node: EditorNodeV1, method: ManagementMethodV1, view: 'draft' | 'readable', headingIndex: { value: number }, onImage?: (mediaId: string) => void): ReactNode {

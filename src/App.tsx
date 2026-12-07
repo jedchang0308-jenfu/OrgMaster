@@ -1,3 +1,4 @@
+import { InlineSpinner } from './components/InlineSpinner'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import {
   applyNodeChanges,
@@ -3470,6 +3471,7 @@ function ProtectedApp() {
           onSubmit={createEmployee}
         />)
       )}
+          workspaceBusy={workspaceBusy}
 
       {directoryDialog?.type === 'add-department' && (
         renderGlobalOverlay(<AddDepartmentDialog
@@ -3571,7 +3573,8 @@ function ProtectedApp() {
 
 function AppEntry() {
   const { state } = useOrgMasterPermissions()
-  if (state.kind !== 'ready') return <main role="status">正在確認操作權限…</main>
+  if (state.kind === 'loading') return <main role="status"><InlineSpinner />正在確認操作權限…</main>
+  if (state.kind !== 'ready') return null
   const pathname = typeof window !== 'undefined' ? window.location.pathname : '/'
   const route = appEntryRoute(pathname, state.projection.management)
   if (route === 'administration') return <AdministrationPage />

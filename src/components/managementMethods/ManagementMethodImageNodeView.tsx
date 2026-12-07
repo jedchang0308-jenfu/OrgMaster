@@ -1,3 +1,4 @@
+import { InlineSpinner } from '../InlineSpinner'
 import { useEffect, useRef, useState } from 'react'
 import { NodeViewWrapper, type ReactNodeViewProps } from '@tiptap/react'
 import { managementMethodApi, ManagementMethodApiError } from '../../managementMethods/apiClient'
@@ -137,12 +138,12 @@ export function ManagementMethodImageNodeView({ node, editor, extension, getPos,
     <div className="management-method-editor-image__content" style={displayedWidth ? { width: `${displayedWidth}px` } : undefined}>
       <div ref={imageCanvasRef} className="management-method-editor-image__canvas">
         <button type="button" className="management-method-editor-image__preview" aria-label={`編輯圖片：${altText || '未設定替代文字'}`} onClick={selectImage} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); selectImage() } }}>
-          {displayedSource ? <img src={displayedSource} alt={altText} /> : <span role={failed ? 'alert' : 'status'}>{failed ? '圖片無法載入' : '圖片載入中'}</span>}
+          {displayedSource ? <img src={displayedSource} alt={altText} /> : <span role={failed ? 'alert' : 'status'}>{failed ? '圖片無法載入' : <><InlineSpinner />圖片載入中</>}</span>}
         </button>
         {selected ? <>
           <div className="management-method-editor-image__toolbar" role="toolbar" aria-label="圖片操作" onPointerDown={(event) => event.stopPropagation()}>
             {failed && !displayedSource ? <button type="button" onClick={() => setRetryKey((value) => value + 1)}>重試</button> : null}
-            <button type="button" disabled={replacing} onClick={() => replacementInputRef.current?.click()}>{replacing ? '替換中…' : '替換'}</button>
+            <button type="button" disabled={replacing} onClick={() => replacementInputRef.current?.click()}>{replacing ? <><InlineSpinner />替換中…</> : '替換'}</button>
             <div className="management-method-editor-image__more" onKeyDown={(event) => { if (event.key === 'Escape') setMoreOpen(false) }}>
               <button type="button" aria-expanded={moreOpen} aria-controls={`management-method-image-more-${mediaId}`} onClick={() => setMoreOpen((value) => !value)}>更多</button>
               {moreOpen ? <div id={`management-method-image-more-${mediaId}`} className="management-method-editor-image__more-menu" aria-label="更多圖片設定" onPointerDown={(event) => event.stopPropagation()}>
