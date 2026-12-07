@@ -33,6 +33,7 @@ interface ToolbarProps {
   onSelectVersion: (versionId: string) => void
   onOpenWorkspace: () => void
   onToggleCurrentMaintenance: () => void
+  workspaceBusy?: boolean
   versionMutationAllowed?: boolean
 }
 
@@ -55,6 +56,7 @@ export function Toolbar({
   versions,
   activeVersionId,
   workspaceMode,
+  workspaceBusy = false,
   onSelectVersion,
   onOpenWorkspace,
   onToggleCurrentMaintenance,
@@ -110,6 +112,7 @@ export function Toolbar({
           versions={versions}
           activeVersionId={activeVersionId}
           mode={workspaceMode}
+          busy={workspaceBusy}
           onSelect={onSelectVersion}
           onOpenWorkspace={onOpenWorkspace}
           onToggleCurrentMaintenance={onToggleCurrentMaintenance}

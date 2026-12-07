@@ -27,10 +27,11 @@ interface VersionSwitcherProps {
   onSelect: (versionId: string) => void
   onOpenWorkspace: () => void
   onToggleCurrentMaintenance: () => void
+  busy?: boolean
   mutationAllowed?: boolean
 }
 
-export function VersionSwitcher({ versions, activeVersionId, mode, onSelect, onOpenWorkspace, onToggleCurrentMaintenance, mutationAllowed = true }: VersionSwitcherProps) {
+export function VersionSwitcher({ versions, activeVersionId, mode, onSelect, onOpenWorkspace, onToggleCurrentMaintenance, mutationAllowed = true, busy = false }: VersionSwitcherProps) {
   const active = versions.find((version) => version.id === activeVersionId) ?? versions[0]
   const status = MODE_STATUS[mode]
   const canToggleCurrentMaintenance = mutationAllowed && active?.kind === 'current' && (mode === 'current-view' || mode === 'current-maintenance')
