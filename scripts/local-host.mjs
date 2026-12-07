@@ -4,6 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readBinding, acquireDataService, releaseDataService } from '@jenfu/local-data-service'
 import pg from 'pg'
+import { resolveLocalHostMode } from './lib/local-host-mode.mjs'
 const shutdown = new AbortController()
 // This channel exists only on the ChildProcess handle retained by its launcher.
 // No HTTP endpoint, port lookup or listener adoption can request this shutdown.
@@ -23,19 +24,18 @@ for (let index = 0; index < args.length; index++) {
  if (args[index] === '--config') {
   if (!args[index + 1] || args[index + 1].startsWith('--')) throw new Error('--config requires a JSON path')
   index++
- } else if (!['--integrated', '--help', '--no-browser'].includes(args[index])) {
+ } else if (!['--integrated', '--standalone', '--help', '--no-browser'].includes(args[index])) {
   throw new Error('Unknown local:host option ' + args[index])
  }
 }
 const configIndex = args.indexOf('--config')
+if (args.includes('--integrated') && args.includes('--standalone')) throw new Error('LOCAL_HOST_MODE_CONFLICT')
 const integrated = args.includes('--integrated')
 const filename = path.resolve(configIndex >= 0 ? args[configIndex+1] : process.env.ORGMASTER_LOCAL_HOST_CONFIG ||
  path.join(root, integrated ? '.local-host.integrated.local.json' : '.local-host.local.json'))
 if (args.includes('--help')) { console.log('npm run local:host -- [--integrated] [--config absolute-json]'); process.exit(0) }
 const config = JSON.parse(readFileSync(filename,'utf8'))
-const mode = config.mode ?? 'standalone'
-if (!['standalone','integrated'].includes(mode)) throw new Error('LOCAL_HOST_MODE_INVALID')
-if (integrated && mode !== 'integrated') throw new Error('LOCAL_HOST_INTEGRATED_BINDING_INVALID')
+const mode = resolveLocalHostMode(args, config.mode)
 const origin = new URL(config.origin)
 if (config.format !== 'orgmaster.local-host.v1' || config.origin !== origin.origin || origin.protocol !== 'http:' || !['localhost','127.0.0.1'].includes(origin.hostname)) throw new Error('LOCAL_HOST_CONFIG_INVALID')
 const runtimeDatabase = new URL(config.databaseUrl)

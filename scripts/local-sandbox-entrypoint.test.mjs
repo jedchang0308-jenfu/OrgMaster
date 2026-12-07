@@ -24,16 +24,23 @@ test('linked checkout forwards its source and user arguments to the common Platf
     writeFileSync(path.join(platform, 'scripts/dev-local-daily.mjs'),
       'export function runDailyLocal(args, root, owner) { console.log(JSON.stringify({args, root, owner})); }')
     mkdirSync(path.join(checkout, 'scripts'))
-    const client = path.join(checkout, 'scripts/local-sandbox-client.mjs')
-    copyFileSync(path.join(root, 'scripts/local-sandbox-client.mjs'), client)
+    const client = path.join(checkout, 'scripts/dev-local-entry.mjs')
+    mkdirSync(path.join(checkout, 'scripts/lib'))
+    for (const file of ['dev-local-entry.mjs', 'lib/dev-local-invocation.mjs']) copyFileSync(path.join(root, 'scripts', file), path.join(checkout, 'scripts', file))
+    copyFileSync(path.join(root, 'scripts/local-sandbox-client.mjs'), path.join(checkout, 'scripts/local-sandbox-client.mjs'))
     const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
-    assert.equal(pkg.scripts['dev:local'], 'node scripts/local-sandbox-client.mjs')
+    assert.equal(pkg.scripts['dev:local'], 'node scripts/dev-local-entry.mjs')
     assert.equal(pkg.scripts['dev:local:window'], undefined)
     for (const args of [[], ['--no-browser'], ['--status'], ['--stop']]) {
       const result = JSON.parse(execFileSync(process.execPath, [client, ...args], {
         cwd: fixture, encoding: 'utf8', windowsHide: true,
       }))
-      assert.deepEqual(result, { args, root: platform, owner: { ownerWorktree: checkout, app: 'orgmaster' } })
+      assert.deepEqual(result.args, args)
+      const normalizePath = value => process.platform === 'win32' ? value.toLowerCase() : value
+      assert.equal(normalizePath(result.root), normalizePath(platform))
+      assert.equal(normalizePath(result.owner.ownerWorktree), normalizePath(checkout))
+      assert.equal(result.owner.app, 'orgmaster')
+      assert.deepEqual(Object.keys(result.owner).sort(), ['app', 'ownerWorktree'])
     }
   } finally { rmSync(fixture, { recursive: true, force: true }) }
 })
