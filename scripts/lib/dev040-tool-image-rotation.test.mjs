@@ -8,10 +8,12 @@ import { after, before, test } from 'node:test'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import {DEV070_MIGRATION_ENTRIES,DEV070_RELEASE_MODE} from './dev070-administration-migration.mjs'
 import { DEV057_PRINCIPAL_SMOKE_BLOBS } from './dev057-principal-smoke-transition.mjs'
-import { CENTRAL_EMPLOYEE_MODE } from './dev057-central-employee-migration.mjs'
+import { CENTRAL_EMPLOYEE_MODE, CENTRAL_EMPLOYEE_REMEDIATION, assertCentralEmployeeAppend } from './dev057-central-employee-migration.mjs'
 
 import { canonicalize, sha256, releasePaths } from './dev012-owner-release-runtime.mjs'
 import { createGitSourceIdentity } from './dev012-owner-stage-executor.mjs'
+import { buildOrgmasterPackage, loadN1cOrgmasterConfig } from '../dev010-n1c-orgmaster-package.mjs'
+import { buildDev040MigrationBundle } from './dev040-orgmaster-independent-release.mjs'
 import { assertToolRotationReleaseCompatibility } from './dev040-routine-release.mjs'
 import { DEV057_PROJED_MIGRATIONS, DEV057_PROJED_RELEASE_MODE } from './dev057-projed-principal-migration.mjs'
 import {
@@ -22,6 +24,9 @@ import {
   assertToolReceiptSourceSuccessor,
   assertToolArtifactAssociation,
   assertToolBuildProof,
+  assertNoopCentralEmployeeMigrationRecovery,
+  readToolNoopCentralEmployeeRecoveryEvidence,
+  assertToolRecoveredControl,
   assertToolJobLiveReadback,
   assertToolOwner,
   assertToolRotationPlan,
@@ -49,6 +54,7 @@ const JOB_NAME = 'projects/jenfu-platform-prod/locations/asia-east1/jobs/orgmast
 const JOB_UID = '00000000-0000-4000-8000-000000000001'
 
 let sourceFixture
+let recoveryFixtureRoot
 
 function runGit(cwd, args, { bytes = false } = {}) {
   const result = spawnSync('git', args, {
@@ -236,11 +242,117 @@ before(() => {
 
 after(() => {
   if (sourceFixture) removeSourceFixture(sourceFixture.root)
+  if (recoveryFixtureRoot) removeSourceFixture(recoveryFixtureRoot)
 })
 
 function productionProfile() {
   return JSON.parse(fs.readFileSync(path.join(ROOT, PRODUCTION_PROFILE_PATH), 'utf8'))
 }
+
+test('only accepts the exact 088 zero-DDL replay receipt when recovering FORWARD_APPLIED', async () => {
+  const profile = productionProfile()
+  const currentSource = runGit(ROOT, ['rev-parse', 'HEAD'])
+  const fullBytes = readGitBytes(ROOT, currentSource, PRODUCTION_PROFILE_PATH)
+  const sourceProfile = JSON.parse(fullBytes.toString('utf8'))
+  const baselineProfile = structuredClone(sourceProfile)
+  baselineProfile.migrations.entries = baselineProfile.migrations.entries.slice(0, 85)
+
+  recoveryFixtureRoot = fs.mkdtempSync(path.join(ROOT, '.dev040-tool-image-rotation-noop-'))
+  fs.mkdirSync(path.join(recoveryFixtureRoot, 'config', 'release'), { recursive: true })
+  const profileFile = path.join(recoveryFixtureRoot, ...PRODUCTION_PROFILE_PATH.split('/'))
+  fs.writeFileSync(profileFile, `${JSON.stringify(baselineProfile)}\n`)
+  runGit(recoveryFixtureRoot, ['init', '--quiet'])
+  runGit(recoveryFixtureRoot, ['config', 'user.name', 'Tool Rotation Test'])
+  runGit(recoveryFixtureRoot, ['config', 'user.email', 'tool-rotation-test@example.invalid'])
+  runGit(recoveryFixtureRoot, ['add', '--all'])
+  runGit(recoveryFixtureRoot, ['commit', '--quiet', '-m', '85-entry baseline'])
+  const baselineSourceRevision = runGit(recoveryFixtureRoot, ['rev-parse', 'HEAD'])
+  fs.writeFileSync(profileFile, `${fullBytes.toString('utf8')}\n`)
+  runGit(recoveryFixtureRoot, ['add', '--all'])
+  runGit(recoveryFixtureRoot, ['commit', '--quiet', '-m', 'append central employee migration'])
+  const sourceRevision = runGit(recoveryFixtureRoot, ['rev-parse', 'HEAD'])
+
+  const migrationFiles = new Map(sourceProfile.migrations.entries
+    .map(entry => [entry.path, fs.readFileSync(path.join(ROOT, ...entry.path.split('/')))]))
+  const built = buildDev040MigrationBundle(profile, buildOrgmasterPackage(loadN1cOrgmasterConfig()),
+    migrationFiles, sourceRevision, { releaseMode: CENTRAL_EMPLOYEE_MODE })
+  const releaseId = 'ORGMASTER-088-NOOP-RECOVERY-TEST'
+  const deadlineAt = '2026-12-07T00:00:00.000Z'
+  const baselineIntentRef = { uri: `gs://${BUCKET}/receipts/releases/BASELINE/release-intent.json`, sha256: 'b'.repeat(64) }
+  const infraRef = { uri: `gs://${BUCKET}/receipts/tool-rotations/BASELINE/app-infra.json`, sha256: 'f'.repeat(64) }
+  const attemptIntent = { releaseId, sourceRevision, migrationManifestSha256: built.bundle.manifestSha256,
+    deadlineAt, baselineIntentRef, sourceLockRef: infraRef, infraReceiptRef: infraRef,
+    previousRevision: 'orgmaster-prod-baseline' }
+  const attemptRef = { uri: `gs://${BUCKET}/receipts/releases/${releaseId}/release-intent.json`,
+    sha256: sha256(Buffer.from(canonicalize(attemptIntent))) }
+  const baselineIntent = { sourceRevision: baselineSourceRevision, infraReceiptRef: infraRef }
+  const paths = releasePaths(profile, attemptIntent, attemptRef.sha256)
+  const append = assertCentralEmployeeAppend(baselineProfile.migrations, sourceProfile.migrations)
+  const prepare = { facts: { routine: { releaseMode: CENTRAL_EMPLOYEE_MODE,
+    controlledTransition: { releaseMode: CENTRAL_EMPLOYEE_MODE, remediation: CENTRAL_EMPLOYEE_REMEDIATION },
+    baselineIntentRef, ...append } } }
+  const bundleUri = `gs://${BUCKET}/source/migration-bundles/${releaseId}.json`
+  const bundleRef = { uri: bundleUri, sha256: built.bundleSha256 }
+  const receiptCore = { schemaVersion: 'jenfu.dev012.migration-receipt.v1', ownerApplicationId: 'orgmaster',
+    sourceRevision, manifestSha256: built.bundle.manifestSha256, status: 'PASS', boundaryStatus: 'PASS',
+    database: 'jenfu_prod', ledger: sourceProfile.migrations.ledger, baselineCount: 10, minimumLedgerCount: 10,
+    ledgerCount: 86, applied: 0, replayed: 86,
+    crossDatabaseDenials: ['jenfu_dev', 'jenfu_stg'].map(database => ({ database, denied: true })) }
+  const migration = { ...receiptCore, receiptSha256: sha256(canonicalize(receiptCore)) }
+  const deployment = { schemaVersion: sourceProfile.schemas.deploymentCapsule, ownerApplicationId: 'orgmaster',
+    releaseIntentRef: attemptRef, releaseIntentSha256: attemptRef.sha256, sourceRevision, deadlineAt,
+    migrationBundleRef: bundleRef }
+  const deploymentBytes = Buffer.from(canonicalize(deployment))
+  const migrationBytes = Buffer.from(canonicalize(migration))
+  const stored = new Map([
+    [paths.deployment, { value: deployment, bytes: deploymentBytes, ref: { uri: paths.deployment, sha256: sha256(deploymentBytes) } }],
+    [paths.migrate, { value: migration, bytes: migrationBytes, ref: { uri: paths.migrate, sha256: sha256(migrationBytes) } }],
+    [bundleUri, { value: built.bundle, bytes: built.bytes, ref: bundleRef }],
+  ])
+  const transport = { async readBytes(uri, { expectedSha256 } = {}) {
+    const value = stored.get(uri)
+    assert.ok(value, `missing fixture object ${uri}`)
+    if (expectedSha256) assert.equal(value.ref.sha256, expectedSha256)
+    return { ...value, metadata: {} }
+  } }
+  const evidence = await readToolNoopCentralEmployeeRecoveryEvidence({ transport, profile, attemptIntent, attemptRef })
+  assert.equal(assertNoopCentralEmployeeMigrationRecovery({ root: recoveryFixtureRoot, profile,
+    attemptIntent, attemptRef, baselineIntent, baselineIntentRef, prepare, recoveryEvidence: evidence }).status,
+  'VERIFIED_NOOP_CENTRAL_EMPLOYEE_REPLAY')
+
+  const makeStageRead = (stage, facts, previousReceiptRef = null) => {
+    const value = sealToolEvidence({ schemaVersion: 'jenfu.dev012.stage-receipt.v1', ownerApplicationId: 'orgmaster',
+      releaseId, sourceRevision, stage, status: 'PASS', previousReceiptRef, facts, observedAt: deadlineAt })
+    const bytes = Buffer.from(canonicalize(value))
+    return { ref: { uri: paths[stage], sha256: sha256(bytes) }, value }
+  }
+  const prepareRead = makeStageRead('prepare', { ...prepare.facts, prerequisiteRefs: { infra: infraRef },
+    migrationRunnerDigest: PREVIOUS_IMAGE })
+  const recoveryFacts = { result: 'PRE_ACTIVATION_ABORTED', previousRevision: 'orgmaster-prod-baseline',
+    databaseDisposition: 'FORWARD_APPLIED', entrypointRecovery: { changed: false },
+    recoveryOrder: ['TRAFFIC_ROLLBACK', 'TAG_CLEANUP', 'ENTRYPOINT_BASELINE_RESTORE'] }
+  const rollbackRead = makeStageRead('rollback', recoveryFacts)
+  const terminalRead = makeStageRead('terminal', recoveryFacts, rollbackRead.ref)
+  const control = { result: 'PRE_ACTIVATION_ABORTED', releaseId, sourceRevision,
+    sourceLockSha256: infraRef.sha256, previousRevision: 'orgmaster-prod-baseline', candidateRevision: null }
+  assert.doesNotThrow(() => assertToolRecoveredControl({ profile, attemptIntent, attemptRef, baselineIntentRef,
+    infraRef, priorInfra: { migrationRunnerDigest: PREVIOUS_IMAGE }, baselineActiveRevision: 'orgmaster-prod-baseline',
+    control, prepareRead, rollbackRead, terminalRead, root: recoveryFixtureRoot, baselineIntent, recoveryEvidence: evidence }))
+
+  const appliedReceipt = { ...receiptCore, applied: 1, replayed: 85 }
+  appliedReceipt.receiptSha256 = sha256(canonicalize(appliedReceipt))
+  const appliedBytes = Buffer.from(canonicalize(appliedReceipt))
+  stored.set(paths.migrate, { value: appliedReceipt, bytes: appliedBytes,
+    ref: { uri: paths.migrate, sha256: sha256(appliedBytes) } })
+  const appliedEvidence = await readToolNoopCentralEmployeeRecoveryEvidence({ transport, profile, attemptIntent, attemptRef })
+  assert.throws(() => assertNoopCentralEmployeeMigrationRecovery({ root: recoveryFixtureRoot, profile,
+    attemptIntent, attemptRef, baselineIntent, baselineIntentRef, prepare, recoveryEvidence: appliedEvidence }),
+  /TOOL_ROTATION_BASELINE_INVALID/)
+  assert.throws(() => assertToolRecoveredControl({ profile, attemptIntent, attemptRef, baselineIntentRef,
+    infraRef, priorInfra: { migrationRunnerDigest: PREVIOUS_IMAGE }, baselineActiveRevision: 'orgmaster-prod-baseline',
+    control, prepareRead, rollbackRead, terminalRead, root: recoveryFixtureRoot, baselineIntent,
+    recoveryEvidence: appliedEvidence }), /TOOL_ROTATION_BASELINE_INVALID/)
+})
 
 function infraProfileAt(revision = sourceFixture.rotationSourceRevision) {
   return JSON.parse(readGitBytes(sourceFixture.root, revision, INFRA_PROFILE_PATH).toString('utf8'))

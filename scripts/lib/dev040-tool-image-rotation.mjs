@@ -1,4 +1,4 @@
-import { CENTRAL_EMPLOYEE_ENTRY, CENTRAL_EMPLOYEE_MODE } from "./dev057-central-employee-migration.mjs"
+import { CENTRAL_EMPLOYEE_ENTRY, CENTRAL_EMPLOYEE_MODE, CENTRAL_EMPLOYEE_REMEDIATION, assertCentralEmployeeAppend, assertCentralEmployeeEntries } from "./dev057-central-employee-migration.mjs"
 import { APP_ADMIN_FULL_ENTRIES, APP_ADMIN_FULL_MODE, APP_ADMIN_FULL_SLICE, APP_ADMIN_FULL_REMEDIATION, assertAppAdminFullEntries, assertAppAdminFullAppend, assertAppAdminFullReleaseAuthority } from './dev070-app-admin-full-migration.mjs'
 import { EMPLOYEE_LINK_ENTRY, EMPLOYEE_LINK_MODE } from './dev057-projed-employee-link-migration.mjs'
 import { GOVERNANCE_UPDATE_ENTRIES, GOVERNANCE_UPDATE_MODE } from './dev070-governance-update-migration.mjs'
@@ -11,7 +11,8 @@ import { DEV057_EXTERNAL_MIGRATION, DEV057_EXTERNAL_ENTRY_COUNT, DEV057_EXTERNAL
 import { spawnSync } from 'node:child_process'
 import { gunzipSync } from 'node:zlib'
 import { canonicalize, sha256, assertImmutableRef, releasePaths, OWNER_EXECUTION_MODES } from './dev012-owner-release-runtime.mjs'
-import { readGitBlob } from './dev012-owner-stage-executor.mjs'
+import { assertMigrationReceipt, readGitBlob } from './dev012-owner-stage-executor.mjs'
+import { assertMigrationBundle } from './dev012-production-migration-runner.mjs'
 import { assertDev040ReleaseIntent } from './dev040-orgmaster-independent-release.mjs'
 import { assertMigrationToolBuildEvidence } from './dev040-tool-image-build.mjs'
 import { matchGitSourceArchive } from './dev040-git-archive.mjs'
@@ -57,8 +58,83 @@ function assertToolControlStage(value, profile, intent, stage) {
 }
 export const TOOL_ROTATION_FINAL_CONTROL_RESULTS = Object.freeze(['RELEASED', 'PRE_ACTIVATION_ABORTED', 'ROLLED_BACK'])
 
+function readJsonBytes(read, code) {
+  try { return JSON.parse(read.bytes.toString('utf8')) } catch { fail(code) }
+}
+
+export async function readToolNoopCentralEmployeeRecoveryEvidence({ transport, profile, attemptIntent, attemptRef }) {
+  const paths = releasePaths(profile, attemptIntent, attemptRef.sha256)
+  const [deploymentRead, migrationRead] = await Promise.all([
+    transport.readBytes(paths.deployment, { prefixes: ['receipts'] }),
+    transport.readBytes(paths.migrate, { prefixes: ['receipts'] }),
+  ])
+  const deployment = readJsonBytes(deploymentRead, 'BASELINE_INVALID')
+  const migration = readJsonBytes(migrationRead, 'BASELINE_INVALID')
+  const bundleRef = deployment?.migrationBundleRef
+  if (deploymentRead.ref?.uri !== paths.deployment || migrationRead.ref?.uri !== paths.migrate
+    || !bundleRef?.uri || !H64.test(bundleRef.sha256 ?? '')) fail('BASELINE_INVALID')
+  assertImmutableRef(bundleRef, profile.artifact.releaseBucket, [profile.artifact.migrationBundlePrefix])
+  const bundleRead = await transport.readBytes(bundleRef.uri, {
+    prefixes: [profile.artifact.migrationBundlePrefix], expectedSha256: bundleRef.sha256,
+  })
+  const bundle = readJsonBytes(bundleRead, 'BASELINE_INVALID')
+  return {
+    deploymentRead: { ...deploymentRead, value: deployment },
+    migrationRead: { ...migrationRead, value: migration },
+    bundleRead: { ...bundleRead, value: bundle },
+  }
+}
+
+export function assertNoopCentralEmployeeMigrationRecovery({ root, profile, attemptIntent, attemptRef,
+  baselineIntent, baselineIntentRef, prepare, recoveryEvidence }) {
+  const paths = releasePaths(profile, attemptIntent, attemptRef.sha256)
+  const sourceProfile = JSON.parse(readGitBlob(root, PRODUCTION_PROFILE_PATH, attemptIntent.sourceRevision).toString('utf8'))
+  const baselineProfile = JSON.parse(readGitBlob(root, PRODUCTION_PROFILE_PATH, baselineIntent.sourceRevision).toString('utf8'))
+  const routine = prepare.facts?.routine
+  const append = assertCentralEmployeeAppend(baselineProfile.migrations, sourceProfile.migrations)
+  const { deploymentRead, migrationRead, bundleRead } = recoveryEvidence ?? {}
+  const deployment = deploymentRead?.value, migration = migrationRead?.value, bundle = bundleRead?.value
+  const bundleRef = deployment?.migrationBundleRef
+  if (attemptIntent.baselineIntentRef == null || !same(attemptIntent.baselineIntentRef, baselineIntentRef)
+    || !H40.test(baselineIntent.sourceRevision ?? '') || !H40.test(attemptIntent.sourceRevision ?? '')
+    || routine?.releaseMode !== CENTRAL_EMPLOYEE_MODE
+    || routine.controlledTransition?.releaseMode !== CENTRAL_EMPLOYEE_MODE
+    || !same(routine.controlledTransition?.remediation, CENTRAL_EMPLOYEE_REMEDIATION)
+    || routine.migrationDisposition !== append.migrationDisposition
+    || routine.pendingMigrationCount !== append.pendingMigrationCount
+    || routine.migrationInputsSha256 !== append.migrationInputsSha256
+    || !same(routine.baselineIntentRef, baselineIntentRef)
+    || deploymentRead?.ref?.uri !== paths.deployment || migrationRead?.ref?.uri !== paths.migrate
+    || deployment?.schemaVersion !== sourceProfile.schemas.deploymentCapsule
+    || deployment.ownerApplicationId !== sourceProfile.application.id
+    || !same(deployment.releaseIntentRef, attemptRef) || deployment.releaseIntentSha256 !== attemptRef.sha256
+    || deployment.sourceRevision !== attemptIntent.sourceRevision || deployment.deadlineAt !== attemptIntent.deadlineAt
+    || !same(bundleRef, bundleRead?.ref) || bundle?.sourceRevision !== attemptIntent.sourceRevision
+    || bundle?.manifestSha256 !== attemptIntent.migrationManifestSha256
+    || migration?.schemaVersion !== 'jenfu.dev012.migration-receipt.v1'
+    || migrationRead?.ref?.sha256 == null || migration.applied !== 0 || migration.replayed !== 86
+    || migration.sourceRevision !== attemptIntent.sourceRevision
+    || migration.manifestSha256 !== attemptIntent.migrationManifestSha256
+    || migration.ledgerCount !== 86 || migration.database !== 'jenfu_prod'
+    || migration.ledger !== sourceProfile.migrations.ledger) fail('BASELINE_INVALID')
+  assertMigrationBundle(bundle, {
+    target: { ownerApplicationId: sourceProfile.application.id, ledger: sourceProfile.migrations.ledger,
+      baselineCount: sourceProfile.migrations.baselineCount },
+    sourceRevision: attemptIntent.sourceRevision, bundleSha256: bundleRead.ref.sha256, bytes: bundleRead.bytes,
+  })
+  assertCentralEmployeeEntries(bundle.entries)
+  const identity = ({ order, version, path, sourceSha256, appliedSha256 }) => ({ order, version, path, sourceSha256, appliedSha256 })
+  if (!same(bundle.entries.map(identity), sourceProfile.migrations.entries.map(identity))) fail('BASELINE_INVALID')
+  assertMigrationReceipt(migration, sourceProfile, attemptIntent, {
+    allowForward: true, forwardPlan: { releaseMode: CENTRAL_EMPLOYEE_MODE, pendingMigrationCount: 1 },
+  })
+  return { status: 'VERIFIED_NOOP_CENTRAL_EMPLOYEE_REPLAY', migrationReceiptRef: migrationRead.ref,
+    deploymentCapsuleRef: deploymentRead.ref, migrationBundleRef: bundleRead.ref }
+}
+
 export function assertToolRecoveredControl({ profile, attemptIntent, attemptRef, baselineIntentRef,
-  infraRef, priorInfra, baselineActiveRevision, control, prepareRead, rollbackRead, terminalRead }) {
+  infraRef, priorInfra, baselineActiveRevision, control, prepareRead, rollbackRead, terminalRead,
+  root, baselineIntent, recoveryEvidence = null }) {
   const paths = releasePaths(profile, attemptIntent, attemptRef.sha256)
   const prepare = assertToolControlStage(prepareRead.value, profile, attemptIntent, 'prepare')
   const rollback = assertToolControlStage(rollbackRead.value, profile, attemptIntent, 'rollback')
@@ -71,9 +147,15 @@ export function assertToolRecoveredControl({ profile, attemptIntent, attemptRef,
   const serviceCandidate = typeof control.candidateRevision === 'string'
     && control.candidateRevision.startsWith(`${profile.target.serviceName}-`)
   const aborted = control.result === 'PRE_ACTIVATION_ABORTED'
+  const noOpMigrationProof = aborted && rollbackFacts?.databaseDisposition === 'FORWARD_APPLIED'
+    ? assertNoopCentralEmployeeMigrationRecovery({ root, profile, attemptIntent, attemptRef,
+      baselineIntent, baselineIntentRef, prepare, recoveryEvidence })
+    : null
   const verifiedRecovery = aborted
     ? (control.candidateRevision === null || serviceCandidate)
-      && ['NOT_APPLIED', 'UNCHANGED_VERIFIED'].includes(rollbackFacts?.databaseDisposition)
+      && (['NOT_APPLIED', 'UNCHANGED_VERIFIED'].includes(rollbackFacts?.databaseDisposition)
+        || (rollbackFacts?.databaseDisposition === 'FORWARD_APPLIED'
+          && noOpMigrationProof?.status === 'VERIFIED_NOOP_CENTRAL_EMPLOYEE_REPLAY'))
     : control.result === 'ROLLED_BACK' && !attemptIntent.principalOnlyRecovery
       && serviceCandidate && control.candidateRevision !== baselineActiveRevision
       && rollbackFacts?.databaseDisposition === 'UNCHANGED_VERIFIED'
@@ -583,9 +665,14 @@ export async function assertOrdinaryToolRotation({ root, profile, transport, int
     if (historicalTerminalBytes.ref?.uri !== historicalTerminalUri || historicalTerminal.facts?.result !== 'RELEASED'
       || typeof historicalActiveRevision !== 'string' || !historicalActiveRevision
       || (same(intent.baselineIntentRef, proof.baselineIntentRef) && baseline.activeRevision !== historicalActiveRevision)) fail('BASELINE_INVALID')
+    const recoveryEvidence = controlCore.result === 'PRE_ACTIVATION_ABORTED'
+      && rollbackRead.value.facts?.databaseDisposition === 'FORWARD_APPLIED'
+      ? await readToolNoopCentralEmployeeRecoveryEvidence({ transport, profile, attemptIntent, attemptRef: attemptRead.ref })
+      : null
     assertToolRecoveredControl({ profile, attemptIntent, attemptRef: attemptRead.ref,
       baselineIntentRef: proof.baselineIntentRef, infraRef: proof.baselineInfraRef, priorInfra,
-      baselineActiveRevision: historicalActiveRevision, control: controlCore, prepareRead, rollbackRead, terminalRead })
+      baselineActiveRevision: historicalActiveRevision, control: controlCore, prepareRead, rollbackRead, terminalRead,
+      root, baselineIntent: originalIntent, recoveryEvidence })
     if (same(attemptIntent.infraReceiptRef, originalIntent.infraReceiptRef)) {
       if (!same(originalIntent.infraReceiptRef, proof.baselineInfraRef)) fail('BASELINE_INVALID')
       assertToolStateSourceContinuation(root, proof.baselineSourceRevision, originalIntent.sourceRevision, receipt.sourceRevision)
