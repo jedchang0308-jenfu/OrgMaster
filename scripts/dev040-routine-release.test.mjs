@@ -3478,8 +3478,8 @@ test('employee-link planner admits only the source-bound 78-to-79 append',async(
  await assert.rejects(verifyRoutineRelease(h.input),/AUTHORITY_INVALID/)
 })
 
-test('central employee planner admits only the unchanged 85-entry prefix plus 088',async()=>{
- const h=harness({baselineBundle:prefixBundle(oldBundle.bundle,85),currentBundle:newBundle})
+test('central employee planner admits only the unchanged 86-entry prefix plus 089',async()=>{
+ const h=harness({baselineBundle:prefixBundle(oldBundle.bundle,86),currentBundle:newBundle})
  const common={devId:'DEV-057',slice:CENTRAL_EMPLOYEE_SLICE,remediation:CENTRAL_EMPLOYEE_REMEDIATION}
  Object.assign(h.input.values.authorization,common,{schemaVersion:'orgmaster.routine-release-authorization.v1',authorizationBasis:'OPERATOR_INVOKED_DEPLOY_PRODUCTION'})
  Object.assign(h.input.values.readiness,common,{schemaVersion:'orgmaster.routine-release-readiness.v1'})
