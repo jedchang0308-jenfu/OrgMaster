@@ -1537,11 +1537,20 @@ function replaceJsonObject(fixture, ref, value) {
   return nextRef
 }
 
-function validateRotationFixture(fixture) {
+function validateRotationFixture(fixture, options = {}) {
   return assertOrdinaryToolRotation({
     root: sourceFixture.root, profile: fixture.profile, transport: fixture.transport,
     intent: fixture.intent, receipt: fixture.receipt, baseline: fixture.baseline,
+    ...options,
   })
+}
+
+function readFixtureHistoricalBaseline(fixture) {
+  const historicalIntent = fixture.jsonObjects.get(fixture.originalBaselineIntentRef.uri).value
+  return async ({ baselineIntentRef }) => {
+    assert.deepEqual(baselineIntentRef, fixture.receipt.toolRotation.baselineIntentRef)
+    return { intent: historicalIntent, bundle: null }
+  }
 }
 
 function mutatePlanEvidence(fixture, mutate) {
@@ -1953,6 +1962,29 @@ test('requires the hash-bound finalized control head and accepts an exact sealed
   ])
 })
 
+test('loads the receipt-bound historical baseline when verifying an aborted rotation after baseline advancement', async () => {
+  const staleFallback = makeReceiptHarness({ baselineUsesRotation: true })
+  bindPreActivationAbort(staleFallback)
+  await assert.rejects(() => validateRotationFixture(staleFallback),
+    error => error?.code === 'TOOL_ROTATION_BASELINE_INVALID')
+
+  const fixture = makeReceiptHarness({ baselineUsesRotation: true })
+  bindPreActivationAbort(fixture)
+  const historicalIntent = fixture.jsonObjects.get(fixture.originalBaselineIntentRef.uri).value
+  let reads = 0
+  const result = await assertOrdinaryToolRotation({
+    root: sourceFixture.root, profile: fixture.profile, transport: fixture.transport,
+    intent: fixture.intent, receipt: fixture.receipt, baseline: fixture.baseline,
+    readHistoricalBaseline: async ({ baselineIntentRef }) => {
+      reads += 1
+      assert.deepEqual(baselineIntentRef, fixture.receipt.toolRotation.baselineIntentRef)
+      return { intent: historicalIntent, bundle: null }
+    },
+  })
+  assert.equal(reads, 1)
+  assert.equal(result.migrationRunnerDigest, NEXT_IMAGE)
+})
+
 test('checks sealed runtime rollback evidence when verifying a saved rotation', async () => {
   const safe = makeReceiptHarness()
   bindPreActivationAbort(safe, { rolledBack: true })
@@ -1993,7 +2025,7 @@ test('retains a sealed abort-backed tool rotation after a later application-only
   bindPreActivationAbort(retained)
   retained.baseline.activeRevision = 'orgmaster-prod-successor'
 
-  const accepted = await validateRotationFixture(retained)
+  const accepted = await validateRotationFixture(retained, { readHistoricalBaseline: readFixtureHistoricalBaseline(retained) })
   assert.equal(accepted.migrationRunnerDigest, NEXT_IMAGE)
 
   const tampered = makeReceiptHarness({ baselineUsesRotation: true })
@@ -2004,7 +2036,7 @@ test('retains a sealed abort-backed tool rotation after a later application-only
     ...original,
     facts: { ...original.facts, candidateRevision: 'orgmaster-prod-detached' },
   }))
-  await assert.rejects(() => validateRotationFixture(tampered),
+  await assert.rejects(() => validateRotationFixture(tampered, { readHistoricalBaseline: readFixtureHistoricalBaseline(tampered) }),
     error => error?.code === 'TOOL_ROTATION_BASELINE_INVALID')
 })
 
