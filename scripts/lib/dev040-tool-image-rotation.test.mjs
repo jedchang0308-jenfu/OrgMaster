@@ -1993,8 +1993,17 @@ test('retains a sealed abort-backed tool rotation after a later application-only
   bindPreActivationAbort(retained)
   retained.baseline.activeRevision = 'orgmaster-prod-successor'
 
-  const accepted = await validateRotationFixture(retained)
+  let historicalBaselineRef = null
+  const accepted = await assertOrdinaryToolRotation({
+    root: sourceFixture.root, profile: retained.profile, transport: retained.transport,
+    intent: retained.intent, receipt: retained.receipt, baseline: retained.baseline,
+    readHistoricalBaseline: async ({ baselineIntentRef }) => {
+      historicalBaselineRef = baselineIntentRef
+      return retained.baseline
+    },
+  })
   assert.equal(accepted.migrationRunnerDigest, NEXT_IMAGE)
+  assert.deepEqual(historicalBaselineRef, retained.receipt.toolRotation.baselineIntentRef)
 
   const tampered = makeReceiptHarness({ baselineUsesRotation: true })
   bindPreActivationAbort(tampered)
