@@ -56,7 +56,7 @@ export const DEV057_PROJED_TARGET = Object.freeze({
 })
 
 export const FULL_ACCESS_TARGET = Object.freeze({...TARGET,entryCount:74,allowedExistingLedgerCounts:Object.freeze([73,74])})
-export const CENTRAL_EMPLOYEE_TARGET = Object.freeze({...TARGET,entryCount:86,allowedExistingLedgerCounts:Object.freeze([85,86])})
+export const CENTRAL_EMPLOYEE_TARGET = Object.freeze({...TARGET,entryCount:87,allowedExistingLedgerCounts:Object.freeze([86,87])})
 export const APP_ADMIN_FULL_TARGET = Object.freeze({...TARGET,entryCount:85,allowedExistingLedgerCounts:Object.freeze([79,80,81,82,83,84,85])})
 export const EMPLOYEE_LINK_TARGET = Object.freeze({...TARGET,entryCount:79,allowedExistingLedgerCounts:Object.freeze([78,79])})
 export const GOVERNANCE_UPDATE_TARGET = Object.freeze({...TARGET,entryCount:78,allowedExistingLedgerCounts:Object.freeze([76,77,78])})

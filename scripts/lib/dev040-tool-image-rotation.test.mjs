@@ -252,8 +252,10 @@ function productionProfile() {
 test('only accepts the exact 088 zero-DDL replay receipt when recovering FORWARD_APPLIED', async () => {
   const profile = productionProfile()
   const currentSource = runGit(ROOT, ['rev-parse', 'HEAD'])
-  const fullBytes = readGitBytes(ROOT, currentSource, PRODUCTION_PROFILE_PATH)
-  const sourceProfile = JSON.parse(fullBytes.toString('utf8'))
+  const currentProfileBytes = readGitBytes(ROOT, currentSource, PRODUCTION_PROFILE_PATH)
+  const sourceProfile = JSON.parse(currentProfileBytes.toString('utf8'))
+  sourceProfile.migrations.entries = sourceProfile.migrations.entries.slice(0, 86)
+  const fullBytes = Buffer.from(`${JSON.stringify(sourceProfile)}\n`)
   const baselineProfile = structuredClone(sourceProfile)
   baselineProfile.migrations.entries = baselineProfile.migrations.entries.slice(0, 85)
 
@@ -272,10 +274,16 @@ test('only accepts the exact 088 zero-DDL replay receipt when recovering FORWARD
   runGit(recoveryFixtureRoot, ['commit', '--quiet', '-m', 'append central employee migration'])
   const sourceRevision = runGit(recoveryFixtureRoot, ['rev-parse', 'HEAD'])
 
-  const migrationFiles = new Map(sourceProfile.migrations.entries
+  const migrationFiles = new Map(profile.migrations.entries
     .map(entry => [entry.path, fs.readFileSync(path.join(ROOT, ...entry.path.split('/')))]))
-  const built = buildDev040MigrationBundle(profile, buildOrgmasterPackage(loadN1cOrgmasterConfig()),
-    migrationFiles, sourceRevision, { releaseMode: CENTRAL_EMPLOYEE_MODE })
+  const completeBuilt = buildDev040MigrationBundle(profile, buildOrgmasterPackage(loadN1cOrgmasterConfig()),
+    migrationFiles, sourceRevision)
+  const { manifestSha256: _currentManifestSha256, ...historicalBundleCore } = completeBuilt.bundle
+  historicalBundleCore.entries = historicalBundleCore.entries.slice(0, 86)
+  const historicalBundle = { ...historicalBundleCore, manifestSha256: sha256(canonicalize(historicalBundleCore)) }
+  const historicalBundleBytes = Buffer.from(`${canonicalize(historicalBundle)}\n`)
+  const built = { bundle: historicalBundle, bytes: historicalBundleBytes,
+    bundleSha256: sha256(historicalBundleBytes) }
   const { manifestSha256: _manifestSha256, ...baselineBundleCore } = built.bundle
   const baselineBundleWithoutManifest = { ...baselineBundleCore, sourceRevision: baselineSourceRevision,
     entries: built.bundle.entries.slice(0, 85) }
