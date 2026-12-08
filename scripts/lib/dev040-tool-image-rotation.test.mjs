@@ -1953,6 +1953,29 @@ test('requires the hash-bound finalized control head and accepts an exact sealed
   ])
 })
 
+test('loads the receipt-bound historical baseline when verifying an aborted rotation after baseline advancement', async () => {
+  const staleFallback = makeReceiptHarness({ baselineUsesRotation: true })
+  bindPreActivationAbort(staleFallback)
+  await assert.rejects(() => validateRotationFixture(staleFallback),
+    error => error?.code === 'TOOL_ROTATION_BASELINE_INVALID')
+
+  const fixture = makeReceiptHarness({ baselineUsesRotation: true })
+  bindPreActivationAbort(fixture)
+  const historicalIntent = fixture.jsonObjects.get(fixture.originalBaselineIntentRef.uri).value
+  let reads = 0
+  const result = await assertOrdinaryToolRotation({
+    root: sourceFixture.root, profile: fixture.profile, transport: fixture.transport,
+    intent: fixture.intent, receipt: fixture.receipt, baseline: fixture.baseline,
+    readHistoricalBaseline: async ({ baselineIntentRef }) => {
+      reads += 1
+      assert.deepEqual(baselineIntentRef, fixture.receipt.toolRotation.baselineIntentRef)
+      return { intent: historicalIntent, bundle: null }
+    },
+  })
+  assert.equal(reads, 1)
+  assert.equal(result.migrationRunnerDigest, NEXT_IMAGE)
+})
+
 test('checks sealed runtime rollback evidence when verifying a saved rotation', async () => {
   const safe = makeReceiptHarness()
   bindPreActivationAbort(safe, { rolledBack: true })

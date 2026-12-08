@@ -714,6 +714,7 @@ export async function assertOrdinaryToolRotation({ root, profile, transport, int
       read(proof.controlAttemptIntentRef), read(proof.controlPrepareRef), read(proof.controlRollbackRef), read(proof.controlTerminalRef),
     ])
     const attemptIntent = assertDev040ReleaseIntent(attemptRead.value, profile)
+    if (!same(attemptIntent.baselineIntentRef, proof.baselineIntentRef)) fail('BASELINE_INVALID')
     const historicalTerminalUri = releasePaths(profile, originalIntent, proof.baselineIntentRef.sha256).terminal
     const historicalTerminalBytes = await transport.readBytes(historicalTerminalUri, { prefixes: ['receipts'] })
     let historicalTerminalValue
@@ -727,10 +728,15 @@ export async function assertOrdinaryToolRotation({ root, profile, transport, int
       && rollbackRead.value.facts?.databaseDisposition === 'FORWARD_APPLIED'
       ? await readToolNoopCentralEmployeeRecoveryEvidence({ transport, profile, attemptIntent, attemptRef: attemptRead.ref })
       : null
+    const recoveryBaseline = same(intent.baselineIntentRef, proof.baselineIntentRef)
+      ? baseline
+      : await readHistoricalBaseline?.({ profile, transport, baselineIntentRef: proof.baselineIntentRef })
+    if (!recoveryBaseline || (!same(intent.baselineIntentRef, proof.baselineIntentRef)
+      && !same(recoveryBaseline.intent, originalIntent))) fail('BASELINE_INVALID')
     assertToolRecoveredControlFromBaseline({ profile, attemptIntent, attemptRef: attemptRead.ref,
       baselineIntentRef: proof.baselineIntentRef, infraRef: proof.baselineInfraRef, priorInfra,
       baselineActiveRevision: historicalActiveRevision, control: controlCore, prepareRead, rollbackRead, terminalRead,
-      root, baselineIntent: originalIntent, baseline, recoveryEvidence })
+      root, baselineIntent: originalIntent, baseline: recoveryBaseline, recoveryEvidence })
     if (same(attemptIntent.infraReceiptRef, originalIntent.infraReceiptRef)) {
       if (!same(originalIntent.infraReceiptRef, proof.baselineInfraRef)) fail('BASELINE_INVALID')
       assertToolStateSourceContinuation(root, proof.baselineSourceRevision, originalIntent.sourceRevision, receipt.sourceRevision)
