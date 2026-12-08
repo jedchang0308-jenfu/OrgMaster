@@ -6,7 +6,7 @@
 
 `/api/orgmaster/users/v1` 與 `/api/orgmaster/projed-users/v1` 沿既有 verified session／管理員檢查，以目錄已取得的精確 Principal 共用 `projectUserEmployeeRelationships`。088 新增 `orgmaster.principal-employee-relationship.v1`：沿已生效中央 publication／managed identity、期限、在職及 lifecycle 的 `v_active_principal_mappings_v1`，相容 082 已確認的原 personal Principal 員工關係。多來源同 Employee 合併，不同 Employee 為 CONFLICT；不使用 immutable kind、草稿、姓名、Email 或 AVAILABLE 候選推定員工。
 
-兩個目錄 additive 回傳 `employeeRelationship: { status: ACTIVE|NONE|UNAVAILABLE|CONFLICT, employeeId, observedAt, source?: CENTRAL|CONFIRMED_LINK }`。NONE 與無法取得／衝突分開；原兩值目錄 kind 僅作相容投影，列表／篩選／明細依中央欄位，舊回應缺欄位仍待確認。中央 ACTIVE 時 ProJED 連結顯示「依中央員工關係」，明細說明登入自動套用，隱藏逐人確認／停用連結按鈕；App 停用／登入資格仍獨立。沒有 native 關係而沿 082 的原帳號保留已確認關係及原管理命令。
+兩個目錄 additive 回傳 `employeeRelationship: { status: ACTIVE|NONE|UNAVAILABLE|CONFLICT, employeeId, observedAt, source?: CENTRAL|CONFIRMED_LINK }`。NONE 與無法取得／衝突分開；原兩值目錄 kind 僅作相容投影，列表／篩選／明細依中央欄位，舊回應缺欄位仍待確認。清單「員工關係」欄對兩種 ACTIVE 來源統一顯示「員工關係有效」，NONE／UNAVAILABLE／CONFLICT 分別顯示「無有效員工關係」／「無法確認」／「關係衝突」，不以舊 ProJED 連結狀態推定有效性。「查看」詳細資料才顯示來源為「中央員工關係」或「管理員確認連結」。中央 ACTIVE 時明細說明 ProJED 登入自動套用，隱藏逐人確認／停用連結按鈕；App 停用／登入資格仍獨立。沒有 native 關係而沿 082 的原帳號保留已確認關係及原管理命令。
 
 ProJED 點查 wrapper `orgmaster.projed-employee-relationship.v1` 額外核對 active admission、immutable Google provider pair 及精確 subject，僅開既有 runtime 點查權限。Main／Quick／managed Calendar 一律使用同一 owner 判定，不以原 personal／employee kind 決定；缺少契約或衝突拒絕登入。員工資格只讓既有 membership／角色能力生效，不能自動加入看板，明確 external 邀請撤銷及資格限制保留。
 
