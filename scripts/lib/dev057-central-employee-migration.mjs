@@ -42,12 +42,16 @@ export function assertCentralEmployeeAppend(before,after){
  return {migrationDisposition:'FORWARD_APPLY',pendingMigrationCount:1,migrationInputsSha256:sha256(canonicalize(body))}
 }
 export function assertCentralEmployeeReleaseAuthority(readiness,authorization,intent=null){
+ return assertEmployeeQualificationReleaseAuthority(readiness,authorization,intent,{
+  slice:CENTRAL_EMPLOYEE_SLICE,remediation:CENTRAL_EMPLOYEE_REMEDIATION,releaseMode:CENTRAL_EMPLOYEE_MODE})
+}
+export function assertEmployeeQualificationReleaseAuthority(readiness,authorization,intent,{slice,remediation,releaseMode}){
  const same=(a,b)=>canonicalize(a)===canonicalize(b)
  if(readiness?.schemaVersion!=='orgmaster.routine-release-readiness.v1'
   ||authorization?.schemaVersion!=='orgmaster.routine-release-authorization.v1'
   ||authorization.authorizationBasis!=='OPERATOR_INVOKED_DEPLOY_PRODUCTION'
   ||[readiness,authorization].some(row=>row.ownerApplicationId!=='orgmaster'||row.devId!=='DEV-057'
-   ||row.slice!==CENTRAL_EMPLOYEE_SLICE||!same(row.remediation,CENTRAL_EMPLOYEE_REMEDIATION)||row.appArtifactReuse
+   ||row.slice!==slice||!same(row.remediation,remediation)||row.appArtifactReuse
    ||(intent&&(row.sourceRevision!==intent.sourceRevision||row.releaseId!==intent.releaseId
     ||!intent.baselineIntentRef||!same(row.baselineIntentRef,intent.baselineIntentRef)))))fail('CENTRAL_EMPLOYEE_AUTHORITY_INVALID')
  const toolRef=readiness.toolRotationRef??null
@@ -56,5 +60,5 @@ export function assertCentralEmployeeReleaseAuthority(readiness,authorization,in
    ||Object.keys(toolRef).sort().join(',')!=='sha256,uri'
    ||!/^gs:\/\/jenfu-platform-prod-orgmaster-release\/receipts\/tool-rotations\/[a-f0-9]{40}\/app-infra\.json$/u.test(toolRef.uri??'')
    ||!/^[a-f0-9]{64}$/u.test(toolRef.sha256??''))))fail('CENTRAL_EMPLOYEE_AUTHORITY_INVALID')
- return {releaseMode:CENTRAL_EMPLOYEE_MODE,remediation:CENTRAL_EMPLOYEE_REMEDIATION}
+ return {releaseMode,remediation}
 }

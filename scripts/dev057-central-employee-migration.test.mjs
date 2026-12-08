@@ -11,7 +11,7 @@ import {CENTRAL_EMPLOYEE_TARGET,parseOrgmasterRunnerArgs} from './dev040-product
 const read=path=>JSON.parse(readFileSync(new URL('../'+path,import.meta.url),'utf8'))
 const profile=read('config/release/dev040-orgmaster-independent-production-v3.json')
 const files=new Map(profile.migrations.entries.map(entry=>[entry.path,readFileSync(new URL('../'+entry.path,import.meta.url))]))
-const complete=buildDev040MigrationBundle(profile,buildOrgmasterPackage(read('config/dev-010/n1c-orgmaster.json')),files,'a'.repeat(40)).bundle
+const complete=buildDev040MigrationBundle(profile,buildOrgmasterPackage(read('config/dev-010/n1c-orgmaster.json')),files,'a'.repeat(40),{releaseMode:CENTRAL_EMPLOYEE_MODE}).bundle
 const previous={...complete,sourceRevision:'b'.repeat(40),entries:complete.entries.slice(0,86)}
 
 test('central employment repair appends only immutable 089 after the applied 086-entry owner manifest',()=>{

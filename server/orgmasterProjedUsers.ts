@@ -1,6 +1,6 @@
 import type { GovernanceActorContext } from '../src/governance/types'
 import type { OrgmasterDatabase } from './orgmasterDatabase'
-import { persistenceActorContext } from './orgmasterPersistenceRepository'
+import { persistenceActorContext, withOrgmasterPdmPublication } from './orgmasterPersistenceRepository'
 import type { ManagedDirectoryPortV1 } from './orgmasterManagedDirectoryPort'
 import { manageProjedEmployeeLink, parseProjedEmployeeLinkCommand, ProjedUserError } from './orgmasterProjedEmployeeLinks'
 import { projectUserEmployeeRelationships } from './orgmasterUserEmployeeRelationships'
@@ -31,8 +31,28 @@ export function createProjedUsersService(database: Pick<OrgmasterDatabase, 'quer
       try {
         await beforeQuery?.()
         const target = typeof database === 'function' ? database() : database
-        if (isEmployeeLink) return await projectUserEmployeeRelationships(target,
-          await manageProjedEmployeeLink(target, actor, parseProjedEmployeeLinkCommand(command), directory, reserveDirectoryRead))
+        if (isEmployeeLink) {
+          const linkCommand = parseProjedEmployeeLinkCommand(command)
+          // The coordinated writer replays its SQL under savepoints. Reuse only
+          // this request's verified Directory observation, not a process cache.
+          const observations = new Map<string, ReturnType<ManagedDirectoryPortV1['readByDirectoryKey']>>()
+          const trustedDirectory = directory && { readByDirectoryKey(customerId: string, userId: string) {
+            const key = JSON.stringify([customerId, userId])
+            if (!observations.has(key)) observations.set(key, (async () => {
+              await reserveDirectoryRead?.()
+              return directory.readByDirectoryKey(customerId, userId)
+            })())
+            return observations.get(key)!
+          } }
+          const saved = await withOrgmasterPdmPublication(actor.principalId,
+            `employee-relationship:${linkCommand.commandId}`, linkCommand,
+            database => manageProjedEmployeeLink(database ?? target, actor, linkCommand, trustedDirectory),
+            async database => (await (database ?? target).query(
+              'SELECT orgmaster_core.manage_projed_user_v1($1::jsonb,NULL) AS result',
+              [JSON.stringify({ ...persistenceActorContext(actor), principalId: actor.principalId })])).rows[0].result,
+            { advanceLifecycleVersion: true })
+          return await projectUserEmployeeRelationships(target, saved)
+        }
         const result = await target.query('SELECT orgmaster_core.manage_projed_user_v1($1::jsonb,$2::jsonb) AS result', [
           JSON.stringify({ ...persistenceActorContext(actor), principalId: actor.principalId }), command ? JSON.stringify(command) : null,
         ])

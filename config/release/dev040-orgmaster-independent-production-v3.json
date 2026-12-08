@@ -867,6 +867,13 @@
         "path": "db/migrations/089_dev057_targeted_lifecycle_session_invalidation.sql",
         "sourceSha256": "5917a43083f05a029c04fbc99923f1eb0b8cb04cd3770aa5fd2ac13d0118a605",
         "appliedSha256": "5f22936fff9f5796ccd1df8fd012bd16042a4546e64832664eb627f151087d5d"
+      },
+      {
+        "order": 88,
+        "version": "dev057-orgmaster-090",
+        "path": "db/migrations/090_dev057_unified_pdm_qualification.sql",
+        "sourceSha256": "9e53da24dbfa193b8c4fbc20a24573b96115c6da157fbf3dc74e358be4f4cb93",
+        "appliedSha256": "dd6cda1cf882b41f73a4e1acdc314d540cebe827de9666e329210deea859b00a"
       }
     ]
   },

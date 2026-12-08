@@ -1,3 +1,4 @@
+import { UNIFIED_PDM_MODE, UNIFIED_PDM_SLICE, assertUnifiedPdmReleaseAuthority } from './dev057-unified-pdm-migration.mjs'
 import { CENTRAL_EMPLOYEE_MODE, CENTRAL_EMPLOYEE_088_REPLAY_MODE, CENTRAL_EMPLOYEE_SLICE, assertCentralEmployeeReleaseAuthority } from "./dev057-central-employee-migration.mjs"
 import { APP_ADMIN_FULL_ENTRIES, APP_ADMIN_FULL_MODE, APP_ADMIN_FULL_SLICE, APP_ADMIN_FULL_REMEDIATION, assertAppAdminFullEntries, assertAppAdminFullAppend, assertAppAdminFullReleaseAuthority } from './dev070-app-admin-full-migration.mjs'
 import { EMPLOYEE_LINK_MODE, EMPLOYEE_LINK_SLICE, assertEmployeeLinkReleaseAuthority } from './dev057-projed-employee-link-migration.mjs'
@@ -121,6 +122,7 @@ function assertControlledEnvironmentAuthority({ intent, profile, values, runtime
     if (values.readiness?.devId === 'DEV-057' && values.readiness.slice === EMPLOYEE_LINK_SLICE) return assertEmployeeLinkReleaseAuthority(values.readiness,values.authorization,intent)
     if (values.readiness?.devId === 'DEV-058') return assertDev058RolePolicyAuthority(values.readiness, values.authorization, intent)
     if (values.readiness?.devId === 'DEV-038' && values.readiness.slice === GREASE_ADMIN_SLICE) return assertGreaseAdminReleaseAuthority(values.readiness,values.authorization,intent)
+    if (values.readiness?.devId === 'DEV-057' && values.readiness.slice === UNIFIED_PDM_SLICE) return assertUnifiedPdmReleaseAuthority(values.readiness,values.authorization,intent)
     if (values.readiness?.devId === 'DEV-057' && values.readiness.slice === CENTRAL_EMPLOYEE_SLICE) return assertCentralEmployeeReleaseAuthority(values.readiness,values.authorization,intent)
     if (values.readiness?.devId === 'DEV-070' && values.readiness.slice === APP_ADMIN_FULL_SLICE) return assertAppAdminFullReleaseAuthority(values.readiness,values.authorization,intent)
     if (values.readiness?.devId === 'DEV-070' && values.readiness.slice === GOVERNANCE_UPDATE_SLICE) return assertGovernanceUpdateReleaseAuthority(values.readiness,values.authorization,intent)
@@ -425,7 +427,7 @@ async function writeStage(transport, paths, profile, intent, stage, previousRece
 
 export function assertMigrationReceipt(value, profile, intent, { historical = false, allowForward = false, forwardPlan = null } = {}) {
   if (value?.schemaVersion === 'jenfu.dev012.stage-receipt.v1') {
-    if (allowForward && (forwardPlan?.replayOnly === true || [DEV058_RELEASE_MODE, DEV059_RELEASE_MODE, DEV060_RELEASE_MODE,DEV070_RELEASE_MODE, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE, DEV057_USERS_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE,FULL_ACCESS_MODE,CANONICAL_WRITE_MODE,GREASE_ADMIN_MODE,EMPLOYEE_LINK_MODE,GOVERNANCE_UPDATE_MODE,APP_ADMIN_FULL_MODE,CENTRAL_EMPLOYEE_MODE,CENTRAL_EMPLOYEE_088_REPLAY_MODE].includes(forwardPlan?.releaseMode))) fail('MIGRATION_RECEIPT_INVALID')
+    if (allowForward && (forwardPlan?.replayOnly === true || [DEV058_RELEASE_MODE, DEV059_RELEASE_MODE, DEV060_RELEASE_MODE,DEV070_RELEASE_MODE, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE, DEV057_USERS_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE,FULL_ACCESS_MODE,CANONICAL_WRITE_MODE,GREASE_ADMIN_MODE,EMPLOYEE_LINK_MODE,GOVERNANCE_UPDATE_MODE,APP_ADMIN_FULL_MODE,CENTRAL_EMPLOYEE_MODE,UNIFIED_PDM_MODE,CENTRAL_EMPLOYEE_088_REPLAY_MODE].includes(forwardPlan?.releaseMode))) fail('MIGRATION_RECEIPT_INVALID')
     assertStage(value, profile, intent, 'migrate')
     if (value.facts?.disposition !== 'UNCHANGED_VERIFIED' || value.facts?.manifestSha256 !== intent.migrationManifestSha256 || canonicalize(value.facts?.baselineIntentRef) !== canonicalize(intent.baselineIntentRef)) fail('MIGRATION_RECEIPT_INVALID')
     // Legacy migration receipts remain readable for rollback, never executable.
@@ -446,7 +448,7 @@ export function assertMigrationReceipt(value, profile, intent, { historical = fa
       const lifecycleV2Remediation = forwardPlan?.releaseMode === 'DEV014_PRINCIPAL_LIFECYCLE_V2_REMEDIATION'
       const rolePolicyAppend = forwardPlan?.releaseMode === DEV058_RELEASE_MODE
       const fmsAuthorityAppend = forwardPlan?.releaseMode === DEV059_RELEASE_MODE
-      const centralEmployeeAppend = forwardPlan?.releaseMode === CENTRAL_EMPLOYEE_MODE
+      const centralEmployeeAppend = [CENTRAL_EMPLOYEE_MODE,UNIFIED_PDM_MODE].includes(forwardPlan?.releaseMode)
       const centralEmployee088Replay = forwardPlan?.releaseMode === CENTRAL_EMPLOYEE_088_REPLAY_MODE
       const appAdminFullAppend = forwardPlan?.releaseMode === APP_ADMIN_FULL_MODE
       const employeeLinkAppend = forwardPlan?.releaseMode === EMPLOYEE_LINK_MODE
@@ -462,7 +464,7 @@ export function assertMigrationReceipt(value, profile, intent, { historical = fa
       const projedPrincipalAppend = forwardPlan?.releaseMode === DEV057_PROJED_RELEASE_MODE
       const fmsCatalogActivationAppend = forwardPlan?.releaseMode === DEV060_RELEASE_MODE
       const administrationAppend=forwardPlan?.releaseMode===DEV070_RELEASE_MODE
-      const expectedLedgerCount = centralEmployee088Replay ? 86 : centralEmployeeAppend ? 87 : appAdminFullAppend ? 85 : employeeLinkAppend ? 79 : governanceUpdateAppend ? 78 : greaseAdminAppend ? 76 : canonicalWriteAppend ? 75 : fullAccessAppend ? 74 : greaseTrapAppend ? 73 : adminScopeAppend ? 72 : fmsProjectionAppend ? 71 : projedUsersAppend ? DEV057_USERS_ENTRY_COUNT : projedExternalAppend ? DEV057_EXTERNAL_ENTRY_COUNT : projedPrincipalAppend ? DEV057_PROJED_MIGRATION_ENTRY_COUNT : administrationAppend?DEV070_MIGRATION_ENTRY_COUNT:fmsCatalogActivationAppend ? DEV060_MIGRATION_ENTRY_COUNT : fmsAuthorityAppend ? DEV059_MIGRATION_ENTRY_COUNT : rolePolicyAppend ? DEV058_MIGRATION_ENTRY_COUNT : lifecycleV2Remediation ? 31 : employeeNumberCommandReceiptV2Remediation ? 30 : principalGrantsV4Remediation ? 29 : principalGrantsV3Remediation ? 28 : cutoverSourceRemediation ? 27 : principalContractRemediation ? 26 : writerFenceRemediation ? 21 : projectionContractRemediation ? 20 : activationContractRemediation ? 19 : applicationRegistrationRemediation ? 17 : producerContractRemediation ? 16 : 15
+      const expectedLedgerCount = centralEmployee088Replay ? 86 : centralEmployeeAppend ? (forwardPlan.releaseMode === UNIFIED_PDM_MODE ? 88 : 87) : appAdminFullAppend ? 85 : employeeLinkAppend ? 79 : governanceUpdateAppend ? 78 : greaseAdminAppend ? 76 : canonicalWriteAppend ? 75 : fullAccessAppend ? 74 : greaseTrapAppend ? 73 : adminScopeAppend ? 72 : fmsProjectionAppend ? 71 : projedUsersAppend ? DEV057_USERS_ENTRY_COUNT : projedExternalAppend ? DEV057_EXTERNAL_ENTRY_COUNT : projedPrincipalAppend ? DEV057_PROJED_MIGRATION_ENTRY_COUNT : administrationAppend?DEV070_MIGRATION_ENTRY_COUNT:fmsCatalogActivationAppend ? DEV060_MIGRATION_ENTRY_COUNT : fmsAuthorityAppend ? DEV059_MIGRATION_ENTRY_COUNT : rolePolicyAppend ? DEV058_MIGRATION_ENTRY_COUNT : lifecycleV2Remediation ? 31 : employeeNumberCommandReceiptV2Remediation ? 30 : principalGrantsV4Remediation ? 29 : principalGrantsV3Remediation ? 28 : cutoverSourceRemediation ? 27 : principalContractRemediation ? 26 : writerFenceRemediation ? 21 : projectionContractRemediation ? 20 : activationContractRemediation ? 19 : applicationRegistrationRemediation ? 17 : producerContractRemediation ? 16 : 15
       if (forwardPlan?.replayOnly === true && !((lifecycleV2Remediation && forwardPlan.pendingMigrationCount === 0)
         || (centralEmployee088Replay && forwardPlan.pendingMigrationCount === 1))) fail('MIGRATION_RECEIPT_INVALID')
       if (forwardPlan?.replayOnly === true && (value.database !== 'jenfu_prod' || value.ledger !== 'orgmaster_core.schema_migrations'
@@ -633,7 +635,7 @@ export async function verifyMigrationOnlyContinuation({ capsuleRef, capsuleSha25
   const values = Object.fromEntries(await Promise.all(Object.entries(names).map(async ([name, field]) =>
     [name, (await transport.readJson(intent[field], profile.artifact.releaseBucket, ['receipts'])).value])))
   const derived = assertPreparePrerequisites({ intent, profile, values })
-  if ([DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE, DEV057_USERS_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE,FULL_ACCESS_MODE,CANONICAL_WRITE_MODE,GREASE_ADMIN_MODE,EMPLOYEE_LINK_MODE,GOVERNANCE_UPDATE_MODE,APP_ADMIN_FULL_MODE,CENTRAL_EMPLOYEE_MODE].includes(derived.controlledEnvironmentAuthority.releaseMode)
+  if ([DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE, DEV057_USERS_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE,FULL_ACCESS_MODE,CANONICAL_WRITE_MODE,GREASE_ADMIN_MODE,EMPLOYEE_LINK_MODE,GOVERNANCE_UPDATE_MODE,APP_ADMIN_FULL_MODE,CENTRAL_EMPLOYEE_MODE,UNIFIED_PDM_MODE].includes(derived.controlledEnvironmentAuthority.releaseMode)
     && (prepare.value.facts.routine?.releaseMode !== derived.controlledEnvironmentAuthority.releaseMode
       || prepare.value.facts.routine?.controlledTransition?.releaseMode !== derived.controlledEnvironmentAuthority.releaseMode)) fail('MIGRATION_CONTINUATION_RECEIPT_JOIN_INVALID')
   if (typeof buildMigrationBundle === 'function') {
@@ -713,7 +715,7 @@ export async function executeOwnerStage({ stage, capsuleRef, capsuleSha256, prof
     if (derived.controlledEnvironmentAuthority.releaseMode === DEV059_RELEASE_MODE && routine.releaseMode !== DEV059_RELEASE_MODE) fail('CONTROLLED_ENVIRONMENT_BASELINE_MISMATCH')
     if(derived.controlledEnvironmentAuthority.releaseMode===DEV070_RELEASE_MODE&&routine.releaseMode!==DEV070_RELEASE_MODE)fail('CONTROLLED_ENVIRONMENT_BASELINE_MISMATCH')
     if (derived.controlledEnvironmentAuthority.releaseMode === DEV060_RELEASE_MODE && routine.releaseMode !== DEV060_RELEASE_MODE) fail('CONTROLLED_ENVIRONMENT_BASELINE_MISMATCH')
-    if([CENTRAL_EMPLOYEE_MODE,APP_ADMIN_FULL_MODE,EMPLOYEE_LINK_MODE,GOVERNANCE_UPDATE_MODE,GREASE_ADMIN_MODE,CANONICAL_WRITE_MODE,FULL_ACCESS_MODE,GREASE_TRAP_MODE,ADMIN_SCOPE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE].includes(derived.controlledEnvironmentAuthority.releaseMode)&&routine.releaseMode!==derived.controlledEnvironmentAuthority.releaseMode)fail('CONTROLLED_ENVIRONMENT_BASELINE_MISMATCH')
+    if([UNIFIED_PDM_MODE,CENTRAL_EMPLOYEE_MODE,APP_ADMIN_FULL_MODE,EMPLOYEE_LINK_MODE,GOVERNANCE_UPDATE_MODE,GREASE_ADMIN_MODE,CANONICAL_WRITE_MODE,FULL_ACCESS_MODE,GREASE_TRAP_MODE,ADMIN_SCOPE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE].includes(derived.controlledEnvironmentAuthority.releaseMode)&&routine.releaseMode!==derived.controlledEnvironmentAuthority.releaseMode)fail('CONTROLLED_ENVIRONMENT_BASELINE_MISMATCH')
     if (derived.controlledEnvironmentAuthority.releaseMode === DEV057_USERS_RELEASE_MODE && routine.releaseMode !== DEV057_USERS_RELEASE_MODE) fail('CONTROLLED_ENVIRONMENT_BASELINE_MISMATCH')
     if (derived.controlledEnvironmentAuthority.releaseMode === DEV057_EXTERNAL_RELEASE_MODE && routine.releaseMode !== DEV057_EXTERNAL_RELEASE_MODE) fail('CONTROLLED_ENVIRONMENT_BASELINE_MISMATCH')
     if (derived.controlledEnvironmentAuthority.releaseMode === DEV057_PROJED_RELEASE_MODE && routine.releaseMode !== DEV057_PROJED_RELEASE_MODE) fail('CONTROLLED_ENVIRONMENT_BASELINE_MISMATCH')
@@ -791,7 +793,7 @@ export async function executeOwnerStage({ stage, capsuleRef, capsuleSha256, prof
     const infra = (await transport.readJson(intent.infraReceiptRef, profile.artifact.releaseBucket, ['receipts'])).value
     let toolImageLiveReadback = null
     if (infra.toolRotation) {
-      const controlledToolMigrationAppend = [DEV058_RELEASE_MODE, DEV059_RELEASE_MODE, DEV060_RELEASE_MODE,DEV070_RELEASE_MODE, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE, DEV057_USERS_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE,FULL_ACCESS_MODE,CANONICAL_WRITE_MODE,GREASE_ADMIN_MODE,EMPLOYEE_LINK_MODE,GOVERNANCE_UPDATE_MODE,APP_ADMIN_FULL_MODE,CENTRAL_EMPLOYEE_MODE].includes(prepare.value.facts.routine.releaseMode)
+      const controlledToolMigrationAppend = [DEV058_RELEASE_MODE, DEV059_RELEASE_MODE, DEV060_RELEASE_MODE,DEV070_RELEASE_MODE, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE, DEV057_USERS_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE,FULL_ACCESS_MODE,CANONICAL_WRITE_MODE,GREASE_ADMIN_MODE,EMPLOYEE_LINK_MODE,GOVERNANCE_UPDATE_MODE,APP_ADMIN_FULL_MODE,CENTRAL_EMPLOYEE_MODE,UNIFIED_PDM_MODE].includes(prepare.value.facts.routine.releaseMode)
         && prepare.value.facts.routine.controlledTransition?.releaseMode === prepare.value.facts.routine.releaseMode
       if ((allowForward && !controlledToolMigrationAppend) || !prepare.value.facts.routine.toolImageRotation || !verifyToolJobReadback
         || prepare.value.facts.routine.toolImageRotation.migrationRunnerDigest !== infra.migrationRunnerDigest) fail('TOOL_JOB_READBACK_REQUIRED')
@@ -811,7 +813,7 @@ export async function executeOwnerStage({ stage, capsuleRef, capsuleSha256, prof
     if (allowForward) {
       if (!receipt) {
         await transport.runMigrationJob({ profile, deployment: deployment.value, outputUri: paths.migrate, deadlineAt: intent.deadlineAt,
-          migrationMode: [DEV060_RELEASE_MODE,DEV070_RELEASE_MODE,DEV057_PROJED_RELEASE_MODE,DEV057_EXTERNAL_RELEASE_MODE, DEV057_USERS_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE,FULL_ACCESS_MODE,CANONICAL_WRITE_MODE,GREASE_ADMIN_MODE,EMPLOYEE_LINK_MODE,GOVERNANCE_UPDATE_MODE,APP_ADMIN_FULL_MODE,CENTRAL_EMPLOYEE_MODE].includes(prepare.value.facts.routine.releaseMode)?prepare.value.facts.routine.releaseMode:null })
+          migrationMode: [DEV060_RELEASE_MODE,DEV070_RELEASE_MODE,DEV057_PROJED_RELEASE_MODE,DEV057_EXTERNAL_RELEASE_MODE, DEV057_USERS_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE,FULL_ACCESS_MODE,CANONICAL_WRITE_MODE,GREASE_ADMIN_MODE,EMPLOYEE_LINK_MODE,GOVERNANCE_UPDATE_MODE,APP_ADMIN_FULL_MODE,CENTRAL_EMPLOYEE_MODE,UNIFIED_PDM_MODE].includes(prepare.value.facts.routine.releaseMode)?prepare.value.facts.routine.releaseMode:null })
         receipt = await readNamedJson(transport, paths.migrate, profile)
       }
     } else receipt ??= await writeStage(transport, paths, profile, intent, 'migrate', prepare.ref, { ...prepare.value.facts.routine, ...(toolImageLiveReadback ? { toolImageLiveReadback } : {}), disposition: 'UNCHANGED_VERIFIED', manifestSha256: intent.migrationManifestSha256, migrationsExecuted: 0, dataImportsExecuted: 0 })

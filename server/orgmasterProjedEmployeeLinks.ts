@@ -23,7 +23,7 @@ export function parseProjedEmployeeLinkCommand(value: unknown): ProjedEmployeeLi
 }
 
 export async function manageProjedEmployeeLink(database: Pick<OrgmasterDatabase, 'query'>,
-  actor: GovernanceActorContext, command: ProjedEmployeeLinkCommand, directory?: ManagedDirectoryPortV1,
+  actor: GovernanceActorContext, command: ProjedEmployeeLinkCommand, directory?: Pick<ManagedDirectoryPortV1, 'readByDirectoryKey'>,
   reserveDirectoryRead?: () => Promise<void>) {
   const trustedActor = JSON.stringify({ ...persistenceActorContext(actor), principalId: actor.principalId })
   const request = JSON.stringify(command)

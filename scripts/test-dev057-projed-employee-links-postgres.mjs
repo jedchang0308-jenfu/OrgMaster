@@ -309,5 +309,9 @@ await withAdministrationPostgresFixture(async fixture => {
   assert.equal((await admin.query('SELECT role FROM projed_core.project_members WHERE project_id=$1 AND user_id=$2',[unrelated,localId])).rows[0].role,'member')
  })
  await verifyCentralEmployeeLoginCases({admin,projed,handle,login,withSession,guard,businessSnapshot,check,originalPrincipal:principal})
+ if(process.env.ORGMASTER_DEV057_PDM_ROOT){
+  const {verifyUnifiedPdmQualification}=await import('./lib/dev057-unified-pdm-cases.mjs')
+  await verifyUnifiedPdmQualification({admin,connect,handle,actor,principal,subject,employeeId,check,businessSnapshot})
+ }
 }, {platformRoot})
 console.log(JSON.stringify({passed,environment:'task-owned disposable PostgreSQL',identity:'synthetic verified Google/Directory fixture; no production mutation'}))

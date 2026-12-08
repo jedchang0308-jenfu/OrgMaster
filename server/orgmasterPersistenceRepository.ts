@@ -226,14 +226,19 @@ export function orgmasterPdmPublicationEnabled() {
     process.env.ORGMASTER_PDM_SESSION_REVOCATION_ENABLED === 'true')
 }
 
-export async function withOrgmasterPdmPublication<T>(actor: string, commandKey: string, request: unknown, run: () => Promise<T>, replay?: () => Promise<T>) {
+export async function withOrgmasterPdmPublication<T>(actor: string, commandKey: string, request: unknown,
+  run: (database?: Queryable) => Promise<T>, replay?: (database?: Queryable) => Promise<T>,
+  options: { advanceLifecycleVersion?: boolean } = {}) {
   const pdm = orgmasterPdmPublicationEnabled()
   if (!(pdm || usesCloudSqlPersistence() && orgmasterFmsPublicationConfigured())) return run()
   if (transactionDatabase.getStore()) throw new OrgmasterPersistenceError('PERSISTENCE_WRITE_FAILED')
   const enabled = pdm && (process.env.ORGMASTER_DEPLOYMENT_ENV !== 'production' || readOrgmasterPdmPublicationControl)
   return publishAfterOrgmasterPdmRevocation({
     actor, commandKey, request, enabled, transaction: withPersistenceTransaction,
-    database: currentPersistenceTransactionDatabase, deliveryDatabase: poolForRuntime, write: run, replay,
+    database: currentPersistenceTransactionDatabase, deliveryDatabase: poolForRuntime,
+    advanceLifecycleVersion: options.advanceLifecycleVersion,
+    write: () => run(transactionDatabase.getStore() ?? poolForRuntime()),
+    replay: replay ? () => replay(transactionDatabase.getStore() ?? poolForRuntime()) : undefined,
   })
 }
 
