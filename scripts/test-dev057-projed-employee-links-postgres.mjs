@@ -37,7 +37,8 @@ await withAdministrationPostgresFixture(async fixture => {
   '073_dev057_bulk_principal_mapping_counts.sql','073_dev070_fms_administrative_projection_current.sql','074_dev057_materialize_active_principal_publication.sql',
   '075_dev059_administration_lifecycle_application_scope.sql','076_dev038_grease_trap_qualification.sql','077_dev070_full_application_admin.sql',
   '078_dev070_administration_canonical_write.sql','079_dev038_grease_trap_administrator.sql','080_dev070_administration_session_lifetime.sql',
-  '081_dev070_grease_trap_change_log.sql','082_dev057_projed_employee_links.sql','088_dev057_central_employee_relationship.sql']) {
+  '081_dev070_grease_trap_change_log.sql','082_dev057_projed_employee_links.sql','088_dev057_central_employee_relationship.sql',
+  '089_dev057_targeted_lifecycle_session_invalidation.sql']) {
   try { await admin.query(await readFile(resolve('db/migrations',name),'utf8')) }
   catch (error) { throw new Error('OWNER_MIGRATION_FAILED:' + name, { cause: error }) }
  }

@@ -109,6 +109,38 @@ export async function verifyCentralEmployeeLoginCases({admin,projed,handle,login
    assert.deepEqual(await businessSnapshot(),original)
   } finally {await admin.query('ROLLBACK')}
  })
+ await check('lifecycle delivery invalidates only the event target and avoids a directory-wide relationship scan',async()=>{
+  const first=input.accounts[0],others=input.accounts.slice(1)
+  const before=await Promise.all(input.accounts.map(account=>guard(account.accountId)))
+  const triggers=(await admin.query(`SELECT tgname,(tgtype & 1)<>0 AS row_level FROM pg_trigger
+   WHERE tgrelid='orgmaster_core.principal_lifecycle_delivery_v2'::regclass AND NOT tgisinternal
+    AND (tgname LIKE 'projed_employee_relationship_%' OR tgname='projed_employee_lifecycle_delivery_sessions_v1') ORDER BY tgname`)).rows
+  assert.deepEqual(triggers,[{tgname:'projed_employee_lifecycle_delivery_sessions_v1',row_level:true}])
+  const eventId=randomUUID(),receiptId=randomUUID()
+  const snapshotText=JSON.stringify({principals:[{principalId:first.principalId,employeeId:first.employeeId,
+   accountType:'human_personal',pairs:[{issuer:'https://accounts.google.com',subject:first.googleSubject}]}]})
+  await admin.query(`INSERT INTO orgmaster_core.principal_lifecycle_events_v2
+   (event_id,operation_id,source_revision,originating_principal_id,reason_code,snapshot_text,snapshot_hash)
+   VALUES($1,$2,$3,$4,'relationship_fence_test',$5,$6)`,[
+   eventId,randomUUID(),randomUUID(),first.principalId,snapshotText,createHash('sha256').update(snapshotText).digest('hex')])
+  await admin.query(`INSERT INTO orgmaster_core.principal_lifecycle_delivery_v2(event_id,status) VALUES($1,'pending')`,[eventId])
+  const pending=await Promise.all(input.accounts.map(account=>guard(account.accountId)))
+  assert.ok(BigInt(pending[0])>BigInt(before[0]))
+  for(let index=1;index<input.accounts.length;index++)assert.equal(pending[index],before[index])
+  for(const session of sessions.get(first.principalId))await assert.rejects(withSession(session,port=>port.query('SELECT id FROM projed_core.projects')))
+  for(const account of others)for(const session of sessions.get(account.principalId))await assertScopes(account,session)
+
+  await admin.query(`UPDATE orgmaster_core.principal_lifecycle_delivery_v2 SET status='completed',receipt_id=$2,
+   completed_at=clock_timestamp() WHERE event_id=$1`,[eventId,receiptId])
+  const completed=await Promise.all(input.accounts.map(account=>guard(account.accountId)))
+  assert.ok(BigInt(completed[0])>BigInt(pending[0]))
+  for(let index=1;index<input.accounts.length;index++)assert.equal(completed[index],pending[index])
+  const refreshed=[]
+  for(const entry of ['main','quick']){
+   const session=await login(entry,first);await assertScopes(first,session);refreshed.push(session)
+  }
+  sessions.set(first.principalId,refreshed)
+ })
  await check('retiring the active publication batch fences its employee relationships in the same transaction',async()=>{
   const before=await guard(input.accounts[0].accountId)
   await admin.query('BEGIN')

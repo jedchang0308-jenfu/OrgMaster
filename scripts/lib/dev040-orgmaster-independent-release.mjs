@@ -1,4 +1,4 @@
-import { CENTRAL_EMPLOYEE_ENTRY, CENTRAL_EMPLOYEE_MODE, assertCentralEmployeeEntries } from "./dev057-central-employee-migration.mjs"
+import { CENTRAL_EMPLOYEE_ENTRIES, CENTRAL_EMPLOYEE_MODE, assertCentralEmployeeEntries } from "./dev057-central-employee-migration.mjs"
 import { APP_ADMIN_FULL_ENTRIES, APP_ADMIN_FULL_MODE, APP_ADMIN_FULL_SLICE, APP_ADMIN_FULL_REMEDIATION, assertAppAdminFullEntries, assertAppAdminFullAppend, assertAppAdminFullReleaseAuthority } from './dev070-app-admin-full-migration.mjs'
 import { EMPLOYEE_LINK_ENTRY, EMPLOYEE_LINK_MODE, assertEmployeeLinkEntries } from './dev057-projed-employee-link-migration.mjs'
 import { GOVERNANCE_UPDATE_ENTRIES, GOVERNANCE_UPDATE_MODE, GOVERNANCE_UPDATE_SLICE, GOVERNANCE_UPDATE_REMEDIATION, assertGovernanceUpdateEntries, assertGovernanceUpdateAppend, assertGovernanceUpdateReleaseAuthority } from './dev070-governance-update-migration.mjs'
@@ -86,7 +86,7 @@ const PRODUCTION_MIGRATION_PATHS = [
   ...GOVERNANCE_UPDATE_ENTRIES.map(entry => entry.path),
   EMPLOYEE_LINK_ENTRY.path,
   ...APP_ADMIN_FULL_ENTRIES.map(entry => entry.path),
-  CENTRAL_EMPLOYEE_ENTRY.path,
+  ...CENTRAL_EMPLOYEE_ENTRIES.map(entry => entry.path),
 ]
 
 function fail(code, detail = '') {
