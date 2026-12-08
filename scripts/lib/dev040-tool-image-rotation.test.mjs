@@ -8,7 +8,7 @@ import { after, before, test } from 'node:test'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import {DEV070_MIGRATION_ENTRIES,DEV070_RELEASE_MODE} from './dev070-administration-migration.mjs'
 import { DEV057_PRINCIPAL_SMOKE_BLOBS } from './dev057-principal-smoke-transition.mjs'
-import { CENTRAL_EMPLOYEE_MODE, CENTRAL_EMPLOYEE_REMEDIATION, assertCentralEmployeeAppend } from './dev057-central-employee-migration.mjs'
+import { CENTRAL_EMPLOYEE_MODE, CENTRAL_EMPLOYEE_088_REMEDIATION, CENTRAL_EMPLOYEE_REMEDIATION, assertCentralEmployeeAppend } from './dev057-central-employee-migration.mjs'
 
 import { canonicalize, sha256, releasePaths } from './dev012-owner-release-runtime.mjs'
 import { createGitSourceIdentity } from './dev012-owner-stage-executor.mjs'
@@ -307,7 +307,7 @@ test('only accepts the exact 088 zero-DDL replay receipt when recovering FORWARD
   const paths = releasePaths(profile, attemptIntent, attemptRef.sha256)
   const append = assertCentralEmployeeAppend(baselineMigrationBundle, built.bundle)
   const prepare = { facts: { routine: { releaseMode: CENTRAL_EMPLOYEE_MODE,
-    controlledTransition: { releaseMode: CENTRAL_EMPLOYEE_MODE, remediation: CENTRAL_EMPLOYEE_REMEDIATION },
+    controlledTransition: { releaseMode: CENTRAL_EMPLOYEE_MODE, remediation: CENTRAL_EMPLOYEE_088_REMEDIATION },
     baselineIntentRef, ...append } } }
   const bundleUri = `gs://${BUCKET}/source/migration-bundles/${releaseId}.json`
   const bundleRef = { uri: bundleUri, sha256: built.bundleSha256 }
@@ -338,6 +338,11 @@ test('only accepts the exact 088 zero-DDL replay receipt when recovering FORWARD
     attemptIntent, attemptRef, baselineIntent, baselineIntentRef, baselineMigrationBundleRead,
     prepare, recoveryEvidence: evidence }).status,
   'VERIFIED_NOOP_CENTRAL_EMPLOYEE_REPLAY')
+  const currentRemediationPrepare = { facts: { routine: { ...prepare.facts.routine,
+    controlledTransition: { ...prepare.facts.routine.controlledTransition, remediation: CENTRAL_EMPLOYEE_REMEDIATION } } } }
+  assert.throws(() => assertNoopCentralEmployeeMigrationRecovery({ root: recoveryFixtureRoot, profile,
+    attemptIntent, attemptRef, baselineIntent, baselineIntentRef, baselineMigrationBundleRead,
+    prepare: currentRemediationPrepare, recoveryEvidence: evidence }), /TOOL_ROTATION_BASELINE_INVALID/)
 
   const makeStageRead = (stage, facts, previousReceiptRef = null) => {
     const value = sealToolEvidence({ schemaVersion: 'jenfu.dev012.stage-receipt.v1', ownerApplicationId: 'orgmaster',

@@ -7,6 +7,8 @@ export const CENTRAL_EMPLOYEE_ENTRIES = Object.freeze([CENTRAL_EMPLOYEE_PREVIOUS
 export const CENTRAL_EMPLOYEE_MODE='DEV057_CENTRAL_EMPLOYEE_APPEND'
 export const CENTRAL_EMPLOYEE_088_REPLAY_MODE='DEV057_CENTRAL_EMPLOYEE_088_REPLAY'
 export const CENTRAL_EMPLOYEE_SLICE='057-CENTRAL-EMPLOYEE'
+export const CENTRAL_EMPLOYEE_088_REMEDIATION=Object.freeze({kind:'CENTRAL_EMPLOYEE_RELATIONSHIP',
+ migrationEntries:Object.freeze([CENTRAL_EMPLOYEE_PREVIOUS_ENTRY]),contractVersion:'orgmaster.principal-employee-relationship.v1'})
 export const CENTRAL_EMPLOYEE_REMEDIATION=Object.freeze({kind:'CENTRAL_EMPLOYEE_RELATIONSHIP',
  migrationEntries:Object.freeze([CENTRAL_EMPLOYEE_ENTRY]),contractVersion:'orgmaster.principal-employee-relationship.v1'})
 const fail=code=>{throw Object.assign(new Error(code),{code})}

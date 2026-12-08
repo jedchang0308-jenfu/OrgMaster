@@ -1,4 +1,4 @@
-import { CENTRAL_EMPLOYEE_ENTRIES, CENTRAL_EMPLOYEE_ENTRY, CENTRAL_EMPLOYEE_MODE, CENTRAL_EMPLOYEE_088_REPLAY_MODE, CENTRAL_EMPLOYEE_REMEDIATION, assertCentralEmployeeAppend, assertCentralEmployee088Entries, assertCentralEmployeeEntries } from "./dev057-central-employee-migration.mjs"
+import { CENTRAL_EMPLOYEE_ENTRIES, CENTRAL_EMPLOYEE_MODE, CENTRAL_EMPLOYEE_088_REPLAY_MODE, CENTRAL_EMPLOYEE_088_REMEDIATION, assertCentralEmployeeAppend, assertCentralEmployee088Entries, assertCentralEmployeeEntries } from "./dev057-central-employee-migration.mjs"
 import { APP_ADMIN_FULL_ENTRIES, APP_ADMIN_FULL_MODE, APP_ADMIN_FULL_SLICE, APP_ADMIN_FULL_REMEDIATION, assertAppAdminFullEntries, assertAppAdminFullAppend, assertAppAdminFullReleaseAuthority } from './dev070-app-admin-full-migration.mjs'
 import { EMPLOYEE_LINK_ENTRY, EMPLOYEE_LINK_MODE } from './dev057-projed-employee-link-migration.mjs'
 import { GOVERNANCE_UPDATE_ENTRIES, GOVERNANCE_UPDATE_MODE } from './dev070-governance-update-migration.mjs'
@@ -114,7 +114,7 @@ export function assertNoopCentralEmployeeMigrationRecovery({ root, profile, atte
     || !H40.test(baselineIntent.sourceRevision ?? '') || !H40.test(attemptIntent.sourceRevision ?? '')
     || routine?.releaseMode !== CENTRAL_EMPLOYEE_MODE
     || routine.controlledTransition?.releaseMode !== CENTRAL_EMPLOYEE_MODE
-    || !same(routine.controlledTransition?.remediation, CENTRAL_EMPLOYEE_REMEDIATION)
+    || !same(routine.controlledTransition?.remediation, CENTRAL_EMPLOYEE_088_REMEDIATION)
     || routine.migrationDisposition !== append.migrationDisposition
     || routine.pendingMigrationCount !== append.pendingMigrationCount
     || routine.migrationInputsSha256 !== append.migrationInputsSha256
