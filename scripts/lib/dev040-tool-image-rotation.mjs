@@ -1,4 +1,4 @@
-import { CENTRAL_EMPLOYEE_ENTRIES, CENTRAL_EMPLOYEE_ENTRY, CENTRAL_EMPLOYEE_MODE, CENTRAL_EMPLOYEE_REMEDIATION, assertCentralEmployeeAppend, assertCentralEmployeeEntries } from "./dev057-central-employee-migration.mjs"
+import { CENTRAL_EMPLOYEE_ENTRIES, CENTRAL_EMPLOYEE_ENTRY, CENTRAL_EMPLOYEE_MODE, CENTRAL_EMPLOYEE_088_REPLAY_MODE, CENTRAL_EMPLOYEE_REMEDIATION, assertCentralEmployeeAppend, assertCentralEmployee088Entries, assertCentralEmployeeEntries } from "./dev057-central-employee-migration.mjs"
 import { APP_ADMIN_FULL_ENTRIES, APP_ADMIN_FULL_MODE, APP_ADMIN_FULL_SLICE, APP_ADMIN_FULL_REMEDIATION, assertAppAdminFullEntries, assertAppAdminFullAppend, assertAppAdminFullReleaseAuthority } from './dev070-app-admin-full-migration.mjs'
 import { EMPLOYEE_LINK_ENTRY, EMPLOYEE_LINK_MODE } from './dev057-projed-employee-link-migration.mjs'
 import { GOVERNANCE_UPDATE_ENTRIES, GOVERNANCE_UPDATE_MODE } from './dev070-governance-update-migration.mjs'
@@ -137,10 +137,10 @@ export function assertNoopCentralEmployeeMigrationRecovery({ root, profile, atte
       baselineCount: sourceProfile.migrations.baselineCount },
     sourceRevision: attemptIntent.sourceRevision, bundleSha256: bundleRead.ref.sha256, bytes: bundleRead.bytes,
   })
-  assertCentralEmployeeEntries(bundle.entries)
+  assertCentralEmployee088Entries(bundle.entries)
   if (!same(bundle.entries.map(identity), sourceProfile.migrations.entries.map(identity))) fail('BASELINE_INVALID')
   assertMigrationReceipt(migration, sourceProfile, attemptIntent, {
-    allowForward: true, forwardPlan: { releaseMode: CENTRAL_EMPLOYEE_MODE, pendingMigrationCount: 1 },
+    allowForward: true, forwardPlan: { releaseMode: CENTRAL_EMPLOYEE_088_REPLAY_MODE, pendingMigrationCount: 1, replayOnly: true },
   })
   return { status: 'VERIFIED_NOOP_CENTRAL_EMPLOYEE_REPLAY', migrationReceiptRef: migrationRead.ref,
     deploymentCapsuleRef: deploymentRead.ref, migrationBundleRef: bundleRead.ref }
