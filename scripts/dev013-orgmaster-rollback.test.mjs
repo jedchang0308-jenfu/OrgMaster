@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { buildOwnerReceipt, canonicalize, createReleasePlan, hardJoinCandidate, loadProfile, sha256 } from './lib/dev013-orgmaster-staging-release.mjs'
+import { buildOwnerReceipt, canonicalize, createReleasePlan, hardJoinCandidate, loadProfile, resolvePlatformSourceRoot, sha256 } from './lib/dev013-orgmaster-staging-release.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const profile = loadProfile()
@@ -89,8 +89,9 @@ test('candidate hard join precedes traffic activation and final browser-ready re
   assert.equal(owner.runtime.ssoHandoffMode, 'on')
   assert.equal(owner.hardJoin.trafficPercent, 100)
   assert.deepEqual(owner.boundaries.secretReferences, secretReferences)
-  const validator = await import(pathToFileURL(path.resolve(root, '..', 'Jenfu-Platform', 'scripts', 'lib', 'dev013-l3-contract.mjs')))
-  const manifest = JSON.parse(fs.readFileSync(path.resolve(root, '..', 'Jenfu-Platform', 'config', 'dev-013', 'l3-managed-staging.json'), 'utf8'))
+  const platformRoot = resolvePlatformSourceRoot({ root, profile })
+  const validator = await import(pathToFileURL(path.join(platformRoot, 'scripts', 'lib', 'dev013-l3-contract.mjs')))
+  const manifest = JSON.parse(fs.readFileSync(path.join(platformRoot, 'config', 'dev-013', 'l3-managed-staging.json'), 'utf8'))
   assert.equal(validator.assertOwnerReceipt(owner, 'orgmaster', manifest), owner)
   const offState = service({ revision: candidateRevision, activeRevision: previousRevision, etag: 'etag-not-active' })
   assert.throws(() => buildOwnerReceipt({ activationPlan: activation, candidateReceipt: candidate, serviceReadback: offState, identityReadback: identity }, profile), /ACTIVE_HARD_JOIN_INVALID/u)

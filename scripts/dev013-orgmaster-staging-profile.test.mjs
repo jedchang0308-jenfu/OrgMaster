@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { assertTerraformPlan, buildTargetBootstrapReceipt, canonicalize, createSourceFreezeReceipt, firebasePublicConfigSha256, loadProfile, sha256, verifyCanonicalContract, verifyPlatformManifest } from './lib/dev013-orgmaster-staging-release.mjs'
+import { assertProfile, assertTerraformPlan, buildTargetBootstrapReceipt, canonicalize, createSourceFreezeReceipt, firebasePublicConfigSha256, loadProfile, resolvePlatformSourceRoot, sha256, verifyCanonicalContract, verifyPlatformManifest } from './lib/dev013-orgmaster-staging-release.mjs'
 import { buildSecretVersionBootstrapReceipt, buildSecretVersionContinuityReceipt, constants as secretConstants, createSecretVersionBootstrapPlan } from './lib/dev013-orgmaster-secret-bootstrap.mjs'
 import { parseSourceFreezeArgs } from './dev013-orgmaster-source-freeze.mjs'
 
@@ -94,12 +95,55 @@ function plan(receipt) {
   return { variables: variables(receipt), resource_changes: changes }
 }
 
-test('canonical contract and Platform machine manifest hashes are exact', () => {
+test('staging profile pins v2 and rejects the previous v1 pin', () => {
+  assert.deepEqual(profile.canonicalContract, {
+    sourcePath: 'contracts/jenfu-sso-handoff/v2',
+    version: 'jenfu.sso-handoff.v2',
+    sha256: '816cf07ac0b29d6f340289fc5e38ff765f40d323a62c6fd4d1b3f7402227cf6e',
+  })
+  const v1Profile = structuredClone(profile)
+  v1Profile.canonicalContract = {
+    sourcePath: 'contracts/jenfu-sso-handoff/v1',
+    version: 'jenfu.sso-handoff.v1',
+    sha256: 'e6307a6a1ab9ddfc15f918992d640b625fcd70a688c52e8ce712489d9ff86483',
+  }
+  assert.throws(() => assertProfile(v1Profile), /DEV013_ORGMASTER_CONTRACT_HASH_INVALID/u)
+})
+
+test('canonical v2 contract accepts CRLF working files and rejects payload character changes', () => {
   const contract = verifyCanonicalContract(root, profile)
+  assert.equal(contract.contractVersion, 'jenfu.sso-handoff.v2')
   assert.equal(contract.aggregateSha256, profile.canonicalContract.sha256)
-  const bytes = fs.readFileSync(path.resolve(root, '..', 'Jenfu-Platform', 'config', 'dev-013', 'l3-managed-staging.json'))
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'orgmaster-dev013-contract-'))
+  try {
+    const contractDir = path.join(tempRoot, profile.canonicalContract.sourcePath)
+    fs.mkdirSync(path.dirname(contractDir), { recursive: true })
+    fs.cpSync(path.join(root, profile.canonicalContract.sourcePath), contractDir, { recursive: true })
+    const payloadPath = path.join(contractDir, 'conformance-vectors.json')
+    const before = fs.readFileSync(payloadPath, 'utf8')
+    const crlfPayload = before.replace(/\r\n/gu, '\n').replace(/\n/gu, '\r\n')
+    fs.writeFileSync(payloadPath, crlfPayload)
+    assert.equal(verifyCanonicalContract(tempRoot, profile).aggregateSha256, profile.canonicalContract.sha256)
+    const crlfBeforeTamper = fs.readFileSync(payloadPath, 'utf8')
+    const after = crlfBeforeTamper.replace('jenfu.sso-handoff.v2', 'jenfu.sso-handoff.v3')
+    assert.notEqual(after, crlfBeforeTamper)
+    fs.writeFileSync(payloadPath, after)
+    assert.throws(() => verifyCanonicalContract(tempRoot, profile), /DEV013_ORGMASTER_CANONICAL_FILE_HASH_MISMATCH/u)
+  } finally {
+    fs.rmSync(tempRoot, { recursive: true, force: true })
+  }
+})
+
+test('Platform machine manifest hash and OrgMaster owner binding are exact', () => {
+  const platformRoot = resolvePlatformSourceRoot({ root, profile })
+  const bytes = fs.readFileSync(path.join(platformRoot, 'config', 'dev-013', 'l3-managed-staging.json'))
   const manifest = verifyPlatformManifest(bytes, profile)
   assert.equal(manifest.applications.orgmaster.state.prefix, profile.state.prefix)
+  const crlfBytes = Buffer.from(bytes.toString('utf8').replace(/\r\n/gu, '\n').replace(/\n/gu, '\r\n'), 'utf8')
+  assert.equal(verifyPlatformManifest(crlfBytes, profile).applications.orgmaster.state.prefix, profile.state.prefix)
+  const changedBytes = Buffer.from(crlfBytes.toString('utf8').replace('jenfu.dev013.l3-managed-staging.v2', 'jenfu.dev013.l3-managed-staging.v3'), 'utf8')
+  assert.throws(() => verifyPlatformManifest(changedBytes, profile), /DEV013_ORGMASTER_PLATFORM_MANIFEST_HASH_MISMATCH/u)
+  assert.throws(() => resolvePlatformSourceRoot({ root, profile, platformSourceRoot: path.join(os.tmpdir(), 'missing-dev013-platform-source') }), /DEV013_ORGMASTER_PLATFORM_SOURCE_FILES_MISSING/u)
 })
 
 test('OWNER_INFRA_A uses the complete eight-address create/read set and no runtime inputs', () => {
@@ -170,8 +214,9 @@ test('provider hard join produces the Platform-compatible target bootstrap recei
   assert.equal(bootstrap.boundaries.secretValueRead, false)
   assert.deepEqual(bootstrap.boundaries.secretReferences, receipt.runtimeSecretVersions)
   assert.equal(bootstrap.receiptSha256, sha256(canonicalize(Object.fromEntries(Object.entries(bootstrap).filter(([key]) => key !== 'receiptSha256')))))
-  const platformValidator = await import(pathToFileURL(path.resolve(root, '..', 'Jenfu-Platform', 'scripts', 'lib', 'dev013-l3-contract.mjs')))
-  const platformManifest = JSON.parse(fs.readFileSync(path.resolve(root, '..', 'Jenfu-Platform', 'config', 'dev-013', 'l3-managed-staging.json'), 'utf8'))
+  const platformRoot = resolvePlatformSourceRoot({ root, profile })
+  const platformValidator = await import(pathToFileURL(path.join(platformRoot, 'scripts', 'lib', 'dev013-l3-contract.mjs')))
+  const platformManifest = JSON.parse(fs.readFileSync(path.join(platformRoot, 'config', 'dev-013', 'l3-managed-staging.json'), 'utf8'))
   assert.equal(platformValidator.assertTargetBootstrapReceipt(bootstrap, 'orgmaster', platformManifest), bootstrap)
 })
 

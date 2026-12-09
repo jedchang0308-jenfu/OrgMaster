@@ -74,16 +74,16 @@ function artifact(artifactKey, artifactKind, payload) {
 }
 
 function readAiPdmCatalog(root) {
-  const source = JSON.parse(fs.readFileSync(path.join(root, 'contracts', 'jenfu-platform-entitlement', 'v1', 'fixtures', 'application-role-catalog.sample.json'), 'utf8'))
-  if (source.contractVersion !== 'jenfu.platform-entitlement.v1' || source.applicationId !== 'ai-pdm') throw new Error('DEV013_AI_PDM_CATALOG_INVALID')
+  const source = JSON.parse(fs.readFileSync(path.join(root, 'config', 'catalogs', 'ai-pdm-role-catalog.v7.json'), 'utf8'))
+  if (source.contractVersion !== 'jenfu.platform-entitlement.v1' || source.applicationId !== 'ai-pdm' || source.catalogVersion !== 'ai-pdm.role-catalog.2026-10-10.v7' || source.catalogSha256?.toLowerCase() !== '4d624b16a58299a78bc3bac4b7f39f261ec2ba34ae604f06ed7cdb7a078e01f9' || !Array.isArray(source.roles)) throw new Error('DEV013_AI_PDM_CATALOG_INVALID')
   return {
     applicationId: 'ai-pdm',
     catalogVersion: source.catalogVersion,
     sourceKind: 'bundled-fixture',
     sourceRefs: [
-      { path: 'AI_PDM/db/schema.sql', range: '2222-2232', sha256: 'B89925107C6ADC10D085E581EBB9E5FBAC42505155CB0774F1AB46B7F261FCD8' },
-      { path: 'AI_PDM/src/lib/repositories/numbering-repository.ts', range: '4744-4759', sha256: '69E21966C1DA2A8146144CC83251FA606572A5042437342FBEF475C7D771289A' },
-      { path: 'AI_PDM/src/lib/repositories/numbering-repository.ts', range: '4785-4791', sha256: '388291CD51446AA88D5A1B935D109FEB9FC6663FDEE8B1545A2F5B67C448005C' },
+      { path: 'AI_PDM/config/access-control/jenfu-role-catalog.v7.json', range: 'canonical artifact', sha256: '121ca7cd424b9d919cb9217516c0c5f6dcec3879ee389b0d676b9dd62cb0d94d' },
+      { path: 'AI_PDM/db/postgres/012_number_state_flow_phase1a.sql', range: 'applied migration', sha256: 'E9E5645FA73AD0E930E13858A9E284D5ECB5E7E8BBC3ECF09A6325709F4DFCD2' },
+      { path: 'AI_PDM/db/postgres/016_number_state_flow_phase1c.sql', range: 'applied migration', sha256: '6BBEB3A283171C1E99C0F2AE50661F6F1ABC0EBC23C6281DD8F6128063E0E6F5' },
     ],
     capturedAt: source.publishedAt,
     payloadHash: source.catalogSha256.toLowerCase(),
