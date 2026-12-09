@@ -867,6 +867,13 @@
         "path": "db/migrations/089_dev057_targeted_lifecycle_session_invalidation.sql",
         "sourceSha256": "5917a43083f05a029c04fbc99923f1eb0b8cb04cd3770aa5fd2ac13d0118a605",
         "appliedSha256": "5f22936fff9f5796ccd1df8fd012bd16042a4546e64832664eb627f151087d5d"
+      },
+      {
+        "order": 88,
+        "version": "dev057-orgmaster-090",
+        "path": "db/migrations/090_dev057_erp_expense_authority.sql",
+        "sourceSha256": "26cd8303009be13bdf6710659ca95a5e1f51476dedcd84c061aa50f14d7f9e22",
+        "appliedSha256": "0bb5c8def4531544af6ff23ea6175340c66e4ddba1cdf48da8ad0847686cdd65"
       }
     ]
   },

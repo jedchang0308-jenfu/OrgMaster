@@ -1,5 +1,6 @@
+import { ERP_EXPENSE_ENTRY, assertErpExpenseEntries } from './dev057-erp-expense-migration.mjs'
 import {APP_ADMIN_FULL_ENTRIES,assertAppAdminFullEntries} from './dev070-app-admin-full-migration.mjs'
-import {CENTRAL_EMPLOYEE_ENTRY,assertCentralEmployeeEntries} from './dev057-central-employee-migration.mjs'
+import {CENTRAL_EMPLOYEE_ENTRY,CENTRAL_EMPLOYEE_PREVIOUS_ENTRY,assertCentralEmployee088Entries,assertCentralEmployeeEntries} from './dev057-central-employee-migration.mjs'
 import { EMPLOYEE_LINK_ENTRY, assertEmployeeLinkEntries } from './dev057-projed-employee-link-migration.mjs'
 import { GOVERNANCE_UPDATE_ENTRIES, assertGovernanceUpdateEntries } from './dev070-governance-update-migration.mjs'
 import { GREASE_ADMIN_ENTRY, GREASE_ADMIN_MODE, GREASE_ADMIN_SLICE, GREASE_ADMIN_REMEDIATION, assertGreaseAdminEntries, assertGreaseAdminAppend, assertGreaseAdminReleaseAuthority } from './dev038-grease-admin-migration.mjs'
@@ -54,6 +55,8 @@ function fail(code) { throw Object.assign(new Error(code), { code }) }
 // Released owner operations may consume either reviewed complete generation.
 // This does not admit partial bundles or change either append recipe's bounds.
 export function assertReviewedOrgmasterMigrationEntries(entries) {
+  if (entries?.length === ERP_EXPENSE_ENTRY.order) return assertErpExpenseEntries(entries)
+  if (entries?.length === CENTRAL_EMPLOYEE_PREVIOUS_ENTRY.order) return assertCentralEmployee088Entries(entries)
   if (entries?.length === CENTRAL_EMPLOYEE_ENTRY.order) return assertCentralEmployeeEntries(entries)
   if (entries?.length === APP_ADMIN_FULL_ENTRIES.at(-1).order) return assertAppAdminFullEntries(entries)
   if (entries?.length === EMPLOYEE_LINK_ENTRY.order) return assertEmployeeLinkEntries(entries)

@@ -229,7 +229,7 @@ export interface GovernanceExpectedCatalogV1 {
 export interface GovernanceRoleAssignmentV2 {
   id: string
   employeeId: string
-  applicationId: 'orgmaster' | 'ai-pdm' | 'financial-management-system'
+  applicationId: 'orgmaster' | 'ai-pdm' | 'financial-management-system' | 'erp-hcm'
   roleId: string
   roleCodeSnapshot: string
   roleNameSnapshot: string
@@ -362,7 +362,7 @@ export interface ManagementGrantV1 {
 export interface GovernanceRoleAssignmentV3 {
   id: string
   employeeId: string
-  applicationId: 'orgmaster' | 'ai-pdm' | 'financial-management-system'
+  applicationId: 'orgmaster' | 'ai-pdm' | 'financial-management-system' | 'erp-hcm'
   roleId: string
   roleCodeSnapshot: string
   roleNameSnapshot: string

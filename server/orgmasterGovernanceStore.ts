@@ -1,3 +1,5 @@
+import { erpExpenseCatalogReady } from './erpExpenseCatalog'
+import { erpExpenseCatalogVersion, erpExpenseRoles } from '../src/governance/erpExpenses'
 import { isRetiredAssignmentRole } from '../src/governance/assignmentSurface'
 import { isImmediateGovernanceCommand, type ImmediateGovernanceCommand } from '../src/governance/immediateChanges'
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -412,6 +414,20 @@ function assertExactCatalogBinding(catalog: ExternalRoleCatalogSnapshotV1, conte
   }
 }
 
+async function assertErpExpenseCommand(document: GovernanceDocumentV3, command: ImmediateGovernanceCommand | GovernanceCommandV2, source: GovernanceOrgSource) {
+  const upsert = command.type === 'UPSERT_ROLE_ASSIGNMENT' ? command.value : undefined
+  const id = upsert?.id ?? (command.type === 'RESTORE_ROLE_ASSIGNMENT' || command.type === 'REVOKE_ROLE_ASSIGNMENT' ||
+    command.type === 'REMOVE_ROLE_ASSIGNMENT' ? command.id : null)
+  const previous = id ? document.draft.roleAssignments.find(row => row.id === id) : undefined
+  if (upsert?.applicationId !== 'erp-hcm' && previous?.applicationId !== 'erp-hcm') return
+  if (upsert && previous && upsert.applicationId !== previous.applicationId)
+    throw new GovernanceStoreError('GOVERNANCE_VALIDATION_FAILED')
+  if (!await erpExpenseCatalogReady()) throw new GovernanceStoreError('EXTERNAL_CATALOG_UNAVAILABLE')
+  const target = upsert ?? (command.type === 'RESTORE_ROLE_ASSIGNMENT' ? previous : undefined)
+  if (target && !source.state.employees.some(employee => employee.id === target.employeeId && employee.status === 'active'))
+    throw new GovernanceStoreError('EMPLOYEE_NOT_ACTIVE')
+}
+
 export async function applyDraftCommand(root: string, expectedRevision: string, command: GovernanceCommandV2, actor: GovernanceActorContext, precondition?: (current: GovernanceStoreRead, source: GovernanceOrgSource) => void, context: GovernanceWriteContext = {}) {
   return withActorWrite(root, actor, async authorizeBeforeCommit => {
     const current = await readV3Raw(root)
@@ -430,6 +446,7 @@ export async function applyDraftCommand(root: string, expectedRevision: string, 
     if (context.expectedOrganizationRevision && context.expectedOrganizationRevision !== source.workspaceRevision) throw new GovernanceStoreError('ORGANIZATION_REVISION_CONFLICT')
     if (!actor.bootstrap) assertActorEmployeeActive(source, actor)
     precondition?.(current, source)
+    await assertErpExpenseCommand(current.document, command, source)
     const reducingCommand = ['REVOKE_ROLE_ASSIGNMENT', 'REVOKE_ROLE_DELEGATION', 'REMOVE_ROLE_ASSIGNMENT'].includes(command.type)
     const ownedCatalogs = reducingCommand ? storedGovernanceCatalogs(current.document) : null
     const catalogs = await governanceCatalogsWithHistory(current.document, ownedCatalogs ?? [await readActiveAiPdmRoleCatalog(root)])
@@ -473,6 +490,7 @@ export async function publishGovernanceChange(root: string, expectedRevision: st
       const base: GovernanceDocumentV3 = { ...current.document, draft: {
         ...(active?.policy ?? current.document.draft), basePolicyVersionId: active?.id ?? null, updatedAt: time,
       } }
+      await assertErpExpenseCommand(base, command, source)
       const reducing = ['REVOKE_ROLE_ASSIGNMENT', 'REMOVE_ROLE_ASSIGNMENT', 'REVOKE_ROLE_DELEGATION'].includes(command.type)
       const stored = reducing ? storedGovernanceCatalogs(current.document) : null
       const catalogs = await governanceCatalogsWithHistory(current.document, stored ?? [await readActiveAiPdmRoleCatalog(root)], command.type === 'ADOPT_ROLE_CATALOG' ? ['ai-pdm'] : [])
@@ -544,12 +562,18 @@ export function validateAssignmentCandidateWithCatalogs(
       message: '新指派必須使用目前發布的 catalog version' })
   }
   return { status: issues.length ? 'invalid' as const : 'valid' as const, issues,
-    catalogVersion: catalog.catalogVersion, payloadHash: catalog.payloadHash,
+    catalogVersion: candidate.applicationId === 'erp-hcm' ? erpExpenseCatalogVersion : catalog.catalogVersion,
+    payloadHash: candidate.applicationId === 'erp-hcm' ? publicationSnapshotHash(erpExpenseRoles) : catalog.payloadHash,
     effectState: candidate.effectState, checkedAt: new Date().toISOString() }
 }
 export async function validateAssignmentCandidate(root: string, value: Partial<GovernanceRoleAssignmentV2>) {
   const source = await loadOrganizationSource(root)
   const current = await readV3Raw(root)
+  if (value.applicationId === 'erp-hcm') {
+    if (!await erpExpenseCatalogReady()) throw new GovernanceStoreError('EXTERNAL_CATALOG_UNAVAILABLE')
+    if (!source.state.employees.some(employee => employee.id === value.employeeId && employee.status === 'active'))
+      throw new GovernanceStoreError('EMPLOYEE_NOT_ACTIVE')
+  }
   const catalog = await readActiveAiPdmRoleCatalog(root)
   const catalogs = await governanceCatalogsWithHistory(current.document, [catalog])
   return validateAssignmentCandidateWithCatalogs(current.document, value, catalog, catalogs, validationSource(source))

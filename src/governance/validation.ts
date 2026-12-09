@@ -1,3 +1,4 @@
+import { validErpExpenseAssignment } from './erpExpenses'
 import { historicalAiPdmRoleSnapshotMatches, ORGMASTER_WORKSPACE_VIEWER_ROLE, validateExternalRoleCatalog } from './aiPdmCatalog'
 import { historicalFinancialRoleSnapshotMatches, validateFinancialExternalRoleCatalog } from './financialCatalog'
 import { classifyAssignmentSurface, genericV2AssignmentSurfaceIssue, isSystemAdminRoleIdentity } from './assignmentSurface'
@@ -130,6 +131,9 @@ export function validatePolicyDataV2(data: GovernancePolicyDataV2, source?: Gove
   const activeAssignments = new Map<string, GovernanceRoleAssignmentV2>()
   for (const [index, assignment] of data.roleAssignments.entries()) {
     const role = roles.get(assignment.roleId)
+    if (assignment.applicationId === 'erp-hcm' && !validErpExpenseAssignment(assignment)) {
+      add('ERP_ROLE_ASSIGNMENT_INVALID', `roleAssignments[${index}]`, 'ERP 指派須使用已發布的一般請款角色及全域範圍')
+    }
     const currentCatalog = assignment.applicationId === 'ai-pdm' || assignment.applicationId === 'financial-management-system' ? catalogByApp.get(assignment.applicationId) : undefined
     // Revoked FMS rows retain their original owner-published snapshot. They do
     // not grant access, and restoring them must still use the current catalog.
@@ -212,6 +216,11 @@ export function validatePolicyDataV3(data: GovernancePolicyDataV3, source?: Gove
   for (const [index, assignment] of data.roleAssignments.entries()) {
     const path = `roleAssignments[${index}]`
     const isSystemAdmin = isSystemAdminRoleIdentity({ stableRoleId: assignment.roleId, code: assignment.roleCodeSnapshot })
+    if (assignment.applicationId === 'erp-hcm' &&
+      (assignment.subjectKind !== 'employee' || assignment.targetPrincipalId !== null ||
+       assignment.basis !== 'manual' || assignment.sources.length !== 0)) {
+      add('ERP_ROLE_ASSIGNMENT_INVALID', path, 'ERP 請款角色須直接指派給員工')
+    }
     if (assignment.basis === 'manual' && assignment.sources.length) add('ASSIGNMENT_SOURCE_INVALID', `${path}.sources`, 'manual assignment 不得含Position source')
     if (assignment.basis === 'position_adoption' && !assignment.sources.length) add('ASSIGNMENT_SOURCE_INVALID', `${path}.sources`, 'position adoption assignment 必須至少有一個source')
     if (!isSystemAdmin && (assignment.subjectKind !== 'employee' || assignment.targetPrincipalId !== null)) add('ASSIGNMENT_SUBJECT_INVALID', path, '一般角色必須以Employee為subject')
