@@ -15,6 +15,7 @@ import {
   type ManagedIdentityLifecycleRuntime,
 } from './orgmasterManagedIdentityLifecycleApi'
 import { createOrgmasterPdmRevocationClient } from './orgmasterPdmRevocationClient'
+import { STAGING_ORGMASTER_LIFECYCLE_ORIGIN } from './orgmasterStagingLifecycleTarget'
 import type { Database } from '../scripts/lib/orgmaster-pdm-publication.mts'
 import {
   createManagedIdentitySyncWorker,
@@ -102,6 +103,7 @@ function makeRuntime(input: {
   resolvedBinding?: ManagedIdentityWorkloadExecutor | null
   verifyFailure?: Error
   worker?: ManagedIdentitySyncWorker
+  origin?: string
 } = {}) {
   const verify = vi.fn<ManagedIdentityLifecycleRuntime['verify']>(async () => input.verifiedCaller ?? caller)
   if (input.verifyFailure) verify.mockRejectedValue(input.verifyFailure)
@@ -110,7 +112,7 @@ function makeRuntime(input: {
   )
   const runOnce = vi.fn<ManagedIdentitySyncWorker['runOnce']>(async () => ({ ...syncReport }))
   const worker = input.worker ?? { runOnce }
-  const runtime = { worker, verify, resolveCaller } as ManagedIdentityLifecycleRuntime
+  const runtime = { worker, verify, resolveCaller, ...(input.origin ? { origin: input.origin } : {}) } as ManagedIdentityLifecycleRuntime
   return { runtime, verify, resolveCaller, runOnce }
 }
 
@@ -176,6 +178,15 @@ function configuredHumanAuthRuntime(): OrgmasterAuthRuntime {
 }
 
 describe('OrgMaster managed identity lifecycle internal route', () => {
+  it('accepts test-audience OIDC only on the test runtime and rejects a production audience before work', async () => {
+    for (const audience of [STAGING_ORGMASTER_LIFECYCLE_ORIGIN, MANAGED_LIFECYCLE_ORIGIN]) {
+      const test = makeRuntime({ origin: STAGING_ORGMASTER_LIFECYCLE_ORIGIN, verifiedCaller: { ...caller, audience } })
+      const { base } = await listen(createOrgmasterManagedIdentityLifecycleMiddleware(test.runtime))
+      const response = await fetch(base + MANAGED_LIFECYCLE_API_PATH, { method: 'POST', headers: { Authorization: 'Bearer synthetic-oidc-token' } })
+      expect(response.status).toBe(audience === STAGING_ORGMASTER_LIFECYCLE_ORIGIN ? 200 : 401)
+      expect(test.runOnce).toHaveBeenCalledTimes(audience === STAGING_ORGMASTER_LIFECYCLE_ORIGIN ? 1 : 0)
+    }
+  })
   it('repairs an interrupted Platform logout through the Scheduler with OrgMaster publication off', async () => {
     const { runtime, runOnce } = makeRuntime()
     const readControl = vi.fn().mockResolvedValue({ rows: [{ enabled: false }] })

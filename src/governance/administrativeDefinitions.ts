@@ -1,4 +1,6 @@
 import source from '../../contracts/orgmaster-administration/v2/administrative-definitions.json' with { type: 'json' }
+import erpSource from '../../contracts/orgmaster-administration/staging/erp-administrative-definition.json' with { type: 'json' }
+import { ADMINISTRATIVE_APPLICATION_IDS } from './administrationContract.ts'
 import fullAccessSource from '../../contracts/orgmaster-administration/v4/administrative-definitions.json' with { type: 'json' }
 import type { AdministrativeApplicationId, AdministrativeCatalogBindingV1, AdministrativeGrantV1 } from './types'
 
@@ -12,7 +14,7 @@ type Definition = Readonly<{
 function definition(value: unknown): Definition {
   if (!value || typeof value !== 'object') throw new Error('ADMINISTRATIVE_DEFINITION_INVALID')
   const row = value as Record<string, unknown>
-  if (!['orgmaster', 'ai-pdm', 'financial-management-system', 'projed', 'grease-trap'].includes(String(row.applicationId))
+  if (!(ADMINISTRATIVE_APPLICATION_IDS as readonly string[]).includes(String(row.applicationId))
     || typeof row.definitionVersion !== 'string' || !row.definitionVersion
     || typeof row.definitionSha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(row.definitionSha256)
     || typeof row.profileId !== 'string' || !row.profileId) throw new Error('ADMINISTRATIVE_DEFINITION_INVALID')
@@ -40,7 +42,9 @@ export function administrativeDefinitionBinding(applicationId: AdministrativeApp
 }
 
 export const fullAccessDefinitionBindings = Object.freeze(Object.fromEntries(
-  fullAccessSource.definitions.map(value => {
+  [...fullAccessSource.definitions, { applicationId: erpSource.definition.applicationId,
+    definitionVersion: erpSource.definition.catalogVersion, definitionSha256: erpSource.definitionSha256,
+    profileId: erpSource.definition.stableRoleId }].map(value => {
     const current = definition(value)
     return [current.applicationId, bindingFor(current)]
   }),

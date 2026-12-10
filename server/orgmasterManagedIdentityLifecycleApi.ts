@@ -11,7 +11,8 @@ import { assertOrgmasterProductionTarget, createOrgmasterDatabase } from './orgm
 import { createGoogleDirectoryAuthPort, createGoogleDirectoryReadOnlyPort, readGoogleDirectoryRuntimeConfig } from './orgmasterManagedDirectoryPort'
 import { createPostgresManagedIdentityLifecycleRepository } from './orgmasterManagedIdentityLifecycleRepository'
 import { createManagedIdentitySyncWorker, type ManagedIdentitySyncWorker, type ManagedIdentityWorkloadExecutor } from './orgmasterManagedIdentitySync'
-import { createOrgmasterPrincipalLifecycleClient } from './orgmasterPrincipalLifecycleClient'
+import { createOrgmasterPrincipalLifecycleClient, createOrgmasterStagingPrincipalLifecycleClient } from './orgmasterPrincipalLifecycleClient'
+import { assertOrgmasterStagingLifecycleTarget } from './orgmasterStagingLifecycleTarget'
 
 export const MANAGED_LIFECYCLE_API_PATH = '/api/internal/managed-identity-lifecycle/v2'
 export const MANAGED_LIFECYCLE_ORIGIN = 'https://orgmaster-prod-9536592944.asia-east1.run.app'
@@ -19,6 +20,7 @@ type Caller = Readonly<{ issuer: string; audience: string; subject: string }>
 type PublicationCounts = { selected: number; completed: number }
 type GlobalLogoutReconciliation = 'ready' | 'route-absent' | 'relay-disabled'
 export type ManagedIdentityLifecycleRuntime = Readonly<{
+  origin?: string
   worker: ManagedIdentitySyncWorker
   reconcilePdm?: () => Promise<{
     publications: PublicationCounts | null
@@ -87,7 +89,7 @@ export function createOrgmasterManagedIdentityLifecycleMiddleware(runtime?: Mana
       const caller=await withAdmissionDeadline(()=>runtime.verify(header.slice(7)))
         .catch(error=>{ if(error instanceof LifecycleHttpError) throw error; throw new LifecycleHttpError(401,'lifecycle_caller_invalid') })
       if(!caller || !['accounts.google.com','https://accounts.google.com'].includes(caller.issuer) ||
-        caller.audience!==MANAGED_LIFECYCLE_ORIGIN || !/^[0-9]{1,32}$/u.test(caller.subject)) throw new LifecycleHttpError(401,'lifecycle_caller_invalid')
+        caller.audience!==(runtime.origin ?? MANAGED_LIFECYCLE_ORIGIN) || !/^[0-9]{1,32}$/u.test(caller.subject)) throw new LifecycleHttpError(401,'lifecycle_caller_invalid')
       await body
       const principal=await withAdmissionDeadline(()=>runtime.resolveCaller(caller.subject))
       if(!principal) throw new LifecycleHttpError(403,'lifecycle_caller_denied')
@@ -133,10 +135,13 @@ export function createLifecyclePdmReconciler(database: Database, revocation = cr
  * new route requires the v2 producer/consumer prerequisites; defaults are inert. */
 export function createOrgmasterManagedIdentityLifecycleRuntime(environment: NodeJS.ProcessEnv = process.env): ManagedIdentityLifecycleRuntime | undefined {
   if(environment.ORGMASTER_PRINCIPAL_LIFECYCLE_ENABLED!=='true') return undefined
-  assertOrgmasterProductionTarget(environment,'runtime')
+  const staging = environment.ORGMASTER_DEPLOYMENT_ENV === 'staging'
+    ? assertOrgmasterStagingLifecycleTarget(environment) : undefined
+  if (!staging) assertOrgmasterProductionTarget(environment,'runtime')
+  const origin = staging?.orgmaster ?? MANAGED_LIFECYCLE_ORIGIN
   const directoryConfig=readGoogleDirectoryRuntimeConfig(environment)
   if(environment.ORGMASTER_PERSISTENCE_MODE!=='cloud-sql' || !directoryConfig.enabled ||
-    environment.ORGMASTER_PUBLIC_BASE_URL!==MANAGED_LIFECYCLE_ORIGIN || !environment.ORGMASTER_POSTGRES_URL?.trim()) {
+    environment.ORGMASTER_PUBLIC_BASE_URL!==origin || !environment.ORGMASTER_POSTGRES_URL?.trim()) {
     throw new Error('MANAGED_LIFECYCLE_RUNTIME_CONFIG_INVALID')
   }
   const pool=createOrgmasterDatabase(environment.ORGMASTER_POSTGRES_URL,environment) as Pool
@@ -145,14 +150,15 @@ export function createOrgmasterManagedIdentityLifecycleRuntime(environment: Node
   })
   const directory=createGoogleDirectoryReadOnlyPort({customerId:directoryConfig.customerId,domain:directoryConfig.domain,
     auth:createGoogleDirectoryAuthPort({delegatedSubject:directoryConfig.delegatedSubject,serviceAccountEmail:directoryConfig.serviceAccountEmail})})
-  const client=createOrgmasterPrincipalLifecycleClient()
+  const client=staging ? createOrgmasterStagingPrincipalLifecycleClient(environment) : createOrgmasterPrincipalLifecycleClient()
   const worker=createManagedIdentitySyncWorker({repository,directory,dispatch:client.dispatch})
   const verifier=new OAuth2Client()
   return {
+    origin,
     worker,
-    reconcilePdm: createLifecyclePdmReconciler(pool),
+    reconcilePdm: createLifecyclePdmReconciler(pool, createOrgmasterPdmRevocationClient({ environment })),
     async verify(token) {
-      const ticket=await verifier.verifyIdToken({idToken:token,audience:MANAGED_LIFECYCLE_ORIGIN})
+      const ticket=await verifier.verifyIdToken({idToken:token,audience:origin})
       const payload=ticket.getPayload()
       if(!payload || typeof payload.aud!=='string' || typeof payload.iss!=='string' || typeof payload.sub!=='string') throw new Error('LIFECYCLE_CALLER_INVALID')
       return {issuer:payload.iss,audience:payload.aud,subject:payload.sub}

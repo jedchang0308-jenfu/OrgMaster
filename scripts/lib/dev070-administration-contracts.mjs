@@ -3,6 +3,13 @@ import { readFile, mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
+function productionSchema(value) {
+  if (Array.isArray(value)) return value.map(productionSchema)
+  if (!value || typeof value !== 'object') return value
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key,
+    key === 'enum' && Array.isArray(item) ? item.filter(id => id !== 'erp-hcm')
+      : key === 'maxItems' && item === 6 ? 5 : productionSchema(item)]))
+}
 // Published v1/v2 schemas keep their original application enum during the additive v4 rollout.
 function historicalSchema(value) {
   if (Array.isArray(value)) return value.map(historicalSchema)
@@ -30,8 +37,8 @@ export async function generateAdministrationContracts(root, check = false) {
   const { z } = await import('zod')
   const runtime = await import('../../src/governance/administration.ts')
   const payloads = {
-    'policy.schema.json': historicalSchema(z.toJSONSchema(runtime.administrationPolicySchema)),
-    'command.schema.json': historicalSchema(z.toJSONSchema(runtime.administrationCommandV1Schema)),
+    'policy.schema.json': historicalSchema(productionSchema(z.toJSONSchema(runtime.administrationPolicySchema))),
+    'command.schema.json': historicalSchema(productionSchema(z.toJSONSchema(runtime.administrationCommandV1Schema))),
     'errors.json': errors,
     'projection-signatures.json': projections,
     'conformance-vectors.json': { contractVersion: 'orgmaster.administration-conformance.v1', rootScope: 'platform', rootValidUntil: null, appScope: 'global', subjectKind: 'principal', basis: 'manual', allowedHumanAccountTypes: ['human_personal', 'human_privileged'], minimumAal: 'aal1', aliasSemantics: 'same-principal-only', ordinaryWriterMayChangeAdministration: false },
@@ -54,7 +61,7 @@ export async function generateAdministrationContracts(root, check = false) {
     administrativeDefinitions:definitions,
   }
   const v2Payloads={
-    'batch-command.schema.json':historicalSchema(z.toJSONSchema(runtime.administrationBatchCommandSchema)),
+    'batch-command.schema.json':historicalSchema(productionSchema(z.toJSONSchema(runtime.administrationBatchCommandSchema))),
     'projection-signatures.json':v2Projections,
     'conformance-vectors.json':{contractVersion:'orgmaster.administration-conformance.v2',minimumAal:'aal1',previewRequiresRecentAuthentication:false,commitRequiresRecentAuthentication:true,subjectKind:'principal',batchAtomicity:'single-orgmaster-transaction',businessRoleImplication:false},
   }
@@ -76,9 +83,9 @@ export async function generateAdministrationContracts(root, check = false) {
   else {await mkdir(resolve(root,'contracts/orgmaster-fms-authority/v3'),{recursive:true});await writeFile(fmsPath,fmsBytes)}
   const fullDefinitions = normalizeLineEndings(await readFile(resolve(root, 'contracts/orgmaster-administration/v4/administrative-definitions.json'), 'utf8'))
   const currentPayloads = {
-    'policy.schema.json': z.toJSONSchema(runtime.administrationPolicySchema),
-    'command.schema.json': z.toJSONSchema(runtime.administrationCommandV1Schema),
-    'batch-command.schema.json': z.toJSONSchema(runtime.administrationBatchCommandSchema),
+    'policy.schema.json': productionSchema(z.toJSONSchema(runtime.administrationPolicySchema)),
+    'command.schema.json': productionSchema(z.toJSONSchema(runtime.administrationCommandV1Schema)),
+    'batch-command.schema.json': productionSchema(z.toJSONSchema(runtime.administrationBatchCommandSchema)),
   }
   const currentBytes = Object.fromEntries(Object.entries(currentPayloads).map(([name, value]) => [name, JSON.stringify(value, null, 2) + '\n']))
   currentBytes['contract-manifest.json'] = JSON.stringify({

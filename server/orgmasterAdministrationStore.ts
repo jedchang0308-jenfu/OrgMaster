@@ -18,10 +18,11 @@ export function orgmasterAdministrativeCatalogBinding(policy:GovernancePolicyDat
  void policy
  return administrativeDefinitionBindings.orgmaster
 }
-export function acceptedAdministrativeCatalogBindings(document:GovernanceDocumentV3):AdministrationCatalogBindings {
+export function acceptedAdministrativeCatalogBindings(document:GovernanceDocumentV3, environmentKey?:string):AdministrationCatalogBindings {
  const version=document.publishedVersions.find(value=>value.id===document.activePolicyVersionId)
  if(version?.kind!=='assignment-governance-v3') return {}
- return { ...fullAccessDefinitionBindings }
+ const { 'erp-hcm': erp, ...established } = fullAccessDefinitionBindings
+ return environmentKey === 'jenfu_stg' ? { ...established, 'erp-hcm': erp } : established
 }
 function activePolicy(snapshot:AdministrationSnapshot) {
  const policy=publishedAdministrationPolicy(snapshot.document)
@@ -92,7 +93,7 @@ async function runStore<T>(root:string,run:(store:ReturnType<typeof createAdmini
  return withPersistenceTransaction(async()=>run(createAdministrationStore({database:currentPersistenceTransactionDatabase(),readSnapshot:async()=>{
   const current=await readExistingGovernanceStore(root);const source=await withAdministrativePrincipalSource(await loadOrganizationSource(root),currentPersistenceTransactionDatabase())
   const environmentKey=(await currentPersistenceTransactionDatabase().query('SELECT current_database() AS environment')).rows[0].environment
-  return {...current,source,environmentKey,catalogBindings:acceptedAdministrativeCatalogBindings(current.document)}
+  return {...current,source,environmentKey,catalogBindings:acceptedAdministrativeCatalogBindings(current.document,environmentKey)}
  }})))
 }
 export const readAdministrationWorkspace=(root:string,actor:GovernanceActorContext)=>runStore(root,store=>store.workspace(actor))

@@ -1,7 +1,9 @@
 import { PLATFORM_PRINCIPAL_LIFECYCLE_ORIGIN, defaultIdTokenProvider } from './orgmasterPrincipalLifecycleClient'
 import {localAdministrationOrigins,type OrgmasterLocalAdministrationRuntime} from './orgmasterLocalAdministrationRuntime'
+import { assertOrgmasterStagingLifecycleTarget } from './orgmasterStagingLifecycleTarget'
 
 export type RevocationTransportDependencies = {
+  environment?: NodeJS.ProcessEnv
   tokenProvider?: (audience: string) => Promise<string>
   fetch?: typeof fetch
   local?: boolean
@@ -31,21 +33,25 @@ export function createOrgmasterRevocationTransport<Command, Receipt>(options: {
   parseReceipt: (value: unknown, command: Command) => Receipt
 }, dependencies: RevocationTransportDependencies) {
   const { path, invalidReceipt, unavailable, conflict, parseReceipt } = options
-  const localHost = process.env.JENFU_LOCAL_HOST_MODE === 'integrated' && Boolean(process.env.JENFU_LOCAL_HOST_RELAY_FILE)
+  const environment = dependencies.environment ?? process.env
+  const staging = environment.ORGMASTER_DEPLOYMENT_ENV === 'staging'
+    ? assertOrgmasterStagingLifecycleTarget(environment) : undefined
+  if (staging && (dependencies.local || dependencies.localRuntime)) throw new Error(unavailable)
+  const localHost = !staging && environment.JENFU_LOCAL_HOST_MODE === 'integrated' && Boolean(environment.JENFU_LOCAL_HOST_RELAY_FILE)
   if ((dependencies.local || dependencies.localRuntime) && !dependencies.tokenProvider) throw new Error(unavailable)
-  const origin = localHost ? process.env.ORGMASTER_JENFU_SSO_BROKER_ORIGIN!
+  const origin = staging ? staging.platform : localHost ? environment.ORGMASTER_JENFU_SSO_BROKER_ORIGIN!
     : dependencies.localRuntime ? localAdministrationOrigins(dependencies.localRuntime).platform
     : dependencies.local ? 'http://localhost:1000' : PLATFORM_PRINCIPAL_LIFECYCLE_ORIGIN
   const tokenProvider = dependencies.tokenProvider ?? defaultIdTokenProvider
   const fetchImpl = dependencies.fetch ?? fetch
-  const timeoutMs = orgmasterRevocationRequestTimeout(process.env, origin)
+  const timeoutMs = orgmasterRevocationRequestTimeout(environment, origin)
 
   async function post(endpoint: string, body?: string) {
     const signal = AbortSignal.timeout(timeoutMs)
     const token = localHost ? relayToken({
-      sourceApp: 'orgmaster', sourceOrigin: process.env.ORGMASTER_PUBLIC_BASE_URL!,
+      sourceApp: 'orgmaster', sourceOrigin: environment.ORGMASTER_PUBLIC_BASE_URL!,
       targetOrigin: origin, path: endpoint,
-    }) : await new Promise<string>((resolve, reject) => {
+    }, environment) : await new Promise<string>((resolve, reject) => {
       const onAbort = () => reject(new Error(unavailable))
       signal.addEventListener('abort', onAbort, { once: true })
       void Promise.resolve().then(() => tokenProvider(origin)).then(resolve, reject)
