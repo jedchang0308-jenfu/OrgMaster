@@ -268,7 +268,7 @@ export async function runStagingErpAdminPostgresCases({ admin, ownerClient, disp
       const worker = bindings.find(row => row.owner === 'orgmaster' && row.purpose === 'managed-identity-lifecycle')
       const platform = bindings.find(row => row.owner === 'platform' && row.purpose === 'principal-lifecycle-invalidation')
       if (!worker || !platform) abort('SYNTHETIC_FIXTURE_TYPED_WORKLOAD_REQUIRED')
-      await step('fixture_canonical_lifecycle_completion', async () => {
+      const completeLifecycle = async () => {
         const lease = randomUUID()
         for (let round = 0; round < 4; round++) {
           const claims = (await asSession(worker.db_session_user, () => query(admin,
@@ -285,7 +285,15 @@ export async function runStagingErpAdminPostgresCases({ admin, ownerClient, disp
           }
         }
         abort('SYNTHETIC_FIXTURE_LIFECYCLE_BOUND_EXCEEDED')
-      })
+      }
+      const assertAcknowledged = async commandId => {
+        const rows = (await query(admin, `SELECT delivery.status FROM orgmaster_core.principal_lifecycle_events_v2 event
+          JOIN orgmaster_core.principal_lifecycle_delivery_v2 delivery USING(event_id)
+          WHERE event.operation_id=$1`, [commandId + ':administration'])).rows
+        assert.equal(rows.length, 1)
+        assert.equal(rows[0].status, 'completed')
+      }
+      await step('fixture_canonical_lifecycle_completion', completeLifecycle)
       const epoch = await step('fixture_native_principal_epoch', async () => (await query(admin,
         'SELECT * FROM platform_core.initialize_principal_security_state_v1($1)', [principalId])).rows[0])
       const authenticatedAt = new Date().toISOString(), sessionId = randomUUID()
@@ -355,6 +363,16 @@ export async function runStagingErpAdminPostgresCases({ admin, ownerClient, disp
       const readAuthority = async (principal = principalId, employee = employeeId, subject = facts.subject) =>
         (await query(admin, 'SELECT * FROM orgmaster_contract.read_erp_session_authority_v1($1,$2,$3,$4)',
           [principal, employee, facts.issuer, subject])).rows
+      await step('native_090_denies_pending_lifecycle', async () => assert.equal((await readAuthority()).length, 0))
+      record('native_090_denies_pending_lifecycle', 'PASS', { rows: 0, acknowledged: false })
+      // The normal publication flow acknowledges the frozen event before
+      // re-admission. v1 relationship/display projections remain blocked while
+      // any delivery is pending; bypassing that barrier would be incorrect.
+      await step('erp_grant_lifecycle_acknowledged', async () => {
+        await completeLifecycle()
+        await assertAcknowledged(receipt.commandId)
+      })
+      record('erp_grant_lifecycle_acknowledged', 'PASS', { status: 'completed', consumer: 'platform' })
       const authority = await step('native_090_positive', readAuthority)
       assert.equal(authority.length, 1); assert.deepEqual(authority[0].role_codes, ['ERP_ADMINISTRATOR'])
       record('native_090_positive', 'PASS', { rows: 1, roleCodes: authority[0].role_codes })
@@ -375,9 +393,14 @@ export async function runStagingErpAdminPostgresCases({ admin, ownerClient, disp
       })
       record('erp_only_lifecycle_scope', 'PASS', { affectedApplicationIds: ['erp-hcm'], unrelatedApplicationsBlocked: false })
       const grantId = receipt.grantIds[0]
-      await step('normal_erp_revoke', () => command('revoke_application_administrator', { grantId, target: null, catalogBindings: {} }).then(apply))
+      const revokeReceipt = await step('normal_erp_revoke', () => command('revoke_application_administrator', { grantId, target: null, catalogBindings: {} }).then(apply))
       record('normal_erp_revoke', 'PASS', { grantCount: 1 })
       await flushDeferred(admin)
+      await step('erp_revoke_lifecycle_acknowledged', async () => {
+        await completeLifecycle()
+        await assertAcknowledged(revokeReceipt.commandId)
+      })
+      record('erp_revoke_lifecycle_acknowledged', 'PASS', { status: 'completed', consumer: 'platform' })
       assert.equal((await step('native_090_denies_revoked', readAuthority)).length, 0)
       record('native_090_denies_revoked', 'PASS', { rows: 0 })
       stage = 'synthetic_normal_grant_090_and_lifecycle'
