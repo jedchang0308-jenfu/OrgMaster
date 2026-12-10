@@ -390,3 +390,12 @@ protected catalog trigger 持續啟用，僅在同一交易、精確 before/afte
 驗證沿原任務的隔離 PG17 Job 與 `scripts/dev024-staging-system-catalog-repair.postgres.mjs`：實際舊形態、錯誤 target/SESSION_USER/source/CAS、交易回復、歷史與草稿保留、runtime 拒絕、immutable receipt、commit readback/replay 及修復後一般 guard 仍拒絕任意改目錄。持久套用後另開唯讀交易核對，再沿 Jed 既有真實 SSO session 驗證一般 API/UI。合成初始化不是真人驗收。
 
 2026-12-11 隔離 PG17.10 native execution `erp-org-catalog-qc-1211-ec2b-4944n` succeeded=1，14/14 PASS，persistentDatabaseWrites=0、humanLoginProven=false。受測 staging 007 LF SHA-256=`93855d83673cf6961a2246d96d17fa00dec0ee732d6fac78fb52e32aa091973c`。保留前述測試載入器／CASE 語法／JSON operator precedence 三次失敗；最終先完成本機 PG18 同組 14/14（明確區分 version guard adaptation、不是 PG17 證據），再以未改 guard 的原始 SQL 在隔離 PG17 通過。本機 temporary cluster 與 port 已自動清理。DEV-013 fixture generator 同步改用正確三項 system kind，4/4 回歸包含實際 `syncOrgMasterSystemCatalog` no-op；DB boundary PASS，既有 036 warning 保留。持久執行與真人 UI 結果另外讀回，不由此推論。
+
+
+### DEV-024 staging cold-start publication recovery（2026-12-11）
+
+真人 Jed 的首個 AI-PDM 管理任命 command `e806d2ae-86f3-4a07-914b-8f80ac11573b` 預覽通過，發布回 `PDM_PUBLICATION_PENDING`、查回 `COMMAND_NOT_COMMITTED`。provider trace 顯示 Platform 與 PDM 同時從零啟動：Platform readback 503/11.505s，PDM 原生 readback 最後 404/13.234s；不是身分拒絕。原 Org transport 每請求 5s，短於這個雙跳冷啟動時間。僅 exact staging target 的固定上限調為20s；production與未配置local仍5s，既有local18～20s override guard不變。staging只容同一 frozen command 的安全readback對明確408/429/5xx、network/timeout做一次500ms後重試；不重送write、不重試caller denial/conflict/invalid receipt。
+
+持久唯讀 Job `erp-org-pdm-state-1211-ec2b-z6xwb` 確認原 operation=`427b9342-9a0f-40e2-a835-738d47f8df87`，baseline5→6、已過期、沒有prepare/terminal receipt、decision=null，administration仍version1/root1；native publication control enabled=false/revision0。早期staging opt-in producer可建立intent，但原lifecycle reconciler只在DB control=true時處理publication，故無法收尾這筆pre-activation操作。reconciler新增只讀pending檢查，在未啟用新發布時仍沿原協定收尾既有事件；不改control、不自行授權或發布任命、不手改pending row。先reconcile原操作終態與收據，再由owner以既有transition函式核對無pending後啟用native control；重新預覽需綁定新來源／revision，不把舊失敗寫成成功。
+
+四檔39項focused回歸PASS，涵蓋cold-start budget、安全readback重試上限、deny/conflict/receipt拒絕、unknown-write readback及pre-activation queue收尾。正常專案 typecheck `node node_modules/typescript/bin/tsc --noEmit` PASS；單獨tsconfig.node的舊target檢查不能當專案typecheck入口，無修改設定。受測來源仍須完成既有CI、build、staging candidate／native transport驗證再切換；真人任命與同單請款另行驗收。

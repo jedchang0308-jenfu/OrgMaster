@@ -122,8 +122,16 @@ export function createOrgmasterManagedIdentityLifecycleMiddleware(runtime?: Mana
 export function createLifecyclePdmReconciler(database: Database, revocation = createOrgmasterPdmRevocationClient()) {
   return async () => {
     const [publication, logout] = await Promise.allSettled([
-      readOrgmasterPdmPublicationControl(database).then(enabled =>
-        enabled || orgmasterFmsPublicationConfigured() ? reconcileOrgmasterPdmPublications(database, revocation) : null),
+      readOrgmasterPdmPublicationControl(database).then(async enabled => {
+        const financial = orgmasterFmsPublicationConfigured()
+        // Activation controls new coordinated writes. An older opted-in
+        // producer may still have left a durable preparation before activation.
+        // Drain its original frozen events without enabling new publications.
+        const pending = !enabled && !financial && (await database.query(
+          'SELECT 1 FROM orgmaster_core.pdm_session_publication_v1 WHERE cardinality(principal_ids)>0 AND terminal_receipt IS NULL LIMIT 1',
+        )).rows.length > 0
+        return enabled || financial || pending ? reconcileOrgmasterPdmPublications(database, revocation) : null
+      }),
       revocation.reconcileGlobalLogout(),
     ])
     if (publication.status === 'rejected') throw publication.reason

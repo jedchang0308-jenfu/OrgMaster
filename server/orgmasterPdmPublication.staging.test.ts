@@ -82,6 +82,48 @@ describe('native persistent-staging PDM producer composition', () => {
     }
   })
 
+  it('allows the exact staging cold-start budget and retries only a safe readback', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(Response.json(receipt()))
+    vi.stubGlobal('fetch', fetch)
+    await publishAfterOrgmasterPdmRevocation(options())
+    await expect(composed().client!.dispatch(command)).resolves.toEqual(receipt())
+    expect(fetch.mock.calls.map(call => String(call[0]))).toEqual([
+      PLATFORM + '/api/internal/pdm-session-revocation/v1/readback',
+      PLATFORM + '/api/internal/pdm-session-revocation/v1/readback',
+      PLATFORM + '/api/internal/pdm-session-revocation/v1',
+    ])
+    expect(fetch.mock.calls.every(call => call[1]!.body === JSON.stringify(command))).toBe(true)
+    expect(timeout.mock.calls.map(call => call[0])).toEqual([20000, 20000, 20000])
+  })
+
+  it('bounds a persistent readback outage without sending a write', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => new Response(null, { status: 503 }))
+    vi.stubGlobal('fetch', fetch)
+    await publishAfterOrgmasterPdmRevocation(options())
+    await expect(composed().client!.dispatch(command)).rejects.toThrow('PDM_REVOCATION_DISPATCH_UNAVAILABLE')
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetch.mock.calls.every(call => String(call[0]).endsWith('/readback'))).toBe(true)
+  })
+
+  it('does not retry caller denials, conflicts or malformed receipts', async () => {
+    for (const status of [400, 401, 403, 409]) {
+      const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(null, { status }))
+      vi.stubGlobal('fetch', fetch)
+      await publishAfterOrgmasterPdmRevocation(options())
+      await expect(composed().client!.dispatch(command)).rejects.toThrow()
+      expect(fetch).toHaveBeenCalledTimes(1)
+    }
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(Response.json({ invalid: true }))
+    vi.stubGlobal('fetch', fetch)
+    await publishAfterOrgmasterPdmRevocation(options())
+    await expect(composed().client!.dispatch(command)).rejects.toThrow('PDM_REVOCATION_RECEIPT_INVALID')
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
   it('rejects project/database/runtime/broker/local drift before entering the publication algorithm or network', async () => {
     for (const change of [{ GOOGLE_CLOUD_PROJECT: 'jenfu-platform-prod' }, { ORGMASTER_POSTGRES_DATABASE: 'jenfu_prod' },
       { ORGMASTER_POSTGRES_IAM_LOGIN: 'dev010-stg-orgmaster-migrator@jenfu-platform-nonprod.iam' },
