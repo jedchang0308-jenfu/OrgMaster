@@ -154,7 +154,10 @@ export async function runStagingErpAdminPostgresCases({ admin, ownerClient, disp
       const existing = (await query(admin, 'SELECT orgmaster_core.read_administration_publication_v1() value')).rows[0].value
       if (existing?.policy?.administration?.initializedByCommandId) abort('SYNTHETIC_FIXTURE_REQUIRES_UNINITIALIZED_CLONE')
       const principalId = 'principal-managed:' + randomUUID(), employeeId = employee.employee_id
-      const now = (await query(admin, "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') now")).rows[0].now
+      // Native effective-grant views use the transaction's CURRENT_TIMESTAMP.
+      // A wall-clock timestamp obtained later in this same disposable fixture
+      // would make the initial grant future-dated until its transaction ends.
+      const now = (await query(admin, "SELECT to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') now")).rows[0].now
       const facts = { principalId, employeeId, directoryCustomerId: 'synthetic-dev024-cloud-customer', directoryUserId: randomUUID(),
         issuer: 'https://securetoken.google.com/isolated-dev024-cloud', subject: randomUUID(), primaryEmail: 'dev024@example.invalid',
         authenticatedAt: now, assuranceLevel: 'aal1' }
