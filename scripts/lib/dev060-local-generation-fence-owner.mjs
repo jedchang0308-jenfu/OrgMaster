@@ -273,7 +273,7 @@ async function readSessionFenceCounts(client, scope) {
     ), active AS (
       SELECT DISTINCT binding.session_id,binding.generation
       FROM bindings binding JOIN orgmaster_core.app_sessions session ON session.id=binding.session_id
-      WHERE session.app_id='orgmaster' AND session.revoked_at IS NULL AND session.expires_at > clock_timestamp()
+      WHERE session.app_id='orgmaster' AND session.revoked_at IS NULL AND (session.expires_at > clock_timestamp() OR (session.local_persistent AND session.local_policy_version='jenfu.local-session-policy.v1'))
     )
     SELECT
       (SELECT count(*)::int FROM conflicts) AS conflicting_binding_count,

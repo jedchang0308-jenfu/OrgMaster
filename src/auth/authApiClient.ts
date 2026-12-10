@@ -38,7 +38,7 @@ export type DevelopmentAuthMode = {
 
 export type AuthSessionView = {
   user: { principalId: string; employeeId: string; email?: string | null }
-  session: { expiresAt: string }
+  session: { expiresAt: string | null; persistence?: 'local-unbounded'; policyVersion?: 'jenfu.local-session-policy.v1' }
   assuranceLevel: 'aal1' | 'aal2'
   developmentProfile?: DevelopmentAuthProfileView
   correlationId: string

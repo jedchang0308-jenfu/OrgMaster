@@ -16,6 +16,8 @@ export type OrgmasterSession = {
   expiresAt: string
   revokedAt: string | null
   assuranceLevel: 'aal1' | 'aal2'
+  localPersistent?: boolean
+  localPolicyVersion?: string | null
 }
 
 type SessionRow = {
@@ -33,11 +35,13 @@ type SessionRow = {
   expires_at: Date | string
   revoked_at: Date | string | null
   assurance_level: 'aal1' | 'aal2'
+  local_persistent?: boolean
+  local_policy_version?: string | null
 }
 
 export type OrgmasterSessionRepository = {
   create(input: Omit<OrgmasterSession, 'id' | 'revokedAt' | 'sessionSchemaVersion' | 'epochKind' | 'principalAuthEpoch'> &
-    { sessionIdHash: string; sessionSchemaVersion: 2; epochKind: 'principal'; principalAuthEpoch: number }): Promise<OrgmasterSession>
+    { sessionIdHash: string; sessionSchemaVersion: 2; epochKind: 'principal'; principalAuthEpoch: number; localPersistent?: boolean; localPolicyVersion?: string | null }): Promise<OrgmasterSession>
   findByHash(sessionIdHash: string): Promise<OrgmasterSession | null>
   revokeByHash(sessionIdHash: string, reason: string): Promise<void>
 }
@@ -63,28 +67,33 @@ function mapSession(row: SessionRow): OrgmasterSession {
     expiresAt: new Date(row.expires_at).toISOString(),
     revokedAt: row.revoked_at ? new Date(row.revoked_at).toISOString() : null,
     assuranceLevel: row.assurance_level,
+    localPersistent: row.local_persistent === true && row.local_policy_version === 'jenfu.local-session-policy.v1',
+    localPolicyVersion: row.local_policy_version ?? null,
   }
 }
 
 export function createOrgmasterSessionRepository(database: OrgmasterDatabase): OrgmasterSessionRepository {
-  const selection = 'id, identity_issuer, identity_subject, principal_id, employee_id, auth_epoch, session_schema_version, epoch_kind, principal_auth_epoch, issued_at, authenticated_at, expires_at, revoked_at, assurance_level'
+  const selection = 'id, identity_issuer, identity_subject, principal_id, employee_id, auth_epoch, session_schema_version, epoch_kind, principal_auth_epoch, issued_at, authenticated_at, expires_at, revoked_at, assurance_level, local_persistent, local_policy_version'
   return {
     async create(input) {
       if (input.sessionSchemaVersion !== 2 || input.epochKind !== 'principal' ||
         !Number.isSafeInteger(input.principalAuthEpoch) || input.principalAuthEpoch < 0) {
         throw new Error('invalid principal session epoch binding')
       }
+      if (input.localPersistent === true
+        ? input.localPolicyVersion !== 'jenfu.local-session-policy.v1' || !['urn:orgmaster:standalone','urn:jenfu:local-principal-sandbox'].includes(input.identityIssuer)
+        : input.localPolicyVersion != null) throw new Error('invalid local session policy binding')
       const now = new Date().toISOString()
       const result = await database.query<SessionRow>(`
         INSERT INTO orgmaster_core.app_sessions (
           id, session_id_hash, identity_issuer, identity_subject, principal_id, employee_id,
           app_id, auth_epoch, issued_at, authenticated_at, expires_at, last_seen_at, revoked_at, revoke_reason,
           assurance_level, created_at, updated_at,
-          session_schema_version, epoch_kind, principal_auth_epoch
+          session_schema_version, epoch_kind, principal_auth_epoch, local_persistent, local_policy_version
         ) VALUES ($1, $2, $3, $4, $5, $6, 'orgmaster', $7, $8, $9, $10, $8, NULL, NULL, $11, $12, $12,
-          $13, $14, $15)
+          $13, $14, $15, $16, $17)
         RETURNING ${selection}
-      `, [randomUUID(), input.sessionIdHash, input.identityIssuer, input.identitySubject, input.principalId, input.employeeId, input.authEpoch, input.issuedAt, input.authenticatedAt, input.expiresAt, input.assuranceLevel, now, input.sessionSchemaVersion, input.epochKind, input.principalAuthEpoch])
+      `, [randomUUID(), input.sessionIdHash, input.identityIssuer, input.identitySubject, input.principalId, input.employeeId, input.authEpoch, input.issuedAt, input.authenticatedAt, input.expiresAt, input.assuranceLevel, now, input.sessionSchemaVersion, input.epochKind, input.principalAuthEpoch, input.localPersistent ?? false, input.localPolicyVersion ?? null])
       return mapSession(result.rows[0])
     },
     async findByHash(sessionIdHash) {
