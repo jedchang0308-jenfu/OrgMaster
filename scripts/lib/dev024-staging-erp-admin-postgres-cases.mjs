@@ -33,6 +33,14 @@ export async function runStagingErpAdminPostgresCases({ admin, ownerClient, disp
     catch (error) { return record(id, 'FAIL', { sqlState: error?.code ?? null }, codeFor(error)) }
   }
   const query = (client, sql, values) => client.query(sql, values)
+  const flushDeferred = async client => {
+    await query(client, 'SET CONSTRAINTS ALL IMMEDIATE')
+    // Each real command starts a new transaction with initially-deferred owner
+    // fences. This rollback-only fixture keeps one transaction, so restore that
+    // timing after flushing each completed command; do not fire projections
+    // halfway through the next writer's active-batch transition.
+    await query(client, 'SET CONSTRAINTS ALL DEFERRED')
+  }
   const digest = async (client, value) => (await query(client,
     'SELECT orgmaster_core.administration_sha256_v1($1::jsonb) hash', [JSON.stringify(value)])).rows[0].hash
   const original = await readJson('contracts/orgmaster-administration/v4/administrative-definitions.json')
@@ -255,7 +263,7 @@ export async function runStagingErpAdminPostgresCases({ admin, ownerClient, disp
       const initialCommand = await preview(initialization, plan.owner.principalId, null)
       await step('fixture_normal_initialize', () => asSession(OWNER, () => query(admin,
         'SELECT orgmaster_core.initialize_administration_owner_v1($1::jsonb)', [JSON.stringify({ command: initialCommand, planHash, verifiedAt: now })])))
-      await query(admin, 'SET CONSTRAINTS ALL IMMEDIATE')
+      await flushDeferred(admin)
       const bindings = (await query(admin, 'SELECT * FROM orgmaster_contract.v_workload_principals_v1 WHERE enabled')).rows
       const worker = bindings.find(row => row.owner === 'orgmaster' && row.purpose === 'managed-identity-lifecycle')
       const platform = bindings.find(row => row.owner === 'platform' && row.purpose === 'principal-lifecycle-invalidation')
@@ -343,7 +351,7 @@ export async function runStagingErpAdminPostgresCases({ admin, ownerClient, disp
       })
       assert.equal(receipt.result, 'applied')
       record('normal_erp_grant', 'PASS', { result: receipt.result, grantCount: receipt.grantIds.length })
-      await query(admin, 'SET CONSTRAINTS ALL IMMEDIATE')
+      await flushDeferred(admin)
       const readAuthority = async (principal = principalId, employee = employeeId, subject = facts.subject) =>
         (await query(admin, 'SELECT * FROM orgmaster_contract.read_erp_session_authority_v1($1,$2,$3,$4)',
           [principal, employee, facts.issuer, subject])).rows
@@ -369,7 +377,7 @@ export async function runStagingErpAdminPostgresCases({ admin, ownerClient, disp
       const grantId = receipt.grantIds[0]
       await step('normal_erp_revoke', () => command('revoke_application_administrator', { grantId, target: null, catalogBindings: {} }).then(apply))
       record('normal_erp_revoke', 'PASS', { grantCount: 1 })
-      await query(admin, 'SET CONSTRAINTS ALL IMMEDIATE')
+      await flushDeferred(admin)
       assert.equal((await step('native_090_denies_revoked', readAuthority)).length, 0)
       record('native_090_denies_revoked', 'PASS', { rows: 0 })
       stage = 'synthetic_normal_grant_090_and_lifecycle'
