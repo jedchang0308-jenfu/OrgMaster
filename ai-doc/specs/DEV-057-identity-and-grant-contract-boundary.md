@@ -353,3 +353,9 @@ Holding初次provider400精確指出256Mi不支援預設unthrottled CPU；只加
 090 在既有組織與 ERP 共用的 Cloud SQL 資料庫發布專用權限讀取介面及撤權觸發器。ERP owner 須先完成業務資料結構及工作階段撤銷介面的遷移、建立 ERP runtime 角色並授予 OrgMaster migrator 兩個指定函式的執行權。缺少上述條件將使 090 整筆回復。
 
 Owner 發布選項 `npm run deploy:production -- --dev057-erp-expense-append` 僅適用於正式核准的完整發布。它保留原 87 筆遷移，增加第 88 筆 `dev057-orgmaster-090`，接受 87 筆升級或 88 筆原樣重試。正式環境依既有 release intent、核准、工具映像、runner 收據及最終驗收執行。提交前執行 `npm run test:dev-040:r2`；角色指派畫面測試在 `src/components/GovernanceDelegationSources.test.tsx`。公司帳號、部長及財務人員應各自獲得已確認的任用後再聯測。
+
+### DEV-024 jenfu_stg 獨立測試 migration ledger
+
+DEV-024 在 OrgMaster 的 `db/migrations/staging/` 使用獨立、forward-only 的 staging migration 序列與 `orgmaster_core.staging_schema_migrations` ledger。此序列從 001 開始，固定限於 `jenfu-platform-nonprod / jenfu_stg / PG17.10`、marker `JENFU_ENVIRONMENT=staging;DEV=DEV-010;SLICE=N1C` 與 `dev010-stg-orgmaster-migrator@jenfu-platform-nonprod.iam`；每個 staging SQL 都要保留相同的 exact target fence、OrgMaster owner/schema 邊界與 DB-CHANGE header。已套用 staging migration 不修改，後續修正只新增下一個版本。
+
+這個例外只適用 `db/migrations/staging/`，採用獨立 ledger；不改正式 migration sequence 的 011 governed floor、不授權正式環境或 release manifest，也不允許用 staging SQL 取代正式 migration。`npm run check:db-boundary` 會分別驗證正式序列 floor、staging 序列 target/owner/schema/ledger 與版本連續性。

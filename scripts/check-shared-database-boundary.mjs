@@ -17,6 +17,8 @@ const PROJECTS = {
     app: 'orgmaster',
     migrationDir: 'db/migrations',
     firstGovernedVersion: 11,
+    stagingMigrationDir: 'db/migrations/staging',
+    firstStagingVersion: 1,
     ownedSchemas: ['orgmaster_core', 'orgmaster_contract'],
     // DEV-070: exact local owner and compatibility steps.
     neutralBootstrapPaths: ['db/dev-010/070_local_orgmaster_administration_owner_bootstrap_v1.sql', 'db/dev-010/071_local_orgmaster_administration_owner_bootstrap_v2.sql', 'db/dev-010/072_local_orgmaster_persistence_compatibility.sql'],
@@ -61,6 +63,45 @@ function normalizeRepoPath(value) {
 function migrationVersion(filePath) {
   const match = path.basename(filePath).match(/^(\d{3})_.+\.sql$/u)
   return match ? Number(match[1]) : null
+}
+
+function isStagingMigrationPath(filePath, config) {
+  return Boolean(config.stagingMigrationDir && normalizeRepoPath(filePath).startsWith(`${config.stagingMigrationDir}/`))
+}
+
+function validateGovernedMigration(sql, filePath, config) {
+  const result = validateSql(sql, filePath, config)
+  const label = normalizeRepoPath(filePath)
+  const version = migrationVersion(label)
+  const staging = isStagingMigrationPath(label, config)
+
+  if (staging) {
+    if (!new RegExp(`^${config.stagingMigrationDir}/\\d{3}_[\\w-]+\\.sql$`, 'u').test(label)) {
+      result.errors.push(`${label}: staging migrations must be direct numbered files under ${config.stagingMigrationDir}`)
+    }
+    if (version !== null && version < config.firstStagingVersion) {
+      result.errors.push(`${label}: version is below the independent staging ledger floor ${String(config.firstStagingVersion).padStart(3, '0')}`)
+    }
+
+    const executableSql = stripSqlComments(sql)
+    const stagingTargetChecks = [
+      [/\bcurrent_database\s*\(\s*\)[\s\S]{0,120}'jenfu_stg'/iu, 'current_database() must be pinned to jenfu_stg'],
+      [/\bSESSION_USER\b[\s\S]{0,160}'dev010-stg-orgmaster-migrator@jenfu-platform-nonprod\.iam'/iu, 'SESSION_USER must be the exact staging migrator'],
+      [/\bcurrent_setting\s*\(\s*'server_version_num'\s*\)[\s\S]{0,120}170010/iu, 'PostgreSQL 17.10 must be pinned'],
+      [/JENFU_ENVIRONMENT=staging;DEV=DEV-010;SLICE=N1C/u, 'staging database marker must be pinned'],
+      [/\borgmaster_core\s*\.\s*staging_schema_migrations\b/iu, 'the separate OrgMaster staging ledger must be used'],
+    ]
+    for (const [pattern, message] of stagingTargetChecks) {
+      if (!pattern.test(executableSql)) result.errors.push(`${label}: ${message}`)
+    }
+    if (/\borgmaster_core\s*\.\s*schema_migrations\b/iu.test(executableSql)) {
+      result.errors.push(`${label}: staging migrations must not use the main migration ledger`)
+    }
+  } else if (version !== null && version < config.firstGovernedVersion) {
+    result.errors.push(`${label}: version is below the first available governed version ${String(config.firstGovernedVersion).padStart(3, '0')}`)
+  }
+
+  return result
 }
 
 function parseHeader(sql) {
@@ -192,6 +233,7 @@ function gitChangedPaths(root, migrationDir, diffFilter, baseRef) {
 }
 
 function runSelfTest(config) {
+  let additionalCaseCount = 0
   const ownCore = config.ownedSchemas[0]
   const ownContract = config.ownedSchemas[1]
   const foreignCore = ALL_CORE_SCHEMAS.find((schema) => !config.ownedSchemas.includes(schema))
@@ -232,6 +274,35 @@ function runSelfTest(config) {
     { name: 'reviewed contract retirement', sql: `${header.replace(`-- schemas: ${ownCore}`, `-- schemas: ${ownContract}`).replace('-- contract-impact: none', `-- contract-impact: ${config.app}.example.v2`).replace('-- compatibility: backward-compatible', '-- compatibility: new-version')}-- governance-review: DEV-010\nDROP VIEW ${ownContract}.v_example_v1;`, errors: false },
   ]
 
+  if (config.app === 'orgmaster') {
+    const stagingHeader = '-- DB-CHANGE\n-- owner: orgmaster\n-- schemas: orgmaster_core\n-- contract-impact: none\n-- compatibility: backward-compatible\n'
+    const stagingGuard = `DO $$ BEGIN
+      IF current_database() <> 'jenfu_stg'
+        OR SESSION_USER::text <> 'dev010-stg-orgmaster-migrator@jenfu-platform-nonprod.iam'
+        OR current_setting('server_version_num')::integer <> 170010
+        OR shobj_description((SELECT oid FROM pg_database WHERE datname=current_database()),'pg_database')
+          IS DISTINCT FROM 'JENFU_ENVIRONMENT=staging;DEV=DEV-010;SLICE=N1C'
+      THEN RAISE EXCEPTION 'target'; END IF;
+    END $$;
+    SELECT * FROM orgmaster_core.staging_schema_migrations;\n`
+    const stagingSql = stagingHeader + stagingGuard
+    const stagingCases = [
+      { name: 'staging 001 uses its independent ledger and exact target', sql: stagingSql, file: 'db/migrations/staging/001_test.sql', errors: false },
+      { name: 'main 001 remains below governed floor', sql: stagingSql, file: 'db/migrations/001_test.sql', errors: true },
+      { name: 'staging migration rejects another owner', sql: stagingSql.replace('-- owner: orgmaster', '-- owner: platform'), file: 'db/migrations/staging/001_test.sql', errors: true },
+      { name: 'staging migration rejects another application core', sql: stagingSql.replaceAll('orgmaster_core', 'platform_core'), file: 'db/migrations/staging/001_test.sql', errors: true },
+      { name: 'staging migration rejects missing exact target fence', sql: stagingSql.replace("current_database() <> 'jenfu_stg'", 'true'), file: 'db/migrations/staging/001_test.sql', errors: true },
+      { name: 'staging migration rejects missing separate ledger', sql: stagingSql.replaceAll('orgmaster_core.staging_schema_migrations', 'orgmaster_core.schema_migrations'), file: 'db/migrations/staging/001_test.sql', errors: true },
+    ]
+    additionalCaseCount = stagingCases.length
+    for (const testCase of stagingCases) {
+      const result = validateGovernedMigration(testCase.sql, testCase.file, config)
+      if ((result.errors.length > 0) !== testCase.errors) {
+        throw new Error(`${RULESET}: self-test failed: ${testCase.name}${result.errors.length ? `: ${result.errors.join('; ')}` : ''}`)
+      }
+    }
+  }
+
   const failures = cases.filter((testCase, index) => {
     const result = validateSql(testCase.sql, testCase.file ?? `self-test-${index + 1}.sql`,
       testCase.declarations ? { ...config, declarations: testCase.declarations } : config)
@@ -242,7 +313,7 @@ function runSelfTest(config) {
     throw new Error(`${RULESET}: self-test failed: ${failures.map((item) => item.name).join(', ')}`)
   }
 
-  process.stdout.write(`${RULESET} self-test PASS (${cases.length}/${cases.length})\n`)
+  process.stdout.write(`${RULESET} self-test PASS (${cases.length + additionalCaseCount}/${cases.length + additionalCaseCount})\n`)
 }
 
 function main() {
@@ -259,6 +330,11 @@ function main() {
   const files = fs.readdirSync(migrationRoot, { withFileTypes: true })
     .filter((entry) => entry.isFile() && migrationVersion(entry.name) !== null)
     .map((entry) => normalizeRepoPath(path.posix.join(config.migrationDir, entry.name)))
+  const stagingFiles = config.stagingMigrationDir && fs.existsSync(path.join(root, ...config.stagingMigrationDir.split('/')))
+    ? fs.readdirSync(path.join(root, ...config.stagingMigrationDir.split('/')), { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith('.sql'))
+      .map((entry) => normalizeRepoPath(path.posix.join(config.stagingMigrationDir, entry.name)))
+    : []
 
   const governedRoots = [config.migrationDir, ...(config.neutralBootstrapPaths ?? [])]
   const added = [...new Set(governedRoots.flatMap(directory => gitChangedPaths(root, directory, 'A', baseRef)))]
@@ -274,8 +350,21 @@ function main() {
 
   for (const filePath of added) {
     const version = migrationVersion(filePath)
-    if (version !== null && version < config.firstGovernedVersion) {
+    if (isStagingMigrationPath(filePath, config) && !new RegExp(`^${config.stagingMigrationDir}/\\d{3}_[\\w-]+\\.sql$`, 'u').test(filePath)) {
+      errors.push(`${filePath}: staging migrations must be direct numbered files under ${config.stagingMigrationDir}`)
+    } else if (!isStagingMigrationPath(filePath, config) && version !== null && version < config.firstGovernedVersion) {
       errors.push(`${filePath}: version is below the first available governed version ${String(config.firstGovernedVersion).padStart(3, '0')}`)
+    }
+  }
+
+  if (stagingFiles.length > 0) {
+    const stagedVersions = stagingFiles.map(filePath => ({ filePath, version: migrationVersion(filePath) }))
+      .sort((left, right) => (left.version ?? 0) - (right.version ?? 0))
+    for (const entry of stagedVersions) {
+      if (entry.version === null) errors.push(`${entry.filePath}: staging migration filename must have a three-digit version`)
+      else if (entry.version !== stagedVersions.indexOf(entry) + config.firstStagingVersion) {
+        errors.push(`${entry.filePath}: staging migration sequence must be contiguous from ${String(config.firstStagingVersion).padStart(3, '0')}`)
+      }
     }
   }
 
@@ -286,12 +375,12 @@ function main() {
       throw new Error(`${RULESET}: --include must name an existing SQL migration within ${config.migrationDir}`)
     }
   }
-  const governedFiles = [...new Set([...files.filter((filePath) => migrationVersion(filePath) >= config.firstGovernedVersion), ...(config.neutralBootstrapPaths ?? []), ...Object.keys(config.declarations ?? {}), ...added, ...included])]
+  const governedFiles = [...new Set([...files.filter((filePath) => migrationVersion(filePath) >= config.firstGovernedVersion), ...stagingFiles, ...(config.neutralBootstrapPaths ?? []), ...Object.keys(config.declarations ?? {}), ...added, ...included])]
     .filter((filePath) => fs.existsSync(path.join(root, ...filePath.split('/'))))
     .sort()
 
   for (const filePath of governedFiles) {
-    const result = validateSql(fs.readFileSync(path.join(root, ...filePath.split('/')), 'utf8'), filePath, config)
+    const result = validateGovernedMigration(fs.readFileSync(path.join(root, ...filePath.split('/')), 'utf8'), filePath, config)
     errors.push(...result.errors)
     warnings.push(...result.warnings)
   }

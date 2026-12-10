@@ -57,6 +57,7 @@ END $definition$;
 DO $commands$
 DECLARE signature regprocedure; body text;
  apps constant text:='''orgmaster'',''ai-pdm'',''financial-management-system'',''projed'',''grease-trap''';
+ expanded_apps constant text:=apps||',''erp-hcm''';
  role_case constant text:='WHEN ''grease-trap'' THEN ''grease-trap-full-application-administration'' END';
 BEGIN
  FOR signature IN SELECT unnest(ARRAY[
@@ -65,9 +66,11 @@ BEGIN
   'orgmaster_core.submit_administration_command_private_v1(jsonb,text,text,jsonb)'::regprocedure])
  LOOP
   body:=pg_get_functiondef(signature);
-  IF strpos(body,apps)=0 OR strpos(body,'''erp-hcm''')<>0
+  -- 090 may already mention ERP in its independent publication hook. Only
+  -- reject drift in the exact administration enum being extended here.
+  IF strpos(body,apps)=0 OR strpos(body,expanded_apps)<>0
   THEN RAISE EXCEPTION 'STAGING_ERP_ADMIN_COMMAND_PREDECESSOR_DRIFT: %',signature; END IF;
-  body:=replace(body,apps,apps||',''erp-hcm''');
+  body:=replace(body,apps,expanded_apps);
   IF signature='orgmaster_core.assert_administration_command_v1(jsonb)'::regprocedure THEN
    IF strpos(body,'BETWEEN 1 AND 5')=0 THEN RAISE EXCEPTION 'STAGING_ERP_ADMIN_BATCH_PREDECESSOR_DRIFT'; END IF;
    body:=replace(body,'BETWEEN 1 AND 5','BETWEEN 1 AND 6');

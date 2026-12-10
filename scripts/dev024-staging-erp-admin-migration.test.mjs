@@ -69,3 +69,21 @@ test('staging catalog stays outside production manifest and leaves 090 native re
   assert.doesNotMatch(sql, /(?:INSERT INTO|UPDATE|DELETE FROM)\s+orgmaster_core\.(?:persistence_artifacts|managed_daily_identities|workload_principal_bindings)/iu)
   assert.match(sql, /WHEN ''erp-hcm'' THEN true/)
 })
+
+test('command predecessor guard permits an independent 090 ERP hook and rejects an already expanded administration enum', () => {
+  const block = sql.split('DO $commands$')[1].split('END $commands$;')[0]
+  // Regress the cloud PG17.10 failure: presence of ERP anywhere in the writer
+  // is not evidence that its administration enum/role CASE has been extended.
+  assert.doesNotMatch(block, /strpos\(body,'''erp-hcm'''\)/u)
+  assert.match(block, /IF strpos\(body,apps\)=0 OR strpos\(body,expanded_apps\)<>0/u)
+  assert.match(block, /expanded_apps constant text:=apps\|\|',''erp-hcm''';/u)
+  assert.match(block, /length\(body\)-length\(replace\(body,role_case,''\)\)<>length\(role_case\)/u)
+  const apps = "'orgmaster','ai-pdm','financial-management-system','projed','grease-trap'"
+  const expanded = apps + ",'erp-hcm'"
+  const writerWith090Hook = `IF target NOT IN(${apps}) THEN RAISE EXCEPTION 'ADMIN_TARGET_INVALID'; END IF;
+    PERFORM publication_hook('erp-hcm');`
+  assert.ok(writerWith090Hook.includes("'erp-hcm'"))
+  assert.ok(writerWith090Hook.includes(apps))
+  assert.equal(writerWith090Hook.includes(expanded), false)
+  assert.ok(writerWith090Hook.replace(apps, expanded).includes(expanded))
+})
