@@ -9,6 +9,8 @@ import type { ManagedDirectoryPortV1 } from './orgmasterManagedDirectoryPort'
 import type { ManagedLoginIdentity } from './orgmasterManagedLoginContract'
 import { createManagedIdentityService } from './orgmasterManagedIdentityService'
 import { readAiPdmRoleCatalog } from '../src/governance/aiPdmCatalog'
+import { evaluateVerifiedPrincipalPermission } from '../src/governance/evaluatePermission'
+import { erpExpenseCatalogVersion, erpExpenseRoles } from '../src/governance/erpExpenses'
 import type { GovernanceActorContext } from '../src/governance/types'
 import { loadOrganizationSource, readExistingGovernanceStore, withActorWrite } from './orgmasterGovernanceStore'
 
@@ -51,6 +53,16 @@ function token() {
 
 function service(repository: Partial<ManagedIdentityRepositoryV1>) {
   return createManagedIdentityService({ root: 'fixture', devEnabled: false, managedDomain: 'jenfu.com.tw', directoryCustomerId: 'customer-1', directory: directory(), repository: repository as ManagedIdentityRepositoryV1 })
+}
+
+function erpAssignment(overrides: Record<string, unknown> = {}) {
+  const role = erpExpenseRoles[0]
+  return {
+    id: 'erp-assignment-1', employeeId: 'employee-1', applicationId: 'erp-hcm', roleId: role.id,
+    roleCodeSnapshot: role.code, roleNameSnapshot: role.name, catalogVersion: erpExpenseCatalogVersion,
+    scope: { kind: 'global' }, status: 'active', validFrom: '2026-01-01T00:00:00.000Z', validTo: null,
+    effectState: 'not-synchronized', basis: 'manual', sources: [], subjectKind: 'employee', targetPrincipalId: null, ...overrides,
+  }
 }
 
 describe('managed identifier verifier', () => {
@@ -111,6 +123,65 @@ describe('managed identifier verifier', () => {
     const result = await service(repository).verifyManagedLoginIdentifier({ requestId: 'request-ai-pdm', managedIdentifier: 'JFS0001', identity: token() })
     expect(result).toEqual({ principalId: 'principal-1', employeeId: 'employee-1', mappingVersion: '9' })
   })
+
+  it('allows an ERP-only employee to establish the bootstrap bridge without granting OrgMaster access', async () => {
+    const erpOnlyGovernance = {
+      document: {
+        schemaVersion: 3,
+        activePolicyVersionId: 'policy-erp-only',
+        publishedVersions: [{ id: 'policy-erp-only', kind: 'assignment-governance-v3', externalRoleCatalogs: [],
+          organizationSnapshot: { workspaceVersionId: 'workspace-1', workspaceRevision: 'workspace-revision', capturedAt: '2026-01-01T00:00:00.000Z', employees: [], departments: [], organizationRoles: [], positions: [], assignments: [] },
+          policy: {
+          applications: [{ id: 'orgmaster', status: 'active' }],
+          identityLinks: [{ id: 'link-1', principalId: 'principal-1', employeeId: 'employee-1', issuer: 'issuer', subject: 'subject', status: 'active', validFrom: '2026-01-01T00:00:00.000Z', validTo: null }],
+          applicationRoles: [{ id: 'role-orgmaster-admin', applicationId: 'orgmaster', status: 'active' }],
+          permissions: [{ id: 'permission-orgmaster-manage', applicationId: 'orgmaster', code: 'orgmaster.governance.manage', status: 'active' }],
+          rolePermissionGrants: [{ roleId: 'role-orgmaster-admin', permissionId: 'permission-orgmaster-manage', effect: 'allow' }],
+          managementGrants: [],
+          roleAssignments: [erpAssignment()],
+        } }],
+      },
+    }
+    vi.mocked(readExistingGovernanceStore).mockResolvedValueOnce(erpOnlyGovernance as never)
+    const repository = { mode: 'local-json', reserveDirectoryRead: vi.fn(), readManagedLoginSnapshot: vi.fn()
+      .mockResolvedValueOnce({ identity: pending, primaryEmail: 'person@jenfu.com.tw' })
+      .mockResolvedValueOnce({ identity: active, primaryEmail: 'person@jenfu.com.tw' }),
+      verifyManagedLoginIdentity: vi.fn(async () => ({ identity: { ...active }, mappingVersion: '10' })) }
+
+    const result = await service(repository).verifyManagedLoginIdentifier({ requestId: 'request-erp-only', managedIdentifier: 'JFS0001', identity: token() })
+    expect(result).toEqual({ principalId: 'principal-1', employeeId: 'employee-1', mappingVersion: '10' })
+    expect(erpOnlyGovernance.document.publishedVersions[0].policy.roleAssignments).toEqual([erpAssignment()])
+    expect(evaluateVerifiedPrincipalPermission(erpOnlyGovernance.document as never,
+      { principalId: 'principal-1', employeeId: 'employee-1' }, 'orgmaster.governance.manage'))
+      .toMatchObject({ status: 'denied', reason: 'NO_MATCHING_ROLE', matchedRoleIds: [] })
+  })
+
+  it.each([
+    ['revoked role', { status: 'revoked' }],
+    ['wrong ERP catalog', { catalogVersion: 'erp-hcm.expenses.v0' }],
+    ['non-global scope', { scope: { kind: 'workspace', value: 'workspace-1' } }],
+    ['role targeted at another principal', { subjectKind: 'principal', targetPrincipalId: 'principal-other' }],
+    ['position-derived grant', { basis: 'position_adoption', sources: [{ positionId: 'position-1' }] }],
+    ['unknown role snapshot', { roleCodeSnapshot: 'ERP_UNKNOWN' }],
+    ['expired role', { validTo: '2026-01-02T00:00:00.000Z' }],
+  ])('does not admit ERP-only login for %s', async (_label, assignmentOverride) => {
+    const erpOnlyGovernance = {
+      document: {
+        activePolicyVersionId: 'policy-erp-only',
+        publishedVersions: [{ id: 'policy-erp-only', kind: 'assignment-governance-v3', externalRoleCatalogs: [], policy: {
+          applications: [{ id: 'orgmaster', status: 'active' }], applicationRoles: [], roleAssignments: [erpAssignment(assignmentOverride)],
+        } }],
+      },
+    }
+    vi.mocked(readExistingGovernanceStore).mockResolvedValueOnce(erpOnlyGovernance as never)
+    const verify = vi.fn()
+    const repository = { mode: 'local-json', reserveDirectoryRead: vi.fn(), readManagedLoginSnapshot: vi.fn(async () => ({ identity: pending, primaryEmail: 'person@jenfu.com.tw' })), verifyManagedLoginIdentity: verify }
+
+    await expect(service(repository).verifyManagedLoginIdentifier({ requestId: 'request-invalid-erp-grant', managedIdentifier: 'JFS0001', identity: token() }))
+      .rejects.toMatchObject({ code: 'LOGIN_NOT_AVAILABLE' })
+    expect(verify).not.toHaveBeenCalled()
+  })
+
   it('does not use an AI-PDM role targeted at another principal to admit managed login', async () => {
     const catalog = readAiPdmRoleCatalog()
     const document = {
