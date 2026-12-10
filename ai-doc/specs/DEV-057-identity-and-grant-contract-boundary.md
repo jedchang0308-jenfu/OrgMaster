@@ -377,3 +377,16 @@ Owner 發布選項 `npm run deploy:production -- --dev057-erp-expense-append` �
 DEV-024 在 OrgMaster 的 `db/migrations/staging/` 使用獨立、forward-only 的 staging migration 序列與 `orgmaster_core.staging_schema_migrations` ledger。此序列從 001 開始，固定限於 `jenfu-platform-nonprod / jenfu_stg / PG17.10`、marker `JENFU_ENVIRONMENT=staging;DEV=DEV-010;SLICE=N1C` 與 `dev010-stg-orgmaster-migrator@jenfu-platform-nonprod.iam`；每個 staging SQL 都要保留相同的 exact target fence、OrgMaster owner/schema 邊界與 DB-CHANGE header。已套用 staging migration 不修改，後續修正只新增下一個版本。
 
 這個例外只適用 `db/migrations/staging/`，採用獨立 ledger；不改正式 migration sequence 的 011 governed floor、不授權正式環境或 release manifest，也不允許用 staging SQL 取代正式 migration。`npm run check:db-boundary` 會分別驗證正式序列 floor、staging 序列 target/owner/schema/ledger 與版本連續性。
+
+
+### DEV-024 staging legacy system catalog correction（2026-12-11）
+
+原 DEV-013 L3 fixture 將三項 `orgmaster.governance.manage/publish/simulate` 分類成 `action`；現行 frozen administration seed 將它們分類成 `system`。真人首位 root 初始化已成功，故不能重建任命、改寫 immutable publications 或放寬 DEV-056 一般讀取的 conflict 守門。
+
+新增 staging 007，只安裝 OrgMaster 自有的單次 owner correction 與 immutable receipt。實際修復由 `scripts/dev024-staging-system-catalog-repair.mjs` 在同一 serializable transaction 安裝 migration、執行精確 CAS correction 並寫入獨立 ledger；原 main ledger、staging 001～006 與 administration grants 原樣保留。命令只接受實際 staging migrator SESSION_USER、PG17.10、jenfu_stg marker 與原 15 項凍結目錄；只把上述三個 kind 改成 system。草稿與 active policy 分別修正；不把未發布業務草稿一起發布，舊 publication／audit 不改寫。新增 publication 與 owner_workload audit 不計為真人行為。
+
+protected catalog trigger 持續啟用，僅在同一交易、精確 before/after canonical hash 符合 owner receipt 時允許這次已定義的 correction。runtime 無 correction／receipt 讀寫或 mint 權限；receipt 不可修改或刪除，commit 後舊 transaction ID 不再授權任何寫入。一般管理任命、撤權、會話及 deny 守門不變；同 command/request 重送只讀回既有收據，不再寫入，其他 command 或 request fail closed。正式 manifest 不包含 staging 007，不授權正式資料修復。
+
+驗證沿原任務的隔離 PG17 Job 與 `scripts/dev024-staging-system-catalog-repair.postgres.mjs`：實際舊形態、錯誤 target/SESSION_USER/source/CAS、交易回復、歷史與草稿保留、runtime 拒絕、immutable receipt、commit readback/replay 及修復後一般 guard 仍拒絕任意改目錄。持久套用後另開唯讀交易核對，再沿 Jed 既有真實 SSO session 驗證一般 API/UI。合成初始化不是真人驗收。
+
+2026-12-11 隔離 PG17.10 native execution `erp-org-catalog-qc-1211-ec2b-4944n` succeeded=1，14/14 PASS，persistentDatabaseWrites=0、humanLoginProven=false。受測 staging 007 LF SHA-256=`93855d83673cf6961a2246d96d17fa00dec0ee732d6fac78fb52e32aa091973c`。保留前述測試載入器／CASE 語法／JSON operator precedence 三次失敗；最終先完成本機 PG18 同組 14/14（明確區分 version guard adaptation、不是 PG17 證據），再以未改 guard 的原始 SQL 在隔離 PG17 通過。本機 temporary cluster 與 port 已自動清理。DEV-013 fixture generator 同步改用正確三項 system kind，4/4 回歸包含實際 `syncOrgMasterSystemCatalog` no-op；DB boundary PASS，既有 036 warning 保留。持久執行與真人 UI 結果另外讀回，不由此推論。

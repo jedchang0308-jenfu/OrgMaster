@@ -33,9 +33,10 @@ test('DEV-013 OrgMaster fixture is deterministic and grants both applications', 
 test('DEV-013 OrgMaster fixture passes the production workspace and governance validators', async () => {
   const loader = await createViteModuleLoader({ root: process.cwd(), configFile: false, appType: 'custom', logLevel: 'silent', server: { middlewareMode: true } })
   try {
-    const [{ parseOrgDocument }, { validateDocumentV3 }] = await Promise.all([
+    const [{ parseOrgDocument }, { validateDocumentV3 }, { syncOrgMasterSystemCatalog }] = await Promise.all([
       loader.ssrLoadModule('/src/documentStorage.ts'),
       loader.ssrLoadModule('/src/governance/validation.ts'),
+      loader.ssrLoadModule('/server/orgmasterGovernanceStore.ts'),
     ])
     const fixture = buildDev013OrgmasterFixture(uid)
     const workspace = fixture.artifacts.find((item) => item.artifactKind === 'workspace-version')
@@ -49,6 +50,7 @@ test('DEV-013 OrgMaster fixture passes the production workspace and governance v
       state: workspace.payload.state,
     }
     assert.deepEqual(validateDocumentV3(governance, source, governance.publishedVersions[0].externalRoleCatalogs), [])
+    assert.equal(syncOrgMasterSystemCatalog(governance), governance, 'fresh fixture must pass the actual login-time system catalog check without mutation')
   } finally {
     await loader.close()
   }

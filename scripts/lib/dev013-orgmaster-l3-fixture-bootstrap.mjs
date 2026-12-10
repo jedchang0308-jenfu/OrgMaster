@@ -144,7 +144,7 @@ export function buildDev013OrgmasterFixture(identitySubject, root = path.resolve
     entries: [{ id: WORKSPACE_VERSION_ID, name: '現行版', kind: 'current', status: 'active', basedOnVersionId: null, createdAt: AT, archivedAt: null }],
   }
   const identityLinkId = 'identity-dev013-p-both'
-  const permissions = ORGMASTER_PERMISSIONS.map(([id, code, risk]) => ({ id, applicationId: 'orgmaster', kind: code.includes('.read_') || code.endsWith('.view') ? 'page' : 'action', code, name: code, risk, status: 'active' }))
+  const permissions = ORGMASTER_PERMISSIONS.map(([id, code, risk]) => ({ id, applicationId: 'orgmaster', kind: ['orgmaster.governance.manage', 'orgmaster.governance.publish', 'orgmaster.governance.simulate'].includes(code) ? 'system' : code.includes('.read_') || code.endsWith('.view') ? 'page' : 'action', code, name: code, risk, status: 'active' }))
   const policy = {
     applications: [{ id: 'orgmaster', name: 'OrgMaster', status: 'active' }, { id: 'ai-pdm', name: 'AI-PDM', status: 'active' }],
     identityLinks: [{ id: identityLinkId, principalId: PRINCIPAL_ID, issuer: ISSUER, subject: identitySubject, employeeId: EMPLOYEE_ID, status: 'active', validFrom: AT, validTo: null }],
