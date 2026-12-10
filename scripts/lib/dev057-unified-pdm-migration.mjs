@@ -1,5 +1,5 @@
 import { canonicalize, sha256 } from './dev012-production-migration-runner.mjs'
-import { assertCentralEmployeeEntries, assertEmployeeQualificationReleaseAuthority } from './dev057-central-employee-migration.mjs'
+import { CENTRAL_EMPLOYEE_ENTRY, assertCentralEmployee088Entries, assertCentralEmployeeEntries, assertEmployeeQualificationReleaseAuthority } from './dev057-central-employee-migration.mjs'
 
 export const UNIFIED_PDM_ENTRY = Object.freeze({
   order: 88, version: 'dev057-orgmaster-090', path: 'db/migrations/090_dev057_unified_pdm_qualification.sql',
@@ -9,7 +9,7 @@ export const UNIFIED_PDM_ENTRY = Object.freeze({
 export const UNIFIED_PDM_MODE = 'DEV057_UNIFIED_PDM_QUALIFICATION_APPEND'
 export const UNIFIED_PDM_SLICE = '057-UNIFIED-PDM-QUALIFICATION'
 export const UNIFIED_PDM_REMEDIATION = Object.freeze({
-  kind: 'UNIFIED_PDM_QUALIFICATION', migrationEntries: Object.freeze([UNIFIED_PDM_ENTRY]),
+  kind: 'UNIFIED_PDM_QUALIFICATION', migrationEntries: Object.freeze([CENTRAL_EMPLOYEE_ENTRY, UNIFIED_PDM_ENTRY]),
   contractVersion: 'orgmaster.principal-employee-relationship.v1',
   prerequisiteContractVersion: 'ai-pdm.principal-login-state.v1',
 })
@@ -24,13 +24,14 @@ export function assertUnifiedPdmEntries(entries) {
 }
 
 export function assertUnifiedPdmAppend(before, after) {
-  assertCentralEmployeeEntries(before?.entries)
+  if (before?.entries?.length === 86) assertCentralEmployee088Entries(before.entries)
+  else assertCentralEmployeeEntries(before?.entries)
   assertUnifiedPdmEntries(after?.entries)
   const inputs = ({ sourceRevision, manifestSha256, entries, ...rest }) => rest
   if (before.baselineCount !== 10 || canonicalize(inputs(before)) !== canonicalize(inputs(after))
-    || canonicalize(before.entries) !== canonicalize(after.entries.slice(0, -1))) fail('UNIFIED_PDM_APPEND_INVALID')
+    || canonicalize(before.entries) !== canonicalize(after.entries.slice(0, before.entries.length))) fail('UNIFIED_PDM_APPEND_INVALID')
   const { sourceRevision, manifestSha256, ...body } = after
-  return { migrationDisposition: 'FORWARD_APPLY', pendingMigrationCount: 1, migrationInputsSha256: sha256(canonicalize(body)) }
+  return { migrationDisposition: 'FORWARD_APPLY', pendingMigrationCount: after.entries.length - before.entries.length, migrationInputsSha256: sha256(canonicalize(body)) }
 }
 
 export function assertUnifiedPdmReleaseAuthority(readiness, authorization, intent = null) {

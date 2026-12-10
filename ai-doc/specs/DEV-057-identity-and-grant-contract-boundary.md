@@ -14,7 +14,7 @@ ProJED 單一 App 停用不再撤銷中央員工關係。實際員工／Director
 
 發布依賴順序為 PDM 113 契約與 consumer，再發布 OrgMaster 090；本切片尚未正式發布。隔離入口 `scripts/test-dev057-unified-pdm-qualification-postgres.mjs` 要求明確 PDM／ProJED source checkout，資料及登入 proof 為合成，不能宣稱 Han 本人正式登入。完成條件包含實際 PDM 登入與舊 Session 撤銷、身份／UUID／資料保留、原生正反例、來源封裝與必要 CI；本機實作及隔離案例已完成，required CI 待確認；PDM 前置交付為 [AI-PDM #664](https://github.com/jedchang0308-jenfu/AI-PDM/pull/664)。
 
-090 封裝沿 `--dev057-unified-pdm-append`，只接受完整 87→88 entry manifest 的一筆 forward append；前 87 筆及 088／089 封存格式不改。Runner 只接受 ledger 87／88，收據要求完整 88 筆及最多 applied=1；不新增正式 SQL、IAM 或自由目標入口。PDM 113 為前置契約，缺少時遷移交易失敗，不啟用半套資格。
+090 封裝沿 `--dev057-unified-pdm-append`，接受完整 86→88（依序追加既有 089 與 090）或 87→88（只追加 090）；既有 prefix 逐筆不變，088／089 封存格式不改。正式 readback 於 2026-12-10 確認現役 release 仍為 86 筆，因此不可假定已合併的 089 已發布。Runner 只接受精確 ledger 86／87／88，收據要求完整 88 筆，applied 上限由已驗證計畫的 pendingMigrationCount（2／1）決定；未知筆數、歷史 hash／順序漂移及超額 applied 均拒絕。不新增正式 SQL、IAM 或自由目標入口。PDM 113 為前置契約，缺少時遷移交易失敗，不啟用半套資格。
 
 本機 task-owned PostgreSQL 最新 49 項通過：共用角色資格、同 Employee 多來源合併與不同 Employee 衝突拒絕、僅中央關係即有效、原 PDM native 首登讀回／重播保留 UUID、Google／verified Firebase pair、PDM-only 停用／到期／離職、ProJED-only 停用隔離、角色撤銷與時效界線、Directory 失效、正常撤權 prepare→publish 與缺回執拒絕，以及最終 profile／owner／UUID／看板角色／業務資料逐列不變。上游 Google／Directory 為合成證明，沒有正式寫入或本人登入證據。
 

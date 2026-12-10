@@ -1,5 +1,7 @@
 # OrgMaster 開發任務
 
+- **2026-12-10 / DEV-057 正式封裝續接**：PDM #664 已正式 RELEASED、OrgMaster #336 已合併；正式 baseline 仍為完整 86 筆（088），090 原 87→88 gate 在寫入前拒絕。修正既有封裝以精確 86→88（089＋090）或 87→88 續接，保留歷史 hash／順序、ledger 及按計畫綁定的 applied 上限。未改帳號／UUID／角色或業務 SQL；正式 090 尚未執行。
+
 - **2026-12-08 / DEV-057 與 AI-PDM DEV-121 共用有效資格**：統一中央員工 mapping／accounts／grants evaluator；治理目錄與 PDM 登入共用 V6，PDM-only 停用沿單一 owner 投影。保留原 Principal、UUID、角色與資料；關係異動沿 PDM revoke-before-publish。來源含受控 OrgMaster 090（完整87→88）及前置 PDM 113，沿[現行契約](specs/DEV-057-identity-and-grant-contract-boundary.md#unified-pdm-qualification)。隔離原生驗證與來源封裝進行中，未正式發布，未宣稱 Han 本人登入。
 
 - **2026-12-07 / DEV-057 中央有效員工登入修復**：088 共用 authoritative relationship 供治理分類及 ProJED Main／Quick／Calendar 登入；中央有效者自動套用，不再逐人確認。保留 082 Han 關係、immutable owner／provider pair、原 UUID／membership／角色與資料。來源變動同交易撤權，失敗整筆回復，已知下一生效／到期時間限制 Session。完整 85→86 遷移與工具封裝沿正常受控入口，無手動正式資料改寫。契約見[中央員工關係](specs/DEV-057-identity-and-grant-contract-boundary.md#central-employee-classification)。三人原 UUID、五個可見看板角色的 Main／Quick 真 Session／RLS／重登入與完整性等 32 項 task-owned PostgreSQL 通過；Google／SSO 證明為合成，不是本人正式登入。交付 [OrgMaster #316](https://github.com/jedchang0308-jenfu/OrgMaster/pull/316) 與 [ProJED #93](https://github.com/jedchang0308-jenfu/ProJED/pull/93)，精確 head CI 及證據見主專案 `output/central-employee-login-20261207/`；新版本尚未正式發布。保留本機 full QC 工具測試75項通過後於暫存 Git fixture 清理的 Windows EPERM，未宣稱本機整輪 PASS；遠端同版 required QC 成功，效期邊界修正後再驗最新來源。保留 future-boundary 首敗後，普通／remembered Session 皆受下一已發布關係生效時間限制。
