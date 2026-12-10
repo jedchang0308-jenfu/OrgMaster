@@ -38,7 +38,7 @@ import { createManagedLoginOwnerService, type ManagedLoginOwnerServiceV1 } from 
 import { createProjedPrincipalRepository } from './orgmasterProjedPrincipalRepository'
 import { createProjedPrincipalService, type ProjedPrincipalService } from './orgmasterProjedPrincipalService'
 import {createAdministrationEnrollment,type AdministrationEnrollmentService} from './orgmasterAdministrationEnrollment'
-import {createAdministrationLifecycleDispatcher,productionAdministrationLifecycle,type AdministrationLifecycleDispatcher} from './orgmasterAdministrationLifecycle'
+import {createAdministrationLifecycleDispatcher,productionAdministrationLifecycle,stagingAdministrationLifecycle,type AdministrationLifecycleDispatcher} from './orgmasterAdministrationLifecycle'
 import {createOrgmasterLocalAdministrationRuntime,localAdministrationPeer,localAdministrationProviders,localAdministrationServiceToken} from './orgmasterLocalAdministrationRuntime'
 import {createOrgmasterLocalAdministrationLifecycleClient, createOrgmasterLocalHostLifecycleClient} from './orgmasterPrincipalLifecycleClient'
 import {createLocalFinancialCatalogInitializationOwnerReader} from './financialCatalogInitializationOwnerHttp'
@@ -443,7 +443,9 @@ export function createOrgmasterAuthRuntime(environment: NodeJS.ProcessEnv = proc
     ? createAdministrationLifecycleDispatcher({database,beforeQuery:localAdministration.verify,dispatch:createOrgmasterLocalAdministrationLifecycleClient(localAdministration).dispatch})
     : environment.JENFU_LOCAL_HOST_MODE === 'integrated' && environment.JENFU_LOCAL_HOST_RELAY_FILE
       ? createAdministrationLifecycleDispatcher({ database, dispatch: createOrgmasterLocalHostLifecycleClient(environment).dispatch })
-      : productionAdministrationLifecycle(environment)
+      : environment.ORGMASTER_DEPLOYMENT_ENV === 'staging'
+        ? stagingAdministrationLifecycle(environment)
+        : productionAdministrationLifecycle(environment)
   const directoryConfig = readGoogleDirectoryRuntimeConfig(environment)
   if(localProviders&&directoryConfig.enabled&&['customerId','domain','delegatedSubject','serviceAccountEmail'].some(key=>directoryConfig[key as keyof typeof directoryConfig]!==localProviders.directory[key]))throw new Error('DEV070_LOCAL_ADMINISTRATION_UNAVAILABLE')
   const managedDirectory = directoryConfig.enabled

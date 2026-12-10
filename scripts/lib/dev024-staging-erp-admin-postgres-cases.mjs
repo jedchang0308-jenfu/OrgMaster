@@ -177,8 +177,6 @@ export async function runStagingErpAdminPostgresCases({ admin, ownerClient, disp
         operation: 'initialize_platform_administrator', environmentKey: plan.environmentKey, target: plan.target,
         expected: plan.expected, catalogBindings: plan.catalogBindings, grants: plan.grants,
         plannedProtectedOperations: [], reason: plan.reason }
-      await step('fixture_owner_bind', () => asSession(OWNER, () => query(admin,
-        'SELECT orgmaster_core.bind_administration_owner_package_v1($1::jsonb)', [JSON.stringify({ ...plan, planHash })])))
       await step('fixture_canonical_admission', async () => {
         for (const app of (await query(admin, "SELECT application_id,support_revision FROM orgmaster_core.managed_identity_invalidation_applications WHERE status='active'")).rows) {
           await query(admin, 'SELECT * FROM orgmaster_core.attest_managed_identity_invalidation_support_v1($1,$2,$3,$4)',
@@ -188,9 +186,60 @@ export async function runStagingErpAdminPostgresCases({ admin, ownerClient, disp
         if (!admission.admission_enabled) await query(admin, 'SELECT * FROM orgmaster_core.set_managed_identity_admission_v1($1,true,$2,$3)',
           [admission.revision, 'dev024-synthetic-fixture', 'synthetic-cloud-disposable'])
       })
-      await step('fixture_native_prepare', () => asSession(OWNER, () => query(admin,
-        'SELECT orgmaster_core.prepare_administration_identity_owner_v1($1::jsonb)',
-        [JSON.stringify({ command: initialization, planHash, verifiedAt: now, nativeFacts: facts, sourceEtag: 'synthetic-cloud-disposable' })])))
+      const bindOwner = () => asSession(OWNER, () => query(admin,
+        'SELECT orgmaster_core.bind_administration_owner_package_v1($1::jsonb)', [JSON.stringify({ ...plan, planHash })]))
+      const prepareNative = async () => (await asSession(OWNER, () => query(admin,
+        'SELECT orgmaster_core.prepare_administration_identity_owner_v1($1::jsonb) receipt',
+        [JSON.stringify({ command: initialization, planHash, verifiedAt: now, nativeFacts: facts, sourceEtag: 'synthetic-cloud-disposable' })]))).rows[0].receipt
+      let newIdentityFailure
+      for (const variant of ['new_identity', 'existing_pair']) {
+        const id = 'native_first_root_' + variant + '_prepare'
+        let successfulEvidence
+        stage = id
+        await query(admin, 'SAVEPOINT native_prepare_case')
+        try {
+          assert.equal((await query(admin, 'SELECT 1 FROM orgmaster_core.managed_daily_identities WHERE employee_id=$1', [employeeId])).rows.length, 0)
+          if (variant === 'existing_pair') {
+            // The existing dev070 createAdditionalAdministrationTargetFixture
+            // arranges plain synthetic observations and uses the canonical bind
+            // command. This is an independent case, never the new-root setup.
+            const identityId = principalId.slice('principal-managed:'.length)
+            await query(admin, `INSERT INTO orgmaster_core.managed_daily_identities
+              (identity_record_id,employee_id,principal_id,directory_customer_id,directory_user_id,last_verified_primary_email,link_state,created_by,updated_by)
+              VALUES($1,$2,$3,$4,$5,$6,'directory_linked_pending_auth','dev024-synthetic-fixture','dev024-synthetic-fixture')`,
+              [identityId, employeeId, principalId, facts.directoryCustomerId, facts.directoryUserId, facts.primaryEmail])
+            await query(admin, `INSERT INTO orgmaster_core.managed_identity_observations
+              (identity_record_id,primary_email,directory_state,adapter_outcome,trusted_observed_at,last_attempt_at,freshness)
+              VALUES($1,$2,'present','success',clock_timestamp(),clock_timestamp(),'fresh')`, [identityId, facts.primaryEmail])
+            await query(admin, 'SELECT * FROM orgmaster_core.bind_managed_identity_auth_v1($1,$2,$3,$4,$5)',
+              [employeeId, facts.issuer, facts.subject, facts.primaryEmail, randomUUID()])
+          }
+          await bindOwner()
+          const receipt = await prepareNative()
+          assert.equal(receipt.result, variant === 'new_identity' ? 'prepared' : 'reused')
+          const accounts = (await query(admin, `SELECT principal_id,employee_id FROM orgmaster_contract.v_active_principal_accounts_v1
+            WHERE principal_issuer=$1 AND principal_subject=$2 AND employee_status='active'`, [facts.issuer, facts.subject])).rows
+          assert.deepEqual(accounts, [{ principal_id: principalId, employee_id: employeeId }])
+          successfulEvidence = { result: receipt.result, humanLoginProven: false, fixtureClass: 'synthetic', rolledBack: true }
+        } catch (error) {
+          record(id, 'FAIL', { sqlState: error?.code ?? null, humanLoginProven: false }, codeFor(error))
+          if (variant === 'new_identity') newIdentityFailure = error
+        } finally {
+          await query(admin, 'ROLLBACK TO SAVEPOINT native_prepare_case')
+          await query(admin, 'RELEASE SAVEPOINT native_prepare_case')
+          await query(admin, 'RESET SESSION AUTHORIZATION')
+        }
+        if (successfulEvidence) record(id, 'PASS', successfulEvidence)
+      }
+      // Preserve attempt7's original path: no pre-created identity or pair.
+      // A failed new-root dependency remains a failure after collecting the
+      // independent existing-pair result; never relabel that path as passed.
+      if (newIdentityFailure) { stage = 'fixture_native_prepare'; throw newIdentityFailure }
+      await step('fixture_owner_bind', bindOwner)
+      await step('fixture_native_prepare', async () => {
+        assert.equal((await query(admin, 'SELECT 1 FROM orgmaster_core.managed_daily_identities WHERE employee_id=$1', [employeeId])).rows.length, 0)
+        assert.equal((await prepareNative()).result, 'prepared')
+      })
       const nativeFacts = async target => target ? (await query(admin, `SELECT principal_id AS "principalId",min(employee_id) AS "employeeId",
         min(account_type) AS "accountType",min(mapping_version)::text AS "mappingVersion" FROM orgmaster_contract.v_active_principal_accounts_v1
         WHERE principal_id=$1 AND employee_id=$2 AND employee_status='active' AND account_type IN('human_personal','human_privileged')
