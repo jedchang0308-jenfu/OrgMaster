@@ -7,6 +7,7 @@ import pg from 'pg'
 import {createServer} from 'vite'
 import {unwrapMigrationTransaction} from './lib/dev040-orgmaster-independent-release.mjs'
 import {executeMigration} from './lib/dev060-local-native-bootstrap-owner.mjs'
+import {readR4GoogleTarget} from './lib/dev060-local-google-projed.mjs'
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),args=process.argv.slice(2),option=n=>args[args.indexOf(n)+1]
 const configPath=option('--config'),referencePath=option('--provider-reference'),commandId=option('--command-id')
@@ -21,9 +22,11 @@ for(let i=0;i<args.length;i++){
  else if(!['--verify-only','--status','--prepare'].includes(args[i]))throw Error('LOCAL_GOOGLE_ARGUMENTS_FORBIDDEN')
 }
 const config=JSON.parse(await readFile(configPath,'utf8')),target=new URL(config.migratorUrl),runtimeTarget=new URL(config.databaseUrl),origin=new URL(config.origin)
+const r4=readR4GoogleTarget(config)
+if(r4&&!statusOnly&&(path.resolve(referencePath)!==path.resolve(config.r4ProviderBinding.referenceFile)||referenceSha256!==config.r4ProviderBinding.referenceSha256))throw Error('LOCAL_GOOGLE_REFERENCE_INVALID')
 if(config.format!=='orgmaster.local-host.v1'||config.mode!=='integrated'||origin.protocol!=='http:'||origin.origin!==config.origin||
  !['localhost','127.0.0.1'].includes(origin.hostname)||target.hostname!=='127.0.0.1'||target.port!=='53461'||target.pathname!=='/jenfu_local_shared_daily'||
- runtimeTarget.host!==target.host||runtimeTarget.pathname!==target.pathname||path.resolve(config.disposableDataDirectory??'').toLowerCase()!==path.resolve(root,'.codex-tmp/dev021-pg').toLowerCase()||
+ runtimeTarget.host!==target.host||runtimeTarget.pathname!==target.pathname||path.resolve(config.disposableDataDirectory??'').toLowerCase()!==path.resolve(r4?.dataDirectory??path.resolve(root,'.codex-tmp/dev021-pg')).toLowerCase()||
  config.environment?.JENFU_FIREBASE_PROJECT_ID!==projectId||config.environment?.JENFU_IDENTITY_ISSUER!=='https://securetoken.google.com/'+projectId)throw Error('LOCAL_GOOGLE_TARGET_FORBIDDEN')
 let client,delivery,loader,phase='provider-reference'
 const report={format:'orgmaster.local-google-preauthorization.v1',commandId,interactiveGoogleLogin:'NOT_VERIFIED',providerAuth:'platform-owner-evidence-record',providerRequests:0,databaseWrites:0}
