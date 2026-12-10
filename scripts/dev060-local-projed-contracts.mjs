@@ -38,7 +38,7 @@ try{
  const physical=(await client.query("SELECT current_database() db,host(inet_server_addr()) host,inet_server_port() port,current_setting('data_directory') root,session_user,current_user")).rows[0]
  if(physical.db!==db.pathname.slice(1)||physical.host!=='127.0.0.1'||physical.port!==cluster.port
   ||path.resolve(physical.root).toLowerCase()!==path.resolve(cluster.dataDirectory).toLowerCase()||physical.session_user!=='postgres'||physical.current_user!=='postgres')throw Error('LOCAL_PROJED_PHYSICAL_TARGET_INVALID')
- report.coreBefore=(await client.query("SELECT rolname,has_schema_privilege(rolname,'orgmaster_core','USAGE') usage,has_schema_privilege(rolname,'orgmaster_core','CREATE') create FROM pg_roles WHERE rolname=ANY($1::text[]) ORDER BY rolname",[['projed_runtime_disposable','projed_migrator_disposable']])).rows
+ report.coreBefore=(await client.query("SELECT rolname,has_schema_privilege(rolname,'orgmaster_core','USAGE') can_use,has_schema_privilege(rolname,'orgmaster_core','CREATE') can_create FROM pg_roles WHERE rolname=ANY($1::text[]) ORDER BY rolname",[['projed_runtime_disposable','projed_migrator_disposable']])).rows
  if(report.coreBefore.length!==2)throw Error('LOCAL_PROJED_CONSUMERS_REQUIRED')
  await client.query('SET SESSION AUTHORIZATION jenfu_orgmaster_migrator')
  const previous=(await client.query('SELECT source_revision FROM orgmaster_core.local_native_bootstrap_receipts WHERE source_path=$1',[sourcePath])).rows[0]
@@ -59,7 +59,7 @@ try{
   await client.query("SELECT * FROM orgmaster_contract.read_projed_authority_admission_v1('local-active')")
   report.ownerReader={sessionRole:'projed_migrator_disposable',authorityAdmission:'PASS'}
  }finally{await client.query('ROLLBACK')}
- report.coreAfter=(await client.query("SELECT rolname,has_schema_privilege(rolname,'orgmaster_core','USAGE') usage,has_schema_privilege(rolname,'orgmaster_core','CREATE') create FROM pg_roles WHERE rolname=ANY($1::text[]) ORDER BY rolname",[['projed_runtime_disposable','projed_migrator_disposable']])).rows
+ report.coreAfter=(await client.query("SELECT rolname,has_schema_privilege(rolname,'orgmaster_core','USAGE') can_use,has_schema_privilege(rolname,'orgmaster_core','CREATE') can_create FROM pg_roles WHERE rolname=ANY($1::text[]) ORDER BY rolname",[['projed_runtime_disposable','projed_migrator_disposable']])).rows
  if(JSON.stringify(report.coreBefore)!==JSON.stringify(report.coreAfter))throw Error('LOCAL_PROJED_CORE_ACL_CHANGED')
  report.ledger=(await client.query('SELECT source_path,btrim(source_sha256) source_sha256,btrim(applied_sha256) applied_sha256,source_revision FROM orgmaster_core.local_native_bootstrap_receipts WHERE source_path=$1',[sourcePath])).rows[0]
  report.status='PASS_CONTRACT_ACL_ONLY'
