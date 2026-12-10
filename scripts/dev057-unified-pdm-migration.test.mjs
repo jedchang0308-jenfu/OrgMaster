@@ -15,7 +15,7 @@ const read = name => JSON.parse(readFileSync(new URL('../' + name, import.meta.u
 const profile = read('config/release/dev040-orgmaster-independent-production-v3.json')
 const files = new Map(profile.migrations.entries.map(entry => [entry.path, readFileSync(new URL('../' + entry.path, import.meta.url))]))
 const source = buildOrgmasterPackage(read('config/dev-010/n1c-orgmaster.json'))
-const complete = buildDev040MigrationBundle(profile, source, files, 'a'.repeat(40)).bundle
+const complete = buildDev040MigrationBundle(profile, source, files, 'a'.repeat(40), { releaseMode: UNIFIED_PDM_MODE }).bundle
 const previous = buildDev040MigrationBundle(profile, source, files, 'b'.repeat(40), { releaseMode: CENTRAL_EMPLOYEE_MODE }).bundle
 
 test('unified PDM append preserves every historical entry and binds the exact 090 bytes', () => {

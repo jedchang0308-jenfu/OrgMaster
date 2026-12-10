@@ -3494,7 +3494,7 @@ test('central employee planner admits only the unchanged 86-entry prefix plus 08
 
 
 for (const count of [86, 87]) test(`unified PDM planner binds the exact ${count}-entry production prefix`,async()=>{
- const h=harness({baselineBundle:prefixBundle(oldBundle.bundle,count),currentBundle:newBundle})
+ const h=harness({baselineBundle:prefixBundle(oldBundle.bundle,count),currentBundle:{...newBundle,bundle:prefixBundle(newBundle.bundle,88)}})
  const common={devId:'DEV-057',slice:UNIFIED_PDM_SLICE,remediation:UNIFIED_PDM_REMEDIATION}
  Object.assign(h.input.values.authorization,common,{schemaVersion:'orgmaster.routine-release-authorization.v1',authorizationBasis:'OPERATOR_INVOKED_DEPLOY_PRODUCTION'})
  Object.assign(h.input.values.readiness,common,{schemaVersion:'orgmaster.routine-release-readiness.v1'})

@@ -25,11 +25,13 @@ export async function assertCurrentGovernanceWriteActor(
     const result = await database.query<{
       principal_id: string; employee_id: string; identity_issuer: string; identity_subject: string;
       session_schema_version: number; epoch_kind: string; principal_auth_epoch: string | number;
-      authenticated_at: Date | string; expires_at: Date | string; assurance_level: string; current_session: boolean;
+      authenticated_at: Date | string; expires_at: Date | string; assurance_level: string; current_session: boolean; local_persistent?: boolean; local_policy_version?: string;
     }>(
       `SELECT principal_id, employee_id, identity_issuer, identity_subject,
               session_schema_version, epoch_kind, principal_auth_epoch, authenticated_at, expires_at,
-              assurance_level, (revoked_at IS NULL AND expires_at > clock_timestamp()) AS current_session
+              assurance_level, local_persistent, local_policy_version, (revoked_at IS NULL AND
+                (expires_at > clock_timestamp() OR (local_persistent AND local_policy_version='jenfu.local-session-policy.v1'
+                  AND identity_issuer IN ('urn:orgmaster:standalone','urn:jenfu:local-principal-sandbox')))) AS current_session
        FROM orgmaster_core.app_sessions WHERE id=$1::uuid AND app_id='orgmaster'
        ${lockSession ? 'FOR SHARE' : ''}`, [actor.sessionId])
     const row = result.rows[0]
@@ -49,7 +51,9 @@ export async function assertCurrentGovernanceWriteActor(
     // Cross-owner epoch authority is read through its existing contract. This read
     // linearizes authentication; it does not lock or cancel a later Platform revoke.
     const state = await createAuthEpochRepository(database).readPrincipalState(actor.principalId)
-    if (!Number.isFinite(new Date(row.expires_at).getTime()) || new Date(row.expires_at).getTime() <= Date.now()
+    const localPersistent = row.local_persistent === true && row.local_policy_version === 'jenfu.local-session-policy.v1'
+      && ['urn:orgmaster:standalone','urn:jenfu:local-principal-sandbox'].includes(row.identity_issuer)
+    if ((!localPersistent && (!Number.isFinite(new Date(row.expires_at).getTime()) || new Date(row.expires_at).getTime() <= Date.now()))
       || state.authEpoch !== actor.principalAuthEpoch
       || (state.revokedBefore !== null && Date.parse(actor.authenticatedAt) <= Date.parse(state.revokedBefore))) {
       throw new GovernanceWriteActorError('IDENTITY_CONTEXT_REQUIRED')

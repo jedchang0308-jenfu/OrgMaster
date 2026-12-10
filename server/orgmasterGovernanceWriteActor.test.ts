@@ -17,6 +17,21 @@ function database(rows = [[session], [principal], [{ principal_id: 'P', auth_epo
 }
 
 describe('governance native write actor recheck', () => {
+  it.each(['urn:orgmaster:standalone','urn:jenfu:local-principal-sandbox'])('accepts an expired-record local policy for a verified writer but preserves epoch withdrawal (%s)',async issuer=>{
+    const localActor={...actor,issuer}
+    const localSession={...session,identity_issuer:issuer,expires_at:'2020-01-01T00:00:00.000Z',local_persistent:true,local_policy_version:'jenfu.local-session-policy.v1'}
+    const localPrincipal={...principal,principal_issuer:issuer}
+    const good=database([[localSession],[localPrincipal],[{principal_id:'P',auth_epoch:3,revoked_before:null}]])
+    await expect(assertCurrentGovernanceWriteActor(good.db,localActor,true)).resolves.toBeUndefined()
+    expect(good.query.mock.calls[0][0]).toContain("local_policy_version='jenfu.local-session-policy.v1'")
+    const revoked=database([[localSession],[localPrincipal],[{principal_id:'P',auth_epoch:4,revoked_before:null}]])
+    await expect(assertCurrentGovernanceWriteActor(revoked.db,localActor,true)).rejects.toMatchObject({code:'IDENTITY_CONTEXT_REQUIRED'})
+  })
+  it('rejects an expired formal writer even when a local flag is supplied',async()=>{
+    const {db}=database([[{...session,expires_at:'2020-01-01T00:00:00.000Z',local_persistent:true,local_policy_version:'jenfu.local-session-policy.v1'}],[principal],[{principal_id:'P',auth_epoch:3,revoked_before:null}]])
+    await expect(assertCurrentGovernanceWriteActor(db,actor,true)).rejects.toMatchObject({code:'IDENTITY_CONTEXT_REQUIRED'})
+  })
+
   it('binds the exact session row and uses only own identity plus the existing epoch contract', async () => {
     const { query, db } = database()
     await assertCurrentGovernanceWriteActor(db, actor, true)

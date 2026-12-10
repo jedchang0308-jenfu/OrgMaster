@@ -24,7 +24,7 @@ for (let index = 0; index < args.length; index++) {
  if (args[index] === '--config') {
   if (!args[index + 1] || args[index + 1].startsWith('--')) throw new Error('--config requires a JSON path')
   index++
- } else if (!['--integrated', '--standalone', '--help', '--no-browser'].includes(args[index])) {
+ } else if (!['--integrated', '--standalone', '--help', '--no-browser', '--check-only'].includes(args[index])) {
   throw new Error('Unknown local:host option ' + args[index])
  }
 }
@@ -33,7 +33,7 @@ if (args.includes('--integrated') && args.includes('--standalone')) throw new Er
 const integrated = args.includes('--integrated')
 const filename = path.resolve(configIndex >= 0 ? args[configIndex+1] : process.env.ORGMASTER_LOCAL_HOST_CONFIG ||
  path.join(root, integrated ? '.local-host.integrated.local.json' : '.local-host.local.json'))
-if (args.includes('--help')) { console.log('npm run local:host -- [--integrated] [--config absolute-json]'); process.exit(0) }
+if (args.includes('--help')) { console.log('npm run local:host -- [--integrated] [--config absolute-json] [--check-only] [--no-browser]'); process.exit(0) }
 const config = JSON.parse(readFileSync(filename,'utf8'))
 const mode = resolveLocalHostMode(args, config.mode)
 const origin = new URL(config.origin)
@@ -50,6 +50,11 @@ if (mode === 'integrated') {
 }
 Object.assign(environment,{ NODE_ENV: 'development', JENFU_LOCAL_HOST_MODE: mode, ORGMASTER_LOCAL_HOST_CONFIG: filename,
  ORGMASTER_POSTGRES_URL: config.databaseUrl, ORGMASTER_PERSISTENCE_MODE: 'cloud-sql' })
+// Pure configuration validation ends before DB, lease, child or listener setup.
+if (args.includes('--check-only')) {
+ console.log(JSON.stringify({ configured: true, mode, origin: origin.origin, database: runtimeDatabase.pathname.slice(1) }))
+ process.exit(0)
+}
 for (const name of Object.keys(process.env)) {
  if (!Object.hasOwn(environment,name)) delete process.env[name]
 }

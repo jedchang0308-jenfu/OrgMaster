@@ -41,4 +41,40 @@ describe('OrgMaster Principal session authenticatedAt persistence', () => {
     } as never)).rejects.toThrow('invalid principal session epoch binding')
     expect(query).not.toHaveBeenCalled()
   })
+
+  it('stores the explicit local-unbounded policy without changing the session database expiry', async () => {
+    const query = vi.fn(async (sql: string, values: unknown[]) => ({ rowCount: 1, rows: [{
+      id: 'session-local', identity_issuer: 'urn:orgmaster:standalone', identity_subject: 'administrator',
+      principal_id: 'principal-local', employee_id: 'employee-local', auth_epoch: 1, session_schema_version: 2,
+      epoch_kind: 'principal', principal_auth_epoch: 1, issued_at: '2026-12-10T00:00:00.000Z',
+      authenticated_at: '2026-12-10T00:00:00.000Z', expires_at: '2026-12-10T08:00:00.000Z',
+      revoked_at: null, assurance_level: 'aal1', local_persistent: true,
+      local_policy_version: 'jenfu.local-session-policy.v1',
+    }], sql, values }))
+    const repository = createOrgmasterSessionRepository({ query, end: vi.fn() } as any)
+    const session = await repository.create({
+      sessionIdHash: 'b'.repeat(64), identityIssuer: 'urn:orgmaster:standalone', identitySubject: 'administrator',
+      principalId: 'principal-local', employeeId: 'employee-local', authEpoch: 1, sessionSchemaVersion: 2,
+      epochKind: 'principal', principalAuthEpoch: 1, issuedAt: '2026-12-10T00:00:00.000Z',
+      authenticatedAt: '2026-12-10T00:00:00.000Z', expiresAt: '2026-12-10T08:00:00.000Z',
+      assuranceLevel: 'aal1', localPersistent: true, localPolicyVersion: 'jenfu.local-session-policy.v1',
+    })
+    expect(session.localPersistent).toBe(true)
+    expect(session.localPolicyVersion).toBe('jenfu.local-session-policy.v1')
+    expect(session.expiresAt).toBe('2026-12-10T08:00:00.000Z')
+    expect(query.mock.calls[0][0]).toContain('local_policy_version')
+  })
+
+  it('rejects a local-unbounded row with an unbound or non-local policy before database write', async () => {
+    const query = vi.fn()
+    const repository = createOrgmasterSessionRepository({ query, end: vi.fn() } as any)
+    await expect(repository.create({
+      sessionIdHash: 'c'.repeat(64), identityIssuer: 'issuer', identitySubject: 'subject',
+      principalId: 'principal', employeeId: 'employee', authEpoch: 1, sessionSchemaVersion: 2,
+      epochKind: 'principal', principalAuthEpoch: 1, issuedAt: '2026-12-10T00:00:00.000Z',
+      authenticatedAt: '2026-12-10T00:00:00.000Z', expiresAt: '2026-12-10T08:00:00.000Z',
+      assuranceLevel: 'aal1', localPersistent: true, localPolicyVersion: 'jenfu.local-session-policy.v1',
+    })).rejects.toThrow('invalid local session policy binding')
+    expect(query).not.toHaveBeenCalled()
+  })
 })

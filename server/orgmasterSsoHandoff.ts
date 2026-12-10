@@ -28,6 +28,7 @@ type Handoff = {
   issuedAt: string
   expiresAt: string
 }
+const LOCAL_PERSISTENT_COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60
 
 class BrokerExchangeFailure extends Error {
   constructor(readonly status: number, readonly publicCode: string) { super('broker exchange failed') }
@@ -69,9 +70,9 @@ function exactObject(value: unknown, keys: readonly string[]) {
   return Object.keys(object).length === keys.length && keys.every((key) => Object.prototype.hasOwnProperty.call(object, key))
 }
 
-function isActiveSession(session: { expiresAt: string; revokedAt: string | null }, nowMs: number) {
+function isActiveSession(session: { expiresAt: string; revokedAt: string | null; localPersistent?: boolean; localPolicyVersion?: string | null }, nowMs: number) {
   const expiresAt = Date.parse(session.expiresAt)
-  return !session.revokedAt && Number.isFinite(expiresAt) && expiresAt > nowMs
+  return !session.revokedAt && (session.localPersistent === true && session.localPolicyVersion === 'jenfu.local-session-policy.v1' || Number.isFinite(expiresAt) && expiresAt > nowMs)
 }
 
 function callbackFailure(errorValue: unknown) {
@@ -323,10 +324,14 @@ export async function handleOrgmasterSsoRequest(request: IncomingMessage, respon
     const brokerResponse = await fetchImpl(`${setup.brokerOrigin}/api/sso/token`, { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Jenfu-Service-Identity': `Bearer ${token}` }, body })
     if (!brokerResponse.ok) await brokerFailure(brokerResponse)
     const exchanged = await brokerResponse.json()
-    const localHandoff = exchanged.contractVersion === 'jenfu.local-host-handoff.v1'
-      ? parseOrgmasterLocalHostHandoff(exchanged, setup.issuer, now(), environment) : null
+    const localHandoff = exchanged.contractVersion === 'jenfu.local-host-handoff.v1' || exchanged.contractVersion === 'jenfu.local-host-handoff.v2' || exchanged.contractVersion === 'jenfu.local-google-handoff.v1'
+      ? parseOrgmasterLocalHostHandoff(exchanged, setup.issuer, now(), environment, setup.config.publicBaseUrl.origin) : null
     const handoff = localHandoff ? {
-      ...localHandoff, authentication: { authenticatedAt: localHandoff.authenticatedAt, secondFactor: null },
+      ...localHandoff, authentication: localHandoff.googleProof ? {
+        authenticatedAt: localHandoff.authenticatedAt, email: localHandoff.googleProof.email, emailVerified: true,
+        signInProvider: 'google.com', secondFactor: localHandoff.googleProof.secondFactor,
+        assuranceLevel: localHandoff.googleProof.secondFactor === 'totp' ? 'aal2' as const : 'aal1' as const,
+      } : { authenticatedAt: localHandoff.authenticatedAt, secondFactor: null },
     } : parseHandoff(exchanged, setup.issuer, now())
     const principal = await setup.principals.resolveActivePrincipal(handoff.identity.identityIssuer, handoff.identity.identitySubject)
     const authState = await setup.epochs.readPrincipalState(handoff.identity.principalId)
@@ -339,19 +344,26 @@ export async function handleOrgmasterSsoRequest(request: IncomingMessage, respon
       if (existing && isActiveSession(existing, now()) && existing.principalId !== handoff.identity.principalId) { error(response, 409, 'sso_account_conflict', id, [clearCookie(setup.config.secureCookie)]); return true }
     }
     const nowMs = now()
-    const maxExpiry = Math.min(nowMs + ORGMASTER_SESSION_MAX_AGE_SECONDS * 1000, Date.parse(handoff.sourceSessionExpiresAt))
+    let localDatabase = false
+    try { const database = new URL(setup.config.postgresUrl); localDatabase = database.protocol.startsWith('postgres') && database.hostname === '127.0.0.1' && /^\/jenfu_local_[a-z0-9_]{3,51}$/u.test(database.pathname) } catch { /* fail closed */ }
+    const localPersistent = !!localHandoff?.sessionPolicy && environment.JENFU_LOCAL_HOST_MODE === 'integrated' && environment.NODE_ENV === 'development'
+      && !environment.K_SERVICE && !environment.K_REVISION && setup.config.publicBaseUrl.protocol === 'http:'
+      && ['localhost','127.0.0.1'].includes(setup.config.publicBaseUrl.hostname) && localDatabase
+    const sourceExpiry = localHandoff ? localHandoff.sourceSessionExpiresAt : handoff.sourceSessionExpiresAt
+    const maxExpiry = localPersistent ? nowMs + ORGMASTER_SESSION_MAX_AGE_SECONDS * 1000
+      : Math.min(nowMs + ORGMASTER_SESSION_MAX_AGE_SECONDS * 1000, typeof sourceExpiry === 'string' ? Date.parse(sourceExpiry) : Number.NaN)
     if (!Number.isFinite(maxExpiry) || maxExpiry <= nowMs) throw new Error('handoff expired')
     const localToken = createOpaqueSessionToken()
     // Preserve the age of a callback that crossed an OrgMaster permission change.
     const issuedAt = new Date(Math.min(nowMs, Date.parse(handoff.issuedAt))).toISOString()
-    await setup.sessions.create({ sessionIdHash: hashSessionToken(setup.config.sessionHashPepper, localToken), identityIssuer: handoff.identity.identityIssuer, identitySubject: handoff.identity.identitySubject, principalId: handoff.identity.principalId, employeeId: handoff.identity.employeeId, authEpoch: 0, sessionSchemaVersion: 2, epochKind: 'principal', principalAuthEpoch: handoff.authState.authEpoch, issuedAt, authenticatedAt: handoff.authentication.authenticatedAt, expiresAt: new Date(maxExpiry).toISOString(), assuranceLevel: handoff.authentication.secondFactor === 'totp' ? 'aal2' : 'aal1' })
+    await setup.sessions.create({ sessionIdHash: hashSessionToken(setup.config.sessionHashPepper, localToken), identityIssuer: handoff.identity.identityIssuer, identitySubject: handoff.identity.identitySubject, principalId: handoff.identity.principalId, employeeId: handoff.identity.employeeId, authEpoch: 0, sessionSchemaVersion: 2, epochKind: 'principal', principalAuthEpoch: handoff.authState.authEpoch, issuedAt, authenticatedAt: handoff.authentication.authenticatedAt, expiresAt: new Date(maxExpiry).toISOString(), assuranceLevel: handoff.authentication.secondFactor === 'totp' ? 'aal2' : 'aal1', localPersistent, localPolicyVersion: localPersistent ? 'jenfu.local-session-policy.v1' : null })
     const location = new URL(tx.returnTo, setup.config.publicBaseUrl.origin).toString()
     response.statusCode = 303
     response.setHeader('Location', location)
     response.setHeader('Cache-Control', 'no-store')
     response.setHeader('Referrer-Policy', 'no-referrer')
     response.setHeader('X-Correlation-Id', id)
-    response.setHeader('Set-Cookie', [sessionCookie(localToken, setup.config.secureCookie, Math.max(1, Math.floor((maxExpiry - nowMs) / 1000))), clearCookie(setup.config.secureCookie)])
+    response.setHeader('Set-Cookie', [sessionCookie(localToken, setup.config.secureCookie, localPersistent ? LOCAL_PERSISTENT_COOKIE_MAX_AGE_SECONDS : Math.max(1, Math.floor((maxExpiry - nowMs) / 1000))), clearCookie(setup.config.secureCookie)])
     response.end()
   } catch (errorValue) {
     const failure = callbackFailure(errorValue)

@@ -6,13 +6,15 @@ import {createHash} from 'node:crypto'
 import pg from 'pg'
 import {executeMigration} from './lib/dev060-local-native-bootstrap-owner.mjs'
 import {unwrapMigrationTransaction} from './lib/dev040-orgmaster-independent-release.mjs'
-import {parseGoogleProjedSetupArgs,validateGoogleProjedSetupConfig,writeGoogleProjedAttemptReport,GOOGLE_PROJED_LOCAL_SOURCE,GOOGLE_PROJED_TASK_DIRECTORY} from './lib/dev060-local-google-projed.mjs'
+import {parseGoogleProjedSetupArgs,validateGoogleProjedSetupConfig,writeGoogleProjedAttemptReport,GOOGLE_PROJED_LOCAL_SOURCE,GOOGLE_PROJED_TASK_DIRECTORY,readR4GoogleTarget} from './lib/dev060-local-google-projed.mjs'
 
 // Operator setup only. The immutable local058 record is the provider source;
 // no ADC, token, email lookup, workload impersonation or HTTP verifier exists here.
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..')
 const args=parseGoogleProjedSetupArgs(process.argv.slice(2)),config=JSON.parse(fs.readFileSync(args['--config']))
 const target=validateGoogleProjedSetupConfig(config),commandId=args['--command-id']
+const r4=readR4GoogleTarget(config)
+if(r4&&args['--source-ref-sha256']!==config.r4ProviderBinding.referenceSha256)throw Error('LOCAL_GOOGLE_PROJED_SOURCE_MISMATCH')
 const report={format:'orgmaster.local-google-projed-setup.v1',commandId,personCommandId:args['--person-command-id'],
  target,providerSource:'immutable orgmaster local058 receipt',providerRequests:0,interactiveGoogleLogin:'NOT_VERIFIED',databaseWrites:0}
 const database=new pg.Client({connectionString:config.migratorUrl})
@@ -20,7 +22,7 @@ let phase='physical-target'
 try {
  await database.connect()
  const physical=(await database.query("SELECT current_setting('data_directory') directory,session_user,current_user,pg_postmaster_start_time() started")).rows[0]
- if(path.resolve(physical.directory).toLowerCase()!==path.resolve(GOOGLE_PROJED_TASK_DIRECTORY).toLowerCase()
+ if(path.resolve(physical.directory).toLowerCase()!==path.resolve(r4?.dataDirectory??GOOGLE_PROJED_TASK_DIRECTORY).toLowerCase()
   ||physical.session_user!=='postgres'||physical.current_user!=='postgres')throw Error('LOCAL_GOOGLE_PROJED_PHYSICAL_TARGET_FORBIDDEN')
  await database.query('SET SESSION AUTHORIZATION jenfu_orgmaster_migrator')
  if(args.prepare){

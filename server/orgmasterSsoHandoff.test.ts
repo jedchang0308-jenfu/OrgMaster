@@ -88,10 +88,13 @@ function dependencies(mode: 'off' | 'on', exchange = handoff()): OrgmasterSsoHan
 }
 
 describe('DEV-013 OrgMaster startup, health, direct start and callback', () => {
-  it('exchanges a central test code once with the private loopback caller and creates a native session', async () => {
+  it.each(['v1','central-v2','google-v1'] as const)('exchanges a local %s handoff once and creates the matching native session', async (wire) => {
+    const persistent = wire !== 'v1'
+    const google = wire === 'google-v1'
     const value = runtime()
     if (!value.configResult.configured) throw new Error('missing fixture config')
     value.configResult.config.publicBaseUrl = new URL('http://localhost:12010')
+    value.configResult.config.postgresUrl = 'postgres://runtime@127.0.0.1/jenfu_local_test'
     value.configResult.config.secureCookie = false
     const broker = 'http://localhost:12000'
     const localToken = 't'.repeat(43)
@@ -104,11 +107,13 @@ describe('DEV-013 OrgMaster startup, health, direct start and callback', () => {
       fetch: vi.fn(async (_url, init) => {
         expect(new Headers(init?.headers).get('x-jenfu-service-identity')).toBe('Bearer ' + localToken)
         return Response.json({
-          contractVersion: 'jenfu.local-host-handoff.v1', issuer: broker + '/api/sso', audience: 'orgmaster', source: 'central-test',
+          contractVersion: google ? 'jenfu.local-google-handoff.v1' : persistent ? 'jenfu.local-host-handoff.v2' : 'jenfu.local-host-handoff.v1', issuer: broker + '/api/sso', audience: 'orgmaster', source: google ? 'google' : 'central-test',
           identity: { identityIssuer: 'urn:jenfu:local-principal-sandbox', identitySubject: 'local-active', principalId: 'principal-1', employeeId: 'employee-1' },
           mappingRevision: '1', authState: { authEpoch: 7, revokedBefore: null },
           authenticatedAt: '2026-09-17T02:55:00.000Z', issuedAt: '2026-09-17T02:59:30.000Z',
-          expiresAt: '2026-09-17T03:00:30.000Z', sourceSessionExpiresAt: '2026-09-17T04:00:00.000Z',
+          expiresAt: '2026-09-17T03:00:30.000Z', sourceSessionExpiresAt: persistent ? null : '2026-09-17T04:00:00.000Z',
+          ...(persistent ? { sessionPolicy: { policyVersion: 'jenfu.local-session-policy.v1', persistence: 'local-unbounded' } } : {}),
+          ...(google ? { googleProof: { email: 'person@example.invalid', emailVerified: true, signInProvider: 'google.com', secondFactor: 'totp' } } : {}),
           authorization: { applicationId: 'orgmaster', assignmentVersion: 1 },
         })
       }),
@@ -125,7 +130,10 @@ describe('DEV-013 OrgMaster startup, health, direct start and callback', () => {
     expect(deps.serviceToken).not.toHaveBeenCalled()
     expect(value.sessions!.create).toHaveBeenCalledWith(expect.objectContaining({
       identityIssuer: 'urn:jenfu:local-principal-sandbox', principalAuthEpoch: 7, sessionSchemaVersion: 2, epochKind: 'principal',
+      localPersistent: persistent, localPolicyVersion: persistent ? 'jenfu.local-session-policy.v1' : null,
+      assuranceLevel: google ? 'aal2' : 'aal1',
     }))
+    expect(result.headers.get('set-cookie')).toContain('Max-Age=' + (persistent ? 2592000 : 3600))
   })
   it.each(['access_denied', 'temporarily_unavailable'])('returns a verified %s to local login with the original destination and no session', async refusal => {
     const value = runtime(); const deps = dependencies('on'); const base = await listen(value, deps)

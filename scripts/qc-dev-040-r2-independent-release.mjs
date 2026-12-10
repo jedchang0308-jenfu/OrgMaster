@@ -10,9 +10,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const npmCli = process.env.npm_execpath
 if (!npmCli) throw new Error('NPM_EXEC_PATH_REQUIRED')
 // package.json owns the Node contract-test selection.
-const run = spawnSync(process.execPath, [npmCli, 'run', 'test:dev-040:r2'], { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, windowsHide: true })
-process.stdout.write(run.stdout ?? '')
-process.stderr.write(run.stderr ?? '')
+const run = spawnSync(process.execPath, [npmCli, 'run', 'test:dev-040:r2'], { cwd: root, stdio: 'inherit', windowsHide: true })
+
+
 // The runner's exit status owns failure; do not reparse its presentation text.
 if (run.error) throw run.error
 if (run.status !== 0) process.exit(run.status ?? 1)
