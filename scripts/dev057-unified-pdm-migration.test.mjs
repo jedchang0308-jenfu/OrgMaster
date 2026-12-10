@@ -29,11 +29,15 @@ test('unified PDM append preserves every historical entry and binds the exact 09
     changed.entries[index].appliedSha256 = '0'.repeat(64)
     assert.throws(() => assertUnifiedPdmAppend(previous, changed))
   }
-  assert.throws(() => assertUnifiedPdmAppend({ ...previous, entries: previous.entries.slice(0, -1) }, complete))
+  const production = { ...previous, entries: previous.entries.slice(0, 86) }
+  assert.equal(assertUnifiedPdmAppend(production, complete).pendingMigrationCount, 2)
+  for (const count of [0, 85, 88]) assert.throws(() => assertUnifiedPdmAppend({ ...previous, entries: complete.entries.slice(0, count) }, complete))
+  const drifted = structuredClone(production); drifted.entries[85].sourceSha256 = '0'.repeat(64)
+  assert.throws(() => assertUnifiedPdmAppend(drifted, complete))
   assert.throws(() => assertUnifiedPdmEntries([...complete.entries, complete.entries.at(-1)]))
 })
 
-test('unified PDM authority binds one owner migration, prerequisite and mutually exclusive CLI mode', () => {
+test('unified PDM authority binds the exact ordered owner suffix, prerequisite and mutually exclusive CLI mode', () => {
   const flag = '--dev057-unified-pdm-append'
   assert.equal(parseDeployProductionArgs([flag]).dev057UnifiedPdmAppend, true)
   for (const other of ['--dev057-central-employee-append', '--dev070-app-admin-full-append', '--reuse-aborted-app-artifact']) {
@@ -48,14 +52,17 @@ test('unified PDM authority binds one owner migration, prerequisite and mutually
     assert.throws(() => assertUnifiedPdmReleaseAuthority(readiness, { ...authorization, ...change }, intent))
   }
   assert.equal(UNIFIED_PDM_TARGET.entryCount, 88)
-  assert.deepEqual(UNIFIED_PDM_TARGET.allowedExistingLedgerCounts, [87, 88])
+  assert.deepEqual(UNIFIED_PDM_TARGET.allowedExistingLedgerCounts, [86, 87, 88])
   assert.throws(() => parseOrgmasterRunnerArgs(['--migration-mode', 'ARBITRARY_SQL']))
 })
 
-test('unified PDM receipt permits only one append and requires the complete owner ledger', () => {
+test('unified PDM receipt binds one or two planned appends and requires the complete owner ledger', () => {
   const intent = { sourceRevision: 'a'.repeat(40), migrationManifestSha256: complete.manifestSha256 }
   const base = { schemaVersion: 'jenfu.dev012.migration-receipt.v1', ownerApplicationId: 'orgmaster', sourceRevision: intent.sourceRevision, manifestSha256: complete.manifestSha256, status: 'PASS', boundaryStatus: 'PASS', database: 'jenfu_prod', ledger: 'orgmaster_core.schema_migrations', baselineCount: 10, minimumLedgerCount: 10, ledgerCount: 88, applied: 1, replayed: 87, crossDatabaseDenials: [{ database: 'jenfu_dev', denied: true }, { database: 'jenfu_stg', denied: true }] }
-  const check = core => assertMigrationReceipt({ ...core, receiptSha256: sha256(canonicalize(core)) }, { application: { id: 'orgmaster' } }, intent, { allowForward: true, forwardPlan: { releaseMode: UNIFIED_PDM_MODE, pendingMigrationCount: 1 } })
+  const check = (core, pendingMigrationCount = 1) => assertMigrationReceipt({ ...core, receiptSha256: sha256(canonicalize(core)) }, { application: { id: 'orgmaster' } }, intent, { allowForward: true, forwardPlan: { releaseMode: UNIFIED_PDM_MODE, pendingMigrationCount } })
+  for (const applied of [0, 1, 2]) assert.doesNotThrow(() => check({ ...base, applied, replayed: 88 - applied }, 2))
+  for (const pending of [0, 3, '2', null]) assert.throws(() => check(base, pending), /MIGRATION_RECEIPT_INVALID/)
+  assert.throws(() => check({ ...base, applied: 3, replayed: 85 }, 2), /MIGRATION_RECEIPT_INVALID/)
   for (const applied of [0, 1]) assert.doesNotThrow(() => check({ ...base, applied, replayed: 88 - applied }))
   for (const change of [{ ledgerCount: 87 }, { applied: 2, replayed: 86 }, { crossDatabaseDenials: [] }, { database: 'jenfu_dev' }]) {
     assert.throws(() => check({ ...base, ...change }), /MIGRATION_RECEIPT_INVALID/)

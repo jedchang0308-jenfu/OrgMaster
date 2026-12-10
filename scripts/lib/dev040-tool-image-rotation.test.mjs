@@ -630,12 +630,12 @@ function commitProfileVariant(baseRevision, mutate, message) {
   }
 }
 
-test('tool rotation admits only the exact unified PDM 087-to-088 manifest append', () => {
+for (const count of [86, 87]) test(`tool rotation admits the exact unified PDM ${count}-to-88 manifest append`, () => {
   const entries = JSON.parse(fs.readFileSync(PRODUCTION_PROFILE_PATH, 'utf8')).migrations.entries
   const before = commitProfileVariant(sourceFixture.rotationSourceRevision,
-    profile => { profile.migrations.entries = entries.slice(0, 87) }, 'manifest through 089')
+    profile => { profile.migrations.entries = entries.slice(0, count) }, 'manifest through 089')
   const after = commitProfileVariant(before,
-    profile => { profile.migrations.entries.push(entries[87]) }, 'append reviewed unified PDM 090')
+    profile => { profile.migrations.entries.push(...entries.slice(count)) }, 'append reviewed unified PDM 090')
   assert.equal(assertToolInfrastructureTransition(sourceFixture.root, before, after).disposition, UNIFIED_PDM_MODE)
   const changed = commitProfileVariant(after,
     profile => { profile.migrations.entries[87].appliedSha256 = '0'.repeat(64) }, 'changed 090 hash')

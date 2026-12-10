@@ -3493,15 +3493,15 @@ test('central employee planner admits only the unchanged 86-entry prefix plus 08
 })
 
 
-test('unified PDM planner admits only the unchanged 87-entry prefix plus 090',async()=>{
- const h=harness({baselineBundle:prefixBundle(oldBundle.bundle,87),currentBundle:newBundle})
+for (const count of [86, 87]) test(`unified PDM planner binds the exact ${count}-entry production prefix`,async()=>{
+ const h=harness({baselineBundle:prefixBundle(oldBundle.bundle,count),currentBundle:newBundle})
  const common={devId:'DEV-057',slice:UNIFIED_PDM_SLICE,remediation:UNIFIED_PDM_REMEDIATION}
  Object.assign(h.input.values.authorization,common,{schemaVersion:'orgmaster.routine-release-authorization.v1',authorizationBasis:'OPERATOR_INVOKED_DEPLOY_PRODUCTION'})
  Object.assign(h.input.values.readiness,common,{schemaVersion:'orgmaster.routine-release-readiness.v1'})
  attachForwardInfra(h)
  const plan=await verifyRoutineRelease(h.input)
  assert.equal(plan.releaseMode,UNIFIED_PDM_MODE)
- assert.equal(plan.pendingMigrationCount,1)
+ assert.equal(plan.pendingMigrationCount,88-count)
  h.input.values.readiness.remediation=CENTRAL_EMPLOYEE_REMEDIATION
  await assert.rejects(verifyRoutineRelease(h.input),/AUTHORITY_INVALID/)
 })

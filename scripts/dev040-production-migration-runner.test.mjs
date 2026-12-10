@@ -533,6 +533,25 @@ test('external fixed runner applies only 64-to-65 or verified replay and rejects
 })
 
 
+test('unified PDM runner accepts the exact production 86/87 prefixes and replay, rejecting other ledgers before writes',async()=>{
+ const input=fixture({unifiedPdm:true})
+ for(const count of [86,87,88]){
+  const statements=[],ledger=ledgerFor(input.bundle,count)
+  const receipt=await executeProductionMigration({bundle:input.bundle,database:fakeDatabase(ledger,statements),target:UNIFIED_PDM_TARGET,sourceRevision:H40,denyDatabaseConnect:async()=>true})
+  assert.equal(receipt.ledgerCount,88);assert.equal(receipt.applied,88-count);assert.equal(receipt.replayed,count)
+ }
+ for(const count of [0,85,89]){
+  const statements=[],ledger=ledgerFor(input.bundle,Math.min(count,88))
+  if(count===89)ledger.push({...ledger[87],version:'unknown'})
+  await assert.rejects(executeProductionMigration({bundle:input.bundle,database:fakeDatabase(ledger,statements),target:UNIFIED_PDM_TARGET,sourceRevision:H40,denyDatabaseConnect:async()=>true}),/MIGRATION_EXISTING_LEDGER_COUNT_INVALID/)
+  assert.equal(writesStarted(statements),false)
+ }
+ const statements=[],ledger=ledgerFor(input.bundle,86)
+ ledger[85].checksum_sha256='0'.repeat(64)
+ await assert.rejects(executeProductionMigration({bundle:input.bundle,database:fakeDatabase(ledger,statements),target:UNIFIED_PDM_TARGET,sourceRevision:H40,denyDatabaseConnect:async()=>true}),/MIGRATION_LEDGER_PREFIX_MISMATCH/)
+ assert.equal(writesStarted(statements),false)
+})
+
 test('user-directory fixed runner accepts only exact 65/66/67/68/69-to-70 and replay',async()=>{
  const input=fixture({users:true});assert.deepEqual(DEV057_USERS_TARGET.allowedExistingLedgerCounts,[65,66,67,68,69,70]);
  for(const count of [65,66,67,68,69,70]){const statements=[],ledger=ledgerFor(input.bundle,count);const result=await executeProductionMigration({bundle:input.bundle,database:fakeDatabase(ledger,statements),target:DEV057_USERS_TARGET,sourceRevision:H40,denyDatabaseConnect:async()=>true});assert.equal(result.ledgerCount,70);assert.equal(result.applied,70-count)}
