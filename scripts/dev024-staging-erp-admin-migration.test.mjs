@@ -70,7 +70,7 @@ test('staging catalog stays outside production manifest and leaves 090 native re
   assert.match(sql, /WHEN ''erp-hcm'' THEN true/)
 })
 
-test('command predecessor guard permits an independent 090 ERP hook and rejects an already expanded administration enum', () => {
+test('validator enum guard remains exact without treating unrelated ERP hook text as enum state', () => {
   const block = sql.split('DO $commands$')[1].split('END $commands$;')[0]
   // Regress the cloud PG17.10 failure: presence of ERP anywhere in the writer
   // is not evidence that its administration enum/role CASE has been extended.
@@ -78,12 +78,35 @@ test('command predecessor guard permits an independent 090 ERP hook and rejects 
   assert.match(block, /IF strpos\(body,apps\)=0 OR strpos\(body,expanded_apps\)<>0/u)
   assert.match(block, /expanded_apps constant text:=apps\|\|',''erp-hcm''';/u)
   assert.match(block, /length\(body\)-length\(replace\(body,role_case,''\)\)<>length\(role_case\)/u)
-  const apps = "'orgmaster','ai-pdm','financial-management-system','projed','grease-trap'"
-  const expanded = apps + ",'erp-hcm'"
-  const writerWith090Hook = `IF target NOT IN(${apps}) THEN RAISE EXCEPTION 'ADMIN_TARGET_INVALID'; END IF;
-    PERFORM publication_hook('erp-hcm');`
-  assert.ok(writerWith090Hook.includes("'erp-hcm'"))
-  assert.ok(writerWith090Hook.includes(apps))
-  assert.equal(writerWith090Hook.includes(expanded), false)
-  assert.ok(writerWith090Hook.replace(apps, expanded).includes(expanded))
+})
+
+test('private writer predecessor is reconstructed from 045/050/082 role patches and has no five-app enum', async () => {
+  const source = async name => readFile(new URL('../db/migrations/' + name, import.meta.url), 'utf8')
+  const initial = await source('045_dev070_administration_commands_v1.sql')
+  const v2 = await source('050_dev070_administrative_definitions_v2.sql')
+  const v4 = await source('082_dev070_application_admin_full_compatibility.sql')
+  const decode = literal => literal.slice(1, -1).replaceAll("''", "'")
+  const stringLiteral = "('(?:''|[^'])*')"
+  const constant = (text, name) => decode(text.match(new RegExp(name + ' constant text:=' + stringLiteral + ';', 'u'))[1])
+  const assigned = (text, name) => decode(text.match(new RegExp(name + '(?: text)?:=' + stringLiteral + ';', 'u'))[1])
+  const writerStart = initial.indexOf('CREATE FUNCTION orgmaster_core.submit_administration_command_private_v1(')
+  const writerEnd = initial.indexOf('CREATE FUNCTION orgmaster_core.apply_administration_command_v1(', writerStart)
+  let writer = initial.slice(writerStart, writerEnd)
+  writer = writer.replaceAll(assigned(v2, 'role_needle'), assigned(v2, 'role_replacement'))
+  const oldApps = assigned(v4, 'old_apps'), newApps = assigned(v4, 'new_apps')
+  assert.equal(writer.includes(oldApps), false)
+  writer = writer.replaceAll(oldApps, newApps)
+  const literalReplacements = [...v4.matchAll(new RegExp('body:=replace\\(body,' + stringLiteral + ',\\s*' + stringLiteral + '\\);', 'gu'))]
+  for (const match of literalReplacements) writer = writer.replaceAll(decode(match[1]), decode(match[2]))
+  const block = sql.split('DO $commands$')[1].split('END $commands$;')[0]
+  const roleCase = constant(block, 'writer_role_case')
+  const catalogGuard = constant(block, 'writer_catalog_guard')
+  assert.equal(writer.split(roleCase).length - 1, 1)
+  assert.equal(writer.split(catalogGuard).length - 1, 1)
+  assert.equal(writer.includes(newApps), false)
+  assert.equal(writer.includes("WHEN 'erp-hcm' THEN 'role-erp-administrator'"), false)
+  assert.match(block, /IF signature='orgmaster_core\.submit_administration_command_private_v1\(jsonb,text,text,jsonb\)'::regprocedure THEN/u)
+  assert.match(block, /length\(body\)-length\(replace\(body,writer_role_case,''\)\)<>length\(writer_role_case\)/u)
+  assert.match(block, /length\(body\)-length\(replace\(body,writer_catalog_guard,''\)\)<>length\(writer_catalog_guard\)/u)
+  assert.ok(block.indexOf('CONTINUE;') < block.indexOf('IF strpos(body,apps)=0'))
 })

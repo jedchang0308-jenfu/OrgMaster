@@ -59,6 +59,8 @@ DECLARE signature regprocedure; body text;
  apps constant text:='''orgmaster'',''ai-pdm'',''financial-management-system'',''projed'',''grease-trap''';
  expanded_apps constant text:=apps||',''erp-hcm''';
  role_case constant text:='WHEN ''grease-trap'' THEN ''grease-trap-full-application-administration'' END';
+ writer_role_case constant text:='CASE target->>''applicationId'' WHEN ''orgmaster'' THEN ''role-orgmaster-admin'' WHEN ''ai-pdm'' THEN ''role-application-system-admin'' WHEN ''financial-management-system'' THEN ''fms-full-catalog-administration'' WHEN ''projed'' THEN ''projed-full-application-administration'' WHEN ''grease-trap'' THEN ''grease-trap-full-application-administration'' END';
+ writer_catalog_guard constant text:='IF NOT orgmaster_core.administrative_catalog_current_v1(target->>''applicationId'',binding)';
 BEGIN
  FOR signature IN SELECT unnest(ARRAY[
   'orgmaster_core.assert_administration_policy_v1(jsonb)'::regprocedure,
@@ -66,6 +68,16 @@ BEGIN
   'orgmaster_core.submit_administration_command_private_v1(jsonb,text,text,jsonb)'::regprocedure])
  LOOP
   body:=pg_get_functiondef(signature);
+  IF signature='orgmaster_core.submit_administration_command_private_v1(jsonb,text,text,jsonb)'::regprocedure THEN
+   -- 045's private writer has a role CASE, not a contiguous application enum.
+   -- 050 and 082 extend that CASE; 082's enum replacement is a no-op here.
+   IF length(body)-length(replace(body,writer_role_case,''))<>length(writer_role_case)
+    OR length(body)-length(replace(body,writer_catalog_guard,''))<>length(writer_catalog_guard)
+    OR strpos(body,'WHEN ''erp-hcm'' THEN ''role-erp-administrator''')<>0
+   THEN RAISE EXCEPTION 'STAGING_ERP_ADMIN_WRITER_PREDECESSOR_DRIFT'; END IF;
+   EXECUTE replace(body,writer_role_case,replace(writer_role_case,' END',' WHEN ''erp-hcm'' THEN ''role-erp-administrator'' END'));
+   CONTINUE;
+  END IF;
   -- 090 may already mention ERP in its independent publication hook. Only
   -- reject drift in the exact administration enum being extended here.
   IF strpos(body,apps)=0 OR strpos(body,expanded_apps)<>0
