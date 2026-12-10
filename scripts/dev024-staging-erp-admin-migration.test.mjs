@@ -165,3 +165,114 @@ test('projection patch targets both complete native PG17.10 arrays and preserves
   assert.equal(expandedAllowed, allowed.slice(0, -1) + ", 'erp-hcm'::text]")
   assert.equal(expandedCurrent, current.slice(0, -1) + ", 'erp-hcm'::text]")
 })
+
+// Native schema-only READ ONLY function sources, execution
+// erp-lifecycle-source-1210-ec2b-wvcmb; businessWrites=0.
+test('both lifecycle patches match native PG17.10 sources and preserve all prior App and failure semantics', () => {
+  const nativeEnqueue = String.raw`CREATE OR REPLACE FUNCTION orgmaster_core.enqueue_administration_invalidation_v1(p_event_id uuid, p_command_id uuid, p_source_revision text, p_actor_id text, p_actor_kind text, p_grants jsonb, p_grant_ids jsonb, p_intrinsic_facts jsonb)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog'
+AS $function$
+DECLARE targets jsonb; payload text; local_principal text;
+BEGIN
+  WITH changes AS (
+    SELECT grant_row->>'principalId' AS principal_id,grant_row->>'employeeId' AS employee_id,
+      grant_row->>'roleCode' AS role_code,grant_row->>'applicationId' AS application_id
+    FROM jsonb_array_elements(p_grants) grant_row
+    WHERE p_grant_ids ? (grant_row->>'id')
+  ), scopes AS (
+    SELECT principal_id,employee_id,
+      CASE WHEN bool_and((role_code='application_system_admin' AND CASE application_id
+        WHEN 'ai-pdm' THEN orgmaster_core.pdm_session_publication_enabled_v1()
+        WHEN 'financial-management-system' THEN orgmaster_core.fms_session_publication_enabled_v1()
+        WHEN 'orgmaster' THEN true WHEN 'projed' THEN true WHEN 'grease-trap' THEN true ELSE false END) IS TRUE)
+        THEN jsonb_build_object('affectedApplicationIds',jsonb_agg(DISTINCT application_id ORDER BY application_id))
+        ELSE '{}'::jsonb END AS scope
+    FROM changes GROUP BY principal_id,employee_id
+  )
+  SELECT jsonb_agg(jsonb_build_object('principalId',s.principal_id,'employeeId',s.employee_id,
+      'accountType',fact->>'accountType','pairs',fact->'pairs') || s.scope ORDER BY s.principal_id)
+    INTO targets FROM scopes s LEFT JOIN jsonb_array_elements(p_intrinsic_facts) fact
+      ON fact->>'principalId'=s.principal_id AND fact->>'employeeId'=s.employee_id;
+  IF targets IS NULL OR EXISTS (SELECT 1 FROM jsonb_array_elements(targets) target
+    WHERE (target->>'accountType' IN ('human_personal','human_privileged')) IS NOT TRUE
+      OR jsonb_typeof(target->'pairs') IS DISTINCT FROM 'array' OR jsonb_array_length(target->'pairs')=0)
+    THEN RAISE EXCEPTION 'ADMIN_TARGET_INVALID'; END IF;
+  payload:=jsonb_build_object('contractVersion','orgmaster.principal-lifecycle.v2','eventId',p_event_id::text,
+    'operationId',p_command_id::text||':administration','sourceRevision',p_source_revision,'reasonCode','administration_changed',
+    'originatingPrincipalId',p_actor_id,'initiatingPrincipalId',CASE WHEN p_actor_kind='principal' THEN p_actor_id END,
+    'principals',targets)::text;
+  INSERT INTO orgmaster_core.principal_lifecycle_events_v2(event_id,operation_id,source_revision,
+    originating_principal_id,initiating_principal_id,reason_code,snapshot_text,snapshot_hash)
+  VALUES(p_event_id,p_command_id::text||':administration',p_source_revision,p_actor_id,
+    CASE WHEN p_actor_kind='principal' THEN p_actor_id END,'administration_changed',payload,encode(public.digest(payload,'sha256'),'hex'));
+  INSERT INTO orgmaster_core.principal_lifecycle_delivery_v2(event_id) VALUES(p_event_id);
+  FOR local_principal IN SELECT DISTINCT target->>'principalId' FROM jsonb_array_elements(targets) target
+    WHERE (target->'affectedApplicationIds') ? 'orgmaster' ORDER BY 1
+  LOOP
+    INSERT INTO orgmaster_core.administration_session_fences_v1(principal_id,last_event_id)
+    VALUES(local_principal,p_event_id)
+    ON CONFLICT(principal_id) DO UPDATE SET last_event_id=EXCLUDED.last_event_id;
+    UPDATE orgmaster_core.app_sessions SET revoked_at=clock_timestamp(),
+      revoke_reason='administration_changed',updated_at=clock_timestamp()
+      WHERE app_id='orgmaster' AND principal_id=local_principal AND revoked_at IS NULL AND expires_at>clock_timestamp();
+  END LOOP;
+END;
+$function$
+`
+  const nativeBlocks = String.raw`CREATE OR REPLACE FUNCTION orgmaster_core.lifecycle_blocks_application_v1(p_event uuid, p_principal text, p_application text)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog'
+AS $function$
+DECLARE reason text; target jsonb; apps text[];
+BEGIN
+ SELECT event.reason_code,item.value INTO reason,target
+ FROM orgmaster_core.principal_lifecycle_events_v2 event
+ CROSS JOIN LATERAL jsonb_array_elements(event.snapshot_text::jsonb->'principals') item(value)
+ WHERE event.event_id=p_event AND item.value->>'principalId'=p_principal;
+ IF NOT FOUND OR reason IS DISTINCT FROM 'administration_changed'
+  OR jsonb_typeof(target->'affectedApplicationIds') IS DISTINCT FROM 'array' THEN RETURN true; END IF;
+ SELECT array_agg(DISTINCT app ORDER BY app) INTO apps
+ FROM jsonb_array_elements_text(target->'affectedApplicationIds') app;
+ IF apps IS NULL OR array_position(apps,NULL) IS NOT NULL
+  OR NOT apps <@ ARRAY['ai-pdm','financial-management-system','orgmaster','projed','grease-trap']::text[]
+  OR cardinality(apps)<>jsonb_array_length(target->'affectedApplicationIds') THEN RETURN true; END IF;
+ RETURN p_application IS NOT NULL AND p_application=ANY(apps);
+END;
+$function$
+`
+  assert.equal(createHash('sha256').update(nativeEnqueue).digest('hex'),
+    '159eb18cfc68977f1d8a66e801a1058eac2753bd0a1b9d3cd9add13774bf7e3a')
+  assert.equal(createHash('sha256').update(nativeBlocks).digest('hex'),
+    'e58f1fc1c5f52e7b318e4039dafe4c697d4b5f58691b8b365105d7744a7961cb')
+  const block = sql.split('DO $lifecycle$')[1].split('END $lifecycle$;')[0]
+  const decode = literal => literal.slice(1, -1).replaceAll("''", "'")
+  const assignments = [...block.matchAll(/(needle|replacement):=('(?:''|[^'])*');/gu)]
+    .map(match => ({ name: match[1], value: decode(match[2]) }))
+  assert.deepEqual(assignments.map(row => row.name), ['needle', 'replacement', 'needle', 'replacement'])
+  assert.equal(nativeEnqueue.includes("WHEN 'orgmaster' THEN true ELSE false END"), false)
+  for (const [body, offset] of [[nativeEnqueue, 0], [nativeBlocks, 2]]) {
+    const needle = assignments[offset].value, replacement = assignments[offset + 1].value
+    assert.equal(body.split(needle).length - 1, 1)
+    assert.equal(body.includes(replacement), false)
+    const patched = body.replaceAll(needle, replacement)
+    assert.equal(patched.split(replacement).length - 1, 1)
+    assert.equal(patched.replaceAll(replacement, needle), body)
+    assert.equal(patched.match(/'erp-hcm'/gu)?.length, 1)
+  }
+  const patchedEnqueue = nativeEnqueue.replace(assignments[0].value, assignments[1].value)
+  assert.ok(patchedEnqueue.includes("WHEN 'ai-pdm' THEN orgmaster_core.pdm_session_publication_enabled_v1()"))
+  assert.ok(patchedEnqueue.includes("WHEN 'financial-management-system' THEN orgmaster_core.fms_session_publication_enabled_v1()"))
+  assert.ok(patchedEnqueue.includes("WHEN 'orgmaster' THEN true WHEN 'projed' THEN true WHEN 'grease-trap' THEN true WHEN 'erp-hcm' THEN true ELSE false END"))
+  assert.ok(patchedEnqueue.includes("WHERE (target->'affectedApplicationIds') ? 'orgmaster' ORDER BY 1"))
+  const patchedBlocks = nativeBlocks.replace(assignments[2].value, assignments[3].value)
+  assert.ok(patchedBlocks.includes("IF apps IS NULL OR array_position(apps,NULL) IS NOT NULL"))
+  assert.ok(patchedBlocks.includes("OR cardinality(apps)<>jsonb_array_length(target->'affectedApplicationIds') THEN RETURN true"))
+  assert.ok(patchedBlocks.includes('RETURN p_application IS NOT NULL AND p_application=ANY(apps)'))
+  assert.equal((block.match(/length\(body\)-length\(replace\(body,needle,''\)\)<>length\(needle\)/gu) ?? []).length, 2)
+  assert.equal((block.match(/OR strpos\(body,replacement\)<>0/gu) ?? []).length, 2)
+})

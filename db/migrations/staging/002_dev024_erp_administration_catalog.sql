@@ -116,18 +116,22 @@ END $projection$;
 -- ERP's native 090 transaction hook covers its sessions. Preserve the normal
 -- administration event, but confine its admission barrier to the changed App.
 DO $lifecycle$
-DECLARE body text; needle text;
+DECLARE body text; needle text; replacement text;
 BEGIN
  body:=pg_get_functiondef('orgmaster_core.enqueue_administration_invalidation_v1(uuid,uuid,text,text,text,jsonb,jsonb,jsonb)'::regprocedure);
- needle:='WHEN ''orgmaster'' THEN true ELSE false END';
+ -- 083 already extended 075's local scope to ProJED and grease-trap. Native
+ -- PG17.10 source readback confirms this complete current CASE tail once.
+ needle:='WHEN ''orgmaster'' THEN true WHEN ''projed'' THEN true WHEN ''grease-trap'' THEN true ELSE false END';
+ replacement:='WHEN ''orgmaster'' THEN true WHEN ''projed'' THEN true WHEN ''grease-trap'' THEN true WHEN ''erp-hcm'' THEN true ELSE false END';
  IF length(body)-length(replace(body,needle,''))<>length(needle)
-  OR strpos(body,'''erp-hcm''')<>0 THEN RAISE EXCEPTION 'STAGING_ERP_ADMIN_LIFECYCLE_PREDECESSOR_DRIFT'; END IF;
- EXECUTE replace(body,needle,'WHEN ''orgmaster'' THEN true WHEN ''erp-hcm'' THEN true ELSE false END');
+  OR strpos(body,replacement)<>0 THEN RAISE EXCEPTION 'STAGING_ERP_ADMIN_LIFECYCLE_PREDECESSOR_DRIFT'; END IF;
+ EXECUTE replace(body,needle,replacement);
  body:=pg_get_functiondef('orgmaster_core.lifecycle_blocks_application_v1(uuid,text,text)'::regprocedure);
- needle:='ARRAY[''ai-pdm'',''financial-management-system'',''orgmaster'',''projed'',''grease-trap'']';
+ needle:='ARRAY[''ai-pdm'',''financial-management-system'',''orgmaster'',''projed'',''grease-trap'']::text[]';
+ replacement:='ARRAY[''ai-pdm'',''financial-management-system'',''orgmaster'',''projed'',''grease-trap'',''erp-hcm'']::text[]';
  IF length(body)-length(replace(body,needle,''))<>length(needle)
-  OR strpos(body,'''erp-hcm''')<>0 THEN RAISE EXCEPTION 'STAGING_ERP_ADMIN_ADMISSION_PREDECESSOR_DRIFT'; END IF;
- EXECUTE replace(body,needle,'ARRAY[''ai-pdm'',''financial-management-system'',''orgmaster'',''projed'',''grease-trap'',''erp-hcm'']');
+  OR strpos(body,replacement)<>0 THEN RAISE EXCEPTION 'STAGING_ERP_ADMIN_ADMISSION_PREDECESSOR_DRIFT'; END IF;
+ EXECUTE replace(body,needle,replacement);
 END $lifecycle$;
 
 -- ERP publication changes continue through 090's native deferred lifecycle
