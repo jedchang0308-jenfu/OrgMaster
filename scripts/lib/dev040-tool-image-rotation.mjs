@@ -396,7 +396,7 @@ export function assertToolInfrastructureTransition(root, beforeRevision, afterRe
     if (!Array.isArray(beforeEntries) || !Array.isArray(afterEntries)
       || beforeMigrations.baselineCount !== 10 || afterMigrations.baselineCount !== 10
       || !same(staticInputs(beforeMigrations), staticInputs(afterMigrations))
-      || (afterEntries.length === ERP_EXPENSE_ENTRY.order && beforeEntries.length !== ERP_EXPENSE_ENTRY.order - 1)
+      || (afterEntries.at(-1)?.path === ERP_EXPENSE_ENTRY.path && beforeEntries.length !== ERP_EXPENSE_ENTRY.order - 1)
       || beforeEntries.length < DEV058_MIGRATION_PREFIX_COUNT
       || (beforeEntries.length >= afterEntries.length && !post088RecoveryWorkflowContinuation)
       || afterEntries.length > DEV058_MIGRATION_PREFIX_COUNT + approvedSuffix.length
