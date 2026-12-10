@@ -153,7 +153,9 @@ test('an owner migration resolves neutral extensions independently of an inherit
 test('view-derived readers deparse with the same search path they use at runtime', async () => {
   const pdmPublication = { ...nativeEntry(), version: 'dev057-orgmaster-057',
     path: 'db/migrations/057_dev057_pdm_session_publication.sql' }
-  for (const entry of [administrationProjectionEntry(), pdmPublication]) {
+  const unifiedPdm = { ...nativeEntry(), version: 'dev057-orgmaster-090',
+    path: 'db/migrations/090_dev057_unified_pdm_qualification.sql' }
+  for (const entry of [administrationProjectionEntry(), pdmPublication, unifiedPdm]) {
     const client = new FakeClient()
     const result = await executeMigration(client, entry, REVISION)
     assert.deepEqual(result, { reused: false })
