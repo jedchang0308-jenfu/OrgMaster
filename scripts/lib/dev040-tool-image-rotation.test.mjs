@@ -635,7 +635,7 @@ for (const count of [86, 87]) test(`tool rotation admits the exact unified PDM $
   const before = commitProfileVariant(sourceFixture.rotationSourceRevision,
     profile => { profile.migrations.entries = entries.slice(0, count) }, 'manifest through 089')
   const after = commitProfileVariant(before,
-    profile => { profile.migrations.entries.push(...entries.slice(count)) }, 'append reviewed unified PDM 090')
+    profile => { profile.migrations.entries.push(...entries.slice(count,88)) }, 'append reviewed unified PDM 090')
   assert.equal(assertToolInfrastructureTransition(sourceFixture.root, before, after).disposition, UNIFIED_PDM_MODE)
   const changed = commitProfileVariant(after,
     profile => { profile.migrations.entries[87].appliedSha256 = '0'.repeat(64) }, 'changed 090 hash')
