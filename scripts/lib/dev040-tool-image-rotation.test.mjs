@@ -9,6 +9,7 @@ import { gunzipSync, gzipSync } from 'node:zlib'
 import {DEV070_MIGRATION_ENTRIES,DEV070_RELEASE_MODE} from './dev070-administration-migration.mjs'
 import { DEV057_PRINCIPAL_SMOKE_BLOBS } from './dev057-principal-smoke-transition.mjs'
 import { CENTRAL_EMPLOYEE_MODE, CENTRAL_EMPLOYEE_088_REMEDIATION, CENTRAL_EMPLOYEE_REMEDIATION, assertCentralEmployeeAppend } from './dev057-central-employee-migration.mjs'
+import { UNIFIED_PDM_MODE } from './dev057-unified-pdm-migration.mjs'
 
 import { canonicalize, sha256, releasePaths } from './dev012-owner-release-runtime.mjs'
 import { createGitSourceIdentity } from './dev012-owner-stage-executor.mjs'
@@ -628,6 +629,18 @@ function commitProfileVariant(baseRevision, mutate, message) {
     runGit(sourceFixture.root, ['checkout', '--quiet', '--detach', priorHead])
   }
 }
+
+test('tool rotation admits only the exact unified PDM 087-to-088 manifest append', () => {
+  const entries = JSON.parse(fs.readFileSync(PRODUCTION_PROFILE_PATH, 'utf8')).migrations.entries
+  const before = commitProfileVariant(sourceFixture.rotationSourceRevision,
+    profile => { profile.migrations.entries = entries.slice(0, 87) }, 'manifest through 089')
+  const after = commitProfileVariant(before,
+    profile => { profile.migrations.entries.push(entries[87]) }, 'append reviewed unified PDM 090')
+  assert.equal(assertToolInfrastructureTransition(sourceFixture.root, before, after).disposition, UNIFIED_PDM_MODE)
+  const changed = commitProfileVariant(after,
+    profile => { profile.migrations.entries[87].appliedSha256 = '0'.repeat(64) }, 'changed 090 hash')
+  assertRotationCode(() => assertToolInfrastructureTransition(sourceFixture.root, before, changed), 'SOURCE_INPUT_DRIFT')
+})
 
 test('tool rotation recognizes the exact canonical-write append and rejects a changed SQL hash', () => {
   const entries = JSON.parse(fs.readFileSync(PRODUCTION_PROFILE_PATH, 'utf8')).migrations.entries

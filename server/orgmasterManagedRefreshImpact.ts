@@ -38,6 +38,8 @@ export async function readManagedRefreshImpactPrincipals(database: Pick<Pool, 'q
       SELECT alias.principal_id FROM orgmaster_contract.v_principal_alias_history_v1 alias JOIN affected USING(employee_id)
       UNION ALL
       SELECT mapping.principal_id FROM orgmaster_contract.v_active_principal_mappings_v1 mapping JOIN affected USING(employee_id)
+      UNION ALL
+      SELECT link.principal_id FROM orgmaster_core.projed_employee_links_v1 link JOIN affected USING(employee_id)
       UNION ALL SELECT $2::text
     ) candidate WHERE candidate.principal_id IS NOT NULL ORDER BY principal_id
   `, [employeeId, principal])

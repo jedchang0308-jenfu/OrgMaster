@@ -1,3 +1,4 @@
+import { UNIFIED_PDM_ENTRY, assertUnifiedPdmEntries } from './dev057-unified-pdm-migration.mjs'
 import {APP_ADMIN_FULL_ENTRIES,assertAppAdminFullEntries} from './dev070-app-admin-full-migration.mjs'
 import {CENTRAL_EMPLOYEE_ENTRY,assertCentralEmployeeEntries} from './dev057-central-employee-migration.mjs'
 import { EMPLOYEE_LINK_ENTRY, assertEmployeeLinkEntries } from './dev057-projed-employee-link-migration.mjs'
@@ -54,6 +55,7 @@ function fail(code) { throw Object.assign(new Error(code), { code }) }
 // Released owner operations may consume either reviewed complete generation.
 // This does not admit partial bundles or change either append recipe's bounds.
 export function assertReviewedOrgmasterMigrationEntries(entries) {
+  if (entries?.length === UNIFIED_PDM_ENTRY.order) return assertUnifiedPdmEntries(entries)
   if (entries?.length === CENTRAL_EMPLOYEE_ENTRY.order) return assertCentralEmployeeEntries(entries)
   if (entries?.length === APP_ADMIN_FULL_ENTRIES.at(-1).order) return assertAppAdminFullEntries(entries)
   if (entries?.length === EMPLOYEE_LINK_ENTRY.order) return assertEmployeeLinkEntries(entries)

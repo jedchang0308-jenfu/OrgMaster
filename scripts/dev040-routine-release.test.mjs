@@ -1,3 +1,4 @@
+import { UNIFIED_PDM_MODE, UNIFIED_PDM_SLICE, UNIFIED_PDM_REMEDIATION } from './lib/dev057-unified-pdm-migration.mjs'
 import {EMPLOYEE_LINK_MODE,EMPLOYEE_LINK_SLICE,EMPLOYEE_LINK_REMEDIATION} from './lib/dev057-projed-employee-link-migration.mjs'
 import {GOVERNANCE_UPDATE_MODE,GOVERNANCE_UPDATE_SLICE,GOVERNANCE_UPDATE_REMEDIATION} from './lib/dev070-governance-update-migration.mjs'
 import {APP_ADMIN_FULL_MODE,APP_ADMIN_FULL_SLICE,APP_ADMIN_FULL_REMEDIATION} from './lib/dev070-app-admin-full-migration.mjs'
@@ -3479,7 +3480,7 @@ test('employee-link planner admits only the source-bound 78-to-79 append',async(
 })
 
 test('central employee planner admits only the unchanged 86-entry prefix plus 089',async()=>{
- const h=harness({baselineBundle:prefixBundle(oldBundle.bundle,86),currentBundle:newBundle})
+ const h=harness({baselineBundle:prefixBundle(oldBundle.bundle,86),currentBundle:{...newBundle,bundle:prefixBundle(newBundle.bundle,87)}})
  const common={devId:'DEV-057',slice:CENTRAL_EMPLOYEE_SLICE,remediation:CENTRAL_EMPLOYEE_REMEDIATION}
  Object.assign(h.input.values.authorization,common,{schemaVersion:'orgmaster.routine-release-authorization.v1',authorizationBasis:'OPERATOR_INVOKED_DEPLOY_PRODUCTION'})
  Object.assign(h.input.values.readiness,common,{schemaVersion:'orgmaster.routine-release-readiness.v1'})
@@ -3488,5 +3489,19 @@ test('central employee planner admits only the unchanged 86-entry prefix plus 08
  assert.equal(plan.releaseMode,CENTRAL_EMPLOYEE_MODE)
  assert.equal(plan.pendingMigrationCount,1)
  h.input.values.readiness.remediation=EMPLOYEE_LINK_REMEDIATION
+ await assert.rejects(verifyRoutineRelease(h.input),/AUTHORITY_INVALID/)
+})
+
+
+test('unified PDM planner admits only the unchanged 87-entry prefix plus 090',async()=>{
+ const h=harness({baselineBundle:prefixBundle(oldBundle.bundle,87),currentBundle:newBundle})
+ const common={devId:'DEV-057',slice:UNIFIED_PDM_SLICE,remediation:UNIFIED_PDM_REMEDIATION}
+ Object.assign(h.input.values.authorization,common,{schemaVersion:'orgmaster.routine-release-authorization.v1',authorizationBasis:'OPERATOR_INVOKED_DEPLOY_PRODUCTION'})
+ Object.assign(h.input.values.readiness,common,{schemaVersion:'orgmaster.routine-release-readiness.v1'})
+ attachForwardInfra(h)
+ const plan=await verifyRoutineRelease(h.input)
+ assert.equal(plan.releaseMode,UNIFIED_PDM_MODE)
+ assert.equal(plan.pendingMigrationCount,1)
+ h.input.values.readiness.remediation=CENTRAL_EMPLOYEE_REMEDIATION
  await assert.rejects(verifyRoutineRelease(h.input),/AUTHORITY_INVALID/)
 })
