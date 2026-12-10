@@ -32,8 +32,12 @@ export async function readOrgmasterFmsPublicationControl(database: Database) {
 }
 
 export async function publishAfterOrgmasterPdmRevocation<T>(options: PdmPublicationOptions<T>) {
+  // Staging already has a native Google/OIDC transport with an exact nonprod
+  // target guard. Opt in explicitly without borrowing production/local mode.
+  const stagingPdm = process.env.ORGMASTER_DEPLOYMENT_ENV === 'staging'
+    && process.env.ORGMASTER_PDM_SESSION_REVOCATION_ENABLED === 'true'
   let client = options.client ?? configuredClient.getStore() ??
-    (options.enabled && (process.env.ORGMASTER_DEPLOYMENT_ENV === 'production' || process.env.JENFU_LOCAL_HOST_MODE === 'integrated') ? createOrgmasterPdmRevocationClient() : undefined)
+    (options.enabled && (process.env.ORGMASTER_DEPLOYMENT_ENV === 'production' || process.env.JENFU_LOCAL_HOST_MODE === 'integrated' || stagingPdm) ? createOrgmasterPdmRevocationClient() : undefined)
   let fms = options.fms ?? (orgmasterFmsPublicationConfigured() ? {
     enabled: readOrgmasterFmsPublicationControl,
     client: process.env.ORGMASTER_DEPLOYMENT_ENV === 'production' || process.env.JENFU_LOCAL_HOST_MODE === 'integrated' ? createOrgmasterFmsRevocationClient() : undefined,
