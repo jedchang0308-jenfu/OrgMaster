@@ -309,7 +309,38 @@ export async function runStagingErpAdminPostgresCases({ admin, ownerClient, disp
         { target: { principalId: 'absent-' + randomUUID(), employeeId, applicationId: 'erp-hcm', validFrom: now, validTo: null } }), 'ADMIN_TARGET_INVALID')
       await denied('normal_command_stale_CAS', await command('grant_application_administrator',
         { expected: { ...await expected(), administrationVersion: 0 } }), 'ADMINISTRATION_CONFLICT')
-      const receipt = await step('normal_erp_grant', () => command('grant_application_administrator').then(apply))
+      const receipt = await step('normal_erp_grant', async () => {
+        const body = await command('grant_application_administrator')
+        await query(admin, 'SAVEPOINT original_erp_grant')
+        try { return await apply(body) }
+        catch (originalError) {
+          await query(admin, 'ROLLBACK TO SAVEPOINT original_erp_grant')
+          // Keep the original failure. A rolled-back, disposable-only replay
+          // may expose the exception hidden by the native publication reader;
+          // its result never contributes a PASS or changes the tested function.
+          if (codeFor(originalError) === 'ADMINISTRATION_DEPENDENCY_UNAVAILABLE') {
+            await query(admin, 'SAVEPOINT publication_error_diagnostic')
+            let diagnostic = { originalCode: codeFor(originalError), status: 'NOT_RUN', acceptanceEvidence: false }
+            try {
+              const definition = (await query(admin, "SELECT pg_get_functiondef('orgmaster_core.read_administration_publication_v1()'::regprocedure) body")).rows[0].body
+              const needle = "EXCEPTION WHEN OTHERS THEN RAISE EXCEPTION 'ADMINISTRATION_DEPENDENCY_UNAVAILABLE'; END;"
+              if (definition.split(needle).length !== 2) abort('PUBLICATION_DIAGNOSTIC_PREDECESSOR_DRIFT')
+              await query(admin, definition.replace(needle, 'EXCEPTION WHEN OTHERS THEN RAISE; END;'))
+              await apply(body)
+              diagnostic = { ...diagnostic, status: 'UNEXPECTED_SUCCESS' }
+            } catch (error) {
+              diagnostic = { ...diagnostic, status: 'FAILED_AS_EXPECTED', underlyingCode: codeFor(error),
+                sqlState: error?.code ?? null, functionContext: String(error?.where ?? '').split('\n')
+                  .filter(line => /^PL\/pgSQL function [A-Za-z0-9_().," ]+ line \d+ at [A-Za-z ]+$/u.test(line)).slice(0, 8) }
+            } finally {
+              await query(admin, 'ROLLBACK TO SAVEPOINT publication_error_diagnostic')
+              await query(admin, 'RELEASE SAVEPOINT publication_error_diagnostic')
+            }
+            result.publicationFailureDiagnostic = diagnostic
+          }
+          throw originalError
+        }
+      })
       assert.equal(receipt.result, 'applied')
       record('normal_erp_grant', 'PASS', { result: receipt.result, grantCount: receipt.grantIds.length })
       await query(admin, 'SET CONSTRAINTS ALL IMMEDIATE')

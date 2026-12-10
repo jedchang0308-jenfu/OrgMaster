@@ -61,13 +61,14 @@ export async function runStagingTestEmployeePostgresCases({ admin, ownerClient, 
 
   const applied = (await ownerClient.query(`SELECT version,name,trim(source_sha256) AS source_sha256
     FROM orgmaster_core.staging_schema_migrations
-    WHERE version IN ('dev024-staging-orgmaster-001','dev024-staging-erp-admin-002','dev024-staging-lifecycle-003','dev024-staging-relationship-fence-004')
+    WHERE version IN ('dev024-staging-orgmaster-001','dev024-staging-erp-admin-002','dev024-staging-lifecycle-003','dev024-staging-relationship-fence-004','dev024-staging-managed-readiness-005')
     ORDER BY version`)).rows ?? []
   const expectedMigrations = [
     ['dev024-staging-erp-admin-002', '002_dev024_erp_administration_catalog.sql'],
     ['dev024-staging-lifecycle-003', '003_dev024_staging_lifecycle_workloads.sql'],
     ['dev024-staging-orgmaster-001', '001_dev024_first_admin_employee.sql'],
     ['dev024-staging-relationship-fence-004', '004_dev024_projed_relationship_statement_fence.sql'],
+    ['dev024-staging-managed-readiness-005', '005_dev024_staging_managed_readiness.sql'],
   ]
   assert.ok(applied.some(row => row.version === 'dev024-staging-orgmaster-001'), 'Employee bootstrap requires its own 001 migration')
   for (const row of applied) assert.ok(expectedMigrations.some(([version, name]) => row.version === version && row.name === name), 'unexpected staging ledger entry')
