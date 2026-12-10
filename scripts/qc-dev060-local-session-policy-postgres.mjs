@@ -12,7 +12,7 @@ const source = await readFile(path.join(root, sourcePath), 'utf8')
 const manager = createDisposablePostgresManager()
 const handle = await manager.startDisposablePostgres({ purpose: 'ORGMASTER DEV-060 local persistent session policy' })
 const digest = value => createHash('sha256').update(value).digest('hex')
-const result = { scope: 'task-owned disposable PostgreSQL; no shared or production database', migration: { path: sourcePath, sourceSha256: digest(source), appliedSha256: digest(unwrapMigrationTransaction(source)) }, cases: [] }
+const result = { scope: 'task-owned disposable PostgreSQL; no shared or production database', migration: { path: sourcePath, sourceSha256: digest(source.replace(/\r\n/g,'\n')), appliedSha256: digest(unwrapMigrationTransaction(source)) }, cases: [] }
 try {
   const db = handle.client
   await db.query("CREATE ROLE jenfu_orgmaster_migrator NOLOGIN; CREATE SCHEMA orgmaster_core AUTHORIZATION jenfu_orgmaster_migrator")
