@@ -8,7 +8,7 @@ const TARGET = Object.freeze({
   postgresVersionNum: 170010,
   marker: 'JENFU_ENVIRONMENT=staging;DEV=DEV-010;SLICE=N1C',
   migrator: 'dev010-stg-orgmaster-migrator@jenfu-platform-nonprod.iam',
-  employeeId: 'test-employee-jedchang0308',
+  employeeId: '01a25e0a-061b-7a5f-abe0-56a5b4be3576',
   employeeName: '[鉦富]張仕杰 Jed',
   uid: '3KzBnuTeg0YMncpKMNZOeI5QJTw2',
   googleUserId: '104834514587057685806',

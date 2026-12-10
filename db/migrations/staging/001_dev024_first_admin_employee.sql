@@ -36,7 +36,7 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog
 AS $fn$
 DECLARE
   v_command uuid;
-  v_employee_id constant text := 'test-employee-jedchang0308';
+  v_employee_id constant text := '01a25e0a-061b-7a5f-abe0-56a5b4be3576';
   v_name constant text := '[鉦富]張仕杰 Jed';
   v_email constant text := 'jedchang0308@jenfu.com.tw';
   v_customer constant text := 'C015t4buc';

@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { assertStagingTestEmployeeIdentity, createStagingTestEmployeeOwner, STAGING_TEST_EMPLOYEE_TARGET } from './orgmasterStagingTestEmployeeOwner.ts'
+import { isUuidV7 } from '../src/employeeIdentity'
+
+it('uses the normal canonical Employee UUIDv7 contract for the approved test person', () => {
+  expect(isUuidV7(STAGING_TEST_EMPLOYEE_TARGET.employeeId)).toBe(true)
+})
 
 const now = '2026-12-10T04:00:00.000Z'
 const identity = { issuer: 'https://securetoken.google.com/jenfu-platform-nonprod', subject: STAGING_TEST_EMPLOYEE_TARGET.firebaseUid,

@@ -7,7 +7,7 @@ export const STAGING_TEST_EMPLOYEE_TARGET = Object.freeze({
   sessionUser: 'dev010-stg-orgmaster-migrator@jenfu-platform-nonprod.iam',
   customerId: 'C015t4buc', googleUserId: '104834514587057685806',
   firebaseUid: '3KzBnuTeg0YMncpKMNZOeI5QJTw2', email: 'jedchang0308@jenfu.com.tw',
-  name: '[鉦富]張仕杰 Jed', employeeId: 'test-employee-jedchang0308',
+  name: '[鉦富]張仕杰 Jed', employeeId: '01a25e0a-061b-7a5f-abe0-56a5b4be3576',
 })
 
 type QueryResult = { rows: Array<Record<string, unknown>>; rowCount?: number | null }

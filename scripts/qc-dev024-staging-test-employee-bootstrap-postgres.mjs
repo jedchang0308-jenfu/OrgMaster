@@ -67,7 +67,7 @@ await withAdministrationPostgresFixture(async fixture => {
     await assert.rejects(database.query('SELECT orgmaster_core.stage_approved_staging_test_employee_v1($1::jsonb)', [JSON.stringify({ ...request, identity: { ...request.identity, subject: 'not-jed' } })]), /STAGING_TEST_EMPLOYEE_IDENTITY_INVALID/)
     const first = (await database.query('SELECT orgmaster_core.stage_approved_staging_test_employee_v1($1::jsonb) result', [JSON.stringify(request)])).rows[0].result
     assert.deepEqual({ employeeId: first.employeeId, employeeName: first.employeeName, testOnly: first.testOnly, replayed: first.replayed },
-      { employeeId: 'test-employee-jedchang0308', employeeName: '[鉦富]張仕杰 Jed', testOnly: true, replayed: false })
+      { employeeId: '01a25e0a-061b-7a5f-abe0-56a5b4be3576', employeeName: '[鉦富]張仕杰 Jed', testOnly: true, replayed: false })
     assert.equal(first.humanLoginProven, false)
     const replay = (await database.query('SELECT orgmaster_core.stage_approved_staging_test_employee_v1($1::jsonb) result', [JSON.stringify(request)])).rows[0].result
     assert.equal(replay.replayed, true)
@@ -75,7 +75,7 @@ await withAdministrationPostgresFixture(async fixture => {
     const employees = (await database.query('SELECT employee_id,employee_status FROM orgmaster_core.v_current_workspace_employees_v1 ORDER BY employee_id')).rows
     assert.equal(employees.length, 2)
     assert.ok(employees.some(row => row.employee_id === originalEmployee.id))
-    assert.ok(employees.some(row => row.employee_id === 'test-employee-jedchang0308' && row.employee_status === 'active'))
+    assert.ok(employees.some(row => row.employee_id === '01a25e0a-061b-7a5f-abe0-56a5b4be3576' && row.employee_status === 'active'))
     assert.equal((await database.query('SELECT admission_enabled FROM orgmaster_core.managed_identity_admission_authority WHERE singleton')).rows[0].admission_enabled, false)
     assert.equal((await database.query('SELECT count(*)::integer n FROM orgmaster_core.administrative_command_receipts_v1 WHERE operation = $1', ['initialize_platform_administrator'])).rows[0].n, 0)
     console.log(JSON.stringify({ status: 'PASS', scope: 'local-disposable-postgres17.10-only', migration: migration.version,

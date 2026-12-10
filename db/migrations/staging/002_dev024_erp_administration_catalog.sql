@@ -97,15 +97,19 @@ END $commands$;
 
 DO $projection$
 DECLARE body text:=pg_get_viewdef('orgmaster_core.v_effective_administrative_grants_v1'::regclass,true);
- apps constant text:='''grease-trap''::text]';
- current_catalog_apps constant text:='ARRAY[''orgmaster''::text, ''financial-management-system''::text]';
+ allowed_apps constant text:='ARRAY[''orgmaster''::text, ''ai-pdm''::text, ''financial-management-system''::text, ''projed''::text, ''grease-trap''::text]';
+ expanded_allowed_apps constant text:='ARRAY[''orgmaster''::text, ''ai-pdm''::text, ''financial-management-system''::text, ''projed''::text, ''grease-trap''::text, ''erp-hcm''::text]';
+ current_catalog_apps constant text:='ARRAY[''orgmaster''::text, ''financial-management-system''::text, ''projed''::text, ''grease-trap''::text]';
+ expanded_current_catalog_apps constant text:='ARRAY[''orgmaster''::text, ''financial-management-system''::text, ''projed''::text, ''grease-trap''::text, ''erp-hcm''::text]';
 BEGIN
- IF length(body)-length(replace(body,apps,''))<>length(apps)
+ -- 082 extended both original arrays. Native PG17.10 readback confirms one
+ -- complete allowed-app array and one complete current-catalog array.
+ IF length(body)-length(replace(body,allowed_apps,''))<>length(allowed_apps)
   OR length(body)-length(replace(body,current_catalog_apps,''))<>length(current_catalog_apps)
   OR strpos(body,'''erp-hcm''')<>0 THEN RAISE EXCEPTION 'STAGING_ERP_ADMIN_VIEW_PREDECESSOR_DRIFT'; END IF;
- body:=replace(body,apps,'''grease-trap''::text, ''erp-hcm''::text]');
+ body:=replace(body,allowed_apps,expanded_allowed_apps);
  -- ERP uses its current exact definition, never the AI-PDM compatibility branch.
- body:=replace(body,current_catalog_apps,'ARRAY[''orgmaster''::text, ''financial-management-system''::text, ''erp-hcm''::text]');
+ body:=replace(body,current_catalog_apps,expanded_current_catalog_apps);
  EXECUTE 'CREATE OR REPLACE VIEW orgmaster_core.v_effective_administrative_grants_v1 WITH(security_barrier=true) AS '||body;
 END $projection$;
 

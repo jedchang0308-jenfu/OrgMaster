@@ -110,3 +110,58 @@ test('private writer predecessor is reconstructed from 045/050/082 role patches 
   assert.match(block, /length\(body\)-length\(replace\(body,writer_catalog_guard,''\)\)<>length\(writer_catalog_guard\)/u)
   assert.ok(block.indexOf('CONTINUE;') < block.indexOf('IF strpos(body,apps)=0'))
 })
+
+// Sanitized schema-only pg_get_viewdef from native cloud PG17.10 READ ONLY.
+// Provider execution: erp-view-source-1210-ec2b-b5v7r. No business data is embedded.
+test('projection patch targets both complete native PG17.10 arrays and preserves every other view fence', () => {
+  const nativeView = String.raw` WITH publication AS (
+         SELECT orgmaster_core.read_administration_publication_v1() AS payload
+        ), native AS (
+         SELECT v_active_principal_accounts_v1.principal_id,
+            min(v_active_principal_accounts_v1.employee_id) AS employee_id
+           FROM orgmaster_contract.v_active_principal_accounts_v1
+          WHERE v_active_principal_accounts_v1.employee_status = 'active'::text AND (v_active_principal_accounts_v1.account_type = ANY (ARRAY['human_personal'::text, 'human_privileged'::text]))
+          GROUP BY v_active_principal_accounts_v1.principal_id
+         HAVING count(DISTINCT v_active_principal_accounts_v1.employee_id) = 1 AND count(DISTINCT v_active_principal_accounts_v1.account_type) = 1
+        ), grants AS (
+         SELECT publication.payload,
+            grant_row.value AS grant_payload
+           FROM publication
+             CROSS JOIN LATERAL jsonb_array_elements(COALESCE(publication.payload #> '{policy,administration,grants}'::text[], '[]'::jsonb)) grant_row(value)
+        )
+ SELECT grants.payload AS publication,
+    grants.grant_payload
+   FROM grants
+     JOIN native ON native.principal_id = (grants.grant_payload ->> 'principalId'::text) AND native.employee_id = (grants.grant_payload ->> 'employeeId'::text)
+     JOIN orgmaster_core.v_current_workspace_employees_v1 employee ON employee.employee_id = native.employee_id AND employee.employee_status = 'active'::text
+  WHERE (grants.grant_payload ->> 'status'::text) = 'active'::text AND (grants.grant_payload ->> 'subjectKind'::text) = 'principal'::text AND (grants.grant_payload ->> 'basis'::text) = 'manual'::text AND ((grants.grant_payload ->> 'validFrom'::text)::timestamp with time zone) <= CURRENT_TIMESTAMP AND ((grants.grant_payload ->> 'validTo'::text) IS NULL OR ((grants.grant_payload ->> 'validTo'::text)::timestamp with time zone) > CURRENT_TIMESTAMP) AND ((grants.grant_payload ->> 'roleCode'::text) = 'platform_super_admin'::text AND (grants.grant_payload ->> 'applicationId'::text) IS NULL AND (grants.grant_payload #>> '{scope,kind}'::text[]) = 'platform'::text AND (grants.grant_payload ->> 'validTo'::text) IS NULL AND (grants.grant_payload ->> 'catalogBinding'::text) IS NULL OR (grants.grant_payload ->> 'roleCode'::text) = 'application_system_admin'::text AND (grants.grant_payload #>> '{scope,kind}'::text[]) = 'global'::text AND ((grants.grant_payload ->> 'applicationId'::text) = ANY (ARRAY['orgmaster'::text, 'ai-pdm'::text, 'financial-management-system'::text, 'projed'::text, 'grease-trap'::text])) AND
+        CASE
+            WHEN (grants.grant_payload ->> 'applicationId'::text) = ANY (ARRAY['orgmaster'::text, 'financial-management-system'::text, 'projed'::text, 'grease-trap'::text]) THEN orgmaster_core.administrative_catalog_current_v1(grants.grant_payload ->> 'applicationId'::text, grants.grant_payload -> 'catalogBinding'::text)
+            ELSE orgmaster_core.full_access_definition_v1('ai-pdm'::text, grants.grant_payload -> 'catalogBinding'::text) OR orgmaster_core.administrative_catalog_current_legacy_v1(grants.grant_payload ->> 'applicationId'::text, grants.grant_payload -> 'catalogBinding'::text)
+        END) AND NOT (EXISTS ( SELECT
+           FROM orgmaster_contract.v_principal_lifecycle_targets_v2 target
+             JOIN orgmaster_core.principal_lifecycle_delivery_v2 delivery ON delivery.event_id = target.event_id::uuid
+          WHERE target.principal_id = (grants.grant_payload ->> 'principalId'::text) AND delivery.status <> 'completed'::text AND orgmaster_core.lifecycle_blocks_application_v1(delivery.event_id, target.principal_id, grants.grant_payload ->> 'applicationId'::text)));`
+  assert.equal(createHash('sha256').update(nativeView).digest('hex'),
+    '823692320c939404cecfe6409baf2a9eb39d95918177493dab88d107c6b5aabe')
+  const block = sql.split('DO $projection$')[1].split('END $projection$;')[0]
+  const decode = literal => literal.slice(1, -1).replaceAll("''", "'")
+  const constant = name => decode(block.match(new RegExp(name + " constant text:=('(?:''|[^'])*');", 'u'))[1])
+  const allowed = constant('allowed_apps'), current = constant('current_catalog_apps')
+  const expandedAllowed = constant('expanded_allowed_apps'), expandedCurrent = constant('expanded_current_catalog_apps')
+  assert.equal(nativeView.split(allowed).length - 1, 1)
+  assert.equal(nativeView.split(current).length - 1, 1)
+  assert.equal(nativeView.split("'grease-trap'::text]").length - 1, 2)
+  assert.match(block, /length\(body\)-length\(replace\(body,allowed_apps,''\)\)<>length\(allowed_apps\)/u)
+  assert.match(block, /length\(body\)-length\(replace\(body,current_catalog_apps,''\)\)<>length\(current_catalog_apps\)/u)
+  assert.match(block, /body:=replace\(body,allowed_apps,expanded_allowed_apps\)/u)
+  assert.match(block, /body:=replace\(body,current_catalog_apps,expanded_current_catalog_apps\)/u)
+  const patched = nativeView.replaceAll(allowed, expandedAllowed).replaceAll(current, expandedCurrent)
+  assert.equal(patched.match(/'erp-hcm'::text/gu)?.length, 2)
+  assert.ok(patched.includes("ARRAY['human_personal'::text, 'human_privileged'::text]"))
+  assert.ok(patched.includes('orgmaster_core.lifecycle_blocks_application_v1'))
+  assert.ok(patched.includes('orgmaster_core.administrative_catalog_current_legacy_v1'))
+  assert.equal(patched.replaceAll(expandedAllowed, allowed).replaceAll(expandedCurrent, current), nativeView)
+  assert.equal(expandedAllowed, allowed.slice(0, -1) + ", 'erp-hcm'::text]")
+  assert.equal(expandedCurrent, current.slice(0, -1) + ", 'erp-hcm'::text]")
+})
