@@ -41,14 +41,16 @@ async function assertTableColumns(client, table, expected, errorCode) {
 }
 function migrationPath(entry) { return typeof entry?.path === 'string' ? entry.path : undefined }
 function migrationSearchPath(entry) {
-  // Migrations 044 and 057 extract view definitions for readers whose own
+  // Migrations 044, 057 and 090 extract view definitions for readers whose own
   // search_path is pg_catalog. Deparse with that same path to retain qualifiers
   // such as orgmaster_core.persistence_authority in the generated SQL.
   const administrationProjection = entry?.version === ADMINISTRATION_PROJECTION_V1.version &&
     entry?.path === ADMINISTRATION_PROJECTION_V1.path
   const pdmPublication = entry?.version === 'dev057-orgmaster-057' &&
     entry?.path === 'db/migrations/057_dev057_pdm_session_publication.sql'
-  return administrationProjection || pdmPublication ? 'pg_catalog' : 'pg_catalog, orgmaster_core, orgmaster_contract, public'
+  const unifiedPdm = entry?.version === 'dev057-orgmaster-090' &&
+    entry?.path === 'db/migrations/090_dev057_unified_pdm_qualification.sql'
+  return administrationProjection || pdmPublication || unifiedPdm ? 'pg_catalog' : 'pg_catalog, orgmaster_core, orgmaster_contract, public'
 }
 function isSafeLocalSourcePath(value) {
   return typeof value === 'string' && value.length > 0 && value.length <= 512 &&

@@ -12,7 +12,8 @@ import { withStandaloneAppointment, type StandaloneAppointment } from './orgmast
 export type StandaloneConfig = { format: 'orgmaster.local-host.v1'; origin: string; databaseUrl: string; sessionKey: string }
 const ISSUER = 'urn:orgmaster:standalone'
 const COOKIE = 'orgmaster_standalone_session'
-const MAX_AGE = 8 * 60 * 60
+const LEGACY_MAX_AGE = 8 * 60 * 60
+const PERSISTENT_COOKIE_MAX_AGE = 30 * 24 * 60 * 60
 const profiles = [
  { id: 'administrator', roleCode: 'orgmaster_admin', roleName: 'OrgMaster 管理員', employeeId: 'employee-orgmaster-standalone-administrator', employeeName: '測試管理員', description: '維護本機組織與職位' },
  { id: 'employee', roleCode: 'orgmaster_workspace_viewer', roleName: '唯讀人員', employeeId: 'employee-orgmaster-standalone-employee', employeeName: '測試唯讀員', description: '讀取本機組織與職位' },
@@ -27,7 +28,7 @@ export function readStandaloneConfig(environment: NodeJS.ProcessEnv): Standalone
  return config
 }
 function token(request: IncomingMessage) { return (request.headers.cookie ?? '').split(';').map(row => row.trim()).find(row => row.startsWith(COOKIE + '='))?.slice(COOKIE.length + 1) }
-function cookie(value: string, age = MAX_AGE) { return COOKIE + '=' + value + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + age }
+function cookie(value: string, age = LEGACY_MAX_AGE) { return COOKIE + '=' + value + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + age }
 function json(response: ServerResponse, status: number, body: unknown, value?: string) {
  response.statusCode = status
  response.setHeader('Content-Type','application/json')
@@ -35,7 +36,7 @@ function json(response: ServerResponse, status: number, body: unknown, value?: s
  if (value) response.setHeader('Set-Cookie',value)
  response.end(JSON.stringify(body))
 }
-function publicSession(session: OrgmasterSession) { return { user: { principalId: session.principalId, employeeId: session.employeeId }, session: { expiresAt: session.expiresAt }, assuranceLevel: session.assuranceLevel } }
+function publicSession(session: OrgmasterSession) { return { user: { principalId: session.principalId, employeeId: session.employeeId }, session: session.localPersistent && session.localPolicyVersion === 'jenfu.local-session-policy.v1' ? { expiresAt: null, persistence: 'local-unbounded' as const, policyVersion: 'jenfu.local-session-policy.v1' as const } : { expiresAt: session.expiresAt }, assuranceLevel: session.assuranceLevel } }
 
 export function createStandaloneAuth(environment = process.env) {
  const config = readStandaloneConfig(environment)
@@ -52,7 +53,8 @@ export function createStandaloneAuth(environment = process.env) {
   const session = await sessions.findByHash(hashSessionToken(config.sessionKey,value))
   const actor = session && await appointment(session.identitySubject)
   if (!session || !actor || session.identityIssuer !== ISSUER || actor.principal_id !== session.principalId || actor.employee_id !== session.employeeId
-   || session.revokedAt || Date.parse(session.expiresAt) <= Date.now() || session.principalAuthEpoch !== Number(actor.epoch)) throw Object.assign(new Error('auth_session_invalid'), { status: 401 })
+   || session.revokedAt || (!session.localPersistent && Date.parse(session.expiresAt) <= Date.now()) || session.principalAuthEpoch !== Number(actor.epoch)
+   ) throw Object.assign(new Error('auth_session_invalid'), { status: 401 })
   return { session, actor }
  }
  async function handle(request: IncomingMessage, response: ServerResponse, next: Connect.NextFunction) {
@@ -93,10 +95,11 @@ export function createStandaloneAuth(environment = process.env) {
      sessionIdHash: hashSessionToken(config.sessionKey,value), identityIssuer: ISSUER, identitySubject: actor.profile_id,
      principalId: actor.principal_id, employeeId: actor.employee_id, authEpoch: Number(actor.epoch), principalAuthEpoch: Number(actor.epoch),
      sessionSchemaVersion: 2, epochKind: 'principal', issuedAt: now, authenticatedAt: now,
-     expiresAt: new Date(Date.now() + MAX_AGE * 1000).toISOString(), assuranceLevel: 'aal1',
+     expiresAt: new Date(Date.now() + LEGACY_MAX_AGE * 1000).toISOString(), assuranceLevel: 'aal1', localPersistent: true,
+     localPolicyVersion: 'jenfu.local-session-policy.v1',
     })
     await client.query('COMMIT')
-    return json(response,200,publicSession(session),cookie(value))
+    return json(response,200,publicSession(session),cookie(value,PERSISTENT_COOKIE_MAX_AGE))
    } catch(error) { await client.query('ROLLBACK'); throw error } finally { client.release() }
   }
   if (path === '/api/auth/mode') return json(response,200,{ authMode: 'local_development', profiles })
@@ -106,19 +109,20 @@ export function createStandaloneAuth(environment = process.env) {
   }
   if (path.startsWith('/api/auth/') && path !== '/api/auth/me') return json(response,404,{ code: 'auth_request_invalid' })
   const { session, actor } = await verify(request)
-  if (path === '/api/auth/me') return json(response,200,publicSession(session))
+  if (path === '/api/auth/me') return json(response,200,publicSession(session),session.localPersistent ? cookie(token(request)!,PERSISTENT_COOKIE_MAX_AGE) : undefined)
   // App-local appointments cannot be published into central governance.
   if (path.startsWith('/api/orgmaster/governance') && !['GET','HEAD'].includes(request.method!)) return json(response,403,{ error: 'STANDALONE_CENTRAL_PUBLICATION_FORBIDDEN' })
   setVerifiedRequestIdentity(request,session)
   setTrustedRequestIdentityRevalidator(request,async () => (await verify(request)).session)
+  if (session.localPersistent) response.setHeader('Set-Cookie', cookie(token(request)!, PERSISTENT_COOKIE_MAX_AGE))
   withOrgmasterLocalSandboxPersistenceTarget(config.databaseUrl,() => withPersistenceActor({
    principalId: session.principalId, employeeId: session.employeeId, issuer: ISSUER, subject: session.identitySubject,
    bootstrap: false, sessionId: session.id, principalAuthEpoch: session.principalAuthEpoch, authenticatedAt: session.authenticatedAt, assuranceLevel: session.assuranceLevel,
   },() => withStandaloneAppointment(actor,next)))
  }
- return {
+  return {
   middleware(request: IncomingMessage,response: ServerResponse,next: Connect.NextFunction) {
-   void handle(request,response,next).catch(error => json(response,error.status ?? 503,{ code: error.status ? error.message : 'auth_server_not_configured' }))
+   void handle(request,response,next).catch(error => json(response,error.status ?? 503,{ code: error.status ? error.message : 'auth_server_not_configured' }, error.status === 401 ? cookie('',0) : undefined))
   },
   close: () => pool.end(),
  }

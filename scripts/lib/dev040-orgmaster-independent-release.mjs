@@ -1,4 +1,6 @@
 import { ERP_EXPENSE_ENTRY, ERP_EXPENSE_MODE, assertErpExpenseEntries } from './dev057-erp-expense-migration.mjs'
+import { LOCAL_SESSION_POLICY_ENTRY, assertLocalSessionPolicyEntries } from './dev060-local-session-policy-migration.mjs'
+import { UNIFIED_PDM_ENTRY, UNIFIED_PDM_MODE, assertUnifiedPdmEntries } from './dev057-unified-pdm-migration.mjs'
 import { CENTRAL_EMPLOYEE_ENTRIES, CENTRAL_EMPLOYEE_MODE, assertCentralEmployeeEntries } from "./dev057-central-employee-migration.mjs"
 import { APP_ADMIN_FULL_ENTRIES, APP_ADMIN_FULL_MODE, APP_ADMIN_FULL_SLICE, APP_ADMIN_FULL_REMEDIATION, assertAppAdminFullEntries, assertAppAdminFullAppend, assertAppAdminFullReleaseAuthority } from './dev070-app-admin-full-migration.mjs'
 import { EMPLOYEE_LINK_ENTRY, EMPLOYEE_LINK_MODE, assertEmployeeLinkEntries } from './dev057-projed-employee-link-migration.mjs'
@@ -88,7 +90,8 @@ const PRODUCTION_MIGRATION_PATHS = [
   EMPLOYEE_LINK_ENTRY.path,
   ...APP_ADMIN_FULL_ENTRIES.map(entry => entry.path),
   ...CENTRAL_EMPLOYEE_ENTRIES.map(entry => entry.path),
-  ERP_EXPENSE_ENTRY.path,
+  UNIFIED_PDM_ENTRY.path,
+  LOCAL_SESSION_POLICY_ENTRY.path,
 ]
 
 function fail(code, detail = '') {
@@ -160,13 +163,14 @@ export function assertDev040V3Profile(profile, n1c) {
   if (JSON.stringify(profile.environment.controlledValues) !== JSON.stringify({ ORGMASTER_JENFU_SSO_HANDOFF_MODE: { defaultValue: 'on', allowedValues: ['on'] }, ORGMASTER_PRINCIPAL_LIFECYCLE_ENABLED: { defaultValue: 'false', allowedValues: ['false', 'true'] } })) fail('ENVIRONMENT_VALUE_DRIFT')
   if (profile.environment.allowedSecretIds?.ORGMASTER_POSTGRES_URL !== 'orgmaster-prod-postgres-url' || profile.environment.allowedSecretIds?.ORGMASTER_SESSION_HASH_PEPPER !== 'orgmaster-prod-session-pepper' || profile.environment.numericVersionsRequired !== true) fail('SECRET_BOUNDARY_DRIFT')
   const order = profile.migrations?.entries?.map((entry) => entry.path)
-  if (profile.migrations?.ledger !== 'orgmaster_core.schema_migrations' || profile.migrations?.baselineCount !== 10 || JSON.stringify(order) !== JSON.stringify(PRODUCTION_MIGRATION_PATHS) || JSON.stringify(order.slice(0, 10)) !== JSON.stringify(n1c.migration.order)) fail('MIGRATION_MANIFEST_DRIFT')
+  if (profile.migrations?.ledger !== 'orgmaster_core.schema_migrations' || profile.migrations?.baselineCount !== 10 || JSON.stringify(order) !== JSON.stringify(profile.migrations.entries.at(-1)?.path === ERP_EXPENSE_ENTRY.path ? [...PRODUCTION_MIGRATION_PATHS.slice(0,87),ERP_EXPENSE_ENTRY.path] : PRODUCTION_MIGRATION_PATHS) || JSON.stringify(order.slice(0, 10)) !== JSON.stringify(n1c.migration.order)) fail('MIGRATION_MANIFEST_DRIFT')
   if (profile.migrations.entries.some((entry, index) => entry.order !== index + 1 || !H64.test(entry.sourceSha256) || !H64.test(entry.appliedSha256))) fail('MIGRATION_MANIFEST_DRIFT')
   const immutablePrefixSha256 = createHash('sha256').update(JSON.stringify(profile.migrations.entries.slice(0, 29).map(({ order: entryOrder, version, path, sourceSha256, appliedSha256 }) => [entryOrder, version, path, sourceSha256, appliedSha256]))).digest('hex')
   if (immutablePrefixSha256 !== DEV057_MIGRATION_PREFIX_001_029_SHA256) fail('MIGRATION_PREFIX_001_029_DRIFT')
   const prefix30Sha256 = createHash('sha256').update(JSON.stringify(profile.migrations.entries.slice(0, 30).map(({ order: entryOrder, version, path, sourceSha256, appliedSha256 }) => [entryOrder, version, path, sourceSha256, appliedSha256]))).digest('hex')
   if (prefix30Sha256 !== 'd02cb50e2d77a7c1b3e72a8e82e44677af17beae4eb7e0e81fc1816ed8e8e062') fail('MIGRATION_PREFIX_001_030_DRIFT')
-  assertErpExpenseEntries(profile.migrations.entries)
+  if (profile.migrations.entries.at(-1)?.path === ERP_EXPENSE_ENTRY.path) assertErpExpenseEntries(profile.migrations.entries)
+  else assertLocalSessionPolicyEntries(profile.migrations.entries)
   if (Object.values(profile.sideEffects || {}).some((value) => value !== 'DISABLED')) fail('SIDE_EFFECT_ENABLED')
   if (profile.operations?.CONFIGURE_ENTRYPOINT !== 'run.projects.locations.services.patch?updateMask=ingress,defaultUriDisabled,invokerIamDisabled') fail('ENTRYPOINT_OPERATION_MISSING')
   if (JSON.stringify(profile.edge) !== JSON.stringify({ servingDependency: false, rollbackDependency: false, ordinaryReleaseMutations: 0, disposition: 'RETAINED_UNUSED_EDGE' })) fail('EDGE_BOUNDARY_DRIFT')
@@ -174,7 +178,7 @@ export function assertDev040V3Profile(profile, n1c) {
 }
 
 export function verifyDev040MigrationBytes(profile, files) {
-  if (!(files instanceof Map) || files.size !== PRODUCTION_MIGRATION_PATHS.length) fail('MIGRATION_SET_DRIFT')
+  if (!(files instanceof Map) || files.size !== profile.migrations.entries.length) fail('MIGRATION_SET_DRIFT')
   for (const entry of profile.migrations.entries) {
     if (!files.has(entry.path) || sourceSha256(files.get(entry.path)) !== entry.sourceSha256) fail('MIGRATION_CHECKSUM_MISMATCH', entry.path)
   }
@@ -263,14 +267,15 @@ export function unwrapMigrationTransaction(bytes) {
 export function buildDev040MigrationBundle(profile, n1cPackage, files, sourceRevision, selection = {}) {
   if (!selection || typeof selection !== 'object' || Array.isArray(selection)
     || Object.keys(selection).some(key => !['releaseMode', 'expectedManifestSha256', 'executionMode'].includes(key))
-    || ![undefined, null, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE,FULL_ACCESS_MODE,CANONICAL_WRITE_MODE,GREASE_ADMIN_MODE,EMPLOYEE_LINK_MODE,GOVERNANCE_UPDATE_MODE,APP_ADMIN_FULL_MODE,CENTRAL_EMPLOYEE_MODE,ERP_EXPENSE_MODE].includes(selection.releaseMode)
+    || ![undefined, null, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE,FULL_ACCESS_MODE,CANONICAL_WRITE_MODE,GREASE_ADMIN_MODE,EMPLOYEE_LINK_MODE,GOVERNANCE_UPDATE_MODE,APP_ADMIN_FULL_MODE,CENTRAL_EMPLOYEE_MODE,ERP_EXPENSE_MODE,UNIFIED_PDM_MODE].includes(selection.releaseMode)
     || ![undefined, 'full_release', 'migration_only'].includes(selection.executionMode)
     || (selection.expectedManifestSha256 != null && !H64.test(selection.expectedManifestSha256))) fail('MIGRATION_SELECTION_INVALID')
   if (selection.releaseMode === ERP_EXPENSE_MODE && selection.executionMode === 'migration_only') fail('ERP_EXPENSE_FULL_RELEASE_REQUIRED')
   if ([DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE].includes(selection.releaseMode) && selection.executionMode !== 'migration_only') fail('DEV057_PROJED_PRINCIPAL_MIGRATION_ONLY_REQUIRED')
   // Validate the entire current generation, including the deferred 069 SQL.
   // A selected release must never hide an unreviewed or corrupted suffix.
-  assertErpExpenseEntries(profile.migrations.entries)
+  if (profile.migrations.entries.at(-1)?.path === ERP_EXPENSE_ENTRY.path) assertErpExpenseEntries(profile.migrations.entries)
+  else assertLocalSessionPolicyEntries(profile.migrations.entries)
   verifyDev040MigrationBytes(profile, files)
   if (!Array.isArray(n1cPackage?.entries) || n1cPackage.entries.length !== profile.migrations.baselineCount) fail('MIGRATION_PACKAGE_INVALID')
   const entries = profile.migrations.entries.map((authority, index) => {
@@ -283,8 +288,9 @@ export function buildDev040MigrationBundle(profile, n1cPackage, files, sourceRev
     if (sourceSha256(sql) !== authority.appliedSha256) fail('MIGRATION_PACKAGE_INVALID', authority.path)
     return { order: authority.order, version: authority.version, name: authority.path.split('/').at(-1).replace(/^\d{3}_/u, '').replace(/\.sql$/u, ''), path: authority.path, sourceSha256: authority.sourceSha256, appliedSha256: authority.appliedSha256, sqlBase64: Buffer.from(sql, 'utf8').toString('base64') }
   })
-  assertErpExpenseEntries(entries)
-  const selected = selection.releaseMode === CENTRAL_EMPLOYEE_MODE ? assertCentralEmployeeEntries(entries.slice(0,87)) : selection.releaseMode === APP_ADMIN_FULL_MODE ? assertAppAdminFullEntries(entries.slice(0,85)) : selection.releaseMode === EMPLOYEE_LINK_MODE ? assertEmployeeLinkEntries(entries.slice(0,79)) : selection.releaseMode === GOVERNANCE_UPDATE_MODE ? assertGovernanceUpdateEntries(entries.slice(0,78)) : selection.releaseMode === DEV057_PROJED_RELEASE_MODE
+  if (entries.at(-1)?.path === ERP_EXPENSE_ENTRY.path) assertErpExpenseEntries(entries)
+  else assertLocalSessionPolicyEntries(entries)
+  const selected = selection.releaseMode === ERP_EXPENSE_MODE ? assertErpExpenseEntries(entries) : selection.releaseMode === UNIFIED_PDM_MODE ? assertUnifiedPdmEntries(entries.slice(0,88)) : selection.releaseMode === CENTRAL_EMPLOYEE_MODE ? assertCentralEmployeeEntries(entries.slice(0,87)) : selection.releaseMode === APP_ADMIN_FULL_MODE ? assertAppAdminFullEntries(entries.slice(0,85)) : selection.releaseMode === EMPLOYEE_LINK_MODE ? assertEmployeeLinkEntries(entries.slice(0,79)) : selection.releaseMode === GOVERNANCE_UPDATE_MODE ? assertGovernanceUpdateEntries(entries.slice(0,78)) : selection.releaseMode === DEV057_PROJED_RELEASE_MODE
     ? assertDev057ProjedMigrationEntries(entries.slice(0, DEV057_PROJED_MIGRATION_ENTRY_COUNT))
     : selection.releaseMode === DEV057_EXTERNAL_RELEASE_MODE ? assertDev057ExternalMigrationEntries(entries.slice(0,65)) : selection.releaseMode === GREASE_ADMIN_MODE ? assertGreaseAdminEntries(entries.slice(0,76)) : selection.releaseMode === GREASE_TRAP_MODE ? assertGreaseTrapEntries(entries.slice(0,GREASE_TRAP_ENTRY.order)) : selection.releaseMode === CANONICAL_WRITE_MODE ? assertCanonicalWriteEntries(entries.slice(0,75)) : entries
   const result = createMigrationBundle({ target: { ownerApplicationId: 'orgmaster', ledger: profile.migrations.ledger, baselineCount: profile.migrations.baselineCount }, sourceRevision, entries: selected })

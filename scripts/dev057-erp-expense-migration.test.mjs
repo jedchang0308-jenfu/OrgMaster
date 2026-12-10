@@ -9,7 +9,8 @@ import {parseDeployProductionArgs} from './dev040-deploy-production.mjs'
 import {ERP_EXPENSE_ENTRY,ERP_EXPENSE_MODE,ERP_EXPENSE_SLICE,ERP_EXPENSE_REMEDIATION,assertErpExpenseEntries,assertErpExpenseAppend,assertErpExpenseReleaseAuthority} from './lib/dev057-erp-expense-migration.mjs'
 import {ERP_EXPENSE_TARGET,parseOrgmasterRunnerArgs} from './dev040-production-migration-runner.mjs'
 const read=path=>JSON.parse(readFileSync(new URL('../'+path,import.meta.url),'utf8'))
-const profile=read('config/release/dev040-orgmaster-independent-production-v3.json')
+const currentProfile=read('config/release/dev040-orgmaster-independent-production-v3.json')
+const profile={...currentProfile,migrations:{...currentProfile.migrations,entries:[...currentProfile.migrations.entries.slice(0,87),ERP_EXPENSE_ENTRY]}}
 const files=new Map(profile.migrations.entries.map(entry=>[entry.path,readFileSync(new URL('../'+entry.path,import.meta.url))]))
 const complete=buildDev040MigrationBundle(profile,buildOrgmasterPackage(read('config/dev-010/n1c-orgmaster.json')),files,'a'.repeat(40),{releaseMode:ERP_EXPENSE_MODE,executionMode:'full_release'}).bundle
 const previous={...complete,sourceRevision:'b'.repeat(40),entries:complete.entries.slice(0,87)}

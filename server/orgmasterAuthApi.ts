@@ -200,6 +200,7 @@ function requireDevelopmentOrigin(request: IncomingMessage) {
 }
 
 type LocalAuthDiagnosticStage = 'runtime_dependencies' | 'session_lookup' | 'principal_resolution' | 'principal_state'
+const LOCAL_PERSISTENT_COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60
 
 const diagnosticErrorNames = new Set([
   'AggregateError', 'AuthEpochUnavailableError', 'DatabaseError', 'Error', 'OrgmasterAuthError',
@@ -326,11 +327,27 @@ function publicDevelopmentProfile(profile: DevelopmentAuthProfile): PublicDevelo
 function publicSession(session: OrgmasterSession, id: string, developmentProfile?: DevelopmentAuthProfile) {
   return {
     user: publicUser(session),
-    session: { expiresAt: session.expiresAt },
+    session: session.localPersistent && session.localPolicyVersion === 'jenfu.local-session-policy.v1'
+      ? { expiresAt: null, persistence: 'local-unbounded' as const, policyVersion: 'jenfu.local-session-policy.v1' as const }
+      : { expiresAt: session.expiresAt },
     assuranceLevel: session.assuranceLevel,
     ...(developmentProfile ? { developmentProfile: publicDevelopmentProfile(developmentProfile) } : {}),
     correlationId: id,
   }
+}
+
+function localPersistentSessionAllowed(request: IncomingMessage, runtime: OrgmasterAuthRuntime, session: OrgmasterSession) {
+  if (session.localPersistent !== true || session.localPolicyVersion !== 'jenfu.local-session-policy.v1' ||
+    session.identityIssuer !== 'urn:jenfu:local-principal-sandbox' || process.env.NODE_ENV !== 'development' ||
+    process.env.K_SERVICE || process.env.K_REVISION || process.env.JENFU_LOCAL_HOST_MODE !== 'integrated' ||
+    !runtime.configResult.configured || !isLoopback(request) || request.headers.forwarded || request.headers['x-forwarded-host']) return false
+  try {
+    const origin = runtime.configResult.config.publicBaseUrl
+    const database = new URL(runtime.configResult.config.postgresUrl)
+    return origin.protocol === 'http:' && isLoopbackHostname(origin.hostname) && request.headers.host === origin.host &&
+      ['postgres:', 'postgresql:'].includes(database.protocol) && database.hostname === '127.0.0.1' &&
+      /^\/jenfu_local_[a-z0-9_]{3,51}$/u.test(database.pathname)
+  } catch { return false }
 }
 
 async function verifySession(request: IncomingMessage, runtime: OrgmasterAuthRuntime, correlationId: string) {
@@ -351,7 +368,8 @@ async function verifySession(request: IncomingMessage, runtime: OrgmasterAuthRun
     emitLocalAuthDiagnostic(request, runtime, correlationId, 'session_lookup', error)
     throw new OrgmasterAuthError(503, 'auth_server_not_configured')
   }
-  if (!session || session.revokedAt || Date.parse(session.expiresAt) <= Date.now()) throw new OrgmasterAuthError(401, 'auth_session_invalid', true)
+  if (!session || session.revokedAt ||
+    (session.localPersistent ? !localPersistentSessionAllowed(request, runtime, session) : Date.parse(session.expiresAt) <= Date.now())) throw new OrgmasterAuthError(401, 'auth_session_invalid', true)
   if (session.sessionSchemaVersion !== 2 || session.epochKind !== 'principal' ||
     typeof session.principalAuthEpoch !== 'number' || !Number.isSafeInteger(session.principalAuthEpoch) ||
     session.principalAuthEpoch < 0 || !session.authenticatedAt) {
@@ -668,14 +686,21 @@ export function createOrgmasterAuthMiddleware(runtimeFactory: RuntimeFactory = (
         const email = !development && session.identityIssuer !== 'urn:jenfu:local-principal-sandbox' && runtime.readSessionEmail
           ? await runtime.readSessionEmail(session.employeeId).catch(() => null)
           : null
-        sendJson(response, 200, { ...payload, user: { ...payload.user, email } }, id)
+        const persistentCookie = session.localPersistent && session.localPolicyVersion === 'jenfu.local-session-policy.v1'
+          ? sessionCookie(readSessionToken(request.headers.cookie)!, runtime.configResult.configured && runtime.configResult.config.secureCookie, LOCAL_PERSISTENT_COOKIE_MAX_AGE_SECONDS)
+          : undefined
+        sendJson(response, 200, { ...payload, user: { ...payload.user, email } }, id, persistentCookie ? [persistentCookie] : undefined)
         return
       }
       const development = developmentSession(request, devEnabled)
       if (development) setVerifiedRequestIdentity(request, development.session)
       else {
         if (devEnabled && isLoopback(request) && !runtime.configResult.configured) throw new OrgmasterAuthError(401, 'auth_session_invalid', true)
-        await verifySession(request, runtime, id)
+        const session = await verifySession(request, runtime, id)
+        if (session.localPersistent && session.localPolicyVersion === 'jenfu.local-session-policy.v1') {
+          const token = readSessionToken(request.headers.cookie)
+          if (token) response.setHeader('Set-Cookie', sessionCookie(token, runtime.configResult.configured && runtime.configResult.config.secureCookie, LOCAL_PERSISTENT_COOKIE_MAX_AGE_SECONDS))
+        }
       }
       if (development) {
         const original = { ...development.session }

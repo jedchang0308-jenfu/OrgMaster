@@ -566,3 +566,15 @@ Platform 在 `5c60e935` 的原草稿 `draft-ebe09448-d6d4-41a0-83e3-4af1656f4132
 前述三次 wrapper 啟動首敗仍保留，原因尚未完整證實。另以真實未結束 HTTP response 重現 `checkLoopbackHealth` 只讀 headers 後未釋放 body／連線：修前 focused test 失敗 `HEALTH_RESPONSE_CONNECTION_RETAINED`，保存在 `health-response-body-first-failure.log`。共同 probe 現在取得 status 後取消 body，保留45秒啟動／15秒所有權檢查、origin pin、工作樹與未知PID保護。完整原生啟停檔20 PASS（`health-response-body-full-native.log`）。
 
 使用新程序走原 `scripts/local-host.mjs` 正常入口，12114連續三輪皆通過 exact-worktree HTTP200／匿名mode200，僅以各自父ChildProcess私有IPC shutdown，三次exit0且port釋放。無瀏覽器預熱、無登入／業務寫入，原shared cache保留；結果 `health-body-entrypoint-result.json` 與三輪log，臨時配置已清除。這證明目前新程序正常入口可啟停，不能把它標成清空cache的冷啟證據，亦不將較早三次失敗追認為同一已證根因。原12111 standalone與53461資料副本繼續保留供主控剩餘業務／跨模式驗收。
+
+## 本機持續登入切片（2026-12-10）
+
+Native task：ORGMASTER/DEV-060#local-persistent-login；跨專案引用 JENFU/DEV-021。
+
+正常 solo/joint launcher 的開發模式、loopback origin 與隔離資料 target 共同成立，且正常身分/任用驗證成功後，原生 session 使用明確的 `local_persistent` 與 `jenfu.local-session-policy.v1` 資格。回應為 `session: {expiresAt:null,persistence:'local-unbounded',policyVersion:'jenfu.local-session-policy.v1'}`；30 天持久 cookie 在有效回訪時續存，server session 不依此 cookie 期限到期。正式 session 期限不變。登出、epoch、任用撤回、scope 與任用有效期繼續套用。
+
+Joint 接收 Platform `contracts/local-session-policy/v1/README.md` 的 exact `jenfu.local-host-handoff.v2` 與 `jenfu.local-google-handoff.v1`；舊 central v1 保留有限來源期限。Google proof 只從已驗 broker 交換取得，保留 `secondFactor: null | 'totp'`；code/assertion 的 60 秒上限與一次性交換不變。消費端部署順序為 owner forward migration 091 → consumer → 主控共同代表驗收後才啟用 Portal client；本 PR 不啟用 Portal 或發布正式環境。
+
+Migration 091 是加法欄位與 writer expiry 判定更新。既有非 null `expires_at` 保留有限記錄值，只有明確本機 policy 可以忽略它；治理寫入與 generation fence 使用相同資格，仍重查撤權與 epoch。091 SQL 內容與本輪先前以候選編號 088 驗過的 SQL 雜湊相同，因最新 master 已採用 088–090 而順延，不修改已套用檔案。
+
+驗證：先前 HTTP handoff 53/53 與 PostgreSQL 18.4 migration/session 正反例通過，fixture owner 首敗保留；隔離候選 parser/repository/governance writer 聚焦測試 59/59 通過。PostgreSQL 僅使用 disposable fixture，已停止並釋放 port。完整 typecheck/required checks 由 PR CI 執行。正常 browser 關閉回訪及代表性業務讀寫仍待共同整合，不能以 focused PASS 代替。A–M 作受影響案例索引，重用未變證據，不展開角色/業務/啟停次序全組合。

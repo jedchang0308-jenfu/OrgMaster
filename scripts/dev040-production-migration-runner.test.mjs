@@ -1,4 +1,6 @@
-import { ERP_EXPENSE_MODE } from './lib/dev057-erp-expense-migration.mjs'
+import { UNIFIED_PDM_MODE } from './lib/dev057-unified-pdm-migration.mjs'
+import { UNIFIED_PDM_TARGET } from './dev040-production-migration-runner.mjs'
+import { ERP_EXPENSE_MODE, ERP_EXPENSE_ENTRY } from './lib/dev057-erp-expense-migration.mjs'
 import { ERP_EXPENSE_TARGET } from './dev040-production-migration-runner.mjs'
 import {EMPLOYEE_LINK_MODE} from './lib/dev057-projed-employee-link-migration.mjs'
 import {EMPLOYEE_LINK_TARGET} from './dev040-production-migration-runner.mjs'
@@ -77,11 +79,17 @@ const environment = {
   CLOUD_RUN_JOB: TARGET.job,
 }
 
-function fixture({erpExpense=false,centralEmployee=false,employeeLink=false,administration=false, projed=false, external=false, users=false, scoped=false, greaseTrap=false, fullAccess=false, canonicalWrite=false, greaseAdmin=false,governanceUpdate=false,appAdminFull=false}={}) {
+function fixture({unifiedPdm=false,erpExpense=false,centralEmployee=false,employeeLink=false,administration=false, projed=false, external=false, users=false, scoped=false, greaseTrap=false, fullAccess=false, canonicalWrite=false, greaseAdmin=false,governanceUpdate=false,appAdminFull=false}={}) {
   const profile = JSON.parse(readFileSync(new URL('../config/release/dev040-orgmaster-independent-production-v3.json', import.meta.url), 'utf8'))
   const n1c = JSON.parse(readFileSync(new URL('../config/dev-010/n1c-orgmaster.json', import.meta.url), 'utf8'))
   const files = new Map(profile.migrations.entries.map((entry) => [entry.path, readFileSync(path.join(repositoryRoot, entry.path))]))
+  if (erpExpense) {
+    profile.migrations.entries=[...profile.migrations.entries.slice(0,87),ERP_EXPENSE_ENTRY]
+    files.clear()
+    for(const entry of profile.migrations.entries) files.set(entry.path,readFileSync(new URL('../'+entry.path,import.meta.url)))
+  }
   const complete=buildDev040MigrationBundle(profile, buildOrgmasterPackage(n1c), files, H40)
+  if (unifiedPdm) return repackBundle({...complete.bundle,entries:complete.bundle.entries.slice(0,88)})
   if (erpExpense) return repackBundle(complete.bundle)
   if (centralEmployee) return repackBundle({...complete.bundle,entries:complete.bundle.entries.slice(0,87)})
   if (appAdminFull) return repackBundle({...complete.bundle,entries:complete.bundle.entries.slice(0,85)})
@@ -399,7 +407,8 @@ test('schema runner rejects bootstrap arguments before credential, network or da
   await assert.rejects(() => runMain({ argv: ['--bootstrap-ref', 'gs://irrelevant'], fetchImpl: () => assert.fail('must not fetch credentials'), Client: class { constructor() { assert.fail('must not connect') } } }), /MIGRATION_ARGUMENT_INVALID/)
 })
 
-for(const mode of ['legacy', 'administration', 'projed', 'external', 'users', 'scoped', 'grease-trap', 'full-access', 'canonical-write', 'grease-admin', 'governance-update','app-admin-full','employee-link','central-employee','erp-expense','erp-expense-replay'])test(`${mode} schema runner entrypoint migrates and publishes without business data`, async () => {
+for(const mode of ['legacy', 'administration', 'projed', 'external', 'users', 'scoped', 'grease-trap', 'full-access', 'canonical-write', 'grease-admin', 'governance-update','app-admin-full','employee-link','central-employee','unified-pdm','erp-expense','erp-expense-replay'])test(`${mode} schema runner entrypoint migrates and publishes without business data`, async () => {
+  const unifiedPdm = mode === 'unified-pdm'
   const erpExpense = mode === 'erp-expense' || mode === 'erp-expense-replay'
   const centralEmployee = mode === 'central-employee'
   const appAdminFull = mode === 'app-admin-full'
@@ -414,9 +423,9 @@ for(const mode of ['legacy', 'administration', 'projed', 'external', 'users', 's
   const administration = mode === 'administration'
   const projed = mode === 'projed'
   const scoped = mode === 'scoped'
-  const target=erpExpense ? ERP_EXPENSE_TARGET : centralEmployee ? CENTRAL_EMPLOYEE_TARGET : employeeLink ? EMPLOYEE_LINK_TARGET : appAdminFull ? APP_ADMIN_FULL_TARGET : governanceUpdate ? GOVERNANCE_UPDATE_TARGET : greaseAdmin ? GREASE_ADMIN_TARGET : canonicalWrite ? CANONICAL_WRITE_TARGET : fullAccess ? FULL_ACCESS_TARGET : greaseTrap ? GREASE_TRAP_TARGET : scoped ? ADMIN_SCOPE_TARGET : users ? DEV057_USERS_TARGET : external ? DEV057_EXTERNAL_TARGET : projed ? DEV057_PROJED_TARGET : administration?DEV070_TARGET:TARGET
-  const baselineCount = mode === 'erp-expense-replay' ? 88 : erpExpense ? 87 : centralEmployee ? 86 : appAdminFull ? 79 : employeeLink ? 78 : governanceUpdate ? 76 : greaseAdmin ? 75 : canonicalWrite ? 74 : fullAccess ? 73 : greaseTrap ? 72 : scoped ? 71 : users ? 65 : external ? 64 : projed ? 60 : 31
-  const input = fixture({erpExpense,centralEmployee,employeeLink,administration, projed, external, users, scoped, greaseTrap, fullAccess, canonicalWrite, greaseAdmin, governanceUpdate,appAdminFull})
+  const target=unifiedPdm ? UNIFIED_PDM_TARGET : erpExpense ? ERP_EXPENSE_TARGET : centralEmployee ? CENTRAL_EMPLOYEE_TARGET : employeeLink ? EMPLOYEE_LINK_TARGET : appAdminFull ? APP_ADMIN_FULL_TARGET : governanceUpdate ? GOVERNANCE_UPDATE_TARGET : greaseAdmin ? GREASE_ADMIN_TARGET : canonicalWrite ? CANONICAL_WRITE_TARGET : fullAccess ? FULL_ACCESS_TARGET : greaseTrap ? GREASE_TRAP_TARGET : scoped ? ADMIN_SCOPE_TARGET : users ? DEV057_USERS_TARGET : external ? DEV057_EXTERNAL_TARGET : projed ? DEV057_PROJED_TARGET : administration?DEV070_TARGET:TARGET
+  const baselineCount = unifiedPdm ? 87 : mode === 'erp-expense-replay' ? 88 : erpExpense ? 87 : centralEmployee ? 86 : appAdminFull ? 79 : employeeLink ? 78 : governanceUpdate ? 76 : greaseAdmin ? 75 : canonicalWrite ? 74 : fullAccess ? 73 : greaseTrap ? 72 : scoped ? 71 : users ? 65 : external ? 64 : projed ? 60 : 31
+  const input = fixture({unifiedPdm,erpExpense,centralEmployee,employeeLink,administration, projed, external, users, scoped, greaseTrap, fullAccess, canonicalWrite, greaseAdmin, governanceUpdate,appAdminFull})
   const requests = [], statements = []
   const ledger = ledgerFor(input.bundle, baselineCount)
   let published
@@ -447,6 +456,7 @@ for(const mode of ['legacy', 'administration', 'projed', 'external', 'users', 's
   if(scoped)argv.push('--migration-mode',ADMIN_SCOPE_MODE)
   if(fullAccess)argv.push('--migration-mode',FULL_ACCESS_MODE)
   if(employeeLink)argv.push('--migration-mode',EMPLOYEE_LINK_MODE)
+  if (unifiedPdm) argv.push('--migration-mode',UNIFIED_PDM_MODE)
   if (erpExpense) argv.push('--migration-mode', ERP_EXPENSE_MODE)
   if(centralEmployee)argv.push('--migration-mode',CENTRAL_EMPLOYEE_MODE)
   if(governanceUpdate)argv.push('--migration-mode',GOVERNANCE_UPDATE_MODE)
@@ -532,6 +542,25 @@ test('external fixed runner applies only 64-to-65 or verified replay and rejects
  }
 })
 
+
+test('unified PDM runner accepts the exact production 86/87 prefixes and replay, rejecting other ledgers before writes',async()=>{
+ const input=fixture({unifiedPdm:true})
+ for(const count of [86,87,88]){
+  const statements=[],ledger=ledgerFor(input.bundle,count)
+  const receipt=await executeProductionMigration({bundle:input.bundle,database:fakeDatabase(ledger,statements),target:UNIFIED_PDM_TARGET,sourceRevision:H40,denyDatabaseConnect:async()=>true})
+  assert.equal(receipt.ledgerCount,88);assert.equal(receipt.applied,88-count);assert.equal(receipt.replayed,count)
+ }
+ for(const count of [0,85,89]){
+  const statements=[],ledger=ledgerFor(input.bundle,Math.min(count,88))
+  if(count===89)ledger.push({...ledger[87],version:'unknown'})
+  await assert.rejects(executeProductionMigration({bundle:input.bundle,database:fakeDatabase(ledger,statements),target:UNIFIED_PDM_TARGET,sourceRevision:H40,denyDatabaseConnect:async()=>true}),/MIGRATION_EXISTING_LEDGER_COUNT_INVALID/)
+  assert.equal(writesStarted(statements),false)
+ }
+ const statements=[],ledger=ledgerFor(input.bundle,86)
+ ledger[85].checksum_sha256='0'.repeat(64)
+ await assert.rejects(executeProductionMigration({bundle:input.bundle,database:fakeDatabase(ledger,statements),target:UNIFIED_PDM_TARGET,sourceRevision:H40,denyDatabaseConnect:async()=>true}),/MIGRATION_LEDGER_PREFIX_MISMATCH/)
+ assert.equal(writesStarted(statements),false)
+})
 
 test('user-directory fixed runner accepts only exact 65/66/67/68/69-to-70 and replay',async()=>{
  const input=fixture({users:true});assert.deepEqual(DEV057_USERS_TARGET.allowedExistingLedgerCounts,[65,66,67,68,69,70]);

@@ -392,7 +392,11 @@ test('OrgMaster exact baseline and all forward owner migrations through 070', ()
   const files = new Map(profile.migrations.entries.map((entry) => [entry.path, fs.readFileSync(new URL(`../${entry.path}`, import.meta.url))]))
   assert.equal(verifyDev040MigrationBytes(profile, files), true)
   const bundle = buildDev040MigrationBundle(profile, buildOrgmasterPackage(n1c), files, 'a'.repeat(40))
-  assert.equal(bundle.bundle.entries.length, 88)
+  assert.equal(bundle.bundle.entries.length, 89)
+  assert.equal(bundle.bundle.entries.at(-1).version, 'dev060-orgmaster-091')
+  const changedLocalPolicy = structuredClone(profile)
+  changedLocalPolicy.migrations.entries.at(-1).sourceSha256 = '0'.repeat(64)
+  assert.throws(() => assertDev040V3Profile(changedLocalPolicy, n1c), /LOCAL_SESSION_POLICY_MIGRATION_SET_INVALID/u)
   assert.deepEqual(bundle.bundle.entries.slice(DEV070_MIGRATION_ENTRY_COUNT - 10, DEV070_MIGRATION_ENTRY_COUNT).map(entry=>entry.version),
     ['dev070-orgmaster-055','dev057-orgmaster-056','dev057-orgmaster-057','dev059-orgmaster-058','dev059-orgmaster-059','dev059-orgmaster-060','dev059-orgmaster-061','dev059-orgmaster-062','dev059-orgmaster-063','dev059-orgmaster-064'])
   assertDev057ProjedMigrationEntries(bundle.bundle.entries.slice(0,64))
@@ -483,14 +487,14 @@ test('OrgMaster exact baseline and all forward owner migrations through 070', ()
   }
 })
 
-test('current 88-entry source freezes only the reviewed 64-entry Principal generation when explicitly selected', () => {
+test('current 89-entry source freezes only the reviewed 64-entry Principal generation when explicitly selected', () => {
   const files = new Map(profile.migrations.entries.map(entry => [entry.path, fs.readFileSync(new URL(`../${entry.path}`, import.meta.url))]))
   const sourceRevision = 'a'.repeat(40)
   const build = selection => buildDev040MigrationBundle(profile, buildOrgmasterPackage(n1c), files, sourceRevision, selection)
   const principalSelection = { releaseMode: DEV057_PROJED_RELEASE_MODE, executionMode: 'migration_only' }
   const full = build(), selected = build(principalSelection)
-  assert.equal(profile.migrations.entries.length, 88)
-  assert.equal(full.bundle.entries.length, 88)
+  assert.equal(profile.migrations.entries.length, 89)
+  assert.equal(full.bundle.entries.length, 89)
   assert.equal(selected.bundle.entries.length, 64)
   assert.deepEqual(selected.bundle.entries, full.bundle.entries.slice(0, 64))
   assertDev057ProjedMigrationEntries(selected.bundle.entries)

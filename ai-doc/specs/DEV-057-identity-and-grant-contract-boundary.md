@@ -1,5 +1,23 @@
 # DEV-057：Principal 身分與角色發布（現行契約）
 
+<a id="unified-pdm-qualification"></a>
+
+## 中央員工關係與 PDM 資格統一（2026-12-08，實作中）
+
+同一資格事實只保留一個可寫權威，同一資格只保留一套有效判定。OrgMaster 擁有員工關係、角色指派與有效期；AI-PDM 擁有角色能力定義及 PDM-only 帳號生命週期。後者是獨立停用能力，不能由中央角色恢復或忽略；它透過唯一 owner 投影納入共用資格結果。只讀契約適配及登入 Session 快照不是另一份可編輯資格，不能自行放寬或重算中央角色。
+
+090 以有效中央 publication／managed identity 與既有已確認關係組成同一份精確 Principal／Employee 映射；原 immutable owner、provider pair、UUID 與原始資料不改寫，不以 Email 合併。已確認關係延用原 personal Principal，PDM 不再要求另一套 employee owner reservation。不同 Employee 衝突拒絕；原生帳號的明示 admission、完整 alias、帳號類型、在職、時效與 lifecycle fence 保留。
+
+登入、使用者管理及 publication timeline 共用 accounts／grants evaluator。V5／V6 與既有 mapping／typed account view 保留 ABI，改為同一 evaluator 的適配入口；舊獨立 temporal mapping evaluator 移除。管理清單改讀與 Session authority 相同的 V6。PDM 本機停用狀態只由 PDM 113 的 `ai-pdm.principal-login-state.v1` 提供，OrgMaster 不讀 PDM core；查不到契約代表無法取得，不得當作無權限或允許。
+
+ProJED 單一 App 停用不再撤銷中央員工關係。實際員工／Directory 失效保留原本單向停用與稽核；關係異動接既有 PDM revoke-before-publish，未完成撤銷不得提交，managed refresh 的影響範圍包含原 personal Principal。日常業務沿用 Session 快照與本地撤銷判定，並受下一個已知生效／到期界線限制。
+
+發布依賴順序為 PDM 113 契約與 consumer，再發布 OrgMaster 090；本切片尚未正式發布。隔離入口 `scripts/test-dev057-unified-pdm-qualification-postgres.mjs` 要求明確 PDM／ProJED source checkout，資料及登入 proof 為合成，不能宣稱 Han 本人正式登入。完成條件包含實際 PDM 登入與舊 Session 撤銷、身份／UUID／資料保留、原生正反例、來源封裝與必要 CI；本機實作及隔離案例已完成，required CI 待確認；PDM 前置交付為 [AI-PDM #664](https://github.com/jedchang0308-jenfu/AI-PDM/pull/664)。
+
+090 封裝沿 `--dev057-unified-pdm-append`，接受完整 86→88（依序追加既有 089 與 090）或 87→88（只追加 090）；既有 prefix 逐筆不變，088／089 封存格式不改。正式 readback 於 2026-12-10 確認現役 release 仍為 86 筆，因此不可假定已合併的 089 已發布。Runner 只接受精確 ledger 86／87／88，收據要求完整 88 筆，applied 上限由已驗證計畫的 pendingMigrationCount（2／1）決定；未知筆數、歷史 hash／順序漂移及超額 applied 均拒絕。不新增正式 SQL、IAM 或自由目標入口。PDM 113 為前置契約，缺少時遷移交易失敗，不啟用半套資格。
+
+本機 task-owned PostgreSQL 最新 49 項通過：共用角色資格、同 Employee 多來源合併與不同 Employee 衝突拒絕、僅中央關係即有效、原 PDM native 首登讀回／重播保留 UUID、Google／verified Firebase pair、PDM-only 停用／到期／離職、ProJED-only 停用隔離、角色撤銷與時效界線、Directory 失效、正常撤權 prepare→publish 與缺回執拒絕，以及最終 profile／owner／UUID／看板角色／業務資料逐列不變。上游 Google／Directory 為合成證明，沒有正式寫入或本人登入證據。
+
 <a id="central-employee-classification"></a>
 
 ### 2026-12-07 中央員工關係共用於分類與 ProJED 登入

@@ -871,9 +871,16 @@
       {
         "order": 88,
         "version": "dev057-orgmaster-090",
-        "path": "db/migrations/090_dev057_erp_expense_authority.sql",
-        "sourceSha256": "26cd8303009be13bdf6710659ca95a5e1f51476dedcd84c061aa50f14d7f9e22",
-        "appliedSha256": "0bb5c8def4531544af6ff23ea6175340c66e4ddba1cdf48da8ad0847686cdd65"
+        "path": "db/migrations/090_dev057_unified_pdm_qualification.sql",
+        "sourceSha256": "9e53da24dbfa193b8c4fbc20a24573b96115c6da157fbf3dc74e358be4f4cb93",
+        "appliedSha256": "dd6cda1cf882b41f73a4e1acdc314d540cebe827de9666e329210deea859b00a"
+      },
+      {
+        "order": 89,
+        "version": "dev060-orgmaster-091",
+        "path": "db/migrations/091_dev060_local_persistent_session_policy.sql",
+        "sourceSha256": "a500dd64ae290758e287f9a7f6408fe2a16a20146792ece91bcf0a541ce61878",
+        "appliedSha256": "97f1cf455474da4b3e3a0dd6f2e1734261c1f2d1742a5fdeb81d6e339b6f781e"
       }
     ]
   },
