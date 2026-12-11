@@ -252,6 +252,53 @@ describe('DEV-070 verified governance session read diagnostics', () => {
 })
 
 describe('DEV-060 app permission projection HTTP contract', () => {
+  it('reads an accepted historical version without a workspace snapshot as a null summary without rewriting it', async () => {
+    vi.stubEnv('ORGMASTER_PERSISTENCE_MODE', 'local-json')
+    vi.stubEnv('ORGMASTER_POSTGRES_URL', '')
+    const root = await mkdtemp(join(tmpdir(), 'dev057-legacy-version-summary-'))
+    const document = (await ensureGovernanceStore(root)).document
+    const at = '2026-01-01T00:00:00Z'
+    const historical: any = { kind: 'assignment-governance-v3', id: 'historic-without-snapshot', versionNumber: 1,
+      publishedAt: at, publishedByPrincipalId: 'principal-a', publishReason: 'retained fixture', snapshotHash: 'historical-unbound',
+      effectState: 'not-synchronized', policy: structuredClone(document.draft), externalRoleCatalogs: [] }
+    const current = structuredClone(historical)
+    current.id = 'current-with-snapshot'; current.versionNumber = 2
+    current.organizationSnapshot = { workspaceVersionId: 'workspace-a', workspaceRevision: 'revision-a', capturedAt: at,
+      employees: [], departments: [], organizationRoles: [], positions: [], assignments: [] }
+    current.policy.roleAssignments = [{ id: 'assignment-a', employeeId: 'employee-a', applicationId: 'orgmaster', roleId: 'role-orgmaster-admin',
+      roleCodeSnapshot: 'orgmaster_admin', roleNameSnapshot: 'OrgMaster 管理者', catalogVersion: null, scope: { kind: 'global' }, status: 'active',
+      validFrom: at, validTo: null, effectState: 'orgmaster-enforced', basis: 'manual', sources: [], subjectKind: 'employee', targetPrincipalId: null,
+      metadata: { sponsorEmployeeId: null, reviewDueAt: null }, createdByPrincipalId: 'principal-a', createdReason: 'fixture' }]
+    document.publishedVersions = [historical, current]; document.activePolicyVersionId = current.id
+    const raw = JSON.stringify(document)
+    await writeFile(getGovernancePaths(root).current, raw)
+    const session: OrgmasterSession = { id: 'summary-session', principalId: 'principal-a', employeeId: 'employee-a', identityIssuer: 'issuer-a', identitySubject: 'subject-a',
+      authEpoch: 0, sessionSchemaVersion: 2, epochKind: 'principal', principalAuthEpoch: 1, issuedAt: at, authenticatedAt: at,
+      expiresAt: '2099-01-01T00:00:00Z', revokedAt: null, assuranceLevel: 'aal1' }
+    const middleware = createOrgmasterGovernanceMiddleware(root, false)
+    const server = createServer((request, response) => { if (request.headers['x-test-session'] === 'a') setVerifiedRequestIdentity(request, session); middleware(request, response, () => { response.statusCode = 404; response.end() }) })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    if (!address || typeof address === 'string') throw Error('address_missing')
+    const url = `http://127.0.0.1:${address.port}/api/orgmaster/governance/`
+    try {
+      const response = await fetch(url, { headers: { 'x-test-session': 'a' } })
+      expect(response.status).toBe(200)
+      const snapshot = await response.json()
+      expect(snapshot.versions.map((version: any) => ({ id: version.id, organizationVersionId: version.organizationVersionId }))).toEqual([
+        { id: historical.id, organizationVersionId: null }, { id: current.id, organizationVersionId: 'workspace-a' },
+      ])
+      expect(await readFile(getGovernancePaths(root).current, 'utf8')).toBe(raw)
+      document.draft.applications.push(document.draft.applications[0])
+      await writeFile(getGovernancePaths(root).current, JSON.stringify(document))
+      expect((await fetch(url, { headers: { 'x-test-session': 'a' } })).status).toBe(500)
+    } finally {
+      await new Promise<void>(resolve => server.close(() => resolve()))
+      await rm(root, { recursive: true, force: true })
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('keeps the source-unavailable response while logging only sanitized local read diagnostics', async () => {
     vi.stubEnv('ORGMASTER_PERSISTENCE_MODE', 'local-json')
     vi.stubEnv('ORGMASTER_POSTGRES_URL', '')

@@ -1,6 +1,13 @@
 import { createHash } from 'node:crypto'
-import { describe, expect, it } from 'vitest'
-import { validateAndNormalizeFinancialCatalogRelease } from './financialCatalogReleaseStore'
+import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { publishFinancialCatalog, publishedFinancialRoleCatalog, rebaseFinancialCatalogAssignments, validateAndNormalizeFinancialCatalogRelease } from './financialCatalogReleaseStore'
+
+import {administrationFixture} from '../src/governance/administration.fixtures'
+import {administrativeDefinitionBindings} from '../src/governance/administrativeDefinitions'
+import type {GovernanceDocumentV3} from '../src/governance/types'
+const store=vi.hoisted(()=>({read:vi.fn(),commit:vi.fn()}))
+vi.mock('./orgmasterGovernanceStore',()=>({readGovernanceStore:store.read,commitGovernanceMutation:store.commit}))
+beforeEach(()=>{store.read.mockReset();store.commit.mockReset()})
 
 function canonicalJson(value: unknown): string {
   if (value === null || typeof value === 'boolean' || typeof value === 'string') return JSON.stringify(value)
@@ -40,5 +47,39 @@ describe('FMS catalog release owner producer', () => {
   it('rejects source publisher claims that are not the authenticated import actor', () => {
     const browserClaimed = { ...release, createdBy: { principalId: 'browser-claimed', employeeId: 'employee-1' } }
     expect(() => validateAndNormalizeFinancialCatalogRelease(browserClaimed, { principalId: 'verified-operator', employeeId: 'employee-1', issuer: 'issuer', subject: 'subject', bootstrap: false })).toThrow('FINANCIAL_CATALOG_RELEASE_INVALID')
+  })
+})
+
+
+describe('accepted legacy publication catalog history',()=>{
+  function document(){
+    const {policy}=administrationFixture()
+    const grant=policy.administration!.grants[1]
+    Object.assign(grant,{principalId:'verified-operator',employeeId:'employee-1',applicationId:'financial-management-system',catalogBinding:administrativeDefinitionBindings['financial-management-system']})
+    return {activePolicyVersionId:'current',publishedVersions:[{id:'legacy',kind:'assignment-governance-v3'}, {id:'current',kind:'assignment-governance-v3',policy,externalRoleCatalogs:[]}],draft:{roleAssignments:[]},auditEvents:[]} as unknown as GovernanceDocumentV3
+  }
+  const actor={principalId:'verified-operator',employeeId:'employee-1',issuer:'issuer',subject:'subject',bootstrap:false}
+  it('reaches the original writer after missing historical catalogs and preserves history unchanged',async()=>{
+    const doc=document(),before=structuredClone(doc)
+    store.read.mockResolvedValue({document:doc,revision:'original'})
+    store.commit.mockRejectedValue(new Error('ORIGINAL_WRITER_ENTRY'))
+    await expect(publishFinancialCatalog('unused',actor,release,{commandId:'native-release',expectedGovernanceRevision:'original',reason:'Native catalog'})).rejects.toThrow('ORIGINAL_WRITER_ENTRY')
+    expect(store.commit).toHaveBeenCalledOnce();expect(doc).toEqual(before)
+  })
+  it('rebase history lookups skip missing arrays and preserve active catalog lookup semantics',()=>{
+    const doc=document()
+    doc.draft.roleAssignments=[{id:'fms-draft',applicationId:'financial-management-system',status:'active',roleId:'role-owner',catalogVersion:'old'}] as typeof doc.draft.roleAssignments
+    const snapshot=validateAndNormalizeFinancialCatalogRelease(release,actor)
+    expect(rebaseFinancialCatalogAssignments(doc,snapshot)[0]).toMatchObject({catalogVersion:release.version,authoringCatalogVersion:'old',authoringCatalogSha256:null})
+    doc.activePolicyVersionId='legacy';expect(publishedFinancialRoleCatalog(doc)).toBeUndefined()
+    ;(doc.publishedVersions[0] as unknown as {externalRoleCatalogs:null}).externalRoleCatalogs=null
+    expect(()=>publishedFinancialRoleCatalog(doc)).toThrow()
+  })
+  it('still rejects a conflicting actual native catalog before the original writer',async()=>{
+    const doc=document(),snapshot=validateAndNormalizeFinancialCatalogRelease(release,actor)
+    ;(doc.publishedVersions[1] as unknown as {externalRoleCatalogs:unknown[]}).externalRoleCatalogs=[{...snapshot,contentSha256:'0'.repeat(64)}]
+    store.read.mockResolvedValue({document:doc,revision:'original'})
+    await expect(publishFinancialCatalog('unused',actor,release,{commandId:'native-release',expectedGovernanceRevision:'original',reason:'Native catalog'})).rejects.toMatchObject({code:'FINANCIAL_CATALOG_RELEASE_CONFLICT'})
+    expect(store.commit).not.toHaveBeenCalled()
   })
 })

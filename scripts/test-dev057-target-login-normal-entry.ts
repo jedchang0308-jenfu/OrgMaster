@@ -469,7 +469,24 @@ try {
     if (entranceSelection === 'fixture') await prepareUiWorkspace(undefined, session)
     else await prepareGovernanceDraft(session)
   }
-  if (['both', 'platform'].includes(entranceSelection)) {
+  const entranceFailures: any[] = []
+  async function runEntrance(entrance: string, run: () => Promise<void>) {
+    try { await run() } catch (error: any) {
+      const message = String(error.message).split('\n')[0].replace(/https?:\/\/\S+/g, '<url>')
+      const failedAt = new Date().toISOString().replaceAll(':', '-').replaceAll('.', '-')
+      entranceFailures.push({ entrance, message })
+      await writeFile(resolve(output, entrance + '-failure-' + failedAt + '.json'), JSON.stringify({ entrance, message, results, http, sqlEvents, browserRoutes }, null, 2))
+      if (browser) for (const [index, page] of browser.contexts().flatMap(value => value.pages()).entries()) {
+        const body = await page.locator('body').innerText({ timeout: 2000 }).catch(() => null)
+        if (body !== null) await writeFile(resolve(output, entrance + '-failure-' + index + '.txt'), body)
+        await page.screenshot({ path: resolve(output, entrance + '-failure-' + index + '.png'), fullPage: true, timeout: 5000 }).catch(() => {})
+      }
+      for (const value of browser?.contexts() ?? []) await value.close()
+      results.push({ entrance, status: 'FAILED', message })
+      console.log(JSON.stringify({ entrance, state: 'FAILED', message, independentEntranceContinues: true }))
+    }
+  }
+  if (['both', 'platform'].includes(entranceSelection)) await runEntrance('platform', async () => {
   phase = 'platform-entry'
   const portalContext = await context(), portal = await portalContext.newPage()
   portal.setDefaultTimeout(120000)
@@ -477,13 +494,13 @@ try {
   await checkpoint('platform-before-launch', portal)
   const entry = portal.locator('a[href*="/api/apps/orgmaster/launch"]').first()
   await entry.waitFor()
-  const target = await Promise.all([portalContext.waitForEvent('page', { timeout: 1500 }).catch(() => portal), entry.click()]).then(([page]) => page)
+  const target = await Promise.all([portalContext.waitForEvent('page', { timeout: 30000 }), entry.click()]).then(([page]) => page)
   await target.waitForURL(url => url.origin === base, { timeout: 120000 })
   await inspectDirectory(target, 'platform')
   await portalContext.close()
-  }
+  })
 
-  if (['both', 'orgmaster'].includes(entranceSelection)) {
+  if (['both', 'orgmaster'].includes(entranceSelection)) await runEntrance('orgmaster', async () => {
   phase = 'orgmaster-entry'
   const directContext = await context(), direct = await directContext.newPage()
   direct.setDefaultTimeout(120000)
@@ -497,7 +514,8 @@ try {
   assert.equal(unauthorized.status(), 401)
   results.push({ unauthenticatedDirectory: 401 })
   await directContext.close()
-  }
+  })
+  if (entranceFailures.length) throw new Error('Normal entry failures: ' + entranceFailures.map(value => value.entrance).join(', '))
   const metrics = ['fixture','governance-fixture'].includes(entranceSelection) ? null : await (await fetch(binding.loopbackOrigin + binding.metricsPath, {signal:AbortSignal.timeout(10000)})).json()
   const evidence = JSON.stringify({ scope: 'ISOLATED_SYNTHETIC_NORMAL_SSO', entranceSelection, sourceRevision,
     scriptSha256: hash(await readFile(resolve(root, 'scripts/test-dev057-target-login-normal-entry.ts'))),
