@@ -109,7 +109,7 @@ export async function runMain({ argv = process.argv.slice(2), environment = proc
   } catch { throw new Error('MIGRATION_INPUT_JSON_INVALID') }
   const bundle = assertMigrationBundle(value, { target, sourceRevision: args.sourceRevision, bundleSha256: args.bundleSha256, bytes: object.bytes })
   if (args.migrationMode === EMPLOYEE_DEADLINE_MODE) assertCurrentOrgmasterMigrationEntries(bundle.entries)
-  if (args.migrationMode === PROJET_SIGNIN_MODE) assertProjetSigninEntries(bundle.entries)
+  else if (args.migrationMode === PROJET_SIGNIN_MODE) assertProjetSigninEntries(bundle.entries)
   else if (args.migrationMode === UNIFIED_PDM_MODE) assertUnifiedPdmEntries(bundle.entries)
   else if (args.migrationMode === CENTRAL_EMPLOYEE_MODE) assertCentralEmployeeEntries(bundle.entries)
   else if (args.migrationMode === APP_ADMIN_FULL_MODE) assertAppAdminFullEntries(bundle.entries)
