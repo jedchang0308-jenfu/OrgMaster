@@ -27,6 +27,9 @@ describe('OrgMaster Principal session authenticatedAt persistence', () => {
     expect(session.issuedAt).toBe(issuedAt)
     expect(query.mock.calls[0][0]).toContain('authenticated_at')
     expect(query.mock.calls[0][1]).toContain(authenticatedAt)
+    expect(query.mock.calls[0][1]).toHaveLength(15)
+    await repository.findByHash('a'.repeat(64))
+    for (const [sql] of query.mock.calls) expect(sql).not.toMatch(/local_persistent|local_policy_version/)
   })
 
   it('rejects a provider-pair session insert before touching the database', async () => {
@@ -51,7 +54,7 @@ describe('OrgMaster Principal session authenticatedAt persistence', () => {
       revoked_at: null, assurance_level: 'aal1', local_persistent: true,
       local_policy_version: 'jenfu.local-session-policy.v1',
     }], sql, values }))
-    const repository = createOrgmasterSessionRepository({ query, end: vi.fn() } as any)
+    const repository = createOrgmasterSessionRepository({ query, end: vi.fn() } as any, { localSessionPolicy: true })
     const session = await repository.create({
       sessionIdHash: 'b'.repeat(64), identityIssuer: 'urn:orgmaster:standalone', identitySubject: 'administrator',
       principalId: 'principal-local', employeeId: 'employee-local', authEpoch: 1, sessionSchemaVersion: 2,

@@ -609,7 +609,7 @@ export function createOrgmasterLocalPrincipalSandbox({
           if (lockedLifecycle.stateHash !== currentLifecycle.stateHash || !lifecycleAllowsOrgmaster(lockedLifecycle.state)) authInvalid(true)
           const lockedOrgmasterGrants = await orgmasterAssertionGrants(value.client, value.profile, scenario, lockedLifecycle, value.config.origin)
           verifyOrgmasterLocalLifecycleAssertion(assertion, value.profile, lockedLifecycle, lockedOrgmasterGrants)
-          const sessions = createOrgmasterSessionRepository(value.client as never)
+          const sessions = createOrgmasterSessionRepository(value.client as never, { localSessionPolicy: true })
           session = await sessions.create({
             sessionIdHash: sessionHash,
             identityIssuer: assertion.identityIssuer,
@@ -750,7 +750,7 @@ export function createOrgmasterLocalPrincipalSandbox({
         const token = cookieHeader(request, localSessionCookieName(value.profile.sandboxId, value.config.mode))
         if (!token || token.length > 256) authInvalid(true)
         const hash = hashSessionToken(value.profile.key, token)
-        const sessions = createOrgmasterSessionRepository(value.client as never)
+        const sessions = createOrgmasterSessionRepository(value.client as never, { localSessionPolicy: true })
         const session = await sessions.findByHash(hash)
         if (!session || session.revokedAt || Date.parse(session.expiresAt) <= Date.now() ||
           session.sessionSchemaVersion !== 2 || session.epochKind !== 'principal' || session.principalAuthEpoch === null || !session.authenticatedAt) authInvalid(true)
@@ -810,7 +810,7 @@ export function createOrgmasterLocalPrincipalSandbox({
         const token = cookieHeader(request, localSessionCookieName(value.profile.sandboxId, value.config.mode))
         if (token) {
           const hash = hashSessionToken(value.profile.key, token)
-          const sessions = createOrgmasterSessionRepository(value.client as never)
+          const sessions = createOrgmasterSessionRepository(value.client as never, { localSessionPolicy: true })
           const session = await sessions.findByHash(hash)
           if (session) {
             const binding = await value.client.query<BindingRow>(`SELECT session_id, sandbox_id, generation, registration_id,
