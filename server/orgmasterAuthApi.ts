@@ -498,7 +498,9 @@ export function createOrgmasterAuthRuntime(environment: NodeJS.ProcessEnv = proc
     firebase,
     principals: createPrincipalAdmissionRepository(database),
     epochs: createAuthEpochRepository(database),
-    sessions: createOrgmasterSessionRepository(database),
+    sessions: createOrgmasterSessionRepository(database, {
+      localSessionPolicy: environment.NODE_ENV === 'development' && environment.JENFU_LOCAL_HOST_MODE === 'integrated' && !environment.K_SERVICE && !environment.K_REVISION,
+    }),
     readSessionEmail: async (employeeId) => {
       const model = await managedRepository.readEmployeeManagedIdentity(employeeId)
       return model?.employee.id === employeeId ? model.identity.primaryEmail?.trim() || null : null

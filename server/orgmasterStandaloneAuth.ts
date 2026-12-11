@@ -41,7 +41,7 @@ function publicSession(session: OrgmasterSession) { return { user: { principalId
 export function createStandaloneAuth(environment = process.env) {
  const config = readStandaloneConfig(environment)
  const pool = new pg.Pool({ connectionString: config.databaseUrl, max: 4 })
- const sessions = createOrgmasterSessionRepository(pool)
+ const sessions = createOrgmasterSessionRepository(pool, { localSessionPolicy: true })
  const listener = createOrgmasterLocalListenerVerifier()
  async function appointment(profile: string) {
   const result = await pool.query<StandaloneAppointment>('SELECT * FROM orgmaster_core.local_standalone_appointments WHERE profile_id=$1 AND enabled AND company_id=$2', [profile,'company-jenfu'])
@@ -91,7 +91,7 @@ export function createStandaloneAuth(environment = process.env) {
     const fresh = (await client.query<StandaloneAppointment>('SELECT * FROM orgmaster_core.local_standalone_appointments WHERE profile_id=$1',[actor.profile_id])).rows[0]
     if (!fresh.enabled || fresh.epoch !== actor.epoch) throw new Error('appointment_changed')
     if (token(request)) await createOrgmasterSessionRepository(client).revokeByHash(hashSessionToken(config.sessionKey,token(request)!),'standalone_switch')
-    const session = await createOrgmasterSessionRepository(client).create({
+    const session = await createOrgmasterSessionRepository(client, { localSessionPolicy: true }).create({
      sessionIdHash: hashSessionToken(config.sessionKey,value), identityIssuer: ISSUER, identitySubject: actor.profile_id,
      principalId: actor.principal_id, employeeId: actor.employee_id, authEpoch: Number(actor.epoch), principalAuthEpoch: Number(actor.epoch),
      sessionSchemaVersion: 2, epochKind: 'principal', issuedAt: now, authenticatedAt: now,
