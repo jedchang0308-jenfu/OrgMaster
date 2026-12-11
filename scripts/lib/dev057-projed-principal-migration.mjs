@@ -1,4 +1,4 @@
-import { PROJET_SIGNIN_ENTRY, assertCurrentOrgmasterMigrationEntries, assertProjetSigninEntries } from './dev057-projet-signin-migration.mjs'
+import { EMPLOYEE_DEADLINE_ENTRY, assertHistoricalLocalSigninEntries, PROJET_SIGNIN_ENTRY, assertCurrentOrgmasterMigrationEntries, assertProjetSigninEntries } from './dev057-projet-signin-migration.mjs'
 import { assertLocalSessionPolicyEntries } from './dev060-local-session-policy-migration.mjs'
 import { UNIFIED_PDM_ENTRY, assertUnifiedPdmEntries } from './dev057-unified-pdm-migration.mjs'
 import {APP_ADMIN_FULL_ENTRIES,assertAppAdminFullEntries} from './dev070-app-admin-full-migration.mjs'
@@ -57,8 +57,9 @@ function fail(code) { throw Object.assign(new Error(code), { code }) }
 // Released owner operations may consume either reviewed complete generation.
 // This does not admit partial bundles or change either append recipe's bounds.
 export function assertReviewedOrgmasterMigrationEntries(entries) {
+  if (entries?.at(-1)?.version === EMPLOYEE_DEADLINE_ENTRY.version) return assertCurrentOrgmasterMigrationEntries(entries)
   if (entries?.at(-1)?.version === PROJET_SIGNIN_ENTRY.version) return entries.length === 89
-    ? assertProjetSigninEntries(entries) : assertCurrentOrgmasterMigrationEntries(entries)
+    ? assertProjetSigninEntries(entries) : assertHistoricalLocalSigninEntries(entries)
   if (entries?.length === 89) return assertLocalSessionPolicyEntries(entries)
   if (entries?.length === UNIFIED_PDM_ENTRY.order) return assertUnifiedPdmEntries(entries)
   if (entries?.length === CENTRAL_EMPLOYEE_ENTRY.order) return assertCentralEmployeeEntries(entries)

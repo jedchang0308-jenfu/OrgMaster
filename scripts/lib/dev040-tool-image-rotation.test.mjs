@@ -1,3 +1,4 @@
+import { LOCAL_SESSION_POLICY_ENTRY } from './dev060-local-session-policy-migration.mjs'
 import { DEV057_PROJED_CALLER_PINS, dev057PreCallerRuntimeProfile, isDev057CallerProfileAppend, planDev057CallerEnvironment } from './dev057-projed-caller-profile.mjs'
 import { DEV057_EXTERNAL_MIGRATION, DEV057_EXTERNAL_RELEASE_MODE } from './dev057-projed-external-migration.mjs'
 import assert from 'node:assert/strict'
@@ -629,6 +630,17 @@ function commitProfileVariant(baseRevision, mutate, message) {
     runGit(sourceFixture.root, ['checkout', '--quiet', '--detach', priorHead])
   }
 }
+
+test('093 tool transition validates the historical 091/092 profile before projecting the formal ledger', () => {
+  const entries = JSON.parse(fs.readFileSync(PRODUCTION_PROFILE_PATH, 'utf8')).migrations.entries
+  const before = commitProfileVariant(sourceFixture.rotationSourceRevision, profile => {
+    profile.migrations.entries = [...entries.slice(0,88), LOCAL_SESSION_POLICY_ENTRY, {...entries[88],order:90}]
+  }, 'historical tool profile')
+  const after = commitProfileVariant(before, profile => { profile.migrations.entries = entries }, 'formal 092 then 093')
+  assert.equal(assertToolInfrastructureTransition(sourceFixture.root,before,after).disposition,'DEV057_EMPLOYEE_DEADLINE_APPEND')
+  const drift = commitProfileVariant(before, profile => { profile.migrations.entries[88].sourceSha256 = '0'.repeat(64) }, 'changed local history')
+  assertRotationCode(() => assertToolInfrastructureTransition(sourceFixture.root,drift,after),'SOURCE_INPUT_DRIFT')
+})
 
 for (const count of [86, 87]) test(`tool rotation admits the exact unified PDM ${count}-to-88 manifest append`, () => {
   const entries = JSON.parse(fs.readFileSync(PRODUCTION_PROFILE_PATH, 'utf8')).migrations.entries

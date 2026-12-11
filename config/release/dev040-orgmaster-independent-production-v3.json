@@ -877,17 +877,17 @@
       },
       {
         "order": 89,
-        "version": "dev060-orgmaster-091",
-        "path": "db/migrations/091_dev060_local_persistent_session_policy.sql",
-        "sourceSha256": "a500dd64ae290758e287f9a7f6408fe2a16a20146792ece91bcf0a541ce61878",
-        "appliedSha256": "97f1cf455474da4b3e3a0dd6f2e1734261c1f2d1742a5fdeb81d6e339b6f781e"
-      },
-      {
-        "order": 90,
         "version": "dev057-orgmaster-092",
         "path": "db/migrations/092_dev057_projet_scoped_principal_admission.sql",
         "sourceSha256": "a0d0d8e62d3fc3c0620f3ffdb1d2a2007f8050afe50e06d547bc8852d8c9ba3a",
         "appliedSha256": "196795b437f3c0d40475ca95e85f7cbf46607b14f9b38730ad0d4405bf50d931"
+      },
+      {
+        "order": 90,
+        "version": "dev057-orgmaster-093",
+        "path": "db/migrations/093_dev057_scoped_employee_relationship_deadlines.sql",
+        "sourceSha256": "68f16f0dbfd9fd108593037fbab568d9bc0cb8f64a3d6c158c64a89959b5bfab",
+        "appliedSha256": "efa8c0aff48b6e6c6c04f77a4bd1e0935a7edc3bafb15241f74d8ef47ce4875e"
       }
     ]
   },
