@@ -1,3 +1,4 @@
+import { PROJET_SIGNIN_ENTRY, PROJET_SIGNIN_MODE, assertProjetSigninAppend, assertProjetSigninEntries } from './lib/dev057-projet-signin-migration.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -67,4 +68,17 @@ test('unified PDM receipt binds one or two planned appends and requires the comp
   for (const change of [{ ledgerCount: 87 }, { applied: 2, replayed: 86 }, { crossDatabaseDenials: [] }, { database: 'jenfu_dev' }]) {
     assert.throws(() => check({ ...base, ...change }), /MIGRATION_RECEIPT_INVALID/)
   }
+})
+
+test('ProJet recovery appends only the scoped query to the exact 090 production ledger', () => {
+  const fix = buildDev040MigrationBundle(profile, source, files, 'c'.repeat(40), { releaseMode: PROJET_SIGNIN_MODE, executionMode:'migration_only' }).bundle
+  assert.equal(assertProjetSigninAppend(complete,fix).pendingMigrationCount,1)
+  assert.deepEqual(fix.entries.slice(0,-1), complete.entries)
+  assert.equal(fix.entries.at(-1).version,PROJET_SIGNIN_ENTRY.version)
+  assert.equal(fix.entries.some(entry=>entry.version==='dev060-orgmaster-091'),false)
+  assert.throws(()=>assertProjetSigninEntries([...fix.entries.slice(0,-1),{...fix.entries.at(-1),appliedSha256:'0'.repeat(64)}]))
+  assert.throws(()=>assertProjetSigninAppend(previous,fix))
+  const flag='--dev057-projet-signin-append'
+  assert.equal(parseDeployProductionArgs([flag,'--migration-only']).dev057ProjetSigninAppend,true)
+  assert.throws(()=>parseDeployProductionArgs([flag]), /PROJET_SIGNIN_MIGRATION_ONLY_REQUIRED/)
 })
