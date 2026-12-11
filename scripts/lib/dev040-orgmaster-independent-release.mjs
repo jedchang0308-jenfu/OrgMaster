@@ -1,5 +1,4 @@
-import { PROJET_SIGNIN_ENTRY, PROJET_SIGNIN_MODE, assertCurrentOrgmasterMigrationEntries, assertProjetSigninEntries } from './dev057-projet-signin-migration.mjs'
-import { LOCAL_SESSION_POLICY_ENTRY } from './dev060-local-session-policy-migration.mjs'
+import { EMPLOYEE_DEADLINE_ENTRY, PROJET_SIGNIN_ENTRY, PROJET_SIGNIN_MODE, assertCurrentOrgmasterMigrationEntries, assertProjetSigninEntries } from './dev057-projet-signin-migration.mjs'
 import { UNIFIED_PDM_ENTRY, UNIFIED_PDM_MODE, assertUnifiedPdmEntries } from './dev057-unified-pdm-migration.mjs'
 import { CENTRAL_EMPLOYEE_ENTRIES, CENTRAL_EMPLOYEE_MODE, assertCentralEmployeeEntries } from "./dev057-central-employee-migration.mjs"
 import { APP_ADMIN_FULL_ENTRIES, APP_ADMIN_FULL_MODE, APP_ADMIN_FULL_SLICE, APP_ADMIN_FULL_REMEDIATION, assertAppAdminFullEntries, assertAppAdminFullAppend, assertAppAdminFullReleaseAuthority } from './dev070-app-admin-full-migration.mjs'
@@ -91,8 +90,8 @@ const PRODUCTION_MIGRATION_PATHS = [
   ...APP_ADMIN_FULL_ENTRIES.map(entry => entry.path),
   ...CENTRAL_EMPLOYEE_ENTRIES.map(entry => entry.path),
   UNIFIED_PDM_ENTRY.path,
-  LOCAL_SESSION_POLICY_ENTRY.path,
   PROJET_SIGNIN_ENTRY.path,
+  EMPLOYEE_DEADLINE_ENTRY.path,
 ]
 
 function fail(code, detail = '') {
@@ -289,7 +288,7 @@ export function buildDev040MigrationBundle(profile, n1cPackage, files, sourceRev
   })
   assertCurrentOrgmasterMigrationEntries(entries)
   const selected = selection.releaseMode === PROJET_SIGNIN_MODE
-    ? assertProjetSigninEntries([...entries.slice(0,88), {...entries.at(-1),order:PROJET_SIGNIN_ENTRY.order}])
+    ? assertProjetSigninEntries(entries.slice(0, PROJET_SIGNIN_ENTRY.order))
     : selection.releaseMode === UNIFIED_PDM_MODE ? assertUnifiedPdmEntries(entries.slice(0,88)) : selection.releaseMode === CENTRAL_EMPLOYEE_MODE ? assertCentralEmployeeEntries(entries.slice(0,87)) : selection.releaseMode === APP_ADMIN_FULL_MODE ? assertAppAdminFullEntries(entries.slice(0,85)) : selection.releaseMode === EMPLOYEE_LINK_MODE ? assertEmployeeLinkEntries(entries.slice(0,79)) : selection.releaseMode === GOVERNANCE_UPDATE_MODE ? assertGovernanceUpdateEntries(entries.slice(0,78)) : selection.releaseMode === DEV057_PROJED_RELEASE_MODE
     ? assertDev057ProjedMigrationEntries(entries.slice(0, DEV057_PROJED_MIGRATION_ENTRY_COUNT))
     : selection.releaseMode === DEV057_EXTERNAL_RELEASE_MODE ? assertDev057ExternalMigrationEntries(entries.slice(0,65)) : selection.releaseMode === GREASE_ADMIN_MODE ? assertGreaseAdminEntries(entries.slice(0,76)) : selection.releaseMode === GREASE_TRAP_MODE ? assertGreaseTrapEntries(entries.slice(0,GREASE_TRAP_ENTRY.order)) : selection.releaseMode === CANONICAL_WRITE_MODE ? assertCanonicalWriteEntries(entries.slice(0,75)) : entries

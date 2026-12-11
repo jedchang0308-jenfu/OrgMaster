@@ -1,3 +1,5 @@
+import { LOCAL_SESSION_POLICY_ENTRY } from './dev060-local-session-policy-migration.mjs'
+import { EMPLOYEE_DEADLINE_ENTRY, assertCurrentOrgmasterMigrationEntries, assertHistoricalLocalSigninEntries } from './dev057-projet-signin-migration.mjs'
 import {createHash,randomUUID} from 'node:crypto'
 import {readFile,lstat,realpath} from 'node:fs/promises'
 import path from 'node:path'
@@ -17,14 +19,23 @@ const PRINCIPALS=['principal-workload:orgmaster-managed-identity-lifecycle','pri
 const canonical=value=>JSON.stringify(value,(_key,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v)
 export const localOwnerHash=value=>createHash('sha256').update(typeof value==='string'||Buffer.isBuffer(value)?value:canonical(value)).digest('hex')
 const fail=code=>{throw Object.assign(new Error('DEV070_LOCAL_'+code),{code:'DEV070_LOCAL_'+code})}
+export function localOwnerMigrationEntries(productionEntries) {
+ if (productionEntries?.at(-1)?.version !== EMPLOYEE_DEADLINE_ENTRY.version) return assertReviewedOrgmasterMigrationEntries(productionEntries)
+ assertCurrentOrgmasterMigrationEntries(productionEntries)
+ const prefix = productionEntries.slice(0, LOCAL_SESSION_POLICY_ENTRY.order - 1)
+ return [...prefix, LOCAL_SESSION_POLICY_ENTRY, ...productionEntries.slice(prefix.length).map(entry => ({...entry, order:entry.order + 1}))]
+}
 export function validateLocalLedger(entries,rows,database){
  if(entries?.length===71||entries?.length===69&&entries.at(-1)?.version==='dev070-orgmaster-073')assertFmsProjectionCurrentEntries(entries)
- else assertReviewedOrgmasterMigrationEntries(entries)
+ else if(entries.length === EMPLOYEE_DEADLINE_ENTRY.order+1){
+  assertHistoricalLocalSigninEntries(entries.slice(0,-1))
+  if(Object.entries({...EMPLOYEE_DEADLINE_ENTRY,order:entries.length}).some(([key,value])=>entries.at(-1)[key]!==value))fail('LEDGER_UNKNOWN')
+ } else assertReviewedOrgmasterMigrationEntries(entries)
  if(!Array.isArray(rows)||rows.length<39||rows.length>entries.length||new Set(rows.map(r=>r.version)).size!==rows.length)fail('LEDGER_UNKNOWN')
  const byVersion=new Map(rows.map(r=>[r.version,r]))
  // A reviewed FMS forward may already precede later DEV057 query-only appends.
  // Accept only that exact known historical layout; unknown/missing rows still fail.
- const candidate84=[85,86,87,88,89,90].includes(entries.length)&&rows.length===84&&!byVersion.has('dev057-orgmaster-082')&&byVersion.has('dev070-orgmaster-087')
+ const candidate84=[85,86,87,88,89,90,91].includes(entries.length)&&rows.length===84&&!byVersion.has('dev057-orgmaster-082')&&byVersion.has('dev070-orgmaster-087')
  // The reviewed DEV021 candidate predates main's independent employee-link
  // append. Validate its exact 85-entry generation minus 082; only reviewed
  // missing IDs (082 and, for the new generation, 088) may follow it.
@@ -39,10 +50,9 @@ export function validateLocalLedger(entries,rows,database){
 }
 export async function readLocalOwnerSource(context){
  const root=context.ownerRoot,profile=JSON.parse(await readFile(path.join(root,'config/release/dev040-orgmaster-independent-production-v3.json'),'utf8'))
- assertReviewedOrgmasterMigrationEntries(profile.migrations.entries)
  // Current local status/bootstrap knows the separate FMS 073 forward without
  // relabelling the immutable reviewed DEV057 release generations.
- const entries=profile.migrations.entries
+ const entries=localOwnerMigrationEntries(profile.migrations.entries)
  const migrations=[]
  for(const entry of entries.slice(39)){
   const bytes=await readFile(path.join(root,entry.path)),sql=unwrapMigrationTransaction(bytes)
