@@ -174,6 +174,7 @@ export async function verifyErpExpenseProduction({ admin, connect, handle, actor
   })
   await check('Platform 029 real epoch hook revokes ERP sessions of every alias of the Principal', async () => {
     await commit(await grant()); await drain()
+    await adapter.initializePrincipalForAdministrationFixture({database:platform,handle,principalId:principal})
     const token = await seedSession()
     await platform.query('SELECT * FROM platform_core.bump_principal_security_state_v1($1,$2,$3)', [principal, 'isolated-erp-owner', 'isolated-erp-epoch'])
     assert.equal((await erp.query('SELECT 1 FROM erp_hcm_core.erp_auth_sessions WHERE token_hash=$1', [token])).rowCount, 0)

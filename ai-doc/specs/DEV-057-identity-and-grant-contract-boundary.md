@@ -442,3 +442,8 @@ Dani ERP 角色的原生表單 validate200、changes500 `GOVERNANCE_READ_FAILED`
 新增 administration v5 schema／ERP definition；既有 v1–v4 定義與 hash 不變。正式表單只有在095的 versioned definition readiness 讀回 exact hash 後才提供 ERP binding，未安裝前維持普通目錄。受核准管理任命沿原生 API 發布／撤銷；ERP 與 OrgMaster runtime 都沒有彼此 core 存取或 DDL 權限。
 
 驗證沿同一 task-owned disposable PG17.10、獨立合成人員與資料，讀取 Platform 候選、AI-PDM、ProJED 與 hash-bound ERP0.121.3 owner SQL；未使用正式 snapshot、身分、任命或資料。本機 source/QC、隔離 native PostgreSQL 與正式發布／真人驗收分別記錄，前兩者不構成正式發布證據。首敗與後續修正結果留於原任務 output，不覆寫舊收據。
+
+
+本輪結果：disposable PG17.10 第12次完整61項 PASS，包括實際 ERP0.121.3 `createAuthorityReader`、正常協調 administration grant/revoke、兩個同Principal provider aliases各唯一可見、撤權立即刪除既有 ERP session、兩 alias consumer403、實際 Platform029 epoch hook及 runtime DDL／sibling core拒絕。Employee／provider proof僅為獨立合成 fixture，管理任命全部沿原生 writer，未建立真人任命。首輪及後續有效失敗保留在 `output/erp-source-production/`；修正包含 fixture原生PDM前置、owner gate、獨立cluster連線槽、合成provider pair、正常first-login初始化及publication版本oracle。沒有改寫任何正式gate或將失敗改成PASS。
+
+Source檢查：required Node組634例（633 PASS／1既有SKIP）、DEV070 57/57、tool rotation86/86與29/29、production-tools7/7與10/10、abort、app2160 PASS／11既有SKIP（276檔PASS／6檔SKIP）、local-sandbox73/73、TypeScript、build及DB boundary PASS。完整QC曾停在本機缺少tool lock指定pg8.21.0；只在工作樹migration-runner子目錄補既有lock closure後，受影響tool與其餘獨立檢查均通過，未將該次aggregate指令寫成成功。GitHub required CI以PR最新head另行核對。094的ERP authority `$reader$`與舊090逐字相同，LF SHA256=`e71bb0e755c5bda7827467e2892e025f2e4bccc3cb5c6eb293c0fbdf7e3e1f53`；既有有效的普通請款／審核／財務判定證據可沿相同輸入重用。首敗、原生61項與tool補驗完整logs均保留；本機測試資料目錄已由原QC初始化器清理，可丟棄cluster沿既有manager停止及清理。
