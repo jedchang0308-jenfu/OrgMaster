@@ -1,6 +1,7 @@
 import { canonicalize, sha256 } from './dev012-production-migration-runner.mjs'
 import { assertLocalSessionPolicyEntries } from './dev060-local-session-policy-migration.mjs'
 import { assertEmployeeQualificationReleaseAuthority } from './dev057-central-employee-migration.mjs'
+import { assertDev057SchemaPredecessorRef } from './dev057-projed-external-migration.mjs'
 import { assertUnifiedPdmEntries } from './dev057-unified-pdm-migration.mjs'
 
 export const PROJET_SIGNIN_ENTRY = Object.freeze({
@@ -41,6 +42,34 @@ export const EMPLOYEE_DEADLINE_ENTRY = Object.freeze({
   "sourceSha256": "68f16f0dbfd9fd108593037fbab568d9bc0cb8f64a3d6c158c64a89959b5bfab",
   "appliedSha256": "efa8c0aff48b6e6c6c04f77a4bd1e0935a7edc3bafb15241f74d8ef47ce4875e"
 })
+
+export const EMPLOYEE_DEADLINE_MODE = 'DEV057_EMPLOYEE_DEADLINE_APPEND'
+export const EMPLOYEE_DEADLINE_SLICE = '057-EMPLOYEE-DEADLINE'
+export const EMPLOYEE_DEADLINE_REMEDIATION = Object.freeze({
+  kind: 'EMPLOYEE_DEADLINE',
+  migrationEntries: Object.freeze([EMPLOYEE_DEADLINE_ENTRY]),
+  contractVersion: 'orgmaster.projed-employee-relationship.v1',
+  prerequisiteContractVersion: 'orgmaster.projed-principal.v1',
+})
+
+export function assertEmployeeDeadlineReleaseAuthority(readiness, authorization, intent) {
+  const transition = assertEmployeeQualificationReleaseAuthority(readiness, authorization, intent, {
+    slice: EMPLOYEE_DEADLINE_SLICE, remediation: EMPLOYEE_DEADLINE_REMEDIATION, releaseMode: EMPLOYEE_DEADLINE_MODE,
+  })
+  const predecessor = assertDev057SchemaPredecessorRef(readiness.schemaPredecessorRef)
+  if (canonicalize(predecessor) !== canonicalize(authorization.schemaPredecessorRef)) fail('EMPLOYEE_DEADLINE_PREDECESSOR_INVALID')
+  return { ...transition, schemaPredecessorRef: predecessor }
+}
+
+export function assertEmployeeDeadlineAppend(before, after) {
+  assertProjetSigninEntries(before?.entries)
+  assertCurrentOrgmasterMigrationEntries(after?.entries)
+  const staticInputs = ({ sourceRevision, manifestSha256, entries, ...rest }) => rest
+  if (before.baselineCount !== 10 || canonicalize(staticInputs(before)) !== canonicalize(staticInputs(after))
+    || canonicalize(before.entries) !== canonicalize(after.entries.slice(0,-1))) fail('EMPLOYEE_DEADLINE_APPEND_INVALID')
+  const { sourceRevision, manifestSha256, ...body } = after
+  return { migrationDisposition: 'FORWARD_APPLY', pendingMigrationCount: 1, migrationInputsSha256: sha256(canonicalize(body)) }
+}
 
 export function assertCurrentOrgmasterMigrationEntries(entries) {
   if (entries?.length !== EMPLOYEE_DEADLINE_ENTRY.order) fail('MIGRATION_SET_DRIFT')

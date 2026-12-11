@@ -1,4 +1,4 @@
-import { EMPLOYEE_DEADLINE_ENTRY, PROJET_SIGNIN_ENTRY, PROJET_SIGNIN_MODE, assertHistoricalLocalSigninEntries } from './dev057-projet-signin-migration.mjs'
+import { EMPLOYEE_DEADLINE_ENTRY, EMPLOYEE_DEADLINE_MODE, PROJET_SIGNIN_ENTRY, PROJET_SIGNIN_MODE, assertHistoricalLocalSigninEntries } from './dev057-projet-signin-migration.mjs'
 import { UNIFIED_PDM_ENTRY, UNIFIED_PDM_MODE } from './dev057-unified-pdm-migration.mjs'
 import { CENTRAL_EMPLOYEE_ENTRIES, CENTRAL_EMPLOYEE_MODE, CENTRAL_EMPLOYEE_088_REPLAY_MODE, CENTRAL_EMPLOYEE_088_REMEDIATION, assertCentralEmployeeAppend, assertCentralEmployee088Entries, assertCentralEmployeeEntries } from "./dev057-central-employee-migration.mjs"
 import { APP_ADMIN_FULL_ENTRIES, APP_ADMIN_FULL_MODE, APP_ADMIN_FULL_SLICE, APP_ADMIN_FULL_REMEDIATION, assertAppAdminFullEntries, assertAppAdminFullAppend, assertAppAdminFullReleaseAuthority } from './dev070-app-admin-full-migration.mjs'
@@ -411,7 +411,7 @@ export function assertToolInfrastructureTransition(root, beforeRevision, afterRe
       || !same(beforeEntries.slice(DEV058_MIGRATION_PREFIX_COUNT).map(identity), approvedSuffix.slice(0, beforeEntries.length - DEV058_MIGRATION_PREFIX_COUNT))
       || !same(afterEntries.slice(DEV058_MIGRATION_PREFIX_COUNT).map(identity), approvedSuffix.slice(0, afterEntries.length - DEV058_MIGRATION_PREFIX_COUNT))) fail('SOURCE_INPUT_DRIFT')
     disposition = post088RecoveryWorkflowContinuation ? 'DEV057_CENTRAL_EMPLOYEE_RECOVERY_WORKFLOW_APPEND'
-      : afterEntries.at(-1)?.version === EMPLOYEE_DEADLINE_ENTRY.version ? 'DEV057_EMPLOYEE_DEADLINE_APPEND'
+      : afterEntries.at(-1)?.version === EMPLOYEE_DEADLINE_ENTRY.version ? EMPLOYEE_DEADLINE_MODE
       : (beforeEntries.length === 88 && projetSignin) ? PROJET_SIGNIN_MODE
       : ([86, 87].includes(beforeEntries.length) && afterEntries.length === 88) ? UNIFIED_PDM_MODE : ((beforeEntries.length === 85 && afterEntries.length === 86) || (beforeEntries.length === 86 && afterEntries.length === 87)) ? CENTRAL_EMPLOYEE_MODE : afterEntries.length === 85 ? APP_ADMIN_FULL_MODE : afterEntries.length === 79 ? EMPLOYEE_LINK_MODE : afterEntries.length === 78 ? GOVERNANCE_UPDATE_MODE : afterEntries.length === GREASE_ADMIN_ENTRY.order ? GREASE_ADMIN_MODE : afterEntries.length === CANONICAL_WRITE_ENTRY.order ? CANONICAL_WRITE_MODE : afterEntries.length === 74 ? FULL_ACCESS_MODE : afterEntries.length === 73 ? GREASE_TRAP_MODE : afterEntries.length === 72 ? ADMIN_SCOPE_MODE : afterEntries.length === 71 ? FMS_PROJECTION_CURRENT_RELEASE_MODE : afterEntries.length === DEV057_USERS_ENTRY_COUNT ? DEV057_USERS_RELEASE_MODE : afterEntries.length === DEV057_EXTERNAL_ENTRY_COUNT ? DEV057_EXTERNAL_RELEASE_MODE : afterEntries.length > DEV070_MIGRATION_ENTRY_COUNT ? DEV057_PROJED_RELEASE_MODE : afterEntries.length>DEV059_MIGRATION_ENTRY_COUNT?DEV070_RELEASE_MODE:afterEntries.length > DEV058_MIGRATION_ENTRY_COUNT
       ? 'DEV059_FMS_AUTHORITY_APPEND'
