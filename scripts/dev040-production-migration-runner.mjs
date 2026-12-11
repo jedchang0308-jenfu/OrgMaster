@@ -16,6 +16,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import pg from 'pg'
+import { runMain as runLifecycleReadback } from './dev014-production-lifecycle-readback.mjs'
 import { TARGET as PRODUCTION_TARGET, databaseOptions } from './lib/orgmaster-production-database.mjs'
 import { DEV059_MIGRATION_ENTRY_COUNT, assertDev059MigrationEntries } from './lib/dev059-fms-authority-migration.mjs'
 import {DEV070_RELEASE_MODE,DEV070_MIGRATION_ENTRY_COUNT,DEV070_ACCEPTED_LEDGER_COUNTS,assertDev070MigrationEntries} from './lib/dev070-administration-migration.mjs'
@@ -96,6 +97,11 @@ export function parseOrgmasterRunnerArgs(argv) {
 }
 
 export async function runMain({ argv = process.argv.slice(2), environment = process.env, fetchImpl = fetch, Client = pg.Client } = {}) {
+  // One closed read-only diagnostic on the existing owner Job. No command,
+  // database, SQL or migration override is accepted by the delegated parser.
+  if (argv[0] === '--managed-refresh-readback') {
+    return runLifecycleReadback({ argv: ['--mode=refresh-window', ...argv.slice(1)], environment, fetchImpl, Client })
+  }
   if (argv[0] === '--operation-mode' && publicationControlForMode(argv[1])) {
     return (await import('./dev057-production-pdm-publication-runner.mjs')).runPdmPublicationControlJob({ argv, environment, fetchImpl, Client })
   }

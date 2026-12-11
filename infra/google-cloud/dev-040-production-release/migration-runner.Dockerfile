@@ -38,7 +38,10 @@ COPY scripts/dev014-production-login-authority-switch-runner.mjs scripts/dev014-
 COPY scripts/dev038-platform-holding-server.mjs scripts/dev038-platform-holding-server.mjs
 
 USER node
-ENV NODE_ENV=production
+ARG SOURCE_REVISION
+RUN echo "$SOURCE_REVISION" | grep -Eq '^[0-9a-f]{40}$'
+ENV NODE_ENV=production SOURCE_REVISION=${SOURCE_REVISION}
+LABEL org.opencontainers.image.revision=${SOURCE_REVISION}
 ENTRYPOINT ["node", "scripts/dev040-production-migration-runner.mjs"]
 
 COPY scripts/lib/dev070-governance-update-migration.mjs scripts/lib/dev070-governance-update-migration.mjs

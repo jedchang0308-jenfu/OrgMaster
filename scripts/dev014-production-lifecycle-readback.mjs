@@ -11,7 +11,7 @@ const V2_OUTPUT_PREFIX = `${OUTPUT_PREFIX}/v2`
 const RUNTIME_LOGIN = 'orgmaster-prod-runtime@jenfu-platform-prod.iam'
 const MODES = Object.freeze({ migrator: TARGET.login, runtime: RUNTIME_LOGIN })
 const V2_MODES = new Set(['v2-preflight', 'v2-event'])
-const VALID_MODES = new Set([...Object.keys(MODES), ...V2_MODES])
+const VALID_MODES = new Set([...Object.keys(MODES), ...V2_MODES, 'refresh-window'])
 const safeErrors = new Set(['TIMEOUT', 'RATE_LIMITED', 'DIRECTORY_READ_UNAVAILABLE', 'LEASE_EXHAUSTED', 'DIRECTORY_PERMANENT_ERROR'])
 const safeRefreshTriggers = new Set(['manual', 'periodic', 'domain'])
 const safeRefreshStates = new Set(['queued', 'leased', 'completed', 'retry', 'dead'])
@@ -43,6 +43,7 @@ function parseReadbackArgs(argv) {
   const base = new Set(['mode', 'source-revision', 'output-ref'])
   const optional = new Set()
   if (values.mode === 'v2-preflight') optional.add('include-jed-smoke')
+  if (values.mode === 'refresh-window') optional.add('created-after')
   if (values.mode === 'v2-event') {
     optional.add('employee-number')
     optional.add('operation-id')
@@ -52,6 +53,8 @@ function parseReadbackArgs(argv) {
 
   let selector = null
   let includeJedSmokePrincipal = false
+  if (values.mode === 'refresh-window' && (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/u.test(values['created-after'] ?? '')
+    || !Number.isFinite(Date.parse(values['created-after'])))) fail('ARG_INVALID')
   if (values.mode === 'v2-preflight') {
     if (values['include-jed-smoke'] !== undefined && !['true', 'false'].includes(values['include-jed-smoke'])) fail('ARG_INVALID')
     includeJedSmokePrincipal = values['include-jed-smoke'] === 'true'
@@ -145,6 +148,79 @@ export async function readLifecycleSnapshot(database, mode = 'migrator') {
   }
 }
 
+/** Refresh evidence has no dependency on a historical migration-list cap.
+ * This reads persisted owner rows only; it neither enqueues nor runs a worker. */
+export async function readRefreshWindowSnapshot(database, createdAfter) {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/u.test(createdAfter ?? '')
+    || !Number.isFinite(Date.parse(createdAfter))) fail('ARG_INVALID')
+  let begun = false
+  try {
+    await database.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY')
+    begun = true
+    await database.query("SET LOCAL statement_timeout = '10s'")
+    await database.query("SET LOCAL idle_in_transaction_session_timeout = '10s'")
+    const identity = single(await database.query("SELECT current_database() AS database, session_user::text AS session_user, current_user::text AS effective_user, current_setting('transaction_read_only') AS transaction_read_only, transaction_timestamp() AS snapshot_at"))
+    if (identity.database !== 'jenfu_prod' || identity.session_user !== TARGET.login || identity.effective_user !== TARGET.login || identity.transaction_read_only !== 'on') fail('DATABASE_IDENTITY_INVALID')
+    const snapshotAt = new Date(identity.snapshot_at).toISOString()
+    if (Date.parse(createdAfter) >= Date.parse(snapshotAt)) fail('ARG_INVALID')
+    await database.query('SET LOCAL ROLE jenfu_orgmaster_migrator')
+    const role = single(await database.query("SELECT current_database() AS database, session_user::text AS session_user, current_user::text AS effective_user, current_setting('transaction_read_only') AS transaction_read_only"))
+    if (role.database !== 'jenfu_prod' || role.session_user !== TARGET.login || role.effective_user !== 'jenfu_orgmaster_migrator' || role.transaction_read_only !== 'on') fail('DATABASE_IDENTITY_INVALID')
+    const params = [createdAfter, snapshotAt]
+    const refresh = (await database.query(`SELECT
+        CASE trigger WHEN 'manual' THEN 'manual' WHEN 'periodic' THEN 'periodic' WHEN 'domain' THEN 'domain' ELSE 'OTHER_SANITIZED' END AS trigger,
+        CASE state WHEN 'queued' THEN 'queued' WHEN 'leased' THEN 'leased' WHEN 'completed' THEN 'completed' WHEN 'retry' THEN 'retry' WHEN 'dead' THEN 'dead' ELSE 'OTHER_SANITIZED' END AS state,
+        CASE WHEN completion_disposition IS NULL THEN NULL WHEN completion_disposition IN ('applied','superseded','terminal') THEN completion_disposition ELSE 'OTHER_SANITIZED' END AS completion_disposition,
+        count(*)::text AS count,
+        count(*) FILTER (WHERE completed_at >= $1::timestamptz AND completed_at <= $2::timestamptz)::text AS completed_in_window,
+        min(completed_at) FILTER (WHERE completed_at >= $1::timestamptz AND completed_at <= $2::timestamptz) AS first_completed_at,
+        max(completed_at) FILTER (WHERE completed_at >= $1::timestamptz AND completed_at <= $2::timestamptz) AS last_completed_at,
+        max(attempt_count) AS max_attempts
+      FROM orgmaster_core.managed_identity_refresh_outbox
+      WHERE created_at BETWEEN $1::timestamptz AND $2::timestamptz
+         OR updated_at BETWEEN $1::timestamptz AND $2::timestamptz
+         OR completed_at BETWEEN $1::timestamptz AND $2::timestamptz
+      GROUP BY 1,2,3 ORDER BY 1,2,3 FETCH FIRST 61 ROWS ONLY`, params)).rows
+    if (refresh.length > 60) fail('AGGREGATE_LIMIT')
+    const errors = (await database.query(`SELECT CASE last_error_code
+        WHEN '42501' THEN '42501' WHEN 'TIMEOUT' THEN 'TIMEOUT' WHEN 'RATE_LIMITED' THEN 'RATE_LIMITED'
+        WHEN 'DIRECTORY_READ_UNAVAILABLE' THEN 'DIRECTORY_READ_UNAVAILABLE' WHEN 'LEASE_EXHAUSTED' THEN 'LEASE_EXHAUSTED'
+        WHEN 'DIRECTORY_PERMANENT_ERROR' THEN 'DIRECTORY_PERMANENT_ERROR' ELSE 'OTHER_SANITIZED' END AS code,
+        count(*)::text AS count
+      FROM orgmaster_core.managed_identity_refresh_outbox
+      WHERE last_error_code IS NOT NULL AND updated_at BETWEEN $1::timestamptz AND $2::timestamptz
+      GROUP BY 1 ORDER BY 1 FETCH FIRST 9 ROWS ONLY`, params)).rows
+    if (errors.length > 8) fail('ERROR_CLASS_LIMIT')
+    const open = single(await database.query(`SELECT count(*)::text AS count,
+        count(*) FILTER (WHERE state='leased' AND lease_until <= $1::timestamptz)::text AS expired_leases
+      FROM orgmaster_core.managed_identity_refresh_outbox WHERE state IN ('queued','leased','retry')`, [snapshotAt]))
+    const date = value => value === null ? null : new Date(value).toISOString()
+    const safeRefresh = refresh.map(row => {
+      const total = count(row.count), completed = count(row.completed_in_window)
+      const first = date(row.first_completed_at), last = date(row.last_completed_at)
+      if (completed > total || (completed === 0) !== (first === null && last === null)
+        || completed > 0 && (first === null || last === null || first > last || Date.parse(first) < Date.parse(createdAfter) || Date.parse(last) > Date.parse(snapshotAt))) fail('COUNT_INVALID')
+      return { trigger: safeClass(row.trigger, safeRefreshTriggers), state: safeClass(row.state, safeRefreshStates),
+        completion_disposition: row.completion_disposition === null ? null : safeClass(row.completion_disposition, safeCompletionDispositions),
+        count: total, completedInWindow: completed, firstCompletedAt: first, lastCompletedAt: last, maxAttempts: count(row.max_attempts) }
+    })
+    const result = { schemaVersion: 'orgmaster.dev014-lifecycle-readback.v1', mode: 'refresh-window',
+      observedAt: new Date().toISOString(), window: { fromInclusive: createdAfter, toInclusive: snapshotAt },
+      identity: { database: identity.database, session_user: identity.session_user, effective_user: identity.effective_user, transaction_read_only: identity.transaction_read_only },
+      databaseWrites: 0, directoryReads: 0, employeeOrPrincipalPayloadsIncluded: false, ledgerRead: false, queueRead: true,
+      refresh: safeRefresh, appliedInWindow: safeRefresh.filter(row => row.state === 'completed' && row.completion_disposition === 'applied').reduce((n,row) => n + row.completedInWindow,0),
+      currentOpen: { count: count(open.count), expiredLeases: count(open.expired_leases) },
+      currentLastErrorsOnRowsUpdatedInWindow: errors.map(row => ({code:safeClass(row.code,new Set([...safeErrors,'42501'])),count:count(row.count)})),
+      errorMeaning: 'Current last_error_code on rows updated in the window; not a historical attempt-error count.', fullDev014Complete: false }
+    await database.query('COMMIT')
+    begun = false
+    return result
+  } catch (error) {
+    if (begun) await database.query('ROLLBACK').catch(()=>undefined)
+    throw error
+  }
+}
+
 export async function runMain({ argv = process.argv.slice(2), environment = process.env, fetchImpl = fetch, Client = pg.Client } = {}) {
   const parsed = parseReadbackArgs(argv)
   const { values: args, selector, includeJedSmokePrincipal } = parsed
@@ -154,11 +230,12 @@ export async function runMain({ argv = process.argv.slice(2), environment = proc
   assertRunnerTarget(environment, expected)
   const outputObject = parseGsUri(args['output-ref'], TARGET.releaseBucket, OUTPUT_PREFIX).object
   if (V2_MODES.has(args.mode) && !outputObject.startsWith(`${V2_OUTPUT_PREFIX}/${args['source-revision']}/`)) fail('ARG_INVALID')
+  if (args.mode === 'refresh-window' && !outputObject.startsWith(`${OUTPUT_PREFIX}/refresh-window/${args['source-revision']}/`)) fail('ARG_INVALID')
   const accessToken = await metadataAccessToken(fetchImpl)
   const database = new Client(databaseOptions(environment, accessToken))
   try {
     await database.connect()
-    const snapshot = args.mode === 'v2-preflight'
+    const snapshot = args.mode === 'refresh-window' ? await readRefreshWindowSnapshot(database, args['created-after']) : args.mode === 'v2-preflight'
       ? await readLifecycleV2PreflightSnapshot(database, { includeJedSmokePrincipal })
       : args.mode === 'v2-event'
         ? await readLifecycleV2EventSnapshot(database, selector)
