@@ -838,3 +838,11 @@ PDM前三輪未成功發布RD撤回，均依原操作正常取消；不得計為
 使用者於 2026-12-02 決定取消登入後五分鐘的管理員任免限制。正常平台超級管理員、OrgMaster／AI-PDM／JF-FMS 管理員與油脂截留器管理員任免，以目前已驗證的登入工作階段及任免權限判斷。080 forward migration 更新共用 `assert_administration_session_v1`，保留既有函式簽章供呼叫端使用，驗證工作階段到期、撤銷、Principal／Employee 綁定、auth epoch 與驗證等級。登入超過五分鐘且工作階段有效時可以操作。
 
 JS 的管理操作與特權操作檢查使用同一登入期間政策。正常登入有效期、命令預覽有效期及首次 owner 初始化的驗證套件期限各由原責任面管理。變更原因選填的規則另見 DEV-057 油脂截留器章節。
+
+<a id="projed-admin-timeout"></a>
+
+## DEV-070 · ProJED 登入讀取應用管理員逾時（2026-12-11）
+
+ProJED 12 筆登入回呼 503 中，有 11 筆對到 OrgMaster 的 `v_projed_application_administrators_v1` 超時。ProJED 已傳 Principal、App 與適用的 Employee 條件；現有 view 包裝無參數的 reader。先用 ProJED runtime 等價角色和代表性任用／發布資料比對有、無管理員及有、無 Employee 條件的實際計畫，確認篩選點、實讀列數、暫存與等鎖時間。[既有 view 與 reader](../../db/migrations/082_dev070_application_admin_full_compatibility.sql)
+
+優先在來源以該人與 ProJED 篩選有效任用。若現有介面無法下推條件，提供可併存的版本化單人 reader，以向前遷移交付，交 ProJED 改用；枚舉及批次發布的現有 consumer 保留既有語意。隔離對照一般成員無管理員列、有效管理員恰一筆、撤回／停用／到期後無有效資格、員工或 App 不符不可取得他人資格；多筆矛盾仍按現有語意拒絕。沿現行 timeout 及相同負載取得改前後計畫、執行時間與功能等價結果，再由 ProJED 驗回呼、session 及首個看板。[ProJED DEV-139 原始失敗與驗收](../../../ProJED/ProJED/ai-doc/specs/SPEC-139-projed-jenfu-platform-onboarding.md#login-callback-503)

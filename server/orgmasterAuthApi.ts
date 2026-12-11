@@ -375,22 +375,18 @@ async function verifySession(request: IncomingMessage, runtime: OrgmasterAuthRun
     session.principalAuthEpoch < 0 || !session.authenticatedAt) {
     throw new OrgmasterAuthError(401, 'auth_session_invalid', true)
   }
-  let principal: Awaited<ReturnType<typeof principals.resolveActivePrincipal>>
-  try {
-    principal = await principals.resolveActivePrincipal(session.identityIssuer, session.identitySubject)
-  } catch (error) {
-    emitLocalAuthDiagnostic(request, runtime, correlationId, 'principal_resolution', error)
-    throw error
-  }
+  const [principal, state] = await Promise.all([
+    principals.resolveActivePrincipal(session.identityIssuer, session.identitySubject).catch(error => {
+      emitLocalAuthDiagnostic(request, runtime, correlationId, 'principal_resolution', error)
+      throw error
+    }),
+    epochs.readPrincipalState(session.principalId).catch(error => {
+      emitLocalAuthDiagnostic(request, runtime, correlationId, 'principal_state', error)
+      throw error
+    }),
+  ])
   if (principal.principalId !== session.principalId || principal.employeeId !== session.employeeId) {
     throw new OrgmasterAuthError(401, 'auth_session_invalid', true)
-  }
-  let state: Awaited<ReturnType<typeof epochs.readPrincipalState>>
-  try {
-    state = await epochs.readPrincipalState(session.principalId)
-  } catch (error) {
-    emitLocalAuthDiagnostic(request, runtime, correlationId, 'principal_state', error)
-    throw error
   }
   if (state.authEpoch !== session.principalAuthEpoch) throw new OrgmasterAuthError(401, 'auth_epoch_stale', true)
   if (state.revokedBefore && Date.parse(session.authenticatedAt) <= Date.parse(state.revokedBefore)) {

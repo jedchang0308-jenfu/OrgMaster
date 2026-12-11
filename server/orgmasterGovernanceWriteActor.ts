@@ -29,8 +29,9 @@ export async function assertCurrentGovernanceWriteActor(
     }>(
       `SELECT principal_id, employee_id, identity_issuer, identity_subject,
               session_schema_version, epoch_kind, principal_auth_epoch, authenticated_at, expires_at,
-              assurance_level, local_persistent, local_policy_version, (revoked_at IS NULL AND
-                (expires_at > clock_timestamp() OR (local_persistent AND local_policy_version='jenfu.local-session-policy.v1'
+              assurance_level, (to_jsonb(app_sessions)->>'local_persistent')::boolean AS local_persistent,
+              to_jsonb(app_sessions)->>'local_policy_version' AS local_policy_version, (revoked_at IS NULL AND
+                (expires_at > clock_timestamp() OR ((to_jsonb(app_sessions)->>'local_persistent')::boolean AND to_jsonb(app_sessions)->>'local_policy_version'='jenfu.local-session-policy.v1'
                   AND identity_issuer IN ('urn:orgmaster:standalone','urn:jenfu:local-principal-sandbox')))) AS current_session
        FROM orgmaster_core.app_sessions WHERE id=$1::uuid AND app_id='orgmaster'
        ${lockSession ? 'FOR SHARE' : ''}`, [actor.sessionId])

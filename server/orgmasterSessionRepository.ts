@@ -73,7 +73,13 @@ function mapSession(row: SessionRow): OrgmasterSession {
 }
 
 export function createOrgmasterSessionRepository(database: OrgmasterDatabase): OrgmasterSessionRepository {
-  const selection = 'id, identity_issuer, identity_subject, principal_id, employee_id, auth_epoch, session_schema_version, epoch_kind, principal_auth_epoch, issued_at, authenticated_at, expires_at, revoked_at, assurance_level, local_persistent, local_policy_version'
+  const selection = `id, identity_issuer, identity_subject, principal_id, employee_id, auth_epoch,
+    session_schema_version, epoch_kind, principal_auth_epoch, issued_at, authenticated_at, expires_at,
+    revoked_at, assurance_level,
+    CASE WHEN identity_issuer IN ('urn:orgmaster:standalone','urn:jenfu:local-principal-sandbox')
+      THEN (to_jsonb(app_sessions)->>'local_persistent')::boolean END AS local_persistent,
+    CASE WHEN identity_issuer IN ('urn:orgmaster:standalone','urn:jenfu:local-principal-sandbox')
+      THEN to_jsonb(app_sessions)->>'local_policy_version' END AS local_policy_version`
   return {
     async create(input) {
       if (input.sessionSchemaVersion !== 2 || input.epochKind !== 'principal' ||
@@ -89,19 +95,26 @@ export function createOrgmasterSessionRepository(database: OrgmasterDatabase): O
           id, session_id_hash, identity_issuer, identity_subject, principal_id, employee_id,
           app_id, auth_epoch, issued_at, authenticated_at, expires_at, last_seen_at, revoked_at, revoke_reason,
           assurance_level, created_at, updated_at,
-          session_schema_version, epoch_kind, principal_auth_epoch, local_persistent, local_policy_version
+          session_schema_version, epoch_kind, principal_auth_epoch${input.localPersistent ? ', local_persistent, local_policy_version' : ''}
         ) VALUES ($1, $2, $3, $4, $5, $6, 'orgmaster', $7, $8, $9, $10, $8, NULL, NULL, $11, $12, $12,
-          $13, $14, $15, $16, $17)
+          $13, $14, $15${input.localPersistent ? ', $16, $17' : ''})
         RETURNING ${selection}
-      `, [randomUUID(), input.sessionIdHash, input.identityIssuer, input.identitySubject, input.principalId, input.employeeId, input.authEpoch, input.issuedAt, input.authenticatedAt, input.expiresAt, input.assuranceLevel, now, input.sessionSchemaVersion, input.epochKind, input.principalAuthEpoch, input.localPersistent ?? false, input.localPolicyVersion ?? null])
+      `, [randomUUID(), input.sessionIdHash, input.identityIssuer, input.identitySubject, input.principalId, input.employeeId, input.authEpoch, input.issuedAt, input.authenticatedAt, input.expiresAt, input.assuranceLevel, now, input.sessionSchemaVersion, input.epochKind, input.principalAuthEpoch, ...(input.localPersistent ? [true,input.localPolicyVersion] : [])])
       return mapSession(result.rows[0])
     },
     async findByHash(sessionIdHash) {
       const result = await database.query<SessionRow>(`
-        UPDATE orgmaster_core.app_sessions
-        SET last_seen_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-        WHERE session_id_hash = $1 AND app_id = 'orgmaster'
-        RETURNING ${selection}
+        WITH touched AS (
+          UPDATE orgmaster_core.app_sessions
+          SET last_seen_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP
+          WHERE session_id_hash=$1 AND app_id='orgmaster' AND revoked_at IS NULL
+            AND last_seen_at < CURRENT_TIMESTAMP - INTERVAL '1 minute'
+          RETURNING ${selection}
+        )
+        SELECT * FROM touched
+        UNION ALL
+        SELECT ${selection} FROM orgmaster_core.app_sessions
+        WHERE session_id_hash=$1 AND app_id='orgmaster' AND NOT EXISTS (SELECT FROM touched)
       `, [sessionIdHash])
       return result.rows[0] ? mapSession(result.rows[0]) : null
     },

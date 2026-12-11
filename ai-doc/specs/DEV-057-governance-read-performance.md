@@ -1,0 +1,71 @@
+# OrgMaster　工作區同步、治理清單與身分刷新
+
+2026-12-11 開發交接。工作區沿 ORGMASTER/DEV-020，治理、身分及發布沿 ORGMASTER/DEV-057。原始操作是從 Platform 或 OrgMaster 登入，再由超級管理員開啟「角色治理 → 使用者管理 → AI-PDM」。目標是登入後能操作、分頁能讀出正確清單，頁面閒置時只產生必要的版本查詢。
+
+## 正式失敗與優先順序
+
+12/11 台北時間 08:55:48 與 10:14:23，正式清單分別耗時 58.8、51.9 秒並回 503；兩筆都對到 PostgreSQL 取消清單查詢。12/10 同一正式版本有一次成功但花了 27.2 秒，請求跨過 CPU 上升時段。08:58–09:08 工作區索引收到 25 次讀取，中位數 21.0 秒；同期服務的文件讀取 SQL 共 2,516 次，包含同時段其他操作。08:33–13:08 另有 342 筆背景刷新讀取員工連結表被拒，與管理員的清單逾時分別驗收。
+
+<a id="governance-503"></a>
+
+## DEV-057 · 超級管理員開啟治理清單的 503（2026-12-11）
+
+08:55:48 與 10:14:23 兩筆正式清單各等了 58.8、51.9 秒，PostgreSQL 取消查詢後 API 回 503。截圖所選的是 AI-PDM 分頁。優先修正整條清單讀取，與工作區摘要、背景刷新各自交付。ProJED 登入另有 11 筆命中 OrgMaster 管理員契約，修法與受測身分見 [DEV-070](DEV-070-platform-super-admin-authority-contract.md#projed-admin-timeout)。
+
+1. 從現行 `/api/orgmaster/users/v1` 追到資料庫。將所選 App 傳給後端，在讀取資格前依 App 分流，僅對該批唯一 Principal 批次取中央身分與員工關係；「全部」與沒帶 App 的既有呼叫保留完整結果。以實際計畫確認沒有在底層重新展開全 App。保留搜尋、身分類型、登入資格與原 ProJED 分頁行為。[既有清單實作及案例](#directory-and-session)
+2. 在代表性多 App、多身分類型資料及相近併發下，以超級管理員分別從 Platform、OrgMaster 進「角色治理 → 使用者管理 → AI-PDM」，重載並在「全部」、AI-PDM、ProJED 間切換。比較改前後同一資料的名單、資格、筆數及篩選結果；AI-PDM 分頁讀其他 App 的資格 0 次。成功樣本清單 API 200，畫面顯示預期名單，逾時／503 為 0；快速切換後不能被舊回應覆寫。
+3. 驗有權但零筆時顯示空清單、無管理權或登入失效時依原授權拒絕、必要來源中斷時明示讀取失敗。留兩入口的樣本數、失敗率、點擊至名單可用、SQL 耗時／掃描列數與暫存量，在原 timeout 下比較；正式觀察沿相同入口及自然請求記錄。兩筆歷史值作逐筆對照。
+
+**共用登入的上游相依。** JENFU/DEV-015 需要 AI-PDM、JF-FMS、油脂截留器三者按 Principal＋App 取得目前有效資格與版本。先驗現有版本化 reader 的實際計畫，若需新增則由 OrgMaster 維護單一目標契約。確認所有影響該資格的來源都會反映在版本，同一人的其他 App 獨立異動不改本目標；各 client 分開交接。[Platform 共用 SSO 驗收](../../../Jenfu-Platform/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#shared-target-sso)
+
+<a id="workspace-summary"></a>
+
+## DEV-020 工作區只同步修訂摘要
+
+- **修改入口。** 可見頁面成功同步後約 1.5 秒又讀索引。現行 `getWorkspaceIndex` 會檢查並重讀目錄，再逐一載入、解析各版本全文。保留索引對呼叫端必要的欄位，從既有目錄與各文件修訂值批次產生摘要，讓查詢次數不隨版本數逐份增加。只有選定版本的內容變動才取該份全文。沿用目前標籤頁隱藏時暫停及請求防重疊行為。[版本索引](../../server/orgmasterWorkspaceStore.ts) · [前端同步](../../src/workspace/serverSynchronization.ts)
+- **資料與相容。** 目錄修訂代表版本新增、改名、封存等結構變更；一般存檔只改個別文件。須同時涵蓋兩種修訂。可重用持久層既有摘要；若保存額外摘要資料，讓內容與摘要在同一交易更新。既有版本同樣可讀，遺失／損壞的版本仍能被辨認。保留多視窗寫入衝突及未儲存編輯的保護。[原版本工作區契約](DEV-020-organization-version-workspace.md)
+- **正常入口驗收。** 同一組現行版與多份草稿，用兩個視窗開啟。資料無變動時，每輪索引讀取版本全文 **0 份**；只修改目前版本且目錄修訂不變時，另一視窗仍會發現並只載入變更的全文。另驗改名／封存與未儲存草稿衝突。比較改前後的每輪 SQL、全文份數與同步耗時。
+
+<a id="managed-refresh"></a>
+
+## 並行修復 · DEV-057 讓背景身分刷新能完成
+
+`readManagedRefreshImpactPrincipals` 直接讀 `orgmaster_core.projed_employee_links_v1`，正式背景身分遭拒。改由 OrgMaster 自有的受控查詢，以既有可信 Directory 識別鍵算出刷新所影響的 Principal。保持原有別名、員工連結及遞迴委派的影響範圍；無法縮小範圍時沿既有完整判定。沿用工作負載身分及角色邊界，任何新增資料庫函式、授權均經 forward-only migration。[影響對象查詢](../../server/orgmasterManagedRefreshImpact.ts) · [刷新流程](../../server/orgmasterManagedIdentityLifecycleRepository.ts)
+
+以實際背景角色、含個人連結及委派的隔離資料走一次排程刷新。驗證成功提交、應涵蓋的人員及原本應拒絕的呼叫端。發布後用自然發生的同類刷新讀回完成結果，再看後續週期是否仍有相同拒絕。單看排程 HTTP 200 或錯誤筆數下降不足以判定完成。
+
+<a id="directory-and-session"></a>
+
+## DEV-057 清單分流與正常請求的身分成本
+
+| 項目 | RD 工作與驗收 |
+| --- | --- |
+| 依分頁查詢 | 讓選定系統傳到後端，單一分頁只讀該 App 的資格及必要中央身分；「全部」才彙整各系統。可新增相容版本或擴充介面並保留未指定系統的既有呼叫。員工關係按這批名單的唯一 Principal 批次讀取，避免每人重新展開整份中央資料。保留搜尋、分類、資格、外部帳號及 ProJED 獨立讀取。切頁晚回的上一批資料不得蓋過目前分頁。[清單介面](../../src/components/GovernanceUsers.tsx) · [清單服務](../../server/orgmasterUsers.ts) · [既有驗收](DEV-057-user-directory-readback-task.md) |
+| 清單案例 | 由具權限管理員進入「全部」、AI-PDM、ProJED，依序切頁及重載。AI-PDM 分頁查其他 App 的資格 **0 次**；同一資料的名單、資格與分類等價。真空清單、來源不可用、登入失效與無管理權各有正確結果。隔離重現兩次正式 503 的讀取路徑，再按可比流量比較清單可使用時間與逾時數。 |
+| 一般請求 | `verifySession` 會依序讀登入、重查有效人員對應、核對撤銷世代。優先讓登入當下的一次解析結果可重用；一般讀寫僅核對本地登入有效、資源範圍及必要的操作權限。確認既有撤銷／到期能涵蓋後再移除重複查詢。比較 SSO 回呼、首次身分讀取及打開工作區前後耗時；驗證合法登入、終止後拒絕與越權拒絕。[工作階段驗證](../../server/orgmasterAuthApi.ts) |
+
+<a id="pdm-publication-v2"></a>
+
+## 交給 Platform 主控的 AI-PDM 普通發布
+
+OrgMaster 負責分類發布意圖及提供可讀的新版本。普通 PDM 任用／角色異動使用 `jenfu.pdm-session-publication.v2`；帳號停用等需立即終止的事件保留 v1 撤銷路徑。AI-PDM 的角色／委派到期對下一次登入生效；登入自身到期仍依原作用範圍終止。核對回執的事件、階段、版本關聯與摘要，v2 收據明示保留既有登入。回應遺失先讀回原事件，使用者無權限或事件未完成時不得誤報成功。[現行治理邊界](DEV-057-identity-and-grant-contract-boundary.md#pdm-session-revocation) · [PDM 接收端](https://github.com/jedchang0308-jenfu/AI-PDM/pull/669)
+
+搭配 JENFU/DEV-015 的轉送及 AIPDM/DEV-121，在同一候選組合實際做普通發布、舊登入繼續使用、新登入取得新版本、明確終止後舊工作遭拒，再驗發布與登入交錯及事件取消／重送。到此才啟用普通發布 v2。以上工作區、清單及背景刷新可各自實作及交付。
+
+
+## 2026-12-11 隔離開發與配對紀錄
+
+候選工作樹為 `C:\Users\user\.codex\worktrees\6d2b\OrgMaster`，分支 `codex/orgmaster-governance-read-performance`，受保護遠端基底 b66120f。此節隨驗證進展更新。
+
+- 096 提供 Platform `read_portal_target_visibility_v1(text,text)`，欄位為 application_id、assignment_version bigint、authorization_version text、visibility_state。authorization_version 為本人目標有效資格摘要，供發碼與換碼比較。assignment_version 維持既有 assertion 數值相容。未知人／不支援 App／無資格回零列，依賴失敗拋錯。
+- 096 提供 ProJED `read_projed_application_administrators_v1(text,text)`，第二參數可 NULL，回傳原 v1 tuple，保留舊無參數與列舉 view。已與 ProJED 0eac33bd 的實際 consumer 在一次性 PostgreSQL 18.4 驗證有效一列、Employee 不符零列、原 view 等價及 ACL。
+- FMS 隔離案例證實可由 effective administration 單獨放行，當時原生 authority 為零列。摘要納入有效 grant ID、起訖與 definition。以正常 owner replace 命令改 FMS 到期日，摘要改變，AI-PDM 與 grease-trap 的資格摘要相同。
+- 099 將背景影響對象的 SQL 移入 owner SECURITY DEFINER，依 SESSION_USER 綁定 workload，保留可信 Directory key、遞迴委派、別名及確認連結。隔離角色通過具名對象、未知來源回完整判定、foreign role 拒絕。實際排程完整刷新提交及正式自然週期仍待驗。
+- 100 對已確認員工連結先 materialize 本人有效 link，供 JENFU/DEV-007 的 505 人同資料計畫配對。此版仍待該計畫讀回及三識別／衝突回歸。
+- Session repository 在正式未套本機091欄位時可 create/read/revoke。一般查詢的 last_seen_at 每分鐘最多寫一次，兩次連讀的 updated_at 相同且 revoke 讀回有效。身分與 epoch 查核併行，74項 auth/SSO測試通過。一般API省除重型重查仍在開發。
+- 清單聚焦 Vitest 41/41。四人隔離PG六案通過，新舊名單／資格等價，AI-PDM 其他App資格0次。舊all 468.922 ms，新AI-PDM 244.921 ms，batch employee 8.783 ms。正式負載與兩次歷史503的逐筆比較仍待取得。
+- 工作區24項聚焦測試通過。101版本隔離PG每輪1 SQL，冷101全文236.49 ms，暖0全文40.49 ms，單文件修改且目錄SHA相同時1全文10.44 ms，再暖0全文11.12 ms。EXPLAIN 102 rows、6.712 ms、26 shared hit blocks。冷啟動須完整驗既存文件一次，後續依修訂重用驗證摘要。雙窗正常UI仍在驗證。
+
+補充整組讀取驗證9案通過，包含正式session schema相容／活動時間限頻、未知身分與App、ProJED舊新等價與撤回、跨consumer ACL、實際workload角色、ProJED 0eac33bd 原生consumer、FMS僅管理員放行與更換期限、其他App摘要獨立。
+
+正式發布尚未執行。以上隔離結果使用合成資料，正式自然流量樣本待 owner 發布後觀察。

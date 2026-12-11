@@ -23,7 +23,7 @@ describe('governance native write actor recheck', () => {
     const localPrincipal={...principal,principal_issuer:issuer}
     const good=database([[localSession],[localPrincipal],[{principal_id:'P',auth_epoch:3,revoked_before:null}]])
     await expect(assertCurrentGovernanceWriteActor(good.db,localActor,true)).resolves.toBeUndefined()
-    expect(good.query.mock.calls[0][0]).toContain("local_policy_version='jenfu.local-session-policy.v1'")
+    expect(good.query.mock.calls[0][0]).toContain("to_jsonb(app_sessions)->>'local_policy_version'='jenfu.local-session-policy.v1'")
     const revoked=database([[localSession],[localPrincipal],[{principal_id:'P',auth_epoch:4,revoked_before:null}]])
     await expect(assertCurrentGovernanceWriteActor(revoked.db,localActor,true)).rejects.toMatchObject({code:'IDENTITY_CONTEXT_REQUIRED'})
   })
