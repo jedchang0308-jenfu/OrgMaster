@@ -23,6 +23,10 @@ export async function verifyGovernanceReaders(fixture) {
     await admin.query((await readFile(new URL('../../db/migrations/' + name, import.meta.url), 'utf8')).replaceAll('\r\n','\n'))
   }
   const principal = human.principalId
+  if (process.argv.includes('--relationship-fence-only')) {
+    const {verifyManagedRefreshRelationshipFence}=await import('./dev057-relationship-fence-cases.mjs')
+    return verifyManagedRefreshRelationshipFence(fixture)
+  }
   if (process.argv.includes('--session-snapshot-only')) {
     const {verifySessionAdmissionSnapshots}=await import('./dev057-session-snapshot-cases.mjs')
     return verifySessionAdmissionSnapshots(fixture)
