@@ -1,3 +1,4 @@
+import { GOVERNANCE_READ_ENTRIES, GOVERNANCE_READ_ENTRY } from './lib/dev057-governance-read-migration.mjs'
 import { EMPLOYEE_DEADLINE_ENTRY, PROJET_SIGNIN_ENTRY } from './lib/dev057-projet-signin-migration.mjs'
 import { LOCAL_SESSION_POLICY_ENTRY } from './lib/dev060-local-session-policy-migration.mjs'
 import { UNIFIED_PDM_ENTRY } from './lib/dev057-unified-pdm-migration.mjs'
@@ -17,7 +18,7 @@ import {DEV057_PROJED_MIGRATIONS} from './lib/dev057-projed-principal-migration.
 import {OAuth2Client} from 'google-auth-library'
 import {readFileSync} from 'node:fs'
 import {parseLocalAdministrationOwnerArgs} from './dev070-local-administration-owner.mjs'
-import {localOwnerMigrationEntries,validateLocalLedger,localOwnerHash,planLocalOwnerBridge,commitLocalOwnerBridge,readLocalOwnerBridgeReceipt,LOCAL_OWNER_BOOTSTRAP_PATH,LOCAL_PERSISTENCE_COMPATIBILITY_PATH,OWNER_BOOTSTRAP_SIGNATURES,verifyLocalOwnerGoogleIdentity,OWNER_EMAIL,OWNER_SUBJECT,executeLocalEnrollmentIntent} from './lib/dev070-local-administration-owner.mjs'
+import {localOwnerMigrationSource,localOwnerMigrationEntries,validateLocalLedger,localOwnerHash,planLocalOwnerBridge,commitLocalOwnerBridge,readLocalOwnerBridgeReceipt,LOCAL_OWNER_BOOTSTRAP_PATH,LOCAL_PERSISTENCE_COMPATIBILITY_PATH,OWNER_BOOTSTRAP_SIGNATURES,verifyLocalOwnerGoogleIdentity,OWNER_EMAIL,OWNER_SUBJECT,executeLocalEnrollmentIntent} from './lib/dev070-local-administration-owner.mjs'
 const entries=localOwnerMigrationEntries(JSON.parse(readFileSync(new URL('../config/release/dev040-orgmaster-independent-production-v3.json',import.meta.url),'utf8')).migrations.entries)
 const row=e=>({version:e.version,name:e.path.split('/').at(-1).replace(/^\d{3}_/u,'').replace(/\.sql$/u,''),checksum_sha256:e.appliedSha256,source_revision:'a'.repeat(40)})
 const runId='e598c60a4bc64ee5889048bb4355f7c0',database='jenfu_local_dev070_16930fa3'
@@ -62,7 +63,7 @@ test('local CLI only admits bounded plan/status/commit arguments',()=>{
 
 test('current local status recognizes the pinned 073 suffix while historical generations remain exact',()=>{
  const historical=entries.slice(0,70),current=entries,ledger=current.map(row)
- assert.equal(validateLocalLedger(current,ledger,database).count,91)
+ assert.equal(validateLocalLedger(current,ledger,database).count,GOVERNANCE_READ_ENTRY.order+1)
  assert.deepEqual(validateLocalLedger(current,ledger,database).pending,[])
  assert.equal(validateLocalLedger(historical,historical.map(row),database).count,70)
  assert.throws(()=>validateLocalLedger(historical,ledger,database),/LEDGER_UNKNOWN/)
@@ -79,7 +80,7 @@ test('known local raw 042 genesis is preserved as its own exact ledger variant',
   'dev070-orgmaster-050','dev070-orgmaster-051','dev070-orgmaster-052','dev070-orgmaster-053','dev070-orgmaster-054','dev070-orgmaster-055',
   'dev057-orgmaster-056','dev057-orgmaster-057','dev059-orgmaster-058','dev059-orgmaster-059','dev059-orgmaster-060',
   'dev059-orgmaster-061','dev059-orgmaster-062','dev059-orgmaster-063','dev059-orgmaster-064',
-  ...DEV057_PROJED_MIGRATIONS.map(entry=>entry.version), DEV057_EXTERNAL_MIGRATION.version, ...DEV057_USERS_MIGRATIONS.map(entry=>entry.version),FMS_PROJECTION_CURRENT.version,ADMIN_SCOPE_ENTRY.version,GREASE_TRAP_ENTRY.version,FULL_ACCESS_ENTRY.version,CANONICAL_WRITE_ENTRY.version,GREASE_ADMIN_ENTRY.version,...GOVERNANCE_UPDATE_ENTRIES.map(entry=>entry.version),EMPLOYEE_LINK_ENTRY.version,...APP_ADMIN_FULL_ENTRIES.map(entry=>entry.version),CENTRAL_EMPLOYEE_PREVIOUS_ENTRY.version,CENTRAL_EMPLOYEE_ENTRY.version,UNIFIED_PDM_ENTRY.version,LOCAL_SESSION_POLICY_ENTRY.version,PROJET_SIGNIN_ENTRY.version,EMPLOYEE_DEADLINE_ENTRY.version,
+  ...DEV057_PROJED_MIGRATIONS.map(entry=>entry.version), DEV057_EXTERNAL_MIGRATION.version, ...DEV057_USERS_MIGRATIONS.map(entry=>entry.version),FMS_PROJECTION_CURRENT.version,ADMIN_SCOPE_ENTRY.version,GREASE_TRAP_ENTRY.version,FULL_ACCESS_ENTRY.version,CANONICAL_WRITE_ENTRY.version,GREASE_ADMIN_ENTRY.version,...GOVERNANCE_UPDATE_ENTRIES.map(entry=>entry.version),EMPLOYEE_LINK_ENTRY.version,...APP_ADMIN_FULL_ENTRIES.map(entry=>entry.version),CENTRAL_EMPLOYEE_PREVIOUS_ENTRY.version,CENTRAL_EMPLOYEE_ENTRY.version,UNIFIED_PDM_ENTRY.version,LOCAL_SESSION_POLICY_ENTRY.version,PROJET_SIGNIN_ENTRY.version,EMPLOYEE_DEADLINE_ENTRY.version,...GOVERNANCE_READ_ENTRIES.map(entry=>entry.version),
  ])
  for(const change of [rows=>rows[39].checksum_sha256='0'.repeat(64),rows=>rows[39].source_revision='LOCAL_GENESIS:99999999-b7cd-4c7c-947d-c3203e59178c',rows=>rows[0].name='foreign',rows=>rows.push({...rows[0],version:'unknown'})]){const rows=structuredClone(f.state.ledger);change(rows);assert.throws(()=>validateLocalLedger(entries,rows,database),/LEDGER_UNKNOWN/)}
 })
@@ -220,29 +221,57 @@ test('local current ledger accepts exact installed rows and the known forward ap
  const current=entries.map(row)
  assert.deepEqual(validateLocalLedger(entries,current,database).pending,[])
  assert.equal(validateLocalLedger(entries,current,database).count,entries.length)
- assert.deepEqual(localOwnerMigrationEntries(entries.slice(0,-1)),entries.slice(0,-1))
+ const historical=entries.slice(0,EMPLOYEE_DEADLINE_ENTRY.order+1)
+ assert.equal(validateLocalLedger(historical,historical.map(row),database).count,91)
+ assert.deepEqual(localOwnerMigrationEntries(historical.slice(0,-1)),historical.slice(0,-1))
+ assert.throws(()=>localOwnerMigrationEntries(entries.slice(0,-1)))
  const installedThrough058=entries.findIndex(e=>e.version==='dev059-orgmaster-058')+1
  assert.deepEqual(validateLocalLedger(entries,current.slice(0,installedThrough058),database).pending.map(e=>e.version),[
   'dev059-orgmaster-059','dev059-orgmaster-060','dev059-orgmaster-061','dev059-orgmaster-062','dev059-orgmaster-063','dev059-orgmaster-064',
-  ...DEV057_PROJED_MIGRATIONS.map(entry=>entry.version), DEV057_EXTERNAL_MIGRATION.version, ...DEV057_USERS_MIGRATIONS.map(entry=>entry.version),FMS_PROJECTION_CURRENT.version,ADMIN_SCOPE_ENTRY.version,GREASE_TRAP_ENTRY.version,FULL_ACCESS_ENTRY.version,CANONICAL_WRITE_ENTRY.version,GREASE_ADMIN_ENTRY.version,...GOVERNANCE_UPDATE_ENTRIES.map(entry=>entry.version),EMPLOYEE_LINK_ENTRY.version,...APP_ADMIN_FULL_ENTRIES.map(entry=>entry.version),CENTRAL_EMPLOYEE_PREVIOUS_ENTRY.version,CENTRAL_EMPLOYEE_ENTRY.version,UNIFIED_PDM_ENTRY.version,LOCAL_SESSION_POLICY_ENTRY.version,PROJET_SIGNIN_ENTRY.version,EMPLOYEE_DEADLINE_ENTRY.version,
+  ...DEV057_PROJED_MIGRATIONS.map(entry=>entry.version), DEV057_EXTERNAL_MIGRATION.version, ...DEV057_USERS_MIGRATIONS.map(entry=>entry.version),FMS_PROJECTION_CURRENT.version,ADMIN_SCOPE_ENTRY.version,GREASE_TRAP_ENTRY.version,FULL_ACCESS_ENTRY.version,CANONICAL_WRITE_ENTRY.version,GREASE_ADMIN_ENTRY.version,...GOVERNANCE_UPDATE_ENTRIES.map(entry=>entry.version),EMPLOYEE_LINK_ENTRY.version,...APP_ADMIN_FULL_ENTRIES.map(entry=>entry.version),CENTRAL_EMPLOYEE_PREVIOUS_ENTRY.version,CENTRAL_EMPLOYEE_ENTRY.version,UNIFIED_PDM_ENTRY.version,LOCAL_SESSION_POLICY_ENTRY.version,PROJET_SIGNIN_ENTRY.version,EMPLOYEE_DEADLINE_ENTRY.version,...GOVERNANCE_READ_ENTRIES.map(entry=>entry.version),
  ])
- assert.deepEqual(validateLocalLedger(entries,current.slice(0,-1),database).pending.map(e=>e.version),[EMPLOYEE_DEADLINE_ENTRY.version])
- assert.deepEqual(validateLocalLedger(entries,current.slice(0,-2),database).pending.map(e=>e.version),[PROJET_SIGNIN_ENTRY.version,EMPLOYEE_DEADLINE_ENTRY.version])
+ assert.deepEqual(validateLocalLedger(historical,historical.map(row).slice(0,-1),database).pending.map(e=>e.version),[EMPLOYEE_DEADLINE_ENTRY.version])
+ assert.deepEqual(validateLocalLedger(entries,historical.map(row),database).pending.map(e=>e.version),GOVERNANCE_READ_ENTRIES.map(e=>e.version))
+ assert.deepEqual(validateLocalLedger(entries,current.slice(0,-1),database).pending.map(e=>e.version),[GOVERNANCE_READ_ENTRY.version])
+ assert.deepEqual(validateLocalLedger(historical,historical.map(row).slice(0,-2),database).pending.map(e=>e.version),[PROJET_SIGNIN_ENTRY.version,EMPLOYEE_DEADLINE_ENTRY.version])
+ assert.deepEqual(validateLocalLedger(entries,current.slice(0,-2),database).pending.map(e=>e.version),GOVERNANCE_READ_ENTRIES.slice(-2).map(e=>e.version))
  assert.throws(()=>validateLocalLedger(entries,[...current,{...current.at(-1),version:'unknown-049'}],database),/LEDGER_UNKNOWN/)
 })
 
 test('current local status accepts only the exact historical FMS-before-query-append layout',()=>{
  const current=entries.map(row),prior=[...current.slice(0,68),current[70]]
- assert.deepEqual(validateLocalLedger(entries,prior,database).pending.map(e=>e.version),['dev057-orgmaster-073','dev057-orgmaster-074',ADMIN_SCOPE_ENTRY.version,GREASE_TRAP_ENTRY.version,FULL_ACCESS_ENTRY.version,CANONICAL_WRITE_ENTRY.version,GREASE_ADMIN_ENTRY.version,...GOVERNANCE_UPDATE_ENTRIES.map(entry=>entry.version),EMPLOYEE_LINK_ENTRY.version,...APP_ADMIN_FULL_ENTRIES.map(entry=>entry.version),CENTRAL_EMPLOYEE_PREVIOUS_ENTRY.version,CENTRAL_EMPLOYEE_ENTRY.version,UNIFIED_PDM_ENTRY.version,LOCAL_SESSION_POLICY_ENTRY.version,PROJET_SIGNIN_ENTRY.version,EMPLOYEE_DEADLINE_ENTRY.version])
- assert.deepEqual(validateLocalLedger(entries,[...prior,current[68]],database).pending.map(e=>e.version),['dev057-orgmaster-074',ADMIN_SCOPE_ENTRY.version,GREASE_TRAP_ENTRY.version,FULL_ACCESS_ENTRY.version,CANONICAL_WRITE_ENTRY.version,GREASE_ADMIN_ENTRY.version,...GOVERNANCE_UPDATE_ENTRIES.map(entry=>entry.version),EMPLOYEE_LINK_ENTRY.version,...APP_ADMIN_FULL_ENTRIES.map(entry=>entry.version),CENTRAL_EMPLOYEE_PREVIOUS_ENTRY.version,CENTRAL_EMPLOYEE_ENTRY.version,UNIFIED_PDM_ENTRY.version,LOCAL_SESSION_POLICY_ENTRY.version,PROJET_SIGNIN_ENTRY.version,EMPLOYEE_DEADLINE_ENTRY.version])
+ assert.deepEqual(validateLocalLedger(entries,prior,database).pending.map(e=>e.version),['dev057-orgmaster-073','dev057-orgmaster-074',ADMIN_SCOPE_ENTRY.version,GREASE_TRAP_ENTRY.version,FULL_ACCESS_ENTRY.version,CANONICAL_WRITE_ENTRY.version,GREASE_ADMIN_ENTRY.version,...GOVERNANCE_UPDATE_ENTRIES.map(entry=>entry.version),EMPLOYEE_LINK_ENTRY.version,...APP_ADMIN_FULL_ENTRIES.map(entry=>entry.version),CENTRAL_EMPLOYEE_PREVIOUS_ENTRY.version,CENTRAL_EMPLOYEE_ENTRY.version,UNIFIED_PDM_ENTRY.version,LOCAL_SESSION_POLICY_ENTRY.version,PROJET_SIGNIN_ENTRY.version,EMPLOYEE_DEADLINE_ENTRY.version,...GOVERNANCE_READ_ENTRIES.map(entry=>entry.version)])
+ assert.deepEqual(validateLocalLedger(entries,[...prior,current[68]],database).pending.map(e=>e.version),['dev057-orgmaster-074',ADMIN_SCOPE_ENTRY.version,GREASE_TRAP_ENTRY.version,FULL_ACCESS_ENTRY.version,CANONICAL_WRITE_ENTRY.version,GREASE_ADMIN_ENTRY.version,...GOVERNANCE_UPDATE_ENTRIES.map(entry=>entry.version),EMPLOYEE_LINK_ENTRY.version,...APP_ADMIN_FULL_ENTRIES.map(entry=>entry.version),CENTRAL_EMPLOYEE_PREVIOUS_ENTRY.version,CENTRAL_EMPLOYEE_ENTRY.version,UNIFIED_PDM_ENTRY.version,LOCAL_SESSION_POLICY_ENTRY.version,PROJET_SIGNIN_ENTRY.version,EMPLOYEE_DEADLINE_ENTRY.version,...GOVERNANCE_READ_ENTRIES.map(entry=>entry.version)])
  for(const invalid of [[...prior.slice(1),current[69]],[...prior,{...current[68],checksum_sha256:'0'.repeat(64)}],[...prior,current[69]]])assert.throws(()=>validateLocalLedger(entries,invalid,database),/LEDGER_UNKNOWN/)
 })
 
 test('candidate84 preserves exact history and admits only reviewed employee-link and central relationship forwards',()=>{
  const candidate=entries.slice(0,85).filter(entry=>entry.version!=='dev057-orgmaster-082').map(row)
  assert.equal(candidate.length,84)
- assert.deepEqual(validateLocalLedger(entries,candidate,database).pending.map(e=>e.version),['dev057-orgmaster-082',CENTRAL_EMPLOYEE_PREVIOUS_ENTRY.version,CENTRAL_EMPLOYEE_ENTRY.version,UNIFIED_PDM_ENTRY.version,LOCAL_SESSION_POLICY_ENTRY.version,PROJET_SIGNIN_ENTRY.version,EMPLOYEE_DEADLINE_ENTRY.version])
+ assert.deepEqual(validateLocalLedger(entries,candidate,database).pending.map(e=>e.version),['dev057-orgmaster-082',CENTRAL_EMPLOYEE_PREVIOUS_ENTRY.version,CENTRAL_EMPLOYEE_ENTRY.version,UNIFIED_PDM_ENTRY.version,LOCAL_SESSION_POLICY_ENTRY.version,PROJET_SIGNIN_ENTRY.version,EMPLOYEE_DEADLINE_ENTRY.version,...GOVERNANCE_READ_ENTRIES.map(entry=>entry.version)])
  for(const mutate of [rows=>{rows[0].checksum_sha256='0'.repeat(64)},rows=>{rows[83].name='foreign'},rows=>{rows[83].version='unknown'},rows=>{rows[83].source_revision='unknown'}]){const changed=structuredClone(candidate);mutate(changed);assert.throws(()=>validateLocalLedger(entries,changed,database),/LEDGER_UNKNOWN/)}
  const wrongHole=entries.filter(entry=>entry.version!=='dev070-orgmaster-086').map(row)
  assert.throws(()=>validateLocalLedger(entries,wrongHole,database),/LEDGER_UNKNOWN/)
+})
+
+test('governance local source inserts exactly one pinned 091 and rejects altered or incomplete source generations',()=>{
+ assert.equal(entries.length,GOVERNANCE_READ_ENTRY.order+1)
+ assert.equal(entries.filter(e=>e.version===LOCAL_SESSION_POLICY_ENTRY.version).length,1)
+ assert.deepEqual(entries[LOCAL_SESSION_POLICY_ENTRY.order-1],LOCAL_SESSION_POLICY_ENTRY)
+ assert.deepEqual(entries.slice(EMPLOYEE_DEADLINE_ENTRY.order+1).map(({order,...entry})=>({...entry,order:order-1})),GOVERNANCE_READ_ENTRIES)
+ assert.deepEqual(localOwnerMigrationEntries(entries),entries)
+ for(const change of [source=>source[88].sourceSha256='0'.repeat(64),source=>source[89].order++,source=>source[91].appliedSha256='0'.repeat(64),source=>source.at(-1).path='db/migrations/103_unknown.sql']) {
+   const changed=structuredClone(entries);change(changed)
+   assert.throws(()=>localOwnerMigrationEntries(changed))
+   assert.throws(()=>validateLocalLedger(changed,changed.map(row),database))
+ }
+})
+
+test('local owner uses the sealed LF source identity for CRLF checkouts and still rejects changed SQL',()=>{
+ const entry=GOVERNANCE_READ_ENTRIES[0]
+ const lf=readFileSync(new URL('../'+entry.path,import.meta.url),'utf8').replace(/\r\n/gu,'\n')
+ const source=localOwnerMigrationSource(entry,Buffer.from(lf))
+ const crlf=Buffer.from(lf.replace(/\n/gu,'\r\n'))
+ assert.deepEqual(localOwnerMigrationSource(entry,crlf),source)
+ assert.throws(()=>localOwnerMigrationSource(entry,Buffer.from(lf.replace('BEGIN;','BEGIN;\n-- unreviewed SQL change'))),/SOURCE_MISMATCH/)
 })

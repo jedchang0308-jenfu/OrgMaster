@@ -53,6 +53,13 @@ export const GOVERNANCE_READ_ENTRIES = Object.freeze([
     "path": "db/migrations/102_dev038_scoped_grease_trap_grants.sql",
     "sourceSha256": "5b8131d58f7e52e87df0c7d10d145ce9997d6682d72f6db92250063ab7645dc5",
     "appliedSha256": "cfb24bde0832da053dbec460edb15b381db28faf1df9b29c91796f82b962d4d0"
+  },
+  {
+    "order": 98,
+    "version": "dev057-orgmaster-103",
+    "path": "db/migrations/103_dev057_managed_refresh_relationship_fence.sql",
+    "sourceSha256": "d55d94ac529bf672634a4e994d252cde794f59f94b5dae474d61e64fd679451d",
+    "appliedSha256": "a103353536a240a6816d5b2519539bf531e59d44e95432501aeeb149096ad4bf"
   }
 ].map(Object.freeze))
 export const GOVERNANCE_READ_ENTRY = GOVERNANCE_READ_ENTRIES.at(-1)
