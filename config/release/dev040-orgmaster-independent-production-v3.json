@@ -972,6 +972,20 @@
         "path": "db/migrations/107_dev057_scoped_deferred_administration_fences.sql",
         "sourceSha256": "c97854a884168884bbbc9066795a9b098aaf0d27a581d73b7ac1be9681d67285",
         "appliedSha256": "c77bc9da414c836947f62ec58b229e0cd086363b2a324eaca2da94ba8b7d6bfa"
+      },
+      {
+        "order": 103,
+        "version": "dev057-orgmaster-108",
+        "path": "db/migrations/108_dev057_bulk_pdm_mapping_cardinality.sql",
+        "sourceSha256": "d9c1c9a53c29fe5fd0a94f84a1438f5f6c904fabeffebd7f51b0d5b21881f794",
+        "appliedSha256": "1f8c3a6d1ec56924b83098b1cf5605e04bbdcf176b5bb14674f033226c48e81c"
+      },
+      {
+        "order": 104,
+        "version": "dev057-orgmaster-109",
+        "path": "db/migrations/109_dev057_accounts_function_plan_cache.sql",
+        "sourceSha256": "2e309cd6009aaeba311c2e2573c68a1365ccae650bd41805f61653b97ff32d97",
+        "appliedSha256": "df2d420db7227093bbc60af7241577a4e5da16896c956bb9ee1d4724537c826c"
       }
     ]
   },

@@ -23,7 +23,7 @@ test('governance release appends only the exact reviewed readers to the protecte
  assert.equal(complete.entries.length,entryCount)
  assert.equal(assertGovernanceReadEntries(complete.entries),complete.entries)
  assert.equal(assertReviewedOrgmasterMigrationEntries(complete.entries),complete.entries)
- assert.deepEqual(complete.entries.slice(90).map(e=>e.path.match(/\/(\d{3})_/u)[1]),['096','097','098','099','100','101','102','103','104','105','106','107'])
+ assert.deepEqual(complete.entries.slice(90).map(e=>e.path.match(/\/(\d{3})_/u)[1]),['096','097','098','099','100','101','102','103','104','105','106','107','108','109'])
  assert.equal(assertGovernanceReadAppend(previous,complete).pendingMigrationCount,pendingCount)
  for(const entry of GOVERNANCE_READ_ENTRIES){
    assert.equal(sourceSha256(files.get(entry.path)),entry.sourceSha256)
