@@ -23,13 +23,19 @@ export async function verifyGovernanceReaders(fixture) {
     await admin.query((await readFile(new URL('../../db/migrations/' + name, import.meta.url), 'utf8')).replaceAll('\r\n','\n'))
   }
   const principal = human.principalId
-  if (process.argv.includes('--scaled-directory-only')) {
+  if (process.argv.includes('--scaled-directory-only') || process.argv.includes('--directory-metadata-only')) {
     for (const name of [
       '097_dev057_scoped_user_directory.sql','101_dev057_session_admission_snapshot.sql',
       '102_dev038_scoped_grease_trap_grants.sql','103_dev057_managed_refresh_relationship_fence.sql',
       '105_dev070_scoped_pdm_manager_accounts.sql','106_dev070_scoped_administration_identity.sql',
       '107_dev057_scoped_deferred_administration_fences.sql',
     ]) await admin.query(await readFile(new URL('../../db/migrations/'+name,import.meta.url),'utf8'))
+    if (process.argv.includes('--directory-metadata-only')) {
+      for (const name of ['108_dev057_bulk_pdm_mapping_cardinality.sql','109_dev057_accounts_function_plan_cache.sql'])
+        await admin.query(await readFile(new URL('../../db/migrations/'+name,import.meta.url),'utf8'))
+      const {verifyDirectoryDisplayMetadata}=await import('./dev057-directory-metadata-cases.mjs')
+      return verifyDirectoryDisplayMetadata(fixture)
+    }
     const {verifyScaledUserDirectory}=await import('./dev057-scaled-directory-cases.mjs')
     return verifyScaledUserDirectory(fixture)
   }
