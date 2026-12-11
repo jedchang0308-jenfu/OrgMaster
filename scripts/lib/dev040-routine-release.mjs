@@ -1,5 +1,5 @@
 import { ERP_EXPENSE_MODE, ERP_EXPENSE_SLICE, assertErpExpenseAppend, assertErpExpenseReleaseAuthority } from './dev057-erp-expense-migration.mjs'
-import { EMPLOYEE_DEADLINE_MODE, EMPLOYEE_DEADLINE_SLICE, assertEmployeeDeadlineAppend, assertEmployeeDeadlineReleaseAuthority, PROJET_SIGNIN_MODE, PROJET_SIGNIN_SLICE, assertProjetSigninAppend, assertProjetSigninReleaseAuthority } from './dev057-projet-signin-migration.mjs'
+import { EMPLOYEE_DEADLINE_MODE, EMPLOYEE_DEADLINE_SLICE, assertCurrentOrgmasterMigrationEntries, assertEmployeeDeadlineAppend, assertEmployeeDeadlineReleaseAuthority, PROJET_SIGNIN_MODE, PROJET_SIGNIN_SLICE, assertProjetSigninAppend, assertProjetSigninReleaseAuthority } from './dev057-projet-signin-migration.mjs'
 import { UNIFIED_PDM_MODE, UNIFIED_PDM_SLICE, assertUnifiedPdmAppend, assertUnifiedPdmReleaseAuthority } from './dev057-unified-pdm-migration.mjs'
 import { CENTRAL_EMPLOYEE_MODE, CENTRAL_EMPLOYEE_SLICE, assertCentralEmployeeAppend, assertCentralEmployeeReleaseAuthority } from "./dev057-central-employee-migration.mjs"
 import { APP_ADMIN_FULL_ENTRIES, APP_ADMIN_FULL_MODE, APP_ADMIN_FULL_SLICE, APP_ADMIN_FULL_REMEDIATION, assertAppAdminFullEntries, assertAppAdminFullAppend, assertAppAdminFullReleaseAuthority } from './dev070-app-admin-full-migration.mjs'
@@ -81,7 +81,7 @@ export function assertDev013PredecessorReceipt(value, ref, profile, observedAt, 
 }
 
 // Only infrastructure/configuration inputs are reusable, not the application build or smoke results.
-export function routineInfrastructureFingerprint(root, revision) {
+export function routineInfrastructureFingerprint(root, revision, appliedMigrationTail = []) {
   if (!/^[a-f0-9]{40}$/u.test(revision)) fail('ROUTINE_SOURCE_INVALID')
   const result = spawnSync('git', ['ls-tree', '-r', '-z', revision, '--',
     'infra/google-cloud/dev-040-production-release', 'config/dev-010/n1c-orgmaster.json',
@@ -89,7 +89,11 @@ export function routineInfrastructureFingerprint(root, revision) {
   if (result.status !== 0 || !result.stdout?.length) fail('ROUTINE_BASELINE_SOURCE_MISSING')
   const config = spawnSync('git', ['show', `${revision}:config/release/dev040-orgmaster-independent-production-v3.json`], { cwd: root, encoding: 'utf8', windowsHide: true })
   if (config.status !== 0) fail('ROUTINE_BASELINE_SOURCE_MISSING')
-  return sha256(Buffer.concat([normalizeCatalogPackagingResourceTree(result.stdout), Buffer.from(canonicalize(releaseInfrastructureInputs(JSON.parse(config.stdout))))]))
+  const inputs = releaseInfrastructureInputs(JSON.parse(config.stdout))
+  for (const { order, version, path, sourceSha256, appliedSha256 } of appliedMigrationTail) {
+    inputs.migrations.entries.push({ order, version, path, sourceSha256, appliedSha256 })
+  }
+  return sha256(Buffer.concat([normalizeCatalogPackagingResourceTree(result.stdout), Buffer.from(canonicalize(inputs))]))
 }
 
 // Historical initialization metadata is not a provisioned infrastructure input.
@@ -220,6 +224,44 @@ export function assertRoutineMigrationUnchanged(before, after) {
   const stable = ({ sourceRevision, manifestSha256, ...inputs }) => inputs
   if (!same(stable(before), stable(after))) fail('ROUTINE_MIGRATION_CHANGED')
   return sha256(canonicalize(stable(after)))
+}
+
+// The 093 migration-only run left control/active at the 090 application.
+// This checkpoint applies only to that immutable RELEASED intent. Subsequent
+// application baselines carry their own migration evidence as usual.
+const releaseBucket = 'gs://jenfu-platform-prod-orgmaster-release'
+const applied093Source = '4c6423d231a2893aad79a985b0e20309fa89ce62'
+const applied093Manifest = 'c0914a6b067474732eeb18160bacac9a1d2bbfd71fec2fc54b578448327a407f'
+const released090Ref = {
+  uri: releaseBucket + '/receipts/releases/ORGMASTER-REL-20261210071625000-19DCBDE/release-intent.json',
+  sha256: 'd888d37dac09cc2b171f8562cbffde1863653250cf973391122b49eb6dcf5fe1',
+}
+const applied093ReceiptRef = {
+  uri: releaseBucket + '/receipts/releases/ORGMASTER-REL-20261211054130811-4C6423D/5cdb41fac0614315c408bd4541bc53f38dba9bf9fdf4c2074a013b66671020c3/migrate.json',
+  sha256: '1e740abaf02f2341951f2c4e8e2975a232dd57cfcc70000e4de7126665906031',
+}
+const applied093BundleRef = {
+  uri: releaseBucket + '/source/migration-bundles/' + applied093Source + '/' + applied093Manifest + '.json',
+  sha256: '35004280b6f36f7413b8a69bbb8dcc36426d1b7da9c48cee85b85138c6c7376f',
+}
+
+export async function readRoutineAppliedSchema({ profile, transport, baselineIntentRef, releasedBundle }) {
+  if (!same(baselineIntentRef, released090Ref)) return null
+  const bucket = profile.artifact.releaseBucket
+  const [receipt, bundle] = await Promise.all([
+    transport.readJson(applied093ReceiptRef, bucket, ['receipts']),
+    transport.readJson(applied093BundleRef, bucket, [profile.artifact.migrationBundlePrefix]),
+  ])
+  const { assertMigrationReceipt } = await import('./dev012-owner-stage-executor.mjs')
+  assertMigrationReceipt(receipt.value, profile, { sourceRevision: applied093Source, migrationManifestSha256: applied093Manifest },
+    { allowForward: true, forwardPlan: { releaseMode: EMPLOYEE_DEADLINE_MODE, pendingMigrationCount: 1 } })
+  assertMigrationBundle(bundle.value, { sourceRevision: applied093Source, bytes: bundle.bytes, bundleSha256: applied093BundleRef.sha256,
+    target: { ownerApplicationId: profile.application.id, ledger: profile.migrations.ledger, baselineCount: profile.migrations.baselineCount } })
+  if (bundle.value.manifestSha256 !== receipt.value.manifestSha256) fail('ROUTINE_BASELINE_MIGRATION_INVALID')
+  assertCurrentOrgmasterMigrationEntries(bundle.value.entries)
+  // The RELEASED prefix must match in full, including SQL bytes and both hashes.
+  assertRoutineMigrationUnchanged(releasedBundle, { ...bundle.value, entries: bundle.value.entries.slice(0, -2) })
+  return { bundle: bundle.value, migrationReceiptRef: receipt.ref, migrationBundleRef: bundle.ref }
 }
 
 export function assertDev013ControlledMigrationAppend(before, after) {
@@ -1092,6 +1134,9 @@ export async function verifyRoutineRelease({ root, profile, transport, intent, v
     : values.readiness?.devId === 'DEV-014'
       ? assertDev014ManagedDirectoryRuntimeTransition(profile, baselineRuntime, runtimeConfig, values.readiness, values.authorization)
       : assertDev013ControlledRuntimeTransition(profile, baselineRuntime, runtimeConfig, values.readiness, values.authorization)
+  const routineSchema = !controlledTransition && !appArtifactReuse
+    ? await readRoutineAppliedSchema({ profile, transport, baselineIntentRef: intent.baselineIntentRef, releasedBundle: baseline.bundle.value })
+    : null
   toolRotationRef = resolveRoutineToolRotationRef(values, toolRotationRef)
   const toolRotation = values.infra?.toolRotation == null ? null : await assertOrdinaryToolRotation({
     root, profile, transport, intent, receipt: values.infra, baseline, readLiveJob: readLiveToolJob,readHistoricalBaseline:readRoutineBaseline,
@@ -1121,7 +1166,12 @@ export async function verifyRoutineRelease({ root, profile, transport, intent, v
   const infrastructureBaselineRevision = controlledTransition?.releaseMode === 'DEV014_LOGIN_FIXTURE_CORRECTION'
     ? values.infra?.sourceRevision
     : baseline.intent.sourceRevision
-  if (controlledTransition?.releaseMode !== 'DEV014_MANAGED_DIRECTORY_ACTIVATION' && infrastructureSha256 !== infrastructureHash(root, infrastructureBaselineRevision)) {
+  // Only the verified schema tail advances in the historical profile. Keep the
+  // RELEASED source for Dockerfiles, Terraform and every other resource input.
+  const baselineFingerprint = () => routineSchema
+    ? fingerprint(root, infrastructureBaselineRevision, routineSchema.bundle.entries.slice(baseline.bundle.value.entries.length))
+    : infrastructureHash(root, infrastructureBaselineRevision)
+  if (controlledTransition?.releaseMode !== 'DEV014_MANAGED_DIRECTORY_ACTIVATION' && infrastructureSha256 !== baselineFingerprint()) {
     if (!values.infra || same(intent.infraReceiptRef, baseline.intent.infraReceiptRef)) fail('ROUTINE_INFRA_CHANGED')
     if (controlledTransition?.releaseMode === 'DEV057_CUTOVER_SOURCE_REMEDIATION') cutoverInfraTransition(root, infrastructureBaselineRevision, intent.sourceRevision)
     else if (controlledTransition?.releaseMode === 'DEV057_PRINCIPAL_GRANTS_V3_REMEDIATION') principalSmokeInfraTransition(root, infrastructureBaselineRevision, intent.sourceRevision)
@@ -1153,7 +1203,7 @@ export async function verifyRoutineRelease({ root, profile, transport, intent, v
     : predecessorInput.ref ? await readDev057ExternalSchemaPredecessor(predecessorInput) : null
   const appliedSchemaBundle = appArtifactReuse?.appliedSchema
     ? await transport.readJson(appArtifactReuse.appliedSchema.migrationBundleRef, profile.artifact.releaseBucket, [profile.artifact.migrationBundlePrefix]) : null
-  const migrationBaseline = appliedSchemaBundle?.value ?? schemaPredecessor?.bundle.value ?? baseline.bundle.value
+  const migrationBaseline = appliedSchemaBundle?.value ?? schemaPredecessor?.bundle.value ?? routineSchema?.bundle ?? baseline.bundle.value
   let migration
   if (lifecycleEnable && (baseline.bundle.value.entries?.length !== 31 || current.bundle.entries?.length !== 31)) fail('DEV014_LIFECYCLE_ENABLEMENT_LEDGER_REQUIRED')
   try {
@@ -1287,6 +1337,9 @@ export async function verifyRoutineRelease({ root, profile, transport, intent, v
     migration.schemaPredecessor = { ...evidence, sourceRevision: bundle.value.sourceRevision, manifestSha256: bundle.value.manifestSha256 }
   }
   if (appArtifactReuse?.appliedSchema) migration.appliedSchemaReuse = appArtifactReuse.appliedSchema
+  if (routineSchema) migration.appliedSchemaBaseline = {
+    migrationReceiptRef: routineSchema.migrationReceiptRef, migrationBundleRef: routineSchema.migrationBundleRef,
+  }
   if (plannedCallerAppend || recoveredCallerAppend) migration.plannedRuntimeCallerAppend = {
     disposition: 'PLANNED_NOT_APPLIED', currentRuntimeConfigRef: baseline.intent.runtimeConfigRef,
     candidateRuntimeConfigRef: intent.runtimeConfigRef,
@@ -1295,5 +1348,5 @@ export async function verifyRoutineRelease({ root, profile, transport, intent, v
     const value = values[name]
     if (value.ownerApplicationId !== profile.application.id || value.sourceRevision !== intent.sourceRevision || value.releaseId !== intent.releaseId || !same(value.baselineIntentRef, intent.baselineIntentRef)) fail('ROUTINE_AUTHORITY_MISMATCH')
   }
-  return { ...(toolRotation ? { toolImageRotation: toolRotation } : {}), ...(toolRotationPredecessor ? { toolImageRotationPredecessor: toolRotationPredecessor.continuationEvidence } : {}), ...(appArtifactReuse ? { appArtifactReuse } : {}), ...(appliedAbortInfraBaseline ? { appliedAbortInfraBaseline } : {}), ...(smokeRotationContinuation ? { smokeRotationContinuation } : {}), baselineIntentRef: intent.baselineIntentRef, baselineTerminalRef: baseline.terminal.ref, baselineMigrationRef: baseline.migration.ref, ...(baseline.repair ? { principalOnlyForwardRepair: { rollbackRef: baseline.repair.rollbackRef, recoveryRef: baseline.repair.recoveryRef } } : {}), infrastructureSha256, ...migration, previousRevision: intent.previousRevision, databaseVerification: migration.migrationDisposition === 'FORWARD_APPLY' ? 'OWNER_MIGRATION_JOB_REQUIRED_BEFORE_CANDIDATE' : 'PRIOR_RELEASE_EVIDENCE_PLUS_CURRENT_RUNTIME_SMOKE', liveLedgerRead: false, releaseMode: controlledTransition?.releaseMode ?? 'ROUTINE_UNCHANGED_RUNTIME', controlledTransition }
+  return { ...(toolRotation ? { toolImageRotation: toolRotation } : {}), ...(toolRotationPredecessor ? { toolImageRotationPredecessor: toolRotationPredecessor.continuationEvidence } : {}), ...(appArtifactReuse ? { appArtifactReuse } : {}), ...(appliedAbortInfraBaseline ? { appliedAbortInfraBaseline } : {}), ...(smokeRotationContinuation ? { smokeRotationContinuation } : {}), baselineIntentRef: intent.baselineIntentRef, baselineTerminalRef: baseline.terminal.ref, baselineMigrationRef: routineSchema?.migrationReceiptRef ?? baseline.migration.ref, ...(baseline.repair ? { principalOnlyForwardRepair: { rollbackRef: baseline.repair.rollbackRef, recoveryRef: baseline.repair.recoveryRef } } : {}), infrastructureSha256, ...migration, previousRevision: intent.previousRevision, databaseVerification: migration.migrationDisposition === 'FORWARD_APPLY' ? 'OWNER_MIGRATION_JOB_REQUIRED_BEFORE_CANDIDATE' : 'PRIOR_RELEASE_EVIDENCE_PLUS_CURRENT_RUNTIME_SMOKE', liveLedgerRead: false, releaseMode: controlledTransition?.releaseMode ?? 'ROUTINE_UNCHANGED_RUNTIME', controlledTransition }
 }
