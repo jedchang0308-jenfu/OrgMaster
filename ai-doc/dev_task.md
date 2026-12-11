@@ -1,6 +1,6 @@
 # OrgMaster 開發任務
 
-- **2026-12-11 / DEV-057、DEV-070、DEV-020 讀取改善進行中**。治理清單依App分流與批次員工關係、Platform目標資格reader、ProJED單人管理員、背景刷新、工作區摘要與一般請求身分成本沿[同一交接](specs/DEV-057-governance-read-performance.md)。清單及雙窗隔離驗證已完成，登入快照與跨站正常入口驗證進行中，正式發布待完成既有受保護流程。
+- **2026-12-11 / DEV-057、DEV-070、DEV-020 讀取改善已正式發布**。[PR #346](https://github.com/jedchang0308-jenfu/OrgMaster/pull/346) 合併來源 `973d6a3`，owner workflow `48794141373` 已 RELEASED；現役 `orgmaster-prod-674c47b1289a`／100% 流量，正式帳本105筆、本次096–110共15筆。兩個正常入口508人、四路併發8/8、工作區雙窗與背景刷新原生隔離整鏈通過；正式SSO、session／資料庫讀取及撤銷拒絕通過。原始超管分頁、工作區與自然刷新完成的正式樣本界限沿[同一交接](specs/DEV-057-governance-read-performance.md#正式發布讀回2026-12-11)，不以一般煙測代替。
 
 - **2026-12-10 / DEV-057 正式封裝續接**：PDM #664 已正式 RELEASED、OrgMaster #336 已合併；正式 baseline 仍為完整 86 筆（088），090 原 87→88 gate 在寫入前拒絕。修正既有封裝以精確 86→88（089＋090）或 87→88 續接，保留歷史 hash／順序、ledger 及按計畫綁定的 applied 上限。未改帳號／UUID／角色或業務 SQL；正式 090 尚未執行。
 
