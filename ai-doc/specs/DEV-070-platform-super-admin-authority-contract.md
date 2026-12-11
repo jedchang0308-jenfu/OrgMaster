@@ -846,3 +846,5 @@ JS 的管理操作與特權操作檢查使用同一登入期間政策。正常�
 ProJED 12 筆登入回呼 503 中，有 11 筆對到 OrgMaster 的 `v_projed_application_administrators_v1` 超時。ProJED 已傳 Principal、App 與適用的 Employee 條件；現有 view 包裝無參數的 reader。先用 ProJED runtime 等價角色和代表性任用／發布資料比對有、無管理員及有、無 Employee 條件的實際計畫，確認篩選點、實讀列數、暫存與等鎖時間。[既有 view 與 reader](../../db/migrations/082_dev070_application_admin_full_compatibility.sql)
 
 優先在來源以該人與 ProJED 篩選有效任用。若現有介面無法下推條件，提供可併存的版本化單人 reader，以向前遷移交付，交 ProJED 改用；枚舉及批次發布的現有 consumer 保留既有語意。隔離對照一般成員無管理員列、有效管理員恰一筆、撤回／停用／到期後無有效資格、員工或 App 不符不可取得他人資格；多筆矛盾仍按現有語意拒絕。沿現行 timeout 及相同負載取得改前後計畫、執行時間與功能等價結果，再由 ProJED 驗回呼、session 及首個看板。[ProJED DEV-139 原始失敗與驗收](../../../ProJED/ProJED/ai-doc/specs/SPEC-139-projed-jenfu-platform-onboarding.md#login-callback-503)
+
+2026-12-11 已交付並正式發布096的兩參數 overload `orgmaster_contract.read_projed_application_administrators_v1(principal text, employee text)`，Employee可為NULL，回傳形狀及無參數舊reader保留。來源 `973d6a3`、現役 `orgmaster-prod-674c47b1289a`／100%，正式105筆帳本與096 source／applied checksum已由owner workflow核對；[正式發布與驗收界限](DEV-057-governance-read-performance.md#正式發布讀回2026-12-11)。隔離合成整鏈由ProJED owner完成9/9；正式新reader的實際consumer呼叫沿ProJED既有正常入口核實，不以producer一般SSO煙測推定11筆歷史逾時已在自然樣本消失。
