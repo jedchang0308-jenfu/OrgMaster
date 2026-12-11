@@ -43,6 +43,11 @@ export async function verifyScaledUserDirectory(fixture) {
     await admin.query('UPDATE orgmaster_core.persistence_artifacts SET payload=$1,canonical_sha256=orgmaster_core.administration_sha256_v1($1::jsonb) WHERE '+policyWhere,[JSON.stringify(document)])
     await admin.query('COMMIT')
   }catch(e){await admin.query('ROLLBACK');throw e}
+  if(process.argv.includes('--grease-user-writer-only')) {
+    await admin.query(await readFile(new URL('../../db/migrations/109_dev057_accounts_function_plan_cache.sql',import.meta.url),'utf8'))
+    const {verifyGreaseUserWriter}=await import('./dev057-grease-user-writer-cases.mjs')
+    return verifyGreaseUserWriter(fixture)
+  }
   const {verifyAccountsPlanCache}=await import('./dev057-accounts-plan-cache-cases.mjs')
   await verifyAccountsPlanCache(fixture)
   const at=new Date().toISOString(),normalize=rows=>rows.map(v=>JSON.stringify(v)).sort()

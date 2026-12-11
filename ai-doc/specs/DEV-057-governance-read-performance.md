@@ -227,3 +227,14 @@ FMS owner 以真 verified actor 正常發布的原生 artifact 已由 OrgMaster 
 正式 profile 追加110至order105／`dev057-orgmaster-110`：原90筆歷史基底加15筆096–110，總105筆；前14筆entry逐欄保持，ERP094／095未加入。110使用上列最終source SHA `168047cbbef063d9fc0d6b17e85171fd7ce3272dc7932465948a8d77a4b1a507`，依既有normalizer計算applied SHA `a7f5fc6e06852ff8cbc43fec253b2c140fe475e07d808fd18f0f6e23a98f3219`；全部15筆source／applied逐檔核對一致且無占位。
 
 受影響metadata／local owner27案、planner／transport6案、105筆migration Job count gate4案、rotation精確prefix／ERP互斥count gate1案，共38案通過；其他不受影響的rotation證據沿用108／109已完成結果，沒有重跑整組。實際`readLocalOwnerSource`讀回106筆（唯一local091）、67個需讀migration檔，tail110及全部hash符合。測試紀錄為`.codex-tmp/dev057-final-{metadata,planner,count-gate,rotation-count,local-source}-110.log`，完整封存檢查為`.codex-tmp/dev057-final-15-entry-hash-bindings.json`。只更新release profile／metadata／精確suffix測試；未改110 SQL、localowner語義、runtime或共享資料。正式合併及發布仍由主流程待UI／owner整鏈後統一執行。
+
+
+### 油脂一般 user writer 的原30秒首敗與定向回驗
+
+Grease owner原命令`537bf910-a2e7-4ce0-ad93-eb01795a09de`於108／109套用前被30秒取消；原PG context精確落在`manage_grease_trap_qualification_v1`的active target EXISTS，沿全員typed accounts進`evaluate_pdm_accounts_v1`，尚未到完整directory回傳。原owner保留grant409、command receipt不存在、一般qualification0、open transaction0，cleanup另報USER_QUALIFICATION_MISSING；未重送舊command。與109已證實的mixed point→all計畫敏感屬同一canonical callsite，不據此新增111。
+
+現役共享只讀拆測仍完整504人：user目錄2199.845 ms、administrator目錄3637.509 ms、完整兩組6523.826 ms。inner plan的display LATERAL各504 loops、每次約1.1–1.3 ms；帳號全列每角色兩次、各約0.85–1.11秒。這是此500人樣本及30秒限制下的量測，未宣稱普通業務API無條件快速。[現役函式及拆測](../../output/dev057-grease-writer-gate/readonly-probe.json)
+
+自有PG重用固定500 managed／1000 aliases種子，僅套此gate，不重跑已驗108／109十一案。六個相關現役函式只規一CRLF／LF後body與設定完全相同；原default auto／30s、每次八次本人前序，正常grant5.884秒、replay5.487秒、retire3.997秒、restore6.335秒，完整501 users與501 administrators未截斷。四案驗正常verified-session任免、once-only request／stored result、0→1→2→3 CAS、舊CAS／unknown target／錯epoch拒絕、其他tuple及排序／administrator集合保持、原result immutable、治理revision不變及兩queue0。第一輪僅函式換行比對失敗保留；產品SQL未因測試而改。入口`--governance-readers --scaled-directory-only --grease-user-writer-only`，正常finally清理自有PG。[自有writer gate](../../output/dev057-grease-writer-gate/own-postgres-user-writer.json)
+
+主控交由Grease owner14862單一grant-user後，本流程只讀封存：新命令`48096d03-1f3d-4c9b-9124-655a94221078` HTTP200、只有一筆收據、request逐欄與owner相同，stored result保留users504／administrators504。request SHA `e1797ddf3f7099d79bd3d6855e4945391d4cfd3067655cbdbe92e3f7b2f19069`，result SHA `aa1e46e6028167991774ede37bb40b62ba63e0e79aab726cf6867b68b3e043ef`。controller產生validFrom至receipt時間為8029 ms，並非獨立SQL計時。owner既有自然到期report為LIVE_CODE_DIGEST_CHANGE_PASS；後續cleanup命令亦一筆收據，user現retired／version2，永久admin仍active／無期限。原537仍零收據，未由此流程另grant、replay或碰Grease core；真client結果沿owner原始report，不以ownPG四案替代。[Native owner只讀核對](../../output/dev057-grease-writer-gate/native-owner-readback.json)
