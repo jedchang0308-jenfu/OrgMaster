@@ -1,3 +1,4 @@
+import { GOVERNANCE_READ_ENTRIES, GOVERNANCE_READ_MODE, assertGovernanceReadEntries } from './dev057-governance-read-migration.mjs'
 import { ERP_EXPENSE_ENTRIES, ERP_EXPENSE_ENTRY, ERP_EXPENSE_MODE, assertErpExpenseEntries } from './dev057-erp-expense-migration.mjs'
 import { EMPLOYEE_DEADLINE_MODE, EMPLOYEE_DEADLINE_ENTRY, PROJET_SIGNIN_ENTRY, PROJET_SIGNIN_MODE, assertCurrentOrgmasterMigrationEntries, assertProjetSigninEntries } from './dev057-projet-signin-migration.mjs'
 import { UNIFIED_PDM_ENTRY, UNIFIED_PDM_MODE, assertUnifiedPdmEntries } from './dev057-unified-pdm-migration.mjs'
@@ -95,6 +96,10 @@ const PRODUCTION_MIGRATION_PATHS = [
   EMPLOYEE_DEADLINE_ENTRY.path,
 ]
 
+function assertProfileMigrationEntries(entries) {
+  return entries?.length === 90 ? assertCurrentOrgmasterMigrationEntries(entries) : assertGovernanceReadEntries(entries)
+}
+
 function fail(code, detail = '') {
   const error = new Error(detail ? `${code}:${detail}` : code)
   error.code = code
@@ -164,13 +169,13 @@ export function assertDev040V3Profile(profile, n1c) {
   if (JSON.stringify(profile.environment.controlledValues) !== JSON.stringify({ ORGMASTER_JENFU_SSO_HANDOFF_MODE: { defaultValue: 'on', allowedValues: ['on'] }, ORGMASTER_PRINCIPAL_LIFECYCLE_ENABLED: { defaultValue: 'false', allowedValues: ['false', 'true'] } })) fail('ENVIRONMENT_VALUE_DRIFT')
   if (profile.environment.allowedSecretIds?.ORGMASTER_POSTGRES_URL !== 'orgmaster-prod-postgres-url' || profile.environment.allowedSecretIds?.ORGMASTER_SESSION_HASH_PEPPER !== 'orgmaster-prod-session-pepper' || profile.environment.numericVersionsRequired !== true) fail('SECRET_BOUNDARY_DRIFT')
   const order = profile.migrations?.entries?.map((entry) => entry.path)
-  if (profile.migrations?.ledger !== 'orgmaster_core.schema_migrations' || profile.migrations?.baselineCount !== 10 || JSON.stringify(order) !== JSON.stringify(PRODUCTION_MIGRATION_PATHS) || JSON.stringify(order.slice(0, 10)) !== JSON.stringify(n1c.migration.order)) fail('MIGRATION_MANIFEST_DRIFT')
+  if (profile.migrations?.ledger !== 'orgmaster_core.schema_migrations' || profile.migrations?.baselineCount !== 10 || JSON.stringify(order) !== JSON.stringify(profile.migrations.entries.length === 90 ? PRODUCTION_MIGRATION_PATHS : [...PRODUCTION_MIGRATION_PATHS,...GOVERNANCE_READ_ENTRIES.map(entry=>entry.path)]) || JSON.stringify(order.slice(0, 10)) !== JSON.stringify(n1c.migration.order)) fail('MIGRATION_MANIFEST_DRIFT')
   if (profile.migrations.entries.some((entry, index) => entry.order !== index + 1 || !H64.test(entry.sourceSha256) || !H64.test(entry.appliedSha256))) fail('MIGRATION_MANIFEST_DRIFT')
   const immutablePrefixSha256 = createHash('sha256').update(JSON.stringify(profile.migrations.entries.slice(0, 29).map(({ order: entryOrder, version, path, sourceSha256, appliedSha256 }) => [entryOrder, version, path, sourceSha256, appliedSha256]))).digest('hex')
   if (immutablePrefixSha256 !== DEV057_MIGRATION_PREFIX_001_029_SHA256) fail('MIGRATION_PREFIX_001_029_DRIFT')
   const prefix30Sha256 = createHash('sha256').update(JSON.stringify(profile.migrations.entries.slice(0, 30).map(({ order: entryOrder, version, path, sourceSha256, appliedSha256 }) => [entryOrder, version, path, sourceSha256, appliedSha256]))).digest('hex')
   if (prefix30Sha256 !== 'd02cb50e2d77a7c1b3e72a8e82e44677af17beae4eb7e0e81fc1816ed8e8e062') fail('MIGRATION_PREFIX_001_030_DRIFT')
-  assertCurrentOrgmasterMigrationEntries(profile.migrations.entries)
+  assertProfileMigrationEntries(profile.migrations.entries)
   if (Object.values(profile.sideEffects || {}).some((value) => value !== 'DISABLED')) fail('SIDE_EFFECT_ENABLED')
   if (profile.operations?.CONFIGURE_ENTRYPOINT !== 'run.projects.locations.services.patch?updateMask=ingress,defaultUriDisabled,invokerIamDisabled') fail('ENTRYPOINT_OPERATION_MISSING')
   if (JSON.stringify(profile.edge) !== JSON.stringify({ servingDependency: false, rollbackDependency: false, ordinaryReleaseMutations: 0, disposition: 'RETAINED_UNUSED_EDGE' })) fail('EDGE_BOUNDARY_DRIFT')
@@ -267,7 +272,7 @@ export function unwrapMigrationTransaction(bytes) {
 export function buildDev040MigrationBundle(profile, n1cPackage, files, sourceRevision, selection = {}) {
   if (!selection || typeof selection !== 'object' || Array.isArray(selection)
     || Object.keys(selection).some(key => !['releaseMode', 'expectedManifestSha256', 'executionMode'].includes(key))
-    || ![undefined, null, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE,FULL_ACCESS_MODE,CANONICAL_WRITE_MODE,GREASE_ADMIN_MODE,EMPLOYEE_LINK_MODE,GOVERNANCE_UPDATE_MODE,APP_ADMIN_FULL_MODE,CENTRAL_EMPLOYEE_MODE,EMPLOYEE_DEADLINE_MODE,ERP_EXPENSE_MODE,PROJET_SIGNIN_MODE,UNIFIED_PDM_MODE].includes(selection.releaseMode)
+    || ![undefined, null, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE,FULL_ACCESS_MODE,CANONICAL_WRITE_MODE,GREASE_ADMIN_MODE,EMPLOYEE_LINK_MODE,GOVERNANCE_UPDATE_MODE,APP_ADMIN_FULL_MODE,CENTRAL_EMPLOYEE_MODE,EMPLOYEE_DEADLINE_MODE,GOVERNANCE_READ_MODE,ERP_EXPENSE_MODE,PROJET_SIGNIN_MODE,UNIFIED_PDM_MODE].includes(selection.releaseMode)
     || ![undefined, 'full_release', 'migration_only'].includes(selection.executionMode)
     || (selection.expectedManifestSha256 != null && !H64.test(selection.expectedManifestSha256))) fail('MIGRATION_SELECTION_INVALID')
   if (selection.releaseMode === ERP_EXPENSE_MODE && selection.executionMode === 'migration_only') fail('ERP_EXPENSE_FULL_RELEASE_REQUIRED')
@@ -275,8 +280,8 @@ export function buildDev040MigrationBundle(profile, n1cPackage, files, sourceRev
   if ([DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE].includes(selection.releaseMode) && selection.executionMode !== 'migration_only') fail('DEV057_PROJED_PRINCIPAL_MIGRATION_ONLY_REQUIRED')
   // Validate the entire current generation, including the deferred 069 SQL.
   // A selected release must never hide an unreviewed or corrupted suffix.
-  assertCurrentOrgmasterMigrationEntries(profile.migrations.entries)
-  const authorities = selection.releaseMode === ERP_EXPENSE_MODE ? [...profile.migrations.entries, ...ERP_EXPENSE_ENTRIES] : profile.migrations.entries
+  assertProfileMigrationEntries(profile.migrations.entries)
+  const authorities = selection.releaseMode === GOVERNANCE_READ_MODE ? [...profile.migrations.entries.slice(0,90), ...GOVERNANCE_READ_ENTRIES] : selection.releaseMode === ERP_EXPENSE_MODE ? [...profile.migrations.entries.slice(0,90), ...ERP_EXPENSE_ENTRIES] : profile.migrations.entries
   const selectedFiles = new Map(authorities.filter(entry => files.has(entry.path)).map(entry => [entry.path, files.get(entry.path)]))
   verifyDev040MigrationBytes({...profile,migrations:{...profile.migrations,entries:authorities}}, selectedFiles)
   if (!Array.isArray(n1cPackage?.entries) || n1cPackage.entries.length !== profile.migrations.baselineCount) fail('MIGRATION_PACKAGE_INVALID')
@@ -290,8 +295,9 @@ export function buildDev040MigrationBundle(profile, n1cPackage, files, sourceRev
     if (sourceSha256(sql) !== authority.appliedSha256) fail('MIGRATION_PACKAGE_INVALID', authority.path)
     return { order: authority.order, version: authority.version, name: authority.path.split('/').at(-1).replace(/^\d{3}_/u, '').replace(/\.sql$/u, ''), path: authority.path, sourceSha256: authority.sourceSha256, appliedSha256: authority.appliedSha256, sqlBase64: Buffer.from(sql, 'utf8').toString('base64') }
   })
-  if (selection.releaseMode === ERP_EXPENSE_MODE) assertErpExpenseEntries(entries)
-  else assertCurrentOrgmasterMigrationEntries(entries)
+  if (selection.releaseMode === GOVERNANCE_READ_MODE) assertGovernanceReadEntries(entries)
+  else if (selection.releaseMode === ERP_EXPENSE_MODE) assertErpExpenseEntries(entries)
+  else assertProfileMigrationEntries(entries)
   const selected = selection.releaseMode === PROJET_SIGNIN_MODE
     ? assertProjetSigninEntries(entries.slice(0, PROJET_SIGNIN_ENTRY.order))
     : selection.releaseMode === EMPLOYEE_DEADLINE_MODE ? assertCurrentOrgmasterMigrationEntries(entries.slice(0,90)) : selection.releaseMode === UNIFIED_PDM_MODE ? assertUnifiedPdmEntries(entries.slice(0,88)) : selection.releaseMode === CENTRAL_EMPLOYEE_MODE ? assertCentralEmployeeEntries(entries.slice(0,87)) : selection.releaseMode === APP_ADMIN_FULL_MODE ? assertAppAdminFullEntries(entries.slice(0,85)) : selection.releaseMode === EMPLOYEE_LINK_MODE ? assertEmployeeLinkEntries(entries.slice(0,79)) : selection.releaseMode === GOVERNANCE_UPDATE_MODE ? assertGovernanceUpdateEntries(entries.slice(0,78)) : selection.releaseMode === DEV057_PROJED_RELEASE_MODE
@@ -304,17 +310,24 @@ export function buildDev040MigrationBundle(profile, n1cPackage, files, sourceRev
 
 export function buildDev040OwnerMigrationBundle(profile, n1cPackage, files, sourceRevision, context = {}) {
   const { releaseMode, executionMode, expectedManifestSha256 } = context
-  // A later ordinary release keeps the already-adopted ERP generation through
+  // A later ordinary release keeps an already-adopted reviewed generation through
   // its sealed manifest. Routine admission still requires an unchanged baseline;
   // this reconstruction is never authority for an initial forward append.
   if (!releaseMode && expectedManifestSha256 && executionMode !== 'migration_only') {
     const ordinary = buildDev040MigrationBundle(profile,n1cPackage,files,sourceRevision,{executionMode})
     if (ordinary.bundle.manifestSha256 === expectedManifestSha256) return ordinary
-    return buildDev040MigrationBundle(profile,n1cPackage,files,sourceRevision,
-      {releaseMode:ERP_EXPENSE_MODE,executionMode,expectedManifestSha256})
+    const historicalProfile = {...profile,migrations:{...profile.migrations,entries:profile.migrations.entries.slice(0,90)}}
+    const historical = buildDev040MigrationBundle(historicalProfile,n1cPackage,files,sourceRevision,{executionMode})
+    if (historical.bundle.manifestSha256 === expectedManifestSha256) return historical
+    for (const [mode, suffix] of [[GOVERNANCE_READ_MODE,GOVERNANCE_READ_ENTRIES],[ERP_EXPENSE_MODE,ERP_EXPENSE_ENTRIES]]) {
+      if (!suffix.every(entry => files.has(entry.path))) continue
+      const adopted = buildDev040MigrationBundle(profile,n1cPackage,files,sourceRevision,{releaseMode:mode,executionMode})
+      if (adopted.bundle.manifestSha256 === expectedManifestSha256) return adopted
+    }
+    fail('MIGRATION_MANIFEST_MISMATCH')
   }
   return buildDev040MigrationBundle(profile, n1cPackage, files, sourceRevision, {
-    releaseMode: [ERP_EXPENSE_MODE, EMPLOYEE_DEADLINE_MODE, PROJET_SIGNIN_MODE, DEV057_PROJED_RELEASE_MODE].includes(releaseMode) ? releaseMode : null,
+    releaseMode: [GOVERNANCE_READ_MODE,ERP_EXPENSE_MODE, EMPLOYEE_DEADLINE_MODE, PROJET_SIGNIN_MODE, DEV057_PROJED_RELEASE_MODE].includes(releaseMode) ? releaseMode : null,
     executionMode, expectedManifestSha256,
   })
 }
@@ -325,6 +338,13 @@ export function buildDev040OwnerMigrationBundle(profile, n1cPackage, files, sour
 export function buildDev040MigrationBundleForIntent(profile, n1cPackage, files, intent, executionMode = 'full_release') {
   const full = buildDev040MigrationBundle(profile, n1cPackage, files, intent.sourceRevision)
   if (full.bundle.manifestSha256 === intent.migrationManifestSha256) return full
+  const historicalProfile = {...profile,migrations:{...profile.migrations,entries:profile.migrations.entries.slice(0,90)}}
+  const historical = buildDev040MigrationBundle(historicalProfile,n1cPackage,files,intent.sourceRevision)
+  if (historical.bundle.manifestSha256 === intent.migrationManifestSha256) return historical
+  if (GOVERNANCE_READ_ENTRIES.every(entry => files.has(entry.path))) {
+    const governance = buildDev040OwnerMigrationBundle(profile,n1cPackage,files,intent.sourceRevision,{releaseMode:GOVERNANCE_READ_MODE,executionMode})
+    if (governance.bundle.manifestSha256 === intent.migrationManifestSha256) return governance
+  }
   if (ERP_EXPENSE_ENTRIES.every(entry => files.has(entry.path))) {
     const erp = buildDev040OwnerMigrationBundle(profile,n1cPackage,files,intent.sourceRevision,{releaseMode:ERP_EXPENSE_MODE,executionMode:'full_release'})
     if (erp.bundle.manifestSha256 === intent.migrationManifestSha256) {

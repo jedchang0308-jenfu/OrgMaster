@@ -1,3 +1,4 @@
+import {GOVERNANCE_READ_ENTRIES,GOVERNANCE_READ_MODE} from './dev057-governance-read-migration.mjs'
 import { ERP_EXPENSE_ENTRIES } from './dev057-erp-expense-migration.mjs'
 import { LOCAL_SESSION_POLICY_ENTRY } from './dev060-local-session-policy-migration.mjs'
 import { DEV057_PROJED_CALLER_PINS, dev057PreCallerRuntimeProfile, isDev057CallerProfileAppend, planDev057CallerEnvironment } from './dev057-projed-caller-profile.mjs'
@@ -644,7 +645,7 @@ test('093 tool transition validates the historical 091/092 profile before projec
 })
 
 for (const count of [88,89,90]) test(`ERP tool transition preserves the exact ${count}-entry prefix and appends only the reviewed 092-095 suffix`, () => {
-  const entries = [...JSON.parse(fs.readFileSync(PRODUCTION_PROFILE_PATH, 'utf8')).migrations.entries,...ERP_EXPENSE_ENTRIES]
+  const entries = [...JSON.parse(fs.readFileSync(PRODUCTION_PROFILE_PATH, 'utf8')).migrations.entries.slice(0,90),...ERP_EXPENSE_ENTRIES]
   const before = commitProfileVariant(sourceFixture.rotationSourceRevision, profile => { profile.migrations.entries = entries.slice(0,count) }, 'reviewed ERP predecessor')
   const after = commitProfileVariant(before, profile => { profile.migrations.entries = entries }, 'append ERP authority and native catalog')
   assert.equal(assertToolInfrastructureTransition(sourceFixture.root,before,after).disposition,'DEV057_ERP_EXPENSE_APPEND')
@@ -2122,4 +2123,15 @@ test('external tool source permits only the exact 64-to-65 qualification suffix'
  assert.equal(assertToolInfrastructureTransition(sourceFixture.root,sourceFixture.projedAppendSourceRevision,successor).disposition,DEV057_EXTERNAL_RELEASE_MODE)
  const drift=commitProfileVariant(successor,profile=>{profile.migrations.entries[64].appliedSha256='f'.repeat(64)},'reject altered external qualification')
  assertRotationCode(()=>assertToolInfrastructureTransition(sourceFixture.root,sourceFixture.projedAppendSourceRevision,drift),'SOURCE_INPUT_DRIFT')
+})
+
+test('governance tool append binds the exact 90-entry prefix and excludes separate ERP authority',()=>{
+ const baseline=JSON.parse(fs.readFileSync(PRODUCTION_PROFILE_PATH,'utf8')).migrations.entries.slice(0,90)
+ const before=commitProfileVariant(sourceFixture.rotationSourceRevision,profile=>{profile.migrations.entries=baseline},'governance 90-entry predecessor')
+ const after=commitProfileVariant(before,profile=>{profile.migrations.entries=[...baseline,...GOVERNANCE_READ_ENTRIES]},'append five reviewed governance readers')
+ assert.equal(assertToolInfrastructureTransition(sourceFixture.root,before,after).disposition,GOVERNANCE_READ_MODE)
+ const drift=commitProfileVariant(after,profile=>{profile.migrations.entries[90].appliedSha256='0'.repeat(64)},'altered governance reader')
+ assertRotationCode(()=>assertToolInfrastructureTransition(sourceFixture.root,before,drift),'SOURCE_INPUT_DRIFT')
+ const mixed=commitProfileVariant(before,profile=>{profile.migrations.entries=[...baseline,...ERP_EXPENSE_ENTRIES,...GOVERNANCE_READ_ENTRIES]},'mixed ERP governance authority')
+ assertRotationCode(()=>assertToolInfrastructureTransition(sourceFixture.root,before,mixed),'SOURCE_INPUT_DRIFT')
 })

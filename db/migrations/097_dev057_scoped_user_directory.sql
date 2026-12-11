@@ -17,13 +17,18 @@ DO $batch$
 DECLARE native text:=pg_get_functiondef('orgmaster_core.read_native_employee_mappings_at_v1(timestamptz,boolean,text)'::regprocedure);
   candidates text:=pg_get_functiondef('orgmaster_core.read_employee_mapping_candidates_v1(text,timestamptz,boolean)'::regprocedure);
   profiles text:=pg_get_functiondef('orgmaster_contract.read_principal_display_profiles_administration_v1()'::regprocedure);
+  direct_source boolean:=strpos(candidates,'FROM orgmaster_core.projed_employee_links_v1 link')>0
+    AND strpos(candidates,'link.principal_id=p_principal')>0;
+  selected_source boolean:=strpos(candidates,'WITH selected_links AS MATERIALIZED (')>0
+    AND strpos(candidates,'SELECT * FROM orgmaster_core.projed_employee_links_v1 l WHERE l.status=''active''')>0
+    AND strpos(candidates,'l.principal_id=p_principal')>0 AND strpos(candidates,'FROM selected_links link')>0;
 BEGIN
   IF strpos(native,'p_principal text)')=0
     OR strpos(native,'identity.value ->> ''principalId'' = p_principal')=0
     OR strpos(native,'identity.principal_id = p_principal')=0
     OR strpos(candidates,'p_principal text,')=0
     OR strpos(candidates,'native.principal_id=p_principal')=0
-    OR strpos(candidates,'link.principal_id=p_principal')=0 THEN
+    OR direct_source=selected_source THEN
     RAISE EXCEPTION 'USER_DIRECTORY_BATCH_PREDECESSOR_DRIFT';
   END IF;
   native:=replace(native,'read_native_employee_mappings_at_v1(','read_native_employee_mappings_batch_v1(');
@@ -39,6 +44,7 @@ BEGIN
   candidates:=replace(candidates,'p_principal IS NULL','p_principals IS NULL');
   candidates:=replace(candidates,'native.principal_id=p_principal','native.principal_id=ANY(p_principals)');
   candidates:=replace(candidates,'link.principal_id=p_principal','link.principal_id=ANY(p_principals)');
+  candidates:=replace(candidates,'l.principal_id=p_principal','l.principal_id=ANY(p_principals)');
   EXECUTE candidates;
   IF strpos(profiles,'FROM orgmaster_contract.v_active_principal_mappings_v1 mapping')=0 THEN
     RAISE EXCEPTION 'USER_DIRECTORY_PROFILE_PREDECESSOR_DRIFT';

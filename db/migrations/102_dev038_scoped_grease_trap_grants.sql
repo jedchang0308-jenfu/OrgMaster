@@ -12,7 +12,7 @@ SET LOCAL statement_timeout='30s';
 CREATE FUNCTION orgmaster_core.read_grease_trap_roles_for_principal_v1(p_principal text,p_employee text)
 RETURNS TABLE(assignment_role text,principal_id text,employee_id text,assignment_version bigint,
   valid_until timestamptz,identities jsonb)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $roles$
+LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path=pg_catalog AS $roles$
  WITH accounts AS MATERIALIZED (
    SELECT a.* FROM orgmaster_core.read_ai_pdm_principal_accounts_v1(p_principal,NULL,NULL,false) a
    WHERE a.principal_id=p_principal

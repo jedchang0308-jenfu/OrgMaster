@@ -1,3 +1,4 @@
+import {GOVERNANCE_READ_ENTRIES,GOVERNANCE_READ_MODE,GOVERNANCE_READ_SLICE,GOVERNANCE_READ_REMEDIATION} from './lib/dev057-governance-read-migration.mjs'
 import { EMPLOYEE_DEADLINE_MODE, EMPLOYEE_DEADLINE_SLICE, EMPLOYEE_DEADLINE_REMEDIATION, PROJET_SIGNIN_MODE, PROJET_SIGNIN_SLICE, PROJET_SIGNIN_REMEDIATION } from './lib/dev057-projet-signin-migration.mjs'
 import { UNIFIED_PDM_MODE, UNIFIED_PDM_SLICE, UNIFIED_PDM_REMEDIATION } from './lib/dev057-unified-pdm-migration.mjs'
 import { ERP_EXPENSE_ENTRY, ERP_EXPENSE_ENTRIES, ERP_EXPENSE_MODE, ERP_EXPENSE_SLICE, ERP_EXPENSE_REMEDIATION } from './lib/dev057-erp-expense-migration.mjs'
@@ -88,6 +89,7 @@ test('DEV-014 CLI check and prepare-only paths cannot invoke lifecycle service m
 })
 
 const profile = JSON.parse(fs.readFileSync('config/release/dev040-orgmaster-independent-production-v3.json'))
+profile.migrations.entries = profile.migrations.entries.slice(0,90) // historical released fixtures
 const n1c = JSON.parse(fs.readFileSync('config/dev-010/n1c-orgmaster.json'))
 const historicalProfile = structuredClone(profile)
 historicalProfile.environment.controlledValues.ORGMASTER_JENFU_SSO_HANDOFF_MODE = { defaultValue: 'off', allowedValues: ['off', 'on'] }
@@ -3620,4 +3622,30 @@ test('093 migration consumes only the completed 092 prefix and preserves the run
   assert.deepEqual(plan.baselineIntentRef,h.input.intent.baselineIntentRef)
   await assert.rejects(verifyRoutineRelease({...h.input,executionMode:'full_release'}),/EMPLOYEE_DEADLINE_MIGRATION_ONLY_REQUIRED/)
  }
+})
+
+for (const executionMode of ['full_release','migration_only']) test(`governance planner admits only the exact governance append through ${executionMode}`,async()=>{
+ const governanceFiles=new Map([...profile.migrations.entries,...GOVERNANCE_READ_ENTRIES].map(e=>[e.path,fs.readFileSync(e.path)]))
+ const bundle=buildDev040MigrationBundle(profile,buildOrgmasterPackage(n1c),governanceFiles,newSource,{releaseMode:GOVERNANCE_READ_MODE,executionMode})
+ const h=harness({baselineBundle:oldBundle.bundle,currentBundle:bundle})
+ h.input.executionMode=executionMode
+ await assert.rejects(verifyRoutineRelease(h.input),/ROUTINE_MIGRATION_CHANGED/)
+ const common={devId:'DEV-057',slice:GOVERNANCE_READ_SLICE,remediation:GOVERNANCE_READ_REMEDIATION}
+ Object.assign(h.input.values.authorization,common,{schemaVersion:'orgmaster.routine-release-authorization.v1',authorizationBasis:'OPERATOR_INVOKED_DEPLOY_PRODUCTION'})
+ Object.assign(h.input.values.readiness,common,{schemaVersion:'orgmaster.routine-release-readiness.v1'})
+ attachForwardInfra(h)
+ const plan=await verifyRoutineRelease(h.input)
+ assert.equal(plan.releaseMode,GOVERNANCE_READ_MODE)
+ assert.equal(plan.pendingMigrationCount,GOVERNANCE_READ_ENTRIES.length)
+ h.input.values.readiness.remediation=ERP_EXPENSE_REMEDIATION
+ await assert.rejects(verifyRoutineRelease(h.input),/AUTHORITY_INVALID/)
+})
+test('ordinary release preserves the adopted governance manifest without forward authority',async()=>{
+ const governanceFiles=new Map([...profile.migrations.entries,...GOVERNANCE_READ_ENTRIES].map(e=>[e.path,fs.readFileSync(e.path)]))
+ const build=revision=>buildDev040MigrationBundle(profile,buildOrgmasterPackage(n1c),governanceFiles,revision,{releaseMode:GOVERNANCE_READ_MODE,executionMode:'full_release'})
+ const h=harness({baselineBundle:build(oldSource).bundle,currentBundle:build(newSource)})
+ const plan=await verifyRoutineRelease(h.input)
+ assert.equal(plan.migrationDisposition,'UNCHANGED_VERIFIED')
+ assert.equal(plan.pendingMigrationCount,0)
+ assert.notEqual(plan.releaseMode,GOVERNANCE_READ_MODE)
 })

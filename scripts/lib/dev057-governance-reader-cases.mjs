@@ -18,11 +18,15 @@ export async function verifyGovernanceReaders(fixture) {
     '090_dev057_unified_pdm_qualification.sql','092_dev057_projet_scoped_principal_admission.sql',
     '093_dev057_scoped_employee_relationship_deadlines.sql','096_dev057_target_login_readers.sql',
     '099_dev057_managed_refresh_impact.sql',
-    ...(!process.argv.includes('--directory-only') ? ['100_dev057_confirmed_employee_point_lookup.sql'] : []),
+    ...(!process.argv.includes('--directory-only') || process.argv.includes('--directory-after-point') ? ['100_dev057_confirmed_employee_point_lookup.sql'] : []),
   ]) {
     await admin.query((await readFile(new URL('../../db/migrations/' + name, import.meta.url), 'utf8')).replaceAll('\r\n','\n'))
   }
   const principal = human.principalId
+  if (process.argv.includes('--session-snapshot-only')) {
+    const {verifySessionAdmissionSnapshots}=await import('./dev057-session-snapshot-cases.mjs')
+    return verifySessionAdmissionSnapshots(fixture)
+  }
   if (process.argv.includes('--directory-only')) return verifyScopedUserDirectory(fixture)
   const employee = (await runtime.query('SELECT employee_id FROM orgmaster_core.app_sessions WHERE id=$1',[actor.sessionId])).rows[0].employee_id
   const lookup = (id, app) => platform.query('SELECT * FROM orgmaster_contract.read_portal_target_visibility_v1($1,$2)', [id,app]).then(result => result.rows)
@@ -149,6 +153,49 @@ export async function verifyGovernanceReaders(fixture) {
     await drain()
     assert.deepEqual(await readAdmin(target.principalId,null),[])
     assert.deepEqual((await projed.query('SELECT * FROM orgmaster_contract.v_projed_application_administrators_v1 WHERE principal_id=$1',[target.principalId])).rows,[])
+  })
+  await check('grease existing v1/v2 ABI preserves scoped administrator rights and actual query plans',async()=>{
+    const params=[target.principalId,target.employeeId]
+    await admin.query('CREATE ROLE grease_point_probe LOGIN; GRANT jenfu_grease_trap_runtime TO grease_point_probe')
+    const grease=await fixture.connect('grease_point_probe')
+    const statement=n=>'SELECT * FROM orgmaster_contract.read_grease_trap_grant_v'+n+'($1,$2)'
+    const before={}
+    for(const n of [1,2]) before[n]=(await grease.query(statement(n),params)).rows
+    const priorPlan=(await grease.query('EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) '+statement(1),params)).rows[0]['QUERY PLAN'][0]
+    await admin.query(await readFile(new URL('../../db/migrations/102_dev038_scoped_grease_trap_grants.sql',import.meta.url),'utf8'))
+    for(const n of [1,2]) {
+      assert.deepEqual((await grease.query(statement(n),params)).rows,before[n])
+      assert.deepEqual((await grease.query(statement(n),[target.principalId,'wrong-employee'])).rows,[])
+      assert.deepEqual((await grease.query(statement(n),['unknown-principal',target.employeeId])).rows,[])
+      assert.deepEqual((await grease.query(statement(n),[target.principalId,null])).rows,[])
+      assert.deepEqual((await grease.query(statement(n),[null,target.employeeId])).rows,[])
+    }
+    const afterPlan=(await grease.query('EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) '+statement(1),params)).rows[0]['QUERY PLAN'][0]
+    for(const [variant,plan] of [['legacy',priorPlan],['scoped',afterPlan]]) console.log(JSON.stringify({
+      check:'grease-point-plan',variant,executionMs:plan['Execution Time'],rows:plan.Plan['Actual Rows'],
+      tempReadBlocks:plan.Plan['Temp Read Blocks'],tempWrittenBlocks:plan.Plan['Temp Written Blocks']}))
+    assert.equal(before[1].length,1)
+    assert.equal(before[2][0].application_admin,true)
+    const grant=(await admin.query("SELECT grant_payload FROM orgmaster_core.read_target_app_administration_v1($1,$2,'grease-trap')",params)).rows[0].grant_payload
+    await admin.query("INSERT INTO orgmaster_core.grease_trap_qualifications_v1(principal_id,employee_id,status,assignment_version,valid_from,valid_until,updated_by,reason,assignment_role) VALUES($1,$2,'active',7,'2020-01-01',NULL,'isolated-test','Legacy user oracle','user')",params)
+    const revoke=await human.command('revoke_application_administrator',{grantId:grant.id})
+    await human.commit(revoke)
+    await drain()
+    const oracle=async()=> (await admin.query('SELECT principal_id,employee_id,assignment_version,valid_until FROM orgmaster_core.v_grease_trap_effective_grants_v1 WHERE principal_id=$1 AND employee_id=$2',params)).rows
+    assert.deepEqual((await grease.query(statement(1),params)).rows,await oracle())
+    const user=(await grease.query(statement(2),params)).rows
+    assert.equal(user.length,1)
+    assert.equal(user[0].application_admin,false)
+    assert.equal(Number(user[0].assignment_version),7)
+    for(const update of [
+      "valid_until=clock_timestamp()-interval '1 second'",
+      "valid_until=NULL,valid_from=clock_timestamp()+interval '1 day'",
+      "valid_from='2020-01-01',status='retired'",
+    ]) {
+      await admin.query('UPDATE orgmaster_core.grease_trap_qualifications_v1 SET '+update+' WHERE principal_id=$1 AND employee_id=$2',params)
+      assert.deepEqual((await grease.query(statement(1),params)).rows,await oracle())
+      assert.deepEqual((await grease.query(statement(1),params)).rows,[])
+    }
   })
 
 }
