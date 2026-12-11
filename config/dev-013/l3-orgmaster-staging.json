@@ -12,9 +12,9 @@
     "contractStatus": "CONTRACT_FROZEN_READY_FOR_OWNER_WORK"
   },
   "canonicalContract": {
-    "sourcePath": "contracts/jenfu-sso-handoff/v1",
-    "version": "jenfu.sso-handoff.v1",
-    "sha256": "e6307a6a1ab9ddfc15f918992d640b625fcd70a688c52e8ce712489d9ff86483"
+    "sourcePath": "contracts/jenfu-sso-handoff/v2",
+    "version": "jenfu.sso-handoff.v2",
+    "sha256": "816cf07ac0b29d6f340289fc5e38ff765f40d323a62c6fd4d1b3f7402227cf6e"
   },
   "target": {
     "environment": "staging",

@@ -1,0 +1,30 @@
+{
+  "contractVersion": "orgmaster.administration-manifest.v5",
+  "owner": "orgmaster",
+  "predecessor": "orgmaster.administration-manifest.v4",
+  "additionalDefinition": {
+    "path": "erp-administrative-definition.json",
+    "sha256": "b7b13730571fb7ff251cc0d5fc497b5299cb9c4a4a5e96cf7f12b9bf74f5fefb"
+  },
+  "files": {
+    "policy.schema.json": "57a32512c18fea58ca956344ce1126a8d4db8a7b242c815a649666bc682a66ed",
+    "command.schema.json": "62add6f1de8fa9f0e7952494a77a412b0d9fc2d3569d7e0e5414ddf267c40b54",
+    "batch-command.schema.json": "da177eccbed4d0d268053ee40206d8d332dbc26413f4dd481aa27f58f7c0b1aa"
+  },
+  "compatibility": {
+    "existingDefinitionsAndContractsPreserved": true,
+    "noAutomaticGrants": true
+  },
+  "projections": {
+    "erp": "orgmaster_contract.read_erp_session_authority_v1(text,text,text,text)",
+    "portal": "orgmaster_contract.v_portal_app_visibility_v1"
+  },
+  "prerequisites": [
+    "erp_hcm_contract.erp_lifecycle_prepare_v1(text,text,text,bigint,bigint)",
+    "erp_hcm_contract.erp_lifecycle_publish_v1(text,text,text,bigint,bigint)"
+  ],
+  "ddl": [
+    "094_dev057_erp_expense_authority.sql",
+    "095_dev057_erp_administration_catalog.sql"
+  ]
+}

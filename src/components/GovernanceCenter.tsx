@@ -1,4 +1,5 @@
 import { InlineSpinner } from './InlineSpinner'
+import { erpExpenseCatalogVersion, erpExpenseRoles } from '../governance/erpExpenses'
 import { GovernanceChanges } from './GovernanceChanges'
 import { isImmediateGovernanceCommand, type ImmediateGovernanceCommand } from '../governance/immediateChanges'
 import { GovernanceGreaseTrap } from './GovernanceGreaseTrap'
@@ -35,7 +36,7 @@ function roleLabel(catalogs: ExternalRoleCatalogSnapshotV1[], _draft: Governance
 function isPrivilegedSystemAdminAssignment(assignment: GovernanceRoleAssignmentV2) { return assignment.applicationId === 'ai-pdm' && (assignment.roleId === 'role-system-admin' || assignment.roleCodeSnapshot === 'system_admin') }
 type AssignmentStatusColor = 'effective' | 'future' | 'expired' | 'revoked'
 type MatrixRoleTarget = { applicationId: GovernanceRoleAssignmentV2['applicationId']; id: string; name: string; allowedScopeKinds: readonly string[]; assignable: boolean }
-type AssignmentDialogState = { kind: 'add'; applicationId: 'ai-pdm' | 'orgmaster'; roleId: string; roleName: string } | { kind: 'details'; applicationId: GovernanceRoleAssignmentV2['applicationId']; roleId: string; roleName: string; employeeId: string }
+type AssignmentDialogState = { kind: 'add'; applicationId: 'ai-pdm' | 'orgmaster' | 'erp-hcm'; roleId: string; roleName: string } | { kind: 'details'; applicationId: GovernanceRoleAssignmentV2['applicationId']; roleId: string; roleName: string; employeeId: string }
 type UnconfirmedCommand = { commandId: string; actorPrincipalId: string; operation: string; retrySend: () => Promise<unknown>; canRetry?: boolean }
 function writeOutcomeUncertain(error: unknown) {
   const value = error as { status?: number; code?: string } | null
@@ -44,7 +45,7 @@ function writeOutcomeUncertain(error: unknown) {
 function assignmentStatusColor(assignment: GovernanceRoleAssignmentV2, at: number): AssignmentStatusColor { if (assignment.status === 'revoked') return 'revoked'; const from = Date.parse(assignment.validFrom); const to = assignment.validTo ? Date.parse(assignment.validTo) : null; if (Number.isFinite(from) && from > at) return 'future'; if (to !== null && Number.isFinite(to) && to <= at) return 'expired'; return 'effective' }
 function assignmentStatusLabel(status: AssignmentStatusColor) { return status === 'effective' ? '有效' : status === 'future' ? '尚未生效' : status === 'expired' ? '已到期' : '已撤銷' }
 function assignmentLifecycleEditable(assignment: GovernanceRoleAssignmentV2) { return assignment.applicationId !== 'financial-management-system' && (!('basis' in assignment) || (assignment.basis === 'manual' && 'subjectKind' in assignment && assignment.subjectKind === 'employee' && 'targetPrincipalId' in assignment && assignment.targetPrincipalId === null)) }
-function applicationName(applicationId: GovernanceRoleAssignmentV2['applicationId'], applications: Array<{ id: string; name: string }>) { return applicationId === 'financial-management-system' ? 'JF-FMS' : applications.find((application) => application.id === applicationId)?.name ?? (applicationId === 'ai-pdm' ? 'AI-PDM' : 'OrgMaster') }
+function applicationName(applicationId: GovernanceRoleAssignmentV2['applicationId'], applications: Array<{ id: string; name: string }>) { return applicationId === 'erp-hcm' ? 'ERP / HCM' : applicationId === 'financial-management-system' ? 'JF-FMS' : applications.find((application) => application.id === applicationId)?.name ?? (applicationId === 'ai-pdm' ? 'AI-PDM' : 'OrgMaster') }
 
 export function GovernanceCenter({ employees, departments, roles: _roles, currentOrganizationVersionId, currentOrganizationRevision = null, visibility = 'active', initialSection = 'users', onSectionChange, workspaceMutationAllowed = true, refreshToken = 0, onChanged, onOpenEmployee }: Props) {
   const [snapshot, setSnapshot] = useState<GovernanceApiSnapshot | null>(null)
@@ -63,7 +64,7 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   const [administratorTarget, setAdministratorTarget] = useState<AdministratorTarget | null>(null)
   const [expiryEdit, setExpiryEdit] = useState<{id: string; value: string} | null>(null)
   const [assignmentEmployeeId, setAssignmentEmployeeId] = useState('')
-  const [assignmentApplicationId, setAssignmentApplicationId] = useState<'ai-pdm' | 'orgmaster'>('ai-pdm')
+  const [assignmentApplicationId, setAssignmentApplicationId] = useState<'ai-pdm' | 'orgmaster' | 'erp-hcm'>('ai-pdm')
   const [assignmentRoleId, setAssignmentRoleId] = useState('')
   const [assignmentScopeKind, setAssignmentScopeKind] = useState<'global' | 'workspace' | 'department' | 'project' | 'product'>('workspace')
   const [assignmentScopeValue, setAssignmentScopeValue] = useState('current')
@@ -133,7 +134,9 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
     && !effectivePolicy.applicationRoles.some(role => role.id === ORGMASTER_WORKSPACE_VIEWER_ROLE.id)
   const internalRoles = useMemo(() => effectivePolicy?.applicationRoles.filter((role) => role.applicationId === 'orgmaster' && role.status === 'active') ?? [], [effectivePolicy])
   const externalRoles = catalog?.roles.filter((role) => role.status === 'active') ?? []
-  const selectableRoles = assignmentApplicationId === 'orgmaster' ? internalRoles.filter(role => !isRetiredAssignmentRole('orgmaster', role.id)).map((role) => ({ id: role.id, code: role.code, name: role.name, allowedScopeKinds: ['global'] as const })) : externalRoles.filter((role) => aiPdmRoleSelectable(role)).sort((a,b)=>(a.presentationOrder??99)-(b.presentationOrder??99)).map((role) => ({ id: role.stableRoleId, code: role.code, name: role.presentationName??role.displayName, allowedScopeKinds: role.allowedScopeKinds }))
+  const selectableRoles = assignmentApplicationId === 'erp-hcm'
+    ? erpExpenseRoles.map(role => ({ ...role, allowedScopeKinds: ['global'] as const }))
+    : assignmentApplicationId === 'orgmaster' ? internalRoles.filter(role => !isRetiredAssignmentRole('orgmaster', role.id)).map((role) => ({ id: role.id, code: role.code, name: role.name, allowedScopeKinds: ['global'] as const })) : externalRoles.filter((role) => aiPdmRoleSelectable(role)).sort((a,b)=>(a.presentationOrder??99)-(b.presentationOrder??99)).map((role) => ({ id: role.stableRoleId, code: role.code, name: role.presentationName??role.displayName, allowedScopeKinds: role.allowedScopeKinds }))
   const roleAssignments = effectivePolicy?.roleAssignments ?? []
   const ordinaryRoleAssignments = useMemo(() => effectivePolicy?.roleAssignments.filter((assignment) => !isPrivilegedSystemAdminAssignment(assignment)) ?? [], [effectivePolicy?.roleAssignments])
   const matrixApplications = useMemo(() => {
@@ -288,6 +291,18 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   function assignmentValue(): GovernanceRoleAssignmentV2 | null {
     if (!assignmentEmployeeId || !assignmentRoleId || !draft) return null
     if (isRetiredAssignmentRole(assignmentApplicationId, assignmentRoleId)) return null
+    if (assignmentApplicationId === 'erp-hcm') {
+      const role = erpExpenseRoles.find(entry => entry.id === assignmentRoleId)
+      if (!snapshot?.erpExpenseCatalogReady || !role) return null
+      const original = roleAssignments.find(row => row.applicationId === 'erp-hcm' && row.roleId === role.id
+        && row.employeeId === assignmentEmployeeId && row.status === 'active')
+      return { id: original?.id ?? `assignment-${crypto.randomUUID()}`, employeeId: assignmentEmployeeId,
+        applicationId: 'erp-hcm', roleId: role.id, roleCodeSnapshot: role.code, roleNameSnapshot: role.name,
+        catalogVersion: erpExpenseCatalogVersion, scope: { kind: 'global' }, status: 'active',
+        validFrom: new Date(assignmentValidFrom).toISOString(),
+        validTo: assignmentValidTo ? new Date(assignmentValidTo).toISOString() : null,
+        effectState: 'not-synchronized' }
+    }
     const selectedInternal = internalRoles.find((role) => role.id === assignmentRoleId)
     const selectedExternal = externalRoles.find((role) => role.stableRoleId === assignmentRoleId)
     if (assignmentApplicationId === 'orgmaster' && selectedInternal) return {
@@ -357,7 +372,7 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   }
   async function restoreAssignment(value: GovernanceRoleAssignmentV2) { if (!mutationAllowed || value.status !== 'revoked' || !assignmentLifecycleEditable(value) || assignmentRestoreBlocked(value)) return; const ok = await runCommand({ type: 'RESTORE_ROLE_ASSIGNMENT', commandId: crypto.randomUUID(), reason: '啟用角色指派', id: value.id }, '角色指派已啟用。'); if (ok) closeAssignmentDialog() }
   async function removeAssignment(value: GovernanceRoleAssignmentV2) { if (!publishMutationAllowed || value.status !== 'revoked' || !assignmentLifecycleEditable(value)) return; const ok = await runCommand({ type: 'REMOVE_ROLE_ASSIGNMENT', commandId: crypto.randomUUID(), reason: '刪除已撤銷角色指派', id: value.id }, '角色指派已刪除。'); if (ok) closeAssignmentDialog() }
-  function openAssignmentAdd(role: MatrixRoleTarget) { if (!publishMutationAllowed || (role.applicationId === 'ai-pdm' && !catalogReady) || !role.assignable || (role.applicationId !== 'orgmaster' && role.applicationId !== 'ai-pdm')) return; const scopeKind = role.applicationId === 'orgmaster' ? 'global' : (role.allowedScopeKinds[0] as typeof assignmentScopeKind | undefined) ?? 'workspace'; setAssignmentApplicationId(role.applicationId); setAssignmentRoleId(role.id); setAssignmentEmployeeId(''); setAssignmentScopeKind(scopeKind); setAssignmentScopeValue(scopeKind === 'workspace' ? 'current' : ''); setAssignmentValidFrom(new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 16)); setAssignmentValidTo(''); clearFeedback(); setAssignmentDialog({ kind: 'add', applicationId: role.applicationId, roleId: role.id, roleName: role.name }) }
+  function openAssignmentAdd(role: MatrixRoleTarget) { if (!publishMutationAllowed || (role.applicationId === 'ai-pdm' && !catalogReady) || !role.assignable || (role.applicationId !== 'orgmaster' && role.applicationId !== 'ai-pdm' && role.applicationId !== 'erp-hcm')) return; const scopeKind = role.applicationId === 'orgmaster' ? 'global' : (role.allowedScopeKinds[0] as typeof assignmentScopeKind | undefined) ?? 'workspace'; setAssignmentApplicationId(role.applicationId); setAssignmentRoleId(role.id); setAssignmentEmployeeId(''); setAssignmentScopeKind(scopeKind); setAssignmentScopeValue(scopeKind === 'workspace' ? 'current' : ''); setAssignmentValidFrom(new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 16)); setAssignmentValidTo(''); clearFeedback(); setAssignmentDialog({ kind: 'add', applicationId: role.applicationId, roleId: role.id, roleName: role.name }) }
   function openAssignmentDetails(role: MatrixRoleTarget, employeeId: string) { clearFeedback(); setExpiryEdit(null); setAssignmentRemovalId(null); setAssignmentDialog({ kind: 'details', applicationId: role.applicationId, roleId: role.id, roleName: role.name, employeeId }) }
   function closeAssignmentDialog() { assignmentDialogRef.current?.close(); setAssignmentDialog(null); setAssignmentRemovalId(null) }
   function submitDelegation() {
@@ -452,6 +467,12 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
         <thead><tr><th scope="col">角色</th><th scope="col">指派員工</th></tr></thead>
         <tbody>{renderAdministratorRow(application.id)}{application.roles.map(renderAssignmentRow)}</tbody>
       </table>)}
+      {(snapshot?.erpExpenseCatalogReady || ordinaryRoleAssignments.some(row => row.applicationId === 'erp-hcm')) &&
+        <table className="governance-matrix" aria-label="ERP / HCM"><caption>ERP / HCM</caption>
+          <thead><tr><th scope="col">角色</th><th scope="col">指派員工</th></tr></thead>
+          <tbody>{erpExpenseRoles.map(role => renderAssignmentRow({ applicationId: 'erp-hcm',
+            id: role.id, name: role.name, allowedScopeKinds: ['global'], assignable: Boolean(snapshot?.erpExpenseCatalogReady) }))}</tbody>
+        </table>}
       <GovernanceGreaseTrap canManage={workspaceMutationAllowed && !mobileReadOnly && !unconfirmedCommand} principalId={actorPrincipalId} />
     </div>
     {matrixApplications.some(app => app.retiredRoles.length > 0) && <details>
@@ -477,7 +498,8 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
             <div className="governance-assignment-details__title"><strong>{assignment.roleNameSnapshot || assignment.roleCodeSnapshot}</strong><AssignmentStatusBadge status={status} /></div>
             <dl><div><dt>適用範圍</dt><dd>{assignmentScopeLabel(assignment.scope, departments)}</dd></div><div><dt>生效期間</dt><dd>{assignmentPeriod(assignment)}</dd></div><div><dt>目錄版本</dt><dd>{assignment.catalogVersion ?? 'OrgMaster 內部角色'}</dd></div></dl>
             {publishMutationAllowed && assignment.status === 'active' && assignmentLifecycleEditable(assignment)
-              && matrixApplications.find(app => app.id === assignment.applicationId)?.roles.some(role => role.id === assignment.roleId && role.assignable)
+              && (assignment.applicationId === 'erp-hcm' ? snapshot?.erpExpenseCatalogReady && erpExpenseRoles.some(role => role.id === assignment.roleId)
+                : matrixApplications.find(app => app.id === assignment.applicationId)?.roles.some(role => role.id === assignment.roleId && role.assignable))
               && (assignment.applicationId !== 'ai-pdm' || assignment.catalogVersion === catalog?.catalogVersion
                 || externalRoles.some(role => role.stableRoleId === assignment.roleId && historicalAiPdmRoleSnapshotMatches(assignment, role, catalogs)))
               && (expiryEdit?.id === assignment.id ? <form onSubmit={event => {
@@ -492,7 +514,7 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
                 void saveAssignment({id, applicationId, employeeId, roleId, scope, status, validFrom, validTo, effectState,
                   roleNameSnapshot: applicationId === 'ai-pdm' && role ? role.displayName : roleNameSnapshot,
                   roleCodeSnapshot: applicationId === 'ai-pdm' && role ? role.code : roleCodeSnapshot,
-                  catalogVersion: applicationId === 'ai-pdm' ? catalog?.catalogVersion ?? null : null}, '調整角色指派期限')
+                  catalogVersion: applicationId === 'erp-hcm' ? erpExpenseCatalogVersion : applicationId === 'ai-pdm' ? catalog?.catalogVersion ?? null : null}, '調整角色指派期限')
               }}>
                 <label>到期時間<input type="datetime-local" step="0.001" value={expiryEdit.value} required={assignment.roleId === ORGMASTER_WORKSPACE_VIEWER_ROLE.id} onChange={event => setExpiryEdit({id: assignment.id, value: event.target.value})} /></label>
                 <button type="submit" disabled={busy}>確認並發布</button>
@@ -537,7 +559,7 @@ function assignmentPeriod(assignment: GovernanceRoleAssignmentV2) {
 }
 function AssignmentStatusBadge({ status }: { status: AssignmentStatusColor }) { return <span className={`governance-assignment-status governance-assignment-status--${status}`}>{assignmentStatusLabel(status)}</span> }
 function AssignmentStatusLegend() { const statuses: AssignmentStatusColor[] = ['effective', 'future', 'expired', 'revoked']; return <div className="governance-status-legend" role="group" aria-label="指派狀態顏色圖例">{statuses.map((status) => <span className="governance-status-legend__item" key={status}><span className={`governance-status-legend__swatch governance-status-legend__swatch--${status}`} aria-hidden="true" />{assignmentStatusLabel(status)}</span>)}</div> }
-type AssignmentFormProps = { employees: Employee[]; departments: Department[]; applicationId: 'ai-pdm' | 'orgmaster'; onApplicationChange: (value: 'ai-pdm' | 'orgmaster') => void; onRoleChange: (value: string) => void; roles: Array<{ id: string; code: string; name: string; allowedScopeKinds: readonly string[] }>; roleId: string; employeeId: string; onEmployeeChange: (value: string) => void; scopeKind: 'global' | 'workspace' | 'department' | 'project' | 'product'; scopeValue: string; onScopeKindChange: (value: 'global' | 'workspace' | 'department' | 'project' | 'product') => void; onScopeValueChange: (value: string) => void; validFrom: string; validTo: string; onValidFrom: (value: string) => void; onValidTo: (value: string) => void; onSubmit: () => void; busy: boolean; contextLocked?: boolean }
+type AssignmentFormProps = { employees: Employee[]; departments: Department[]; applicationId: 'ai-pdm' | 'orgmaster' | 'erp-hcm'; onApplicationChange: (value: 'ai-pdm' | 'orgmaster' | 'erp-hcm') => void; onRoleChange: (value: string) => void; roles: Array<{ id: string; code: string; name: string; allowedScopeKinds: readonly string[] }>; roleId: string; employeeId: string; onEmployeeChange: (value: string) => void; scopeKind: 'global' | 'workspace' | 'department' | 'project' | 'product'; scopeValue: string; onScopeKindChange: (value: 'global' | 'workspace' | 'department' | 'project' | 'product') => void; onScopeValueChange: (value: string) => void; validFrom: string; validTo: string; onValidFrom: (value: string) => void; onValidTo: (value: string) => void; onSubmit: () => void; busy: boolean; contextLocked?: boolean }
 
 function scopeKindLabel(kind: string) {
   if (kind === 'global') return '全域'
@@ -558,14 +580,16 @@ function AssignmentForm({ employees, departments, applicationId, onApplicationCh
     <label>員工
       <select value={employeeId} onChange={(event) => onEmployeeChange(event.target.value)} disabled={busy} required>
         <option value="">選擇員工</option>
-        {employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.name}</option>)}
+        {employees.filter(employee => applicationId !== 'erp-hcm' || employee.status === 'active')
+          .map(employee => <option key={employee.id} value={employee.id}>{employee.name}</option>)}
       </select>
     </label>
-    {contextLocked ? <div className="governance-assignment-context"><span>系統</span><strong>{applicationId === 'ai-pdm' ? 'AI-PDM' : 'OrgMaster'}</strong><span>角色</span><strong>{selectedRole?.name ?? roleId}</strong></div> : <>
+    {contextLocked ? <div className="governance-assignment-context"><span>系統</span><strong>{applicationId === 'erp-hcm' ? 'ERP / HCM' : applicationId === 'ai-pdm' ? 'AI-PDM' : 'OrgMaster'}</strong><span>角色</span><strong>{selectedRole?.name ?? roleId}</strong></div> : <>
       <label>應用
-        <select value={applicationId} onChange={(event) => onApplicationChange(event.target.value as 'ai-pdm' | 'orgmaster')} disabled={busy}>
+        <select value={applicationId} onChange={(event) => onApplicationChange(event.target.value as 'ai-pdm' | 'orgmaster' | 'erp-hcm')} disabled={busy}>
           <option value="ai-pdm">AI-PDM</option>
           <option value="orgmaster">OrgMaster</option>
+          <option value="erp-hcm">ERP / HCM</option>
         </select>
       </label>
       <label>角色

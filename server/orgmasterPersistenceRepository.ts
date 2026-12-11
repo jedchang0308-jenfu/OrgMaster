@@ -1,4 +1,5 @@
 import { orgmasterFmsPublicationConfigured, publishAfterOrgmasterPdmRevocation } from './orgmasterPdmPublication'
+import { warnStagingArtifactWriteFailure } from './orgmasterStagingWriteDiagnostic'
 import { createHash } from 'node:crypto'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { readFile, stat } from 'node:fs/promises'
@@ -352,6 +353,7 @@ export async function writePersistenceArtifacts(changes: PersistenceArtifactWrit
       revisions: Object.fromEntries(prepared.map((change) => [change.artifactKey, change.nextCanonicalSha256])),
     }
   } catch (error) {
+    warnStagingArtifactWriteFailure(error)
     throw mappedError(error, 'PERSISTENCE_WRITE_FAILED')
   }
 }

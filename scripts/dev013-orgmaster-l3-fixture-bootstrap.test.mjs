@@ -18,6 +18,14 @@ test('DEV-013 OrgMaster fixture is deterministic and grants both applications', 
   assert.equal(first.sourceRevision, second.sourceRevision)
   assert.deepEqual(first.artifacts.map((item) => item.artifactKey), ['orgmaster-workspace.v1.json', 'orgmaster-versions/current-dev013-p-both-v1.json', 'orgmaster-governance.v3.json'])
   const governance = first.artifacts.find((item) => item.artifactKind === 'governance').payload
+  const catalog = governance.publishedVersions[0].externalRoleCatalogs[0]
+  assert.equal(catalog.catalogVersion, 'ai-pdm.role-catalog.2026-10-10.v7')
+  assert.equal(catalog.payloadHash, '4d624b16a58299a78bc3bac4b7f39f261ec2ba34ae604f06ed7cdb7a078e01f9')
+  assert.deepEqual(catalog.sourceRefs.map(({ path, sha256 }) => [path, sha256]), [
+    ['AI_PDM/config/access-control/jenfu-role-catalog.v7.json', '121ca7cd424b9d919cb9217516c0c5f6dcec3879ee389b0d676b9dd62cb0d94d'],
+    ['AI_PDM/db/postgres/012_number_state_flow_phase1a.sql', 'E9E5645FA73AD0E930E13858A9E284D5ECB5E7E8BBC3ECF09A6325709F4DFCD2'],
+    ['AI_PDM/db/postgres/016_number_state_flow_phase1c.sql', '6BBEB3A283171C1E99C0F2AE50661F6F1ABC0EBC23C6281DD8F6128063E0E6F5'],
+  ])
   assert.deepEqual(governance.publishedVersions[0].policy.roleAssignments.map((item) => [item.applicationId, item.roleId]), [['orgmaster', 'role-orgmaster-admin'], ['ai-pdm', 'role-rd']])
   assert.equal(governance.publishedVersions[0].policy.principalAdmissions[0].accountType, 'human_personal')
 })
@@ -25,9 +33,10 @@ test('DEV-013 OrgMaster fixture is deterministic and grants both applications', 
 test('DEV-013 OrgMaster fixture passes the production workspace and governance validators', async () => {
   const loader = await createViteModuleLoader({ root: process.cwd(), configFile: false, appType: 'custom', logLevel: 'silent', server: { middlewareMode: true } })
   try {
-    const [{ parseOrgDocument }, { validateDocumentV3 }] = await Promise.all([
+    const [{ parseOrgDocument }, { validateDocumentV3 }, { syncOrgMasterSystemCatalog }] = await Promise.all([
       loader.ssrLoadModule('/src/documentStorage.ts'),
       loader.ssrLoadModule('/src/governance/validation.ts'),
+      loader.ssrLoadModule('/server/orgmasterGovernanceStore.ts'),
     ])
     const fixture = buildDev013OrgmasterFixture(uid)
     const workspace = fixture.artifacts.find((item) => item.artifactKind === 'workspace-version')
@@ -41,6 +50,7 @@ test('DEV-013 OrgMaster fixture passes the production workspace and governance v
       state: workspace.payload.state,
     }
     assert.deepEqual(validateDocumentV3(governance, source, governance.publishedVersions[0].externalRoleCatalogs), [])
+    assert.equal(syncOrgMasterSystemCatalog(governance), governance, 'fresh fixture must pass the actual login-time system catalog check without mutation')
   } finally {
     await loader.close()
   }

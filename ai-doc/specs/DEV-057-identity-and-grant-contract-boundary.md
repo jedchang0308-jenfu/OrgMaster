@@ -363,3 +363,87 @@ DEV038 append gate 補正：`--dev038-grease-trap-qualification-append`（包含
 Holding初次provider400精確指出256Mi不支援預設unthrottled CPU；只加 `resources.cpuIdle=true` 的validateOnly已200，再經主流程review採同exact carrier修正，實際native讀回true。carrier binding `gs://jenfu-platform-prod-orgmaster-release/receipts/releases/ORGMASTER-DEV038-20261201-SERVICES/db-free-holding-carrier-binding.json#sha256=d5dac04b0864a24a50ed45be7969153c02b3d9d5cd058cfac00cb49e34078a97`。另一項native觀察是未引用的holding本身Ready=SUCCEEDED／Active=False(Retired)，service.latestReady仍是原app；已先fresh V2 exact-template／DB-free驗證，再fresh-etag trafficPatch，沒有偽造latestReady。來源修正將相同CPU要求及native-ready驗證寫回正常hold／restore入口，錯誤image仍在切流前拒絕；source／DB／pool／candidate權限不變。
 
 079 正式 migration 以 `--dev038-grease-trap-administrator-append` 接入原 `deploy:production`，僅允許 75 筆已驗明 ledger 增加為 76 或完整重播。SQL 僅擴充角色結構與授權函式，正式人員任命由發布後管理介面另行執行。1010 合成身分的設定與任用僅存在於本機 shared-daily。
+
+## ERP / HCM 請款角色發布候選
+
+治理中心的「各系統角色指派」沿用原有員工選擇、預覽、發布、撤銷與稽核。ERP 角色目錄版本為 `erp-hcm.expenses.v1`，提供員工請款、管理部審核與財務收件。任用限定員工本人、手動指派、全域範圍，依生效及到期時間生效。付款仍由財務系統執行。
+
+090 在既有組織與 ERP 共用的 Cloud SQL 資料庫發布專用權限讀取介面及撤權觸發器。ERP owner 須先完成業務資料結構及工作階段撤銷介面的遷移、建立 ERP runtime 角色並授予 OrgMaster migrator 兩個指定函式的執行權。缺少上述條件將使 090 整筆回復。
+
+Owner 發布選項 `npm run deploy:production -- --dev057-erp-expense-append` 僅適用於正式核准的完整發布。它保留原 87 筆遷移，增加第 88 筆 `dev057-orgmaster-090`，接受 87 筆升級或 88 筆原樣重試。正式環境依既有 release intent、核准、工具映像、runner 收據及最終驗收執行。提交前執行 `npm run test:dev-040:r2`；角色指派畫面測試在 `src/components/GovernanceDelegationSources.test.tsx`。公司帳號、部長及財務人員應各自獲得已確認的任用後再聯測。
+
+### DEV-024 jenfu_stg 獨立測試 migration ledger
+
+DEV-024 在 OrgMaster 的 `db/migrations/staging/` 使用獨立、forward-only 的 staging migration 序列與 `orgmaster_core.staging_schema_migrations` ledger。此序列從 001 開始，固定限於 `jenfu-platform-nonprod / jenfu_stg / PG17.10`、marker `JENFU_ENVIRONMENT=staging;DEV=DEV-010;SLICE=N1C` 與 `dev010-stg-orgmaster-migrator@jenfu-platform-nonprod.iam`；每個 staging SQL 都要保留相同的 exact target fence、OrgMaster owner/schema 邊界與 DB-CHANGE header。已套用 staging migration 不修改，後續修正只新增下一個版本。
+
+這個例外只適用 `db/migrations/staging/`，採用獨立 ledger；不改正式 migration sequence 的 011 governed floor、不授權正式環境或 release manifest，也不允許用 staging SQL 取代正式 migration。`npm run check:db-boundary` 會分別驗證正式序列 floor、staging 序列 target/owner/schema/ledger 與版本連續性。
+
+
+### DEV-024 staging legacy system catalog correction（2026-12-11）
+
+原 DEV-013 L3 fixture 將三項 `orgmaster.governance.manage/publish/simulate` 分類成 `action`；現行 frozen administration seed 將它們分類成 `system`。真人首位 root 初始化已成功，故不能重建任命、改寫 immutable publications 或放寬 DEV-056 一般讀取的 conflict 守門。
+
+新增 staging 007，只安裝 OrgMaster 自有的單次 owner correction 與 immutable receipt。實際修復由 `scripts/dev024-staging-system-catalog-repair.mjs` 在同一 serializable transaction 安裝 migration、執行精確 CAS correction 並寫入獨立 ledger；原 main ledger、staging 001～006 與 administration grants 原樣保留。命令只接受實際 staging migrator SESSION_USER、PG17.10、jenfu_stg marker 與原 15 項凍結目錄；只把上述三個 kind 改成 system。草稿與 active policy 分別修正；不把未發布業務草稿一起發布，舊 publication／audit 不改寫。新增 publication 與 owner_workload audit 不計為真人行為。
+
+protected catalog trigger 持續啟用，僅在同一交易、精確 before/after canonical hash 符合 owner receipt 時允許這次已定義的 correction。runtime 無 correction／receipt 讀寫或 mint 權限；receipt 不可修改或刪除，commit 後舊 transaction ID 不再授權任何寫入。一般管理任命、撤權、會話及 deny 守門不變；同 command/request 重送只讀回既有收據，不再寫入，其他 command 或 request fail closed。正式 manifest 不包含 staging 007，不授權正式資料修復。
+
+驗證沿原任務的隔離 PG17 Job 與 `scripts/dev024-staging-system-catalog-repair.postgres.mjs`：實際舊形態、錯誤 target/SESSION_USER/source/CAS、交易回復、歷史與草稿保留、runtime 拒絕、immutable receipt、commit readback/replay 及修復後一般 guard 仍拒絕任意改目錄。持久套用後另開唯讀交易核對，再沿 Jed 既有真實 SSO session 驗證一般 API/UI。合成初始化不是真人驗收。
+
+2026-12-11 隔離 PG17.10 native execution `erp-org-catalog-qc-1211-ec2b-4944n` succeeded=1，14/14 PASS，persistentDatabaseWrites=0、humanLoginProven=false。受測 staging 007 LF SHA-256=`93855d83673cf6961a2246d96d17fa00dec0ee732d6fac78fb52e32aa091973c`。保留前述測試載入器／CASE 語法／JSON operator precedence 三次失敗；最終先完成本機 PG18 同組 14/14（明確區分 version guard adaptation、不是 PG17 證據），再以未改 guard 的原始 SQL 在隔離 PG17 通過。本機 temporary cluster 與 port 已自動清理。DEV-013 fixture generator 同步改用正確三項 system kind，4/4 回歸包含實際 `syncOrgMasterSystemCatalog` no-op；DB boundary PASS，既有 036 warning 保留。持久執行與真人 UI 結果另外讀回，不由此推論。
+
+
+### DEV-024 staging cold-start publication recovery（2026-12-11）
+
+真人 Jed 的首個 AI-PDM 管理任命 command `e806d2ae-86f3-4a07-914b-8f80ac11573b` 預覽通過，發布回 `PDM_PUBLICATION_PENDING`、查回 `COMMAND_NOT_COMMITTED`。provider trace 顯示 Platform 與 PDM 同時從零啟動：Platform readback 503/11.505s，PDM 原生 readback 最後 404/13.234s；不是身分拒絕。原 Org transport 每請求 5s，短於這個雙跳冷啟動時間。僅 exact staging target 的固定上限調為20s；production與未配置local仍5s，既有local18～20s override guard不變。staging只容同一 frozen command 的安全readback對明確408/429/5xx、network/timeout做一次500ms後重試；不重送write、不重試caller denial/conflict/invalid receipt。
+
+持久唯讀 Job `erp-org-pdm-state-1211-ec2b-z6xwb` 確認原 operation=`427b9342-9a0f-40e2-a835-738d47f8df87`，baseline5→6、已過期、沒有prepare/terminal receipt、decision=null，administration仍version1/root1；native publication control enabled=false/revision0。早期staging opt-in producer可建立intent，但原lifecycle reconciler只在DB control=true時處理publication，故無法收尾這筆pre-activation操作。reconciler新增只讀pending檢查，在未啟用新發布時仍沿原協定收尾既有事件；不改control、不自行授權或發布任命、不手改pending row。先reconcile原操作終態與收據，再由owner以既有transition函式核對無pending後啟用native control；重新預覽需綁定新來源／revision，不把舊失敗寫成成功。
+
+四檔39項focused回歸PASS，涵蓋cold-start budget、安全readback重試上限、deny/conflict/receipt拒絕、unknown-write readback及pre-activation queue收尾。正常專案 typecheck `node node_modules/typescript/bin/tsc --noEmit` PASS；單獨tsconfig.node的舊target檢查不能當專案typecheck入口，無修改設定。受測來源仍須完成既有CI、build、staging candidate／native transport驗證再切換；真人任命與同單請款另行驗收。
+
+#### DEV-024 staging publication owner configuration
+
+872a5e2 測試映像 `sha256:4d97abd5aee233051c57d39d79aa57dc64216242ee16836e313136e480d77e46` 已建立0%候選，現役7ba37fd仍承接100%。原生Google caller／audience拒絕4項通過；雙跳readback首敗由provider確認Platform冷啟動11.978s／PDM13.274s，保留原FAIL，一次有界唯讀重驗回原生404通過。候選正常lifecycle `erp-org-reconcile-1211-ec2b-6hnmc` 200、selected1/completed1、globalLogout ready，使用實際typed runtime，收尾原expired intent，未直接改queue；提交後另由owner唯讀交易核對原operation cancelled與terminal receipt。
+
+`scripts/dev024-staging-pdm-publication-owner.mjs` 只配置這次測試target。沿已存在的`transition_pdm_session_publication_v1`，不新增DDL或更改production operator。啟用前必須是原operation已取消且有terminal receipt、無PDM pending、control=false/revision0、原056/057 ledger相符、administration version2/root1未變。使用獨立owner OIDC audience、Google數字subject106752914849273100296、實際staging migrator SESSION_USER、PG17.10及database marker，拒絕runtime／prod／過期或超過5分鐘輸入。plan為READ ONLY；enable的CAS、鎖與pending拒絕由原生transition負責，同operation已提交只讀回PRESENT；不得重寫queue、任命、publication或ledger。8項source測試通過，覆蓋錯誤target／owner、過期／foreign source、pending、版本衝突與錯誤readback回滾。
+
+本次owner operator與應用映像是不同執行產物：新增operator檔案不冒稱已進入872a5e2映像。持久control與traffic結果須各自讀回後才記完成；不由來源測試推論已啟用，也不由此推論真人PDM或ERP請款驗收完成。
+
+### DEV-024 ERP Portal visibility correction（2026-12-11）
+
+Jed 的測試 AI-PDM 管理任命沿原生 administration API 提交 command `39c3cd0d-e9c4-4af1-80c4-0b530054e887`，administrationVersion=3，已讀回生效。首次重新進入PDM時 Platform authorize 回 `portal_contract_mismatch`。Platform runtime 原生唯讀 execution `erp-pl-portal-diag-1211-ec2b-q4q5s` 證明同一身分的 ai-pdm／orgmaster 各一筆，erp-hcm 兩筆，version=5。090前身已含ERP管理資格，090又UNION ALL完整ERP授權投影，重複來自同一產生端。保留089／090；新增092只讓ERP分支使用完整ERP投影，其餘應用沿前身原結果。撤回ERP投影後不能由舊管理資格分支復活。
+
+非正式持久目標沿 staging 008 與 `scripts/dev024-staging-erp-visibility.mjs`：固定jenfu_stg、PG17.10、marker及真實migrator SESSION_USER，plan READ ONLY，apply綁定精確090前身函式body、擴充既有staging ledger至008後套用同一份092 bytes；DDL／ledger在同一交易，不改一般ledger、任命、canonical資料或舊遷移。未知結果先讀回，不重送。此段不啟用或擴張正式migration executor／manifest；正式採用092仍依owner既有受保護append流程另行準備。
+
+隔離原生PG17.10 execution `erp-org-visibility-qc-1211-ec2b-49sx4` 9/9 PASS，涵蓋實際重複、唯讀plan、錯誤login拒絕、owner forward修正、管理者與請款角色可見、其他應用結果不變、重播唯讀、撤權不復活及runtime無DDL。持久資料庫寫入0；這不是持久部署或真人SSO通過。Dani正常角色預覽200、提交500且命令not_observed仍待修復；新增staging-only identity-fenced writer診斷，只記閉合SQLSTATE／exception／routine，不記SQL、payload、stack或錯誤message；production不輸出。ERP immediate原始表單語意與診斷共6項focused、正常tsc通過；DB boundary通過，保留既有036警告。
+
+### DEV-024 source alignment after ProJet 092（2026-12-11）
+
+本輪讀回master `31b42ca3ae84cac81790977d448f9f98f83ce476`（PR340／341），沿既有ERP PR337合併。保留主線90筆普通manifest與ProJet migration-only模式，以及ERP獨立87→88 full-release模式；不混用兩種append，不擴張正式發布權限。合併衝突涉及同一組CLI／來源驗證／migration runner／tool rotation／receipt分類，已合併兩邊條件；307項相關Node測試全部通過，包含拒絕ERP與ProJet append同時指定。主線沒有改動本輪server／src登入與治理應用程式；現役測試映像仍如實記為b0bc255，不把本次來源合併冒稱為已部署。
+
+因主線已使用092，新增093作為後續ERP visibility入口，SQL bytes與b0bc255的ERP候選092相同（source SHA `b7445a9e18fbdd36dc690523262474f0c85d689236f30e82729cb4e2c8a40bf0`）。原已提交092檔保留且不在正式manifest，已套用staging008不修改，checksum仍`67ec53388c1280b74bff671c30a72bdd6438e4c3f5fabf75e83831029d63285f`；staging owner helper只改讀取路徑至093，同一SQL定義與提交後唯讀判定不變。未執行主線ProJet092或任何正式migration。DB boundary通過，既有036警告保留。
+
+### DEV-024 native administrator eligibility for ordinary governance writes（2026-12-11）
+
+Dani ERP 角色的原生表單 validate200、changes500 `GOVERNANCE_READ_FAILED` 保留；最新 command `7934d216-efb0-4f45-a01d-1efeca11967b` 查回 not_observed。唯讀 runtime execution `erp-org-root-source-1211-ec2b-jfkbp` 確認 initialized=true、root grants=1、legacy identity links=0、native eligible principals=1，writeCount=0。相同 managed-only root 形態的來源回歸先重現 `LAST_PLATFORM_ADMIN`：一般治理發布只載入工作區，錯用舊 identityLinks／admissions 判斷最後一位 root；原生管理員任命已使用有效 Principal 契約，故可成功。
+
+五個既有治理寫入入口統一沿 `loadGovernanceWriteSource`，在 verified writer 的同一交易重用 `withAdministrativePrincipalSource`／`v_active_principal_accounts_v1`。不建立另一連線，不補造 legacy link，不變更任命、DDL、IAM、session fence、撤權順序或 CAS。原生來源空集合或讀取失敗不得 fallback；真正失去最後 root 仍拒絕，並映射至既有 `GOVERNANCE_ADMIN_CONTINUITY_REQUIRED`，不再偽裝成未知500。
+
+47項 focused 通過，涵蓋實際命令／原生 Principal 資格、錯誤 Principal 與空集合拒絕、來源失敗、既有交易要求、檔案模式及 continuity error。相關呼叫端41項通過，原生 PostgreSQL product case 因未提供隔離目標而1項明確 skipped，不算 native PASS；正常 typecheck 通過。這些是來源驗證，不表示 Dani 任命已生效；測試映像部署後仍須先查回原 command，再由已授權真人管理流程驗證，保留真實同單驗收未完成狀態。
+
+
+### ERP/HCM 正式來源序列與普通發布隔離（2026-12-11）
+
+本輪沿 PR337 合併 master `4c6423d` 的正式 092／093，保留所有舊 migration 與既有 ledger 身分。`090_dev057_erp_expense_authority.sql`、ERP 舊 092／093 visibility 候選及 staging001–008 均維持原 bytes，不把 staging owner 工具轉用正式環境。
+
+普通 owner profile 與 master 同為 90 筆，未接入 ERP 的普通發布只建置至 093，不讀取或套用 ERP foundation。明確 `--dev057-erp-expense-append` 才選入新 094 authority／Portal visibility 與 095 原生管理目錄，形成 92 筆 bundle；接受經完整驗證的 88／89／90 筆前綴，必要時順序包含既有 ProJet092／093，計畫 pending 為 4／3／2。Runner 只收實際 ledger88–92，逐筆校驗完整 immutable prefix、拒絕未知／重排／壞 hash；收據固定完整92筆，applied 不超過該計畫 pending。選項維持 full_release，不能混用其他 append 或 migration_only。首次接入後，普通發布沿已封存92筆 baseline 保留同一 generation，不追加或降回90。
+
+094 必須先有 ERP owner 的 runtime 角色、schema 與兩個已授權 versioned lifecycle prepare/publish 函式；缺少時整筆交易拒絕。ERP 權限讀取仍須 exact Principal／Employee／issuer／subject、有效中央員工關係、明示角色或 exact-Principal 管理任命；不存在 email 或顯示名稱 fallback。Portal ERP 分支自安裝即唯一，其他應用保留完整前身。095 沿既有原生 administration writer、CAS、同交易 audit 與 app-scoped lifecycle 擴充 ERP，不建立人員、管理任命、業務角色或測試 bootstrap。
+
+新增 administration v5 schema／ERP definition；既有 v1–v4 定義與 hash 不變。正式表單只有在095的 versioned definition readiness 讀回 exact hash 後才提供 ERP binding，未安裝前維持普通目錄。受核准管理任命沿原生 API 發布／撤銷；ERP 與 OrgMaster runtime 都沒有彼此 core 存取或 DDL 權限。
+
+驗證沿同一 task-owned disposable PG17.10、獨立合成人員與資料，讀取 Platform 候選、AI-PDM、ProJED 與 hash-bound ERP0.121.3 owner SQL；未使用正式 snapshot、身分、任命或資料。本機 source/QC、隔離 native PostgreSQL 與正式發布／真人驗收分別記錄，前兩者不構成正式發布證據。首敗與後續修正結果留於原任務 output，不覆寫舊收據。
+
+
+本輪結果：disposable PG17.10 第12次完整61項 PASS，包括實際 ERP0.121.3 `createAuthorityReader`、正常協調 administration grant/revoke、兩個同Principal provider aliases各唯一可見、撤權立即刪除既有 ERP session、兩 alias consumer403、實際 Platform029 epoch hook及 runtime DDL／sibling core拒絕。Employee／provider proof僅為獨立合成 fixture，管理任命全部沿原生 writer，未建立真人任命。首輪及後續有效失敗保留在 `output/erp-source-production/`；修正包含 fixture原生PDM前置、owner gate、獨立cluster連線槽、合成provider pair、正常first-login初始化及publication版本oracle。沒有改寫任何正式gate或將失敗改成PASS。
+
+Source檢查：required Node組634例（633 PASS／1既有SKIP）、DEV070 57/57、tool rotation86/86與29/29、production-tools7/7與10/10、abort、app2160 PASS／11既有SKIP（276檔PASS／6檔SKIP）、local-sandbox73/73、TypeScript、build及DB boundary PASS。完整QC曾停在本機缺少tool lock指定pg8.21.0；只在工作樹migration-runner子目錄補既有lock closure後，受影響tool與其餘獨立檢查均通過，未將該次aggregate指令寫成成功。GitHub required CI以PR最新head另行核對。094的ERP authority `$reader$`與舊090逐字相同，LF SHA256=`e71bb0e755c5bda7827467e2892e025f2e4bccc3cb5c6eb293c0fbdf7e3e1f53`；既有有效的普通請款／審核／財務判定證據可沿相同輸入重用。首敗、原生61項與tool補驗完整logs均保留；本機測試資料目錄已由原QC初始化器清理，可丟棄cluster沿既有manager停止及清理。

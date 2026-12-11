@@ -1,5 +1,6 @@
 import { EMPLOYEE_DEADLINE_MODE, EMPLOYEE_DEADLINE_SLICE, EMPLOYEE_DEADLINE_REMEDIATION, PROJET_SIGNIN_MODE, PROJET_SIGNIN_SLICE, PROJET_SIGNIN_REMEDIATION } from './lib/dev057-projet-signin-migration.mjs'
 import { UNIFIED_PDM_MODE, UNIFIED_PDM_SLICE, UNIFIED_PDM_REMEDIATION } from './lib/dev057-unified-pdm-migration.mjs'
+import { ERP_EXPENSE_ENTRY, ERP_EXPENSE_ENTRIES, ERP_EXPENSE_MODE, ERP_EXPENSE_SLICE, ERP_EXPENSE_REMEDIATION } from './lib/dev057-erp-expense-migration.mjs'
 import {EMPLOYEE_LINK_MODE,EMPLOYEE_LINK_SLICE,EMPLOYEE_LINK_REMEDIATION} from './lib/dev057-projed-employee-link-migration.mjs'
 import {GOVERNANCE_UPDATE_MODE,GOVERNANCE_UPDATE_SLICE,GOVERNANCE_UPDATE_REMEDIATION} from './lib/dev070-governance-update-migration.mjs'
 import {APP_ADMIN_FULL_MODE,APP_ADMIN_FULL_SLICE,APP_ADMIN_FULL_REMEDIATION} from './lib/dev070-app-admin-full-migration.mjs'
@@ -3497,6 +3498,33 @@ test('central employee planner admits only the unchanged 86-entry prefix plus 08
  await assert.rejects(verifyRoutineRelease(h.input),/AUTHORITY_INVALID/)
 })
 
+test('ordinary releases preserve an already-adopted ERP generation without adding forward authority',async()=>{
+ const erpFiles=new Map([...profile.migrations.entries,...ERP_EXPENSE_ENTRIES].map(e=>[e.path,fs.readFileSync(e.path)]))
+ const build=revision=>buildDev040MigrationBundle(profile,buildOrgmasterPackage(n1c),erpFiles,revision,{releaseMode:ERP_EXPENSE_MODE,executionMode:'full_release'})
+ const h=harness({baselineBundle:build(oldSource).bundle,currentBundle:build(newSource)})
+ const plan=await verifyRoutineRelease(h.input)
+ assert.equal(plan.migrationDisposition,'UNCHANGED_VERIFIED')
+ assert.equal(plan.pendingMigrationCount,0)
+ assert.notEqual(plan.releaseMode,ERP_EXPENSE_MODE)
+})
+
+for (const count of [88,89,90]) test(`ERP expense planner accepts only the exact ${count}-to-92 full release with its own authority`, async () => {
+  const erpFiles=new Map([...profile.migrations.entries,...ERP_EXPENSE_ENTRIES].map(e=>[e.path,fs.readFileSync(e.path)]))
+  const erpBundle=buildDev040MigrationBundle(profile,buildOrgmasterPackage(n1c),erpFiles,newSource,{releaseMode:ERP_EXPENSE_MODE,executionMode:'full_release'})
+  const h = harness({ baselineBundle: prefixBundle(oldBundle.bundle, count), currentBundle: erpBundle })
+  const common = { devId: 'DEV-057', slice: ERP_EXPENSE_SLICE, remediation: ERP_EXPENSE_REMEDIATION }
+  Object.assign(h.input.values.authorization, common, {
+    schemaVersion: 'orgmaster.routine-release-authorization.v1', authorizationBasis: 'OPERATOR_INVOKED_DEPLOY_PRODUCTION',
+  })
+  Object.assign(h.input.values.readiness, common, { schemaVersion: 'orgmaster.routine-release-readiness.v1' })
+  attachForwardInfra(h)
+  const plan = await verifyRoutineRelease(h.input)
+  assert.equal(plan.releaseMode, ERP_EXPENSE_MODE)
+  assert.equal(plan.pendingMigrationCount, 92-count)
+  await assert.rejects(verifyRoutineRelease({ ...h.input, executionMode: 'migration_only' }), /ERP_EXPENSE_FULL_RELEASE_REQUIRED/)
+  h.input.values.readiness.remediation = CENTRAL_EMPLOYEE_REMEDIATION
+  await assert.rejects(verifyRoutineRelease(h.input), /AUTHORITY_INVALID/)
+})
 
 for (const count of [86, 87]) test(`unified PDM planner binds the exact ${count}-entry production prefix`,async()=>{
  const h=harness({baselineBundle:prefixBundle(oldBundle.bundle,count),currentBundle:{...newBundle,bundle:prefixBundle(newBundle.bundle,88)}})

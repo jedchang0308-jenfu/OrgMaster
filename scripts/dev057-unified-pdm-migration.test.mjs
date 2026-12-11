@@ -84,7 +84,7 @@ test('ProJet recovery appends only the scoped query to the exact 090 production 
   assert.deepEqual(fix.entries.slice(0,-1), complete.entries)
   const ordinary = buildDev040OwnerMigrationBundle(profile, source, files, revision).bundle
   assert.deepEqual(ordinary.entries.slice(0,fix.entries.length),fix.entries)
-  assert.deepEqual(ordinary.entries.slice(-2).map(({order,version})=>[order,version]),[
+  assert.deepEqual(ordinary.entries.slice(88,90).map(({order,version})=>[order,version]),[
     [89,'dev057-orgmaster-092'],[90,'dev057-orgmaster-093'],
   ])
   for (const field of ['order','sourceSha256','appliedSha256']) {

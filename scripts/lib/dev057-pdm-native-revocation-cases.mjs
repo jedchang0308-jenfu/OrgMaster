@@ -3,7 +3,7 @@ import {randomBytes,randomUUID,createHash} from 'node:crypto'
 import {publishAfterOrgmasterPdmRevocation} from './orgmaster-pdm-publication.mts'
 import {manageProjedEmployeeLink} from '../../server/orgmasterProjedEmployeeLinks.ts'
 
-export async function verifyPdmNativeRevocation({admin,runtime,pdm,connect,actor,principal,subject,employeeId,check,agree}) {
+export async function verifyPdmNativeRevocation({admin,runtime,pdm,connect,actor,principal,subject,employeeId,check,agree,restoreForErp=false}) {
   const read=async()=> (await runtime.query('SELECT orgmaster_core.manage_projed_user_v1($1::jsonb,NULL) result',[JSON.stringify(actor)])).rows[0].result
   const command=async action=>{
     const account=(await read()).users.find(u=>u.principalId===principal)
@@ -78,5 +78,9 @@ export async function verifyPdmNativeRevocation({admin,runtime,pdm,connect,actor
     await publish(c)
     assert.equal((await admin.query('SELECT revision FROM orgmaster_core.projed_employee_links_v1 WHERE principal_id=$1',[principal])).rows[0].revision,before)
     assert.equal(await sessionValid(principal,oldHash),false)
+  })
+  if(restoreForErp) await check('normal coordinated restoration preserves the native ERP prerequisite without bypassing PDM',async()=>{
+    await publish(await command('link-employee'))
+    await agree(true)
   })
 }

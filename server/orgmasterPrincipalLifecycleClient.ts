@@ -2,6 +2,7 @@ import { performance } from 'node:perf_hooks'
 import { GoogleAuth, JWT } from 'google-auth-library'
 import type { LifecycleClaimV2, LifecycleCycleControl, LifecycleReceiptV2 } from './orgmasterManagedIdentitySync'
 import {localAdministrationServiceToken,localAdministrationPeer,localAdministrationOrigins,type OrgmasterLocalAdministrationRuntime} from './orgmasterLocalAdministrationRuntime'
+import { assertOrgmasterStagingLifecycleTarget } from './orgmasterStagingLifecycleTarget'
 
 export const PLATFORM_PRINCIPAL_LIFECYCLE_ORIGIN = 'https://jenfu-platform-prod-9536592944.asia-east1.run.app'
 const PRINCIPAL_LIFECYCLE_PATH = '/api/internal/principal-lifecycle/v2'
@@ -115,6 +116,10 @@ async function readBoundedResponse(response: Response, guard: () => void, wait: 
 
 export function createOrgmasterPrincipalLifecycleClient(dependencies: OrgmasterPrincipalLifecycleClientDependencies = {}) {
   return principalLifecycleClient(PLATFORM_PRINCIPAL_LIFECYCLE_ORIGIN, dependencies)
+}
+
+export function createOrgmasterStagingPrincipalLifecycleClient(environment: NodeJS.ProcessEnv, dependencies: OrgmasterPrincipalLifecycleClientDependencies = {}) {
+  return principalLifecycleClient(assertOrgmasterStagingLifecycleTarget(environment).platform, dependencies)
 }
 
 export function createOrgmasterLocalAdministrationLifecycleClient(runtime:OrgmasterLocalAdministrationRuntime) {

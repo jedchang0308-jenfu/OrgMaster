@@ -1,7 +1,10 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import { PLATFORM_PRINCIPAL_LIFECYCLE_ORIGIN, defaultIdTokenProvider } from './orgmasterPrincipalLifecycleClient'
 import {localAdministrationOrigins,type OrgmasterLocalAdministrationRuntime} from './orgmasterLocalAdministrationRuntime'
+import { assertOrgmasterStagingLifecycleTarget } from './orgmasterStagingLifecycleTarget'
 
 export type RevocationTransportDependencies = {
+  environment?: NodeJS.ProcessEnv
   tokenProvider?: (audience: string) => Promise<string>
   fetch?: typeof fetch
   local?: boolean
@@ -11,7 +14,15 @@ export type RevocationTransportDependencies = {
 /** Two eight-second relay attempts need at least two seconds of outer overhead. */
 export function orgmasterRevocationRequestTimeout(environment: NodeJS.ProcessEnv, origin: string) {
   const configured = environment.ORGMASTER_LOCAL_REVOCATION_TIMEOUT_MS
-  if (configured === undefined) return 5_000
+  if (configured === undefined) {
+    if (environment.ORGMASTER_DEPLOYMENT_ENV === 'staging') {
+      const target = assertOrgmasterStagingLifecycleTarget(environment)
+      if (origin !== target.platform) throw new Error('ORGMASTER_STAGING_REVOCATION_TIMEOUT_FORBIDDEN')
+      // The exact test broker and consumer can both start from zero instances.
+      return 20_000
+    }
+    return 5_000
+  }
   const url = new URL(origin)
   if (environment.NODE_ENV !== 'development' || environment.JENFU_LOCAL_HOST_MODE !== 'integrated'
     || !environment.JENFU_LOCAL_HOST_RELAY_FILE || environment.K_SERVICE || environment.K_REVISION
@@ -31,21 +42,25 @@ export function createOrgmasterRevocationTransport<Command, Receipt>(options: {
   parseReceipt: (value: unknown, command: Command) => Receipt
 }, dependencies: RevocationTransportDependencies) {
   const { path, invalidReceipt, unavailable, conflict, parseReceipt } = options
-  const localHost = process.env.JENFU_LOCAL_HOST_MODE === 'integrated' && Boolean(process.env.JENFU_LOCAL_HOST_RELAY_FILE)
+  const environment = dependencies.environment ?? process.env
+  const staging = environment.ORGMASTER_DEPLOYMENT_ENV === 'staging'
+    ? assertOrgmasterStagingLifecycleTarget(environment) : undefined
+  if (staging && (dependencies.local || dependencies.localRuntime)) throw new Error(unavailable)
+  const localHost = !staging && environment.JENFU_LOCAL_HOST_MODE === 'integrated' && Boolean(environment.JENFU_LOCAL_HOST_RELAY_FILE)
   if ((dependencies.local || dependencies.localRuntime) && !dependencies.tokenProvider) throw new Error(unavailable)
-  const origin = localHost ? process.env.ORGMASTER_JENFU_SSO_BROKER_ORIGIN!
+  const origin = staging ? staging.platform : localHost ? environment.ORGMASTER_JENFU_SSO_BROKER_ORIGIN!
     : dependencies.localRuntime ? localAdministrationOrigins(dependencies.localRuntime).platform
     : dependencies.local ? 'http://localhost:1000' : PLATFORM_PRINCIPAL_LIFECYCLE_ORIGIN
   const tokenProvider = dependencies.tokenProvider ?? defaultIdTokenProvider
   const fetchImpl = dependencies.fetch ?? fetch
-  const timeoutMs = orgmasterRevocationRequestTimeout(process.env, origin)
+  const timeoutMs = orgmasterRevocationRequestTimeout(environment, origin)
 
   async function post(endpoint: string, body?: string) {
     const signal = AbortSignal.timeout(timeoutMs)
     const token = localHost ? relayToken({
-      sourceApp: 'orgmaster', sourceOrigin: process.env.ORGMASTER_PUBLIC_BASE_URL!,
+      sourceApp: 'orgmaster', sourceOrigin: environment.ORGMASTER_PUBLIC_BASE_URL!,
       targetOrigin: origin, path: endpoint,
-    }) : await new Promise<string>((resolve, reject) => {
+    }, environment) : await new Promise<string>((resolve, reject) => {
       const onAbort = () => reject(new Error(unavailable))
       signal.addEventListener('abort', onAbort, { once: true })
       void Promise.resolve().then(() => tokenProvider(origin)).then(resolve, reject)
@@ -92,25 +107,42 @@ export function createOrgmasterRevocationTransport<Command, Receipt>(options: {
     if (response.status !== 200) {
       void response.body?.cancel().catch(() => undefined)
       if (readback && response.status === 404) return null
-      throw new Error(response.status === 409 ? conflict : unavailable)
+      throw Object.assign(new Error(response.status === 409 ? conflict : unavailable), {
+        retryableReadback: readback && [408, 429, 500, 502, 503, 504].includes(response.status),
+      })
     }
     return parseReceipt(await readBoundedJson(response), command)
+  }
+
+  async function readback(command: Command) {
+    for (let attempt = 0; ; attempt++) {
+      try { return await request(command, true) }
+      catch (error) {
+        const transient = error instanceof TypeError || error instanceof Error &&
+          (['AbortError', 'TimeoutError'].includes(error.name) ||
+            (error as Error & { retryableReadback?: boolean }).retryableReadback === true)
+        if (!staging || attempt >= 1 || !transient) throw error
+        // Retry only a safe observation of the same event. Never repeat a write
+        // or retry an authorization denial, conflict or invalid receipt.
+        await delay(500)
+      }
+    }
   }
 
   return {
     post,
     readBoundedJson,
-    readback(command: Command) { return request(command, true) },
+    readback,
     async dispatch(command: Command) {
       // Keep one frozen command throughout recovery from an unknown response.
-      const prior = await request(command, true)
+      const prior = await readback(command)
       if (prior) return prior
       try {
         const receipt = await request(command, false)
         if (!receipt) throw new Error(invalidReceipt)
         return receipt
       } catch (error) {
-        const committed = await request(command, true)
+        const committed = await readback(command)
         if (committed) return committed
         throw error
       }

@@ -225,7 +225,7 @@ export async function verifyUnifiedPdmQualification({admin,connect,handle,actor,
     await admin.query("UPDATE orgmaster_core.managed_identity_observations SET directory_state='present' WHERE identity_record_id=$1",[identity.identity_record_id])
   })
   const {verifyPdmNativeRevocation}=await import('./dev057-pdm-native-revocation-cases.mjs')
-  await verifyPdmNativeRevocation({admin,runtime,pdm,connect,actor,principal,subject,employeeId,check,agree})
+  await verifyPdmNativeRevocation({admin,runtime,pdm,connect,actor,principal,subject,employeeId,check,agree,restoreForErp:Boolean(process.env.ORGMASTER_DEV057_ERP_ROOT)})
   await check('final readback preserves the original PDM profile, Principal, UUID, board permissions and business data',async()=>{
     assert.deepEqual((await admin.query('SELECT * FROM ai_pdm_core.users WHERE id=$1',[pdmUserId])).rows,originalPdmProfile)
     const account=(await admin.query('SELECT principal_id,pdm_user_id,employee_id,account_type,company_id FROM ai_pdm_core.principal_accounts WHERE principal_id=$1',[principal])).rows

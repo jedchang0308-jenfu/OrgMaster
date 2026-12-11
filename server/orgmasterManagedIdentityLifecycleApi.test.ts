@@ -15,6 +15,7 @@ import {
   type ManagedIdentityLifecycleRuntime,
 } from './orgmasterManagedIdentityLifecycleApi'
 import { createOrgmasterPdmRevocationClient } from './orgmasterPdmRevocationClient'
+import { STAGING_ORGMASTER_LIFECYCLE_ORIGIN } from './orgmasterStagingLifecycleTarget'
 import type { Database } from '../scripts/lib/orgmaster-pdm-publication.mts'
 import {
   createManagedIdentitySyncWorker,
@@ -102,6 +103,7 @@ function makeRuntime(input: {
   resolvedBinding?: ManagedIdentityWorkloadExecutor | null
   verifyFailure?: Error
   worker?: ManagedIdentitySyncWorker
+  origin?: string
 } = {}) {
   const verify = vi.fn<ManagedIdentityLifecycleRuntime['verify']>(async () => input.verifiedCaller ?? caller)
   if (input.verifyFailure) verify.mockRejectedValue(input.verifyFailure)
@@ -110,7 +112,7 @@ function makeRuntime(input: {
   )
   const runOnce = vi.fn<ManagedIdentitySyncWorker['runOnce']>(async () => ({ ...syncReport }))
   const worker = input.worker ?? { runOnce }
-  const runtime = { worker, verify, resolveCaller } as ManagedIdentityLifecycleRuntime
+  const runtime = { worker, verify, resolveCaller, ...(input.origin ? { origin: input.origin } : {}) } as ManagedIdentityLifecycleRuntime
   return { runtime, verify, resolveCaller, runOnce }
 }
 
@@ -176,9 +178,18 @@ function configuredHumanAuthRuntime(): OrgmasterAuthRuntime {
 }
 
 describe('OrgMaster managed identity lifecycle internal route', () => {
+  it('accepts test-audience OIDC only on the test runtime and rejects a production audience before work', async () => {
+    for (const audience of [STAGING_ORGMASTER_LIFECYCLE_ORIGIN, MANAGED_LIFECYCLE_ORIGIN]) {
+      const test = makeRuntime({ origin: STAGING_ORGMASTER_LIFECYCLE_ORIGIN, verifiedCaller: { ...caller, audience } })
+      const { base } = await listen(createOrgmasterManagedIdentityLifecycleMiddleware(test.runtime))
+      const response = await fetch(base + MANAGED_LIFECYCLE_API_PATH, { method: 'POST', headers: { Authorization: 'Bearer synthetic-oidc-token' } })
+      expect(response.status).toBe(audience === STAGING_ORGMASTER_LIFECYCLE_ORIGIN ? 200 : 401)
+      expect(test.runOnce).toHaveBeenCalledTimes(audience === STAGING_ORGMASTER_LIFECYCLE_ORIGIN ? 1 : 0)
+    }
+  })
   it('repairs an interrupted Platform logout through the Scheduler with OrgMaster publication off', async () => {
     const { runtime, runOnce } = makeRuntime()
-    const readControl = vi.fn().mockResolvedValue({ rows: [{ enabled: false }] })
+    const readControl = vi.fn().mockImplementation(async (sql: string) => ({ rows: sql.includes('pdm_session_publication_enabled_v1') ? [{ enabled: false }] : [] }))
     const database = { query: readControl } as unknown as Database
     let reply = new Response('legacy route absent', { status: 404 })
     const tokenProvider = vi.fn(async () => 'synthetic-platform-workload')
@@ -211,8 +222,9 @@ describe('OrgMaster managed identity lifecycle internal route', () => {
     reply = Response.json({ selected: 1, completed: 0 })
     await expectCycle(503, 'unavailable')
     expect(runOnce).toHaveBeenCalledTimes(6)
-    expect(readControl.mock.calls).toEqual(Array.from({ length: 6 }, () =>
-      ['SELECT orgmaster_core.pdm_session_publication_enabled_v1() AS enabled']))
+    expect(readControl.mock.calls.filter(([sql]) => sql.includes('pdm_session_publication_enabled_v1'))).toHaveLength(6)
+    expect(readControl.mock.calls.filter(([sql]) => sql.includes('WHERE cardinality(principal_ids)>0'))).toHaveLength(6)
+    expect(readControl.mock.calls.every(([sql]) => sql.startsWith('SELECT '))).toBe(true)
     expect(tokenProvider).toHaveBeenCalledWith('http://localhost:1000')
     expect(outbound).toHaveBeenCalledWith('http://localhost:1000/api/internal/pdm-session-revocation/v1/reconcile',
       expect.objectContaining({ method: 'POST', body: undefined, redirect: 'error',
@@ -227,6 +239,23 @@ describe('OrgMaster managed identity lifecycle internal route', () => {
     expect(await enabledCycle.json()).toMatchObject({
       pdmGlobalLogout: 'relay-disabled', pdmPublications: { selected: 0, completed: 0 },
     })
+  })
+
+  it('drains a pre-activation pending publication through the normal reconciler without enabling writes', async () => {
+    const query = vi.fn(async (sql: string) => ({ rows:
+      sql.includes('pdm_session_publication_enabled_v1') ? [{ enabled: false }]
+        : sql.startsWith('SELECT 1 FROM orgmaster_core.pdm_session_publication_v1') ? [{ pending: 1 }] : [],
+    }))
+    const database = { query } as unknown as Database
+    const revocation = createOrgmasterPdmRevocationClient({ local: true,
+      tokenProvider: async () => 'fixture-token',
+      fetch: vi.fn<typeof fetch>(async () => Response.json({ selected: 0, completed: 0 })),
+    })
+    await expect(createLifecyclePdmReconciler(database, revocation)()).resolves.toEqual({
+      publications: { selected: 0, completed: 0 }, globalLogout: 'ready',
+    })
+    expect(query.mock.calls.some(([sql]) => sql.startsWith('UPDATE orgmaster_core.pdm_session_publication_v1 SET decision='))).toBe(true)
+    expect(query.mock.calls.some(([sql]) => sql.includes('transition_pdm_session_publication_v1'))).toBe(false)
   })
 
   it('still asks Platform to reconcile if OrgMaster cannot read its own publication control', async () => {

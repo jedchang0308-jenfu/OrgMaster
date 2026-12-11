@@ -16,6 +16,28 @@ export type VerifiedFirebaseIdentity = {
 export type FirebaseIdentityProvider = {
   verifyIdToken(idToken: string): Promise<VerifiedFirebaseIdentity>
   readAccountEmails?: (identities: Array<{ issuer: string; subject: string }>) => Promise<Array<string | null>>
+  readAccountMetadata?: (subject: string) => Promise<FirebaseAccountMetadata>
+}
+
+export type FirebaseAccountMetadata = {
+  issuer: string
+  subject: string
+  signInProvider: 'google.com'
+  googleUserId: string
+  email: string
+  emailVerified: boolean
+  disabled: boolean
+}
+
+export function firebaseAdminMetadataForIdentity(expectedIssuer: string, user: {
+  uid: string; email?: string; emailVerified: boolean; disabled: boolean;
+  providerData: Array<{ providerId: string; uid: string }>
+}): FirebaseAccountMetadata {
+  const googleProviders = user.providerData.filter(provider => provider.providerId === 'google.com')
+  if (!expectedIssuer.startsWith('https://securetoken.google.com/') || !user.uid || !user.email ||
+      googleProviders.length !== 1 || !googleProviders[0].uid) throw new Error('Firebase account metadata identity contract mismatch.')
+  return { issuer: expectedIssuer, subject: user.uid, signInProvider: 'google.com', googleUserId: googleProviders[0].uid,
+    email: user.email.trim().toLowerCase(), emailVerified: user.emailVerified, disabled: user.disabled }
 }
 
 // Display metadata only. Match the configured issuer and exact UID, never email aliases.
@@ -59,6 +81,11 @@ export function createFirebaseIdentityProvider(expectedIssuer: string, expectedA
   return {
     readAccountEmails: identities => readFirebaseAccountEmails(expectedIssuer, identities, async uids =>
       (await getAuth(app).getUsers(uids.map(uid => ({ uid })))).users),
+    async readAccountMetadata(subject) {
+      const user = await getAuth(app).getUser(subject)
+      if (user.uid !== subject) throw new Error('Firebase account metadata identity contract mismatch.')
+      return firebaseAdminMetadataForIdentity(expectedIssuer, user)
+    },
     async verifyIdToken(idToken) {
       const decoded = await getAuth(app).verifyIdToken(idToken, !local?.userAdc)
       if (decoded.iss !== expectedIssuer || decoded.aud !== expectedAudience || !decoded.sub || decoded.sub !== decoded.uid) {

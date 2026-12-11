@@ -69,7 +69,7 @@ test('DEV-057 ProJED suffix matches exact source and applied migration bytes', (
 })
 
 test('released owner consumers accept only exact reviewed complete generations and keep both prefixes immutable', () => {
-  for (const entries of [before.entries, after.entries, completeSourceBundle.entries.slice(0, 74), completeSourceBundle.entries.slice(0,85), completeSourceBundle.entries])
+  for (const entries of [before.entries, after.entries, completeSourceBundle.entries.slice(0, 74), completeSourceBundle.entries.slice(0,85), completeSourceBundle.entries.slice(0,86), completeSourceBundle.entries.slice(0,87), completeSourceBundle.entries])
     assert.equal(assertReviewedOrgmasterMigrationEntries(entries), entries)
   for (const count of [0, 39, 59, 61, 62, 63]) assert.throws(() => assertReviewedOrgmasterMigrationEntries(after.entries.slice(0, count)))
   assert.throws(() => assertReviewedOrgmasterMigrationEntries([...after.entries, {...after.entries.at(-1), order: 64}]))
@@ -78,7 +78,7 @@ test('released owner consumers accept only exact reviewed complete generations a
     entries[index].appliedSha256 = '0'.repeat(64)
     assert.throws(() => assertReviewedOrgmasterMigrationEntries(entries))
   }
-  for (const index of [73, 74, 76, 77, 85]) {
+  for (const index of [73, 74, 76, 77, 85, 86, 87]) {
     const entries = structuredClone(completeSourceBundle.entries)
     entries[index].appliedSha256 = '0'.repeat(64)
     assert.throws(() => assertReviewedOrgmasterMigrationEntries(entries))

@@ -74,7 +74,7 @@ function providerRunAppOrigin(value, serviceName) {
 export function assertProfile(profile) {
   object(profile, 'DEV013_ORGMASTER_PROFILE_INVALID', 'root')
   if (profile.schemaVersion !== 'jenfu.dev013.orgmaster-staging-release.v2' || profile.devId !== 'DEV-013' || profile.slice !== '013-S4-L3-ORGMASTER-ENV' || profile.status !== 'READY_FOR_NONPROD_APPLY' || profile.releaseAuthority !== false) fail('DEV013_ORGMASTER_PROFILE_IDENTITY_INVALID')
-  if (profile.platformManifest?.sha256 !== 'bc51a29b28a34a6316f41e3a2cfb0bc399c07befc8fc61334014f24627bae30d' || profile.platformManifest.schemaVersion !== 'jenfu.dev013.l3-managed-staging.v2' || profile.canonicalContract?.sha256 !== 'e6307a6a1ab9ddfc15f918992d640b625fcd70a688c52e8ce712489d9ff86483') fail('DEV013_ORGMASTER_CONTRACT_HASH_INVALID')
+  if (profile.platformManifest?.sha256 !== 'bc51a29b28a34a6316f41e3a2cfb0bc399c07befc8fc61334014f24627bae30d' || profile.platformManifest.schemaVersion !== 'jenfu.dev013.l3-managed-staging.v2' || profile.canonicalContract?.sourcePath !== 'contracts/jenfu-sso-handoff/v2' || profile.canonicalContract?.version !== 'jenfu.sso-handoff.v2' || profile.canonicalContract?.sha256 !== '816cf07ac0b29d6f340289fc5e38ff765f40d323a62c6fd4d1b3f7402227cf6e') fail('DEV013_ORGMASTER_CONTRACT_HASH_INVALID')
   const target = profile.target
   if (target?.projectId !== 'jenfu-platform-nonprod' || target.projectNumber !== '1055054506544' || target.region !== 'asia-east1' || target.serviceName !== 'orgmaster-stg' || target.cloudSqlInstance !== 'jenfu-platform-nonprod-pg' || target.database !== 'jenfu_stg' || target.connectionName !== 'jenfu-platform-nonprod:asia-east1:jenfu-platform-nonprod-pg' || target.runtimeServiceAccount !== 'dev010-stg-orgmaster-runtime@jenfu-platform-nonprod.iam.gserviceaccount.com') fail('DEV013_ORGMASTER_TARGET_INVALID')
   if (profile.state?.bucket !== 'tfstate-jenfu-platform-nonprod' || profile.state?.prefix !== 'dev-013/orgmaster-staging' || profile.artifact?.uri !== 'asia-east1-docker.pkg.dev/jenfu-platform-nonprod/dev013-orgmaster-staging/orgmaster' || profile.artifact?.dockerfile !== 'Dockerfile' || profile.artifact?.sourceFreeze?.contextAuthority !== 'EXACT_GIT_TREE_AT_SOURCE_REVISION' || profile.artifact.sourceFreeze.dockerfileSha256Required !== true || profile.artifact.sourceFreeze.sourceCreatedAtAuthority !== 'GIT_COMMITTER_DATE_ISO_8601' || profile.artifact.sourceFreeze.sourceVersionRule !== 'dev013-l3 plus first 12 hexadecimal characters of source revision' || profile.artifact.sourceFreeze.sourceState !== 'clean' || canonicalize(profile.secret?.references) !== canonicalize({ [SESSION_SECRET_ENV]: 'dev010-stg-orgmaster-runtime-config' }) || canonicalize(profile.secret?.versionBootstrap) !== canonicalize({ mode: 'OWNER_GENERATED_IF_EMPTY', minimumEntropyBytes: 64 }) || profile.secret?.numericVersionRequired !== true || profile.secret?.payloadMayAppearInEvidence !== false) fail('DEV013_ORGMASTER_BOUNDARY_INVALID')
@@ -94,13 +94,28 @@ export function loadProfile() {
 }
 
 export function verifyPlatformManifest(manifestBytes, profile = loadProfile()) {
-  const bytes = Buffer.isBuffer(manifestBytes) ? manifestBytes : Buffer.from(manifestBytes)
+  const sourceText = Buffer.isBuffer(manifestBytes) ? manifestBytes.toString('utf8') : String(manifestBytes)
+  const bytes = Buffer.from(sourceText.replace(/\r\n/gu, '\n'), 'utf8')
   if (sha256(bytes) !== profile.platformManifest.sha256) fail('DEV013_ORGMASTER_PLATFORM_MANIFEST_HASH_MISMATCH')
   const manifest = JSON.parse(bytes.toString('utf8'))
   const owner = manifest.applications?.orgmaster
   if (manifest.schemaVersion !== profile.platformManifest.schemaVersion || manifest.contractStatus !== profile.platformManifest.contractStatus || manifest.target?.projectId !== profile.target.projectId || manifest.target?.projectNumber !== profile.target.projectNumber || manifest.target?.region !== profile.target.region || manifest.target?.database !== profile.target.database || owner?.serviceName !== profile.target.serviceName || owner?.runtimeServiceAccount !== profile.target.runtimeServiceAccount || owner?.state?.bucket !== profile.state.bucket || owner?.state?.prefix !== profile.state.prefix || owner?.artifact?.repository !== profile.artifact.repository || canonicalize(owner?.secret) !== canonicalize(profile.secret) || owner?.evidence?.bucket !== profile.evidence.bucket || owner?.evidence?.prefix !== profile.evidence.prefix) fail('DEV013_ORGMASTER_PLATFORM_MANIFEST_BOUNDARY_MISMATCH')
   if (manifest.platformRelease?.urlAuthority?.bootstrapTemplate !== 'https://jenfu-platform-stg-${PROJECT_NUMBER}.asia-east1.run.app' || manifest.platformRelease?.urlAuthority?.postCreateHardJoinRequired !== true || manifest.platformRelease?.urlAuthority?.wildcardsAllowed !== false) fail('DEV013_ORGMASTER_PLATFORM_ORIGIN_AUTHORITY_MISMATCH')
   return manifest
+}
+
+export function resolvePlatformSourceRoot({ root = projectRoot, profile = loadProfile(), platformSourceRoot = process.env.DEV013_PLATFORM_SOURCE_ROOT } = {}) {
+  const sourceRoot = typeof platformSourceRoot === 'string' && platformSourceRoot.trim()
+    ? path.resolve(platformSourceRoot)
+    : path.resolve(root, '..', 'Jenfu-Platform')
+  const manifestPath = path.join(sourceRoot, 'config', 'dev-013', 'l3-managed-staging.json')
+  const validatorPath = path.join(sourceRoot, 'scripts', 'lib', 'dev013-l3-contract.mjs')
+  const isFile = (candidate) => {
+    try { return fs.statSync(candidate).isFile() } catch { return false }
+  }
+  if (!isFile(manifestPath) || !isFile(validatorPath)) fail('DEV013_ORGMASTER_PLATFORM_SOURCE_FILES_MISSING')
+  verifyPlatformManifest(fs.readFileSync(manifestPath), profile)
+  return sourceRoot
 }
 
 function secretReferences(version, profile) {
@@ -145,7 +160,11 @@ export function verifyCanonicalContract(root = projectRoot, profile = loadProfil
   const manifest = JSON.parse(fs.readFileSync(path.join(contractRoot, 'contract-manifest.json'), 'utf8'))
   const lock = JSON.parse(fs.readFileSync(path.join(contractRoot, 'contract-lock.json'), 'utf8'))
   const rows = [...manifest.files].sort((a, b) => a.path.localeCompare(b.path)).map((entry) => {
-    const actual = sha256(fs.readFileSync(path.join(contractRoot, entry.path)))
+    // The canonical hashes describe Git's LF blobs; normalize Windows autocrlf
+    // working-tree bytes before verifying the same source content.
+    const workingBytes = fs.readFileSync(path.join(contractRoot, entry.path))
+    const canonicalBytes = Buffer.from(workingBytes.toString('utf8').replace(/\r\n/gu, '\n'), 'utf8')
+    const actual = sha256(canonicalBytes)
     if (actual !== entry.sha256) fail('DEV013_ORGMASTER_CANONICAL_FILE_HASH_MISMATCH', entry.path)
     return `${entry.path}\0${actual}\n`
   }).join('')

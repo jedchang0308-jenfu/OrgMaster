@@ -17,6 +17,7 @@ import type { VerifiedFirebaseIdentity } from './orgmasterFirebaseIdentityProvid
 import { expectedManagedLoginIdentityMatches } from './orgmasterManagedLoginService'
 import { managedLoginRequestDigest } from './orgmasterManagedLoginContract'
 import type { ManagedLoginIdentity } from './orgmasterManagedLoginContract'
+import { erpExpenseCatalogVersion, erpExpenseRoles } from '../src/governance/erpExpenses'
 import { assignmentMatchesSecuritySubject, evaluateVerifiedPrincipalPermission } from '../src/governance/evaluatePermission'
 import { isActiveAt } from '../src/governance/validation'
 import { hasAdministrativeGrant } from '../src/governance/administration'
@@ -102,17 +103,32 @@ function hasPublishedApplicationAccess(
     && (applicationId === 'orgmaster' || assignment.catalogVersion === catalog!.catalogVersion)
     && isActiveAt(assignment.status, assignment.validFrom, assignment.validTo, at))
 }
+
+function hasPublishedErpHcmAccess(document: GovernanceDocumentV3, principalId: string, employeeId: string, at = new Date().toISOString()) {
+  const version = document.publishedVersions.find((candidate) => candidate.id === document.activePolicyVersionId)
+  if (version?.kind !== 'assignment-governance-v3') return false
+  return version.policy.roleAssignments.some((assignment) =>
+    assignment.applicationId === 'erp-hcm'
+    && assignment.catalogVersion === erpExpenseCatalogVersion
+    && erpExpenseRoles.some((role) => role.id === assignment.roleId && role.code === assignment.roleCodeSnapshot)
+    && assignment.status === 'active'
+    && assignment.basis === 'manual' && assignment.sources.length === 0
+    && assignment.scope.kind === 'global' && Object.keys(assignment.scope).length === 1
+    && assignment.subjectKind === 'employee' && assignment.targetPrincipalId === null
+    && assignmentMatchesSecuritySubject(assignment, principalId, employeeId)
+    && isActiveAt(assignment.status, assignment.validFrom, assignment.validTo, at))
+}
 /**
  * The managed-login bridge is a bootstrap identity operation. It must not
  * grant OrgMaster application access; that remains enforced by the normal
  * application permission gate after the identity is linked. An employee with
- * a published AI-PDM assignment still needs this bridge so Platform can hand
- * off to AI-PDM without requiring a second credential or an artificial
- * OrgMaster role assignment.
+ * a published AI-PDM or ERP assignment still needs this bridge so Platform can
+ * hand off to that application without an artificial OrgMaster role assignment.
  */
 function hasPublishedManagedLoginAccess(document: GovernanceDocumentV3, principalId: string, employeeId: string, at = new Date().toISOString()) {
   return hasPublishedApplicationAccess(document, principalId, employeeId, 'orgmaster', at)
     || hasPublishedApplicationAccess(document, principalId, employeeId, 'ai-pdm', at)
+    || hasPublishedErpHcmAccess(document, principalId, employeeId, at)
 }
 
 function requireEmployeeId(employeeId: string) {

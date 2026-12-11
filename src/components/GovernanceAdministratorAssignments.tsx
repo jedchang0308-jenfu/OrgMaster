@@ -9,7 +9,7 @@ import { GovernanceAdministrators } from './GovernanceAdministrators'
 
 export type AdministratorScope = 'platform' | typeof ADMINISTRATIVE_APPLICATION_IDS[number]
 export type AdministratorTarget = { applicationId: AdministratorScope; employeeId?: string }
-const systemNames: Record<AdministratorScope, string> = { platform: '平台', orgmaster: 'OrgMaster', 'ai-pdm': 'AI-PDM', 'financial-management-system': 'JF-FMS', projed: 'ProJED', 'grease-trap': '油脂截留器' }
+const systemNames: Record<AdministratorScope, string> = { 'erp-hcm': 'ERP/HCM', platform: '平台', orgmaster: 'OrgMaster', 'ai-pdm': 'AI-PDM', 'financial-management-system': 'JF-FMS', projed: 'ProJED', 'grease-trap': '油脂截留器' }
 
 export function GovernanceAdministratorRow({ applicationId, grants, employeeName, canManage, unavailable = false, at = Date.now(), onOpen }: {
   applicationId: AdministratorScope; grants: AdministrativeGrantV1[]; employeeName: (id: string) => string
@@ -74,7 +74,7 @@ export function GovernanceAdministrationAssignments() {
     {!workspace && !error && <p role="status"><InlineSpinner />載入管理員名單…</p>}
     {workspace && !workspace.initialized && <p role="status">平台管理員尚未初始化，需由 owner 執行一次性初始化。</p>}
     {mobile && <p role="status">手機僅供閱讀</p>}
-    {workspace && <div className="governance-matrix-scroll" role="region" aria-label="各系統角色指派" tabIndex={0}>{(['platform', ...ADMINISTRATIVE_APPLICATION_IDS] as const).map(applicationId =>
+    {workspace && <div className="governance-matrix-scroll" role="region" aria-label="各系統角色指派" tabIndex={0}>{(['platform', ...ADMINISTRATIVE_APPLICATION_IDS] as const).filter(id=>id!=='erp-hcm'||!!workspace.catalogBindings['erp-hcm']).map(applicationId =>
       <table key={applicationId} className="governance-matrix" aria-label={systemNames[applicationId]}><caption>{systemNames[applicationId]}</caption><thead><tr><th>角色</th><th>指派員工</th></tr></thead><tbody><GovernanceAdministratorRow applicationId={applicationId} grants={workspace.grants} at={at} employeeName={employeeName} canManage={canManage} onOpen={setTarget} /></tbody></table>
     )}</div>}
     {target && <GovernanceAdministratorDialog key={target.applicationId + ':' + target.employeeId} target={target} employees={[]} canManage={canManage} onChanged={() => void refresh()} onClose={() => setTarget(null)} />}

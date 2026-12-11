@@ -1,7 +1,8 @@
 import {randomUUID} from 'node:crypto'
 import {performance} from 'node:perf_hooks'
 import {createOrgmasterDatabase,assertOrgmasterProductionTarget,type OrgmasterDatabase} from './orgmasterDatabase'
-import {createOrgmasterPrincipalLifecycleClient} from './orgmasterPrincipalLifecycleClient'
+import {createOrgmasterPrincipalLifecycleClient,createOrgmasterStagingPrincipalLifecycleClient} from './orgmasterPrincipalLifecycleClient'
+import {assertOrgmasterStagingLifecycleTarget} from './orgmasterStagingLifecycleTarget'
 import type {LifecycleClaimV2,LifecycleCycleControl,LifecycleReceiptV2} from './orgmasterManagedIdentitySync'
 
 type Database=Pick<OrgmasterDatabase,'query'>
@@ -44,6 +45,11 @@ export function createAdministrationLifecycleDispatcher(input:{database:Database
 }
 
 let production:AdministrationLifecycleDispatcher|undefined
+export function stagingAdministrationLifecycle(environment:NodeJS.ProcessEnv=process.env){
+ if(environment.ORGMASTER_DEPLOYMENT_ENV!=='staging'||environment.ORGMASTER_PRINCIPAL_LIFECYCLE_ENABLED!=='true')return undefined
+ assertOrgmasterStagingLifecycleTarget(environment)
+ return createAdministrationLifecycleDispatcher({database:createOrgmasterDatabase(environment.ORGMASTER_POSTGRES_URL!,environment),dispatch:createOrgmasterStagingPrincipalLifecycleClient(environment).dispatch})
+}
 export function productionAdministrationLifecycle(environment:NodeJS.ProcessEnv=process.env){
  if(environment.ORGMASTER_DEPLOYMENT_ENV!=='production')return undefined
  assertOrgmasterProductionTarget(environment,'runtime')

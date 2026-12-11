@@ -173,8 +173,8 @@ const fullAccessFixtureMigrations = [
 ]
 
 /** One task-owned disposable cluster; the callback owns no persistent database. */
-export async function withAdministrationPostgresFixture(callback, { orgmasterRoot = process.cwd(), platformRoot = 'C:/VIBE CODING/Jenfu-Platform', capacityPopulation, includeScopedReaders = true, includeV2Definitions = true, includeFullAccess = false } = {}) {
- const manager = createDisposablePostgresManager({maxConnections:16})
+export async function withAdministrationPostgresFixture(callback, { orgmasterRoot = process.cwd(), platformRoot = 'C:/VIBE CODING/Jenfu-Platform', capacityPopulation, includeScopedReaders = true, includeV2Definitions = true, includeFullAccess = false, maxConnections=16 } = {}) {
+ const manager = createDisposablePostgresManager({maxConnections})
  const handle = await manager.startDisposablePostgres({ purpose: 'DEV-070 administration isolated owner transaction' })
  const clients = []
  try {

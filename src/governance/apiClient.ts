@@ -17,7 +17,7 @@ import { isOrgMasterPermissionProjection } from '../auth/permissionContract'
 
 export const GOVERNANCE_API_PATH = '/api/orgmaster/governance'
 export type GovernanceVersionSummary = { id: string; kind: 'legacy-policy-v1' | 'assignment-governance-v2' | 'assignment-governance-v3'; versionNumber: number; publishedAt: string; publishedByPrincipalId: string; publishReason: string; snapshotHash: string; organizationVersionId: string; effectState: string }
-export type GovernanceApiSnapshot = { document: GovernanceDocumentViewV2; catalogs: ExternalRoleCatalogSnapshotV1[]; revision: string; activeVersionId: string | null; versions: GovernanceVersionSummary[] }
+export type GovernanceApiSnapshot = { erpExpenseCatalogReady?: boolean; document: GovernanceDocumentViewV2; catalogs: ExternalRoleCatalogSnapshotV1[]; revision: string; activeVersionId: string | null; versions: GovernanceVersionSummary[] }
 export type FinancialInitialAuthorityRequest = {
   employeeId: string
   stableRoleIds: string[]

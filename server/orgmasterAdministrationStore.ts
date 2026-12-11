@@ -18,10 +18,11 @@ export function orgmasterAdministrativeCatalogBinding(policy:GovernancePolicyDat
  void policy
  return administrativeDefinitionBindings.orgmaster
 }
-export function acceptedAdministrativeCatalogBindings(document:GovernanceDocumentV3):AdministrationCatalogBindings {
+export function acceptedAdministrativeCatalogBindings(document:GovernanceDocumentV3, environmentKey?:string, productionErpReady=false):AdministrationCatalogBindings {
  const version=document.publishedVersions.find(value=>value.id===document.activePolicyVersionId)
  if(version?.kind!=='assignment-governance-v3') return {}
- return { ...fullAccessDefinitionBindings }
+ const { 'erp-hcm': erp, ...established } = fullAccessDefinitionBindings
+ return environmentKey === 'jenfu_stg' || (environmentKey === 'jenfu_prod' && productionErpReady) ? { ...established, 'erp-hcm': erp } : established
 }
 function activePolicy(snapshot:AdministrationSnapshot) {
  const policy=publishedAdministrationPolicy(snapshot.document)
@@ -92,7 +93,16 @@ async function runStore<T>(root:string,run:(store:ReturnType<typeof createAdmini
  return withPersistenceTransaction(async()=>run(createAdministrationStore({database:currentPersistenceTransactionDatabase(),readSnapshot:async()=>{
   const current=await readExistingGovernanceStore(root);const source=await withAdministrativePrincipalSource(await loadOrganizationSource(root),currentPersistenceTransactionDatabase())
   const environmentKey=(await currentPersistenceTransactionDatabase().query('SELECT current_database() AS environment')).rows[0].environment
-  return {...current,source,environmentKey,catalogBindings:acceptedAdministrativeCatalogBindings(current.document)}
+  let productionErpReady=false
+  if(environmentKey==='jenfu_prod'){
+   const database=currentPersistenceTransactionDatabase()
+   const exists=(await database.query("SELECT to_regclass('orgmaster_contract.v_erp_administration_definition_v1') IS NOT NULL AS ready")).rows[0]?.ready
+   if(exists){
+    const definitions=(await database.query('SELECT contract_version,application_id,definition_sha256 FROM orgmaster_contract.v_erp_administration_definition_v1')).rows
+    productionErpReady=definitions.length===1 && definitions[0].contract_version==='orgmaster.erp-administration-definition.v1' && definitions[0].application_id==='erp-hcm' && definitions[0].definition_sha256===fullAccessDefinitionBindings['erp-hcm'].contentSha256
+   }
+  }
+  return {...current,source,environmentKey,catalogBindings:acceptedAdministrativeCatalogBindings(current.document,environmentKey,productionErpReady)}
  }})))
 }
 export const readAdministrationWorkspace=(root:string,actor:GovernanceActorContext)=>runStore(root,store=>store.workspace(actor))

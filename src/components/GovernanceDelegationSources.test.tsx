@@ -10,7 +10,7 @@ import type { GovernanceCommandV2, GovernanceRoleAssignmentV2 } from '../governa
 import type { Employee } from '../types'
 import { GovernanceCenter } from './GovernanceCenter'
 
-const mocks = vi.hoisted(() => ({ loadGovernance: vi.fn(), publishGovernanceChange: vi.fn() }))
+const mocks = vi.hoisted(() => ({ loadGovernance: vi.fn(), publishGovernanceChange: vi.fn(), validateGovernanceAssignment: vi.fn() }))
 vi.mock('../auth/OrgMasterPermissionProvider', () => ({ useOrgMasterPermissions: () => ({ state: { kind: 'ready', projection: { management: { crossAppOverride: false } } }, allows: () => true }) }))
 vi.mock('../auth/AuthGate', () => ({ useAuthSession: () => ({ session: { user: { principalId: 'principal-operator', employeeId: 'employee-recipient' } } }) }))
 vi.mock('../governance/apiClient', async original => ({ ...await original<typeof import('../governance/apiClient')>(), ...mocks }))
@@ -54,14 +54,14 @@ function fixture(): GovernanceApiSnapshot {
 let host: HTMLDivElement
 let root: Root
 
-async function render(snapshot = fixture()) {
+async function render(snapshot = fixture(), initialSection: 'delegation' | 'assignments' = 'delegation') {
   mocks.loadGovernance.mockResolvedValue({ payload: snapshot, revision: snapshot.revision })
   mocks.publishGovernanceChange.mockImplementation(async (_revision: string, command: GovernanceCommandV2) => {
     const document = structuredClone(snapshot.document)
     if (command.type === 'UPSERT_ROLE_DELEGATION') document.draft.roleDelegations.push(command.value)
     return { revision: 'r2', payload: { document, revision: 'r2', status: 'applied' } }
   })
-  await act(async () => root.render(<GovernanceCenter employees={employees} departments={[]} roles={[]} currentOrganizationVersionId="org-current" initialSection="delegation" />))
+  await act(async () => root.render(<GovernanceCenter employees={employees} departments={[]} roles={[]} currentOrganizationVersionId="org-current" initialSection={initialSection} />))
 }
 
 function change(control: HTMLInputElement | HTMLSelectElement, value: string) {
@@ -122,4 +122,27 @@ it('submits and reads back the complete eligible delegation without widening its
   expect(command.value.validTo).toBe(new Date('2098-01-01T00:00').toISOString())
   expect(host.textContent).toContain('來源人員 → 代理人員')
   expect(host.textContent).toContain('RD · workspace：current')
+})
+
+it.each([
+  ['role-erp-applicant', 'ERP_APPLICANT', '員工請款'],
+  ['role-erp-reviewer', 'ERP_REVIEWER', '管理部審核'],
+  ['role-erp-finance', 'ERP_FINANCE', '財務收件'],
+])('publishes %s from the existing employee role matrix', async (roleId, code, name) => {
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value() { this.open = true } })
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value() { this.open = false } })
+  mocks.validateGovernanceAssignment.mockResolvedValue({ payload: { status: 'valid' } })
+  await render({ ...fixture(), erpExpenseCatalogReady: true }, 'assignments')
+  const add = host.querySelector<HTMLButtonElement>(`[aria-label="新增 ${name} 指派"]`)!
+  expect(add.disabled).toBe(false)
+  await act(async () => add.click())
+  const form = host.querySelector<HTMLFormElement>('dialog form')!
+  expect([...form.querySelector('select')!.options].map(option => option.value)).not.toContain('employee-inactive')
+  await act(async () => change(form.querySelector('select')!, 'employee-source'))
+  await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+  const row = { applicationId: 'erp-hcm', employeeId: 'employee-source', roleId,
+    roleCodeSnapshot: code, roleNameSnapshot: name, scope: { kind: 'global' },
+    catalogVersion: 'erp-hcm.expenses.v1', status: 'active', effectState: 'not-synchronized' }
+  expect(mocks.validateGovernanceAssignment).toHaveBeenCalledWith(expect.objectContaining(row))
+  expect(mocks.publishGovernanceChange.mock.calls[0][1]).toMatchObject({ type: 'UPSERT_ROLE_ASSIGNMENT', value: row })
 })

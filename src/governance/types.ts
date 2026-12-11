@@ -229,7 +229,7 @@ export interface GovernanceExpectedCatalogV1 {
 export interface GovernanceRoleAssignmentV2 {
   id: string
   employeeId: string
-  applicationId: 'orgmaster' | 'ai-pdm' | 'financial-management-system'
+  applicationId: 'orgmaster' | 'ai-pdm' | 'financial-management-system' | 'erp-hcm'
   roleId: string
   roleCodeSnapshot: string
   roleNameSnapshot: string
@@ -362,7 +362,7 @@ export interface ManagementGrantV1 {
 export interface GovernanceRoleAssignmentV3 {
   id: string
   employeeId: string
-  applicationId: 'orgmaster' | 'ai-pdm' | 'financial-management-system'
+  applicationId: 'orgmaster' | 'ai-pdm' | 'financial-management-system' | 'erp-hcm'
   roleId: string
   roleCodeSnapshot: string
   roleNameSnapshot: string
@@ -403,7 +403,7 @@ export interface GovernancePolicyDataV3 extends Omit<GovernancePolicyDataV2, 'ro
   managementGrants: ManagementGrantV1[]
 }
 
-export type AdministrativeApplicationId = GovernanceApplicationV1['id'] | 'projed' | 'grease-trap'
+export type AdministrativeApplicationId = GovernanceApplicationV1['id'] | 'projed' | 'grease-trap' | 'erp-hcm'
 export interface AdministrativeCatalogBindingV1 {
   catalogVersion: string
   contentSha256: string
