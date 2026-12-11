@@ -106,6 +106,14 @@ export async function verifyGovernanceReaders(fixture) {
     assert.deepEqual(await readAdmin(target.principalId,null),expected)
     assert.deepEqual(await readAdmin(target.principalId,'mismatched-employee'),[])
     assert.equal((await client.readApplicationAdministrator(projed,target)).grantId,expected[0].grant_id)
+    for(const [name,sql,params] of [
+      ['legacy-projed',"SELECT * FROM orgmaster_contract.v_projed_application_administrators_v1 WHERE principal_id=$1 AND employee_id=$2",[target.principalId,target.employeeId]],
+      ['point-projed','SELECT * FROM orgmaster_contract.read_projed_application_administrators_v1($1,$2)',[target.principalId,target.employeeId]],
+    ]) {
+      const plan=(await projed.query('EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) '+sql,params)).rows[0]['QUERY PLAN'][0]
+      console.log(JSON.stringify({name,executionMs:plan['Execution Time'],rows:plan.Plan['Actual Rows'],
+        tempReadBlocks:plan.Plan['Temp Read Blocks'],tempWrittenBlocks:plan.Plan['Temp Written Blocks']}))
+    }
   })
   await check('FMS effective administrator is versioned across its own grant lifetime',async()=>{
     const beforePdm = await lookup(target.principalId,'ai-pdm')

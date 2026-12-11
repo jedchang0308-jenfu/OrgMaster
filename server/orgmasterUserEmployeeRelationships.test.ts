@@ -22,7 +22,7 @@ describe('central employee display metadata', () => {
     const originals = structuredClone({ direct, aggregate })
     const query = vi.fn().mockImplementation(async (sql: string) => ({ rows: sql === USER_EMPLOYEE_RELATIONSHIPS_SQL
       ? accounts.map(account => active(account.principalId))
-      : [{ result: sql.includes('read_user_directory_v1') ? aggregate : direct }] }))
+      : [{ result: sql.includes('read_user_directory_v2') ? aggregate : direct }] }))
     const all = await createUsersService({ query }).read(actor)
     const projed = await createProjedUsersService({ query }).manage(actor)
     expect(all.users.map(row => row.employeeRelationship)).toEqual(projed.users.map(row => row.employeeRelationship))
@@ -33,7 +33,14 @@ describe('central employee display metadata', () => {
     const targets = query.mock.calls.filter(args => args[0] === USER_EMPLOYEE_RELATIONSHIPS_SQL)
     expect(targets).toHaveLength(2)
     expect(targets[0][1]).toEqual(targets[1][1])
-    expect(JSON.parse(targets[0][1][0])).toEqual(accounts.map(account => ({ principal_id: account.principalId })))
+    expect(targets[0][1][0]).toEqual(accounts.map(account => account.principalId))
+  })
+
+  it('sends unique Principals in one batch, preserving duplicate accounts and unknown identities', async () => {
+    const query=vi.fn().mockResolvedValue({rows:[active('jed')]})
+    const result=await projectUserEmployeeRelationships({query},{users:[accounts[0],accounts[0],{principalId:null}]})
+    expect(query).toHaveBeenCalledExactlyOnceWith(USER_EMPLOYEE_RELATIONSHIPS_SQL,[['jed']])
+    expect(result.users.map(row=>row.employeeRelationship?.status)).toEqual(['ACTIVE','ACTIVE','NONE'])
   })
 
   it('does not turn an old owner type, draft link or ProJED candidate into an active central relationship', async () => {

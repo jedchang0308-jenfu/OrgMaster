@@ -65,13 +65,13 @@ OrgMaster 負責分類發布意圖及提供可讀的新版本。普通 PDM 任�
 候選工作樹為 `C:\Users\user\.codex\worktrees\6d2b\OrgMaster`，分支 `codex/orgmaster-governance-read-performance`，受保護遠端基底 b66120f。此節隨驗證進展更新。
 
 - 096 提供 Platform `read_portal_target_visibility_v1(text,text)`，欄位為 application_id、assignment_version bigint、authorization_version text、visibility_state。authorization_version 為本人目標有效資格摘要，供發碼與換碼比較。assignment_version 維持既有 assertion 數值相容。未知人／不支援 App／無資格回零列，依賴失敗拋錯。
-- 096 提供 ProJED `read_projed_application_administrators_v1(text,text)`，第二參數可 NULL，回傳原 v1 tuple，保留舊無參數與列舉 view。已與 ProJED 0eac33bd 的實際 consumer 在一次性 PostgreSQL 18.4 驗證有效一列、Employee 不符零列、原 view 等價及 ACL。
+- 096 提供 ProJED `read_projed_application_administrators_v1(text,text)`，第二參數可 NULL，回傳原 v1 tuple，保留舊無參數與列舉 view。已與 ProJED 0eac33bd 的實際 consumer 在一次性 PostgreSQL 18.4 驗證有效一列、Employee 不符零列、原 view 等價及 ACL。同一有效管理員的原view實際計畫33.892 ms，point reader8.947 ms，皆1列、temp讀寫0；資料量仍須與Platform505人及ProJED正常入口配對。
 - FMS 隔離案例證實可由 effective administration 單獨放行，當時原生 authority 為零列。摘要納入有效 grant ID、起訖與 definition。以正常 owner replace 命令改 FMS 到期日，摘要改變，AI-PDM 與 grease-trap 的資格摘要相同。
 - 099 將背景影響對象的 SQL 移入 owner SECURITY DEFINER，依 SESSION_USER 綁定 workload，保留可信 Directory key、遞迴委派、別名及確認連結。隔離角色通過具名對象、未知來源回完整判定、foreign role 拒絕。實際排程完整刷新提交及正式自然週期仍待驗。
 - 100 對已確認員工連結先 materialize 本人有效 link，供 JENFU/DEV-007 的 505 人同資料計畫配對。此版仍待該計畫讀回及三識別／衝突回歸。
-- Session repository 在正式未套本機091欄位時可 create/read/revoke。一般查詢的 last_seen_at 每分鐘最多寫一次，兩次連讀的 updated_at 相同且 revoke 讀回有效。身分與 epoch 查核併行，74項 auth/SSO測試通過。一般API省除重型重查仍在開發。
+- Session repository 在正式未套本機091欄位時可 create/read/revoke。一般查詢的 last_seen_at 每分鐘最多寫一次，兩次連讀的 updated_at 相同且 revoke 讀回有效。身分與 epoch 查核併行，74項 auth/SSO測試通過。一般API省除重型重查仍在開發。已整合受保護master 6ee27d9的正式schema修復，並重驗107項session/writer/auth/SSO。
 - 清單聚焦 Vitest 41/41。四人隔離PG六案通過，新舊名單／資格等價，AI-PDM 其他App資格0次。舊all 468.922 ms，新AI-PDM 244.921 ms，batch employee 8.783 ms。正式負載與兩次歷史503的逐筆比較仍待取得。
-- 工作區24項聚焦測試通過。101版本隔離PG每輪1 SQL，冷101全文236.49 ms，暖0全文40.49 ms，單文件修改且目錄SHA相同時1全文10.44 ms，再暖0全文11.12 ms。EXPLAIN 102 rows、6.712 ms、26 shared hit blocks。冷啟動須完整驗既存文件一次，後續依修訂重用驗證摘要。雙窗正常UI仍在驗證。
+- 工作區24項聚焦測試通過。101版本隔離PG每輪1 SQL，冷101全文236.49 ms，暖0全文40.49 ms，單文件修改且目錄SHA相同時1全文10.44 ms，再暖0全文11.12 ms。EXPLAIN 102 rows、6.712 ms、26 shared hit blocks。冷啟動須完整驗既存文件一次，後續依修訂重用驗證摘要。雙窗正常UI四案通過，詳本文件DEV-020段落。
 
 補充整組讀取驗證9案通過，包含正式session schema相容／活動時間限頻、未知身分與App、ProJED舊新等價與撤回、跨consumer ACL、實際workload角色、ProJED 0eac33bd 原生consumer、FMS僅管理員放行與更換期限、其他App摘要獨立。
 
@@ -83,3 +83,10 @@ OrgMaster 負責分類發布意圖及提供可讀的新版本。普通 PDM 任�
 本切片沿受保護 master 的 Production Source QC 成功後執行 `npm run rotate:production:tools -- --check`，讀回 READY_FOR_IMAGE_BUILD。沿同 source 的 `--apply` 取得 APPLIED receipt，該階段 DDL 為0。其 receipt 位於原 bucket 的 `receipts/tool-rotations/<mergedSHA>/app-infra.json`，後續傳給 `npm run deploy:production -- --dev057-governance-read-append --tool-image-rotation-ref=URI#sha256=HASH`。正式 profile 只追加本切片，ERP094/095沿獨立lane。
 
 append metadata、來源hash、ledger及工具映像均由原owner驗證；若基底已有新infra，沿既有 `--applied-infra-baseline-source` 驗證歷史bridge。正式service／migration仍限原profile target。發布前須完成相關consumer整鏈，migration-only沿既有封存三階段與same-source續行。
+
+
+### 清單真實 HTTP 與畫面追加驗證
+
+28人同資料，包含中央員工、個人與停用帳號，四路併發各8請求。baseline中位460.612 ms／最長751.201 ms，scoped中位153.282 ms／最長164.324 ms，兩組非200皆0。當輪原all計畫240.943 ms，AI-PDM102.096 ms，兩者temp讀寫各1 block；batch employee 25列、3.834 ms、temp0。
+
+使用實際 GovernanceUsers React component、production HTTP middleware及隔離PG，合成verified session，11案通過。畫面可用時間為首次996 ms，AI-PDM457 ms／25列、ProJED185 ms／27列、全部423 ms／28列；快速切換舊回應不覆寫、來源失敗及登入失效清舊列、390px手機無橫向溢出。證據 `output/playwright/dev057-scoped-directory/result.json` 與同目錄畫面，測試port57033已釋放、browser已關閉。此處未完成Platform／OrgMaster OAuth入口驗收，待跨站配對；亦不足以推定正式兩筆503已消失。
