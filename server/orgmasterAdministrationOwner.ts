@@ -45,7 +45,7 @@ export function createAdministrationOwner(input:{database:Database;directory:Man
   const command=commandFromPlan(plan)
   // Facts are re-read after preparation; the private SQL command repeats all
   // CAS, target, catalog and once-only checks under the owner lock order.
-  const targetFacts=(await input.database.query(`SELECT principal_id AS "principalId",min(employee_id) AS "employeeId",min(account_type) AS "accountType",min(mapping_version)::text AS "mappingVersion" FROM orgmaster_contract.v_active_principal_accounts_v1 WHERE principal_id=$1 AND employee_id=$2 AND employee_status='active' AND account_type IN('human_personal','human_privileged') GROUP BY principal_id HAVING count(DISTINCT account_type)=1`,[plan.target.principalId,plan.target.employeeId])).rows[0]
+  const targetFacts=(await input.database.query(`SELECT principal_id AS "principalId",min(employee_id) AS "employeeId",min(account_type) AS "accountType",min(mapping_version)::text AS "mappingVersion" FROM orgmaster_contract.read_ai_pdm_active_principal_accounts_v1($1) WHERE principal_id=$1 AND employee_id=$2 AND employee_status='active' AND account_type IN('human_personal','human_privileged') GROUP BY principal_id HAVING count(DISTINCT account_type)=1`,[plan.target.principalId,plan.target.employeeId])).rows[0]
   if(!targetFacts)throw new AdministrationError('ADMIN_TARGET_INVALID')
   const requestHash=administrationHash({actorId:plan.owner.principalId,environmentKey:plan.environmentKey,payload:command})
   const previewHash=administrationHash({requestHash,expected:command.expected,catalogBindings:command.catalogBindings,targetFacts,authentication:null})

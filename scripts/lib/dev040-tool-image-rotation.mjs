@@ -1,3 +1,4 @@
+import { GOVERNANCE_READ_ENTRIES, GOVERNANCE_READ_ENTRY, GOVERNANCE_READ_MODE } from './dev057-governance-read-migration.mjs'
 import { ERP_EXPENSE_ENTRIES, ERP_EXPENSE_ENTRY, ERP_EXPENSE_MODE } from './dev057-erp-expense-migration.mjs'
 import { EMPLOYEE_DEADLINE_ENTRY, EMPLOYEE_DEADLINE_MODE, PROJET_SIGNIN_ENTRY, PROJET_SIGNIN_MODE, assertHistoricalLocalSigninEntries } from './dev057-projet-signin-migration.mjs'
 import { UNIFIED_PDM_ENTRY, UNIFIED_PDM_MODE } from './dev057-unified-pdm-migration.mjs'
@@ -400,10 +401,12 @@ export function assertToolInfrastructureTransition(root, beforeRevision, afterRe
     const post088RecoveryWorkflowContinuation = beforeEntries?.length === 86 && afterEntries?.length === 86
       && same(beforeEntries, afterEntries)
     const staticInputs = ({ sourceRevision, manifestSha256, entries, ...inputs }) => inputs
-    const approvedSuffix = [...DEV058_MIGRATION_ENTRIES, ...DEV059_FMS_AUTHORITY_MIGRATIONS,...DEV070_MIGRATION_ENTRIES, ...DEV057_PROJED_MIGRATIONS, DEV057_EXTERNAL_MIGRATION, ...DEV057_USERS_MIGRATIONS,FMS_PROJECTION_CURRENT,ADMIN_SCOPE_ENTRY,GREASE_TRAP_ENTRY,FULL_ACCESS_ENTRY,CANONICAL_WRITE_ENTRY,GREASE_ADMIN_ENTRY,...GOVERNANCE_UPDATE_ENTRIES,EMPLOYEE_LINK_ENTRY,...APP_ADMIN_FULL_ENTRIES,...CENTRAL_EMPLOYEE_ENTRIES,UNIFIED_PDM_ENTRY,PROJET_SIGNIN_ENTRY,EMPLOYEE_DEADLINE_ENTRY,...ERP_EXPENSE_ENTRIES].map(identity)
+    const governanceReadAppend = afterEntries.at(-1)?.path === GOVERNANCE_READ_ENTRY.path
+    const approvedSuffix = [...DEV058_MIGRATION_ENTRIES, ...DEV059_FMS_AUTHORITY_MIGRATIONS,...DEV070_MIGRATION_ENTRIES, ...DEV057_PROJED_MIGRATIONS, DEV057_EXTERNAL_MIGRATION, ...DEV057_USERS_MIGRATIONS,FMS_PROJECTION_CURRENT,ADMIN_SCOPE_ENTRY,GREASE_TRAP_ENTRY,FULL_ACCESS_ENTRY,CANONICAL_WRITE_ENTRY,GREASE_ADMIN_ENTRY,...GOVERNANCE_UPDATE_ENTRIES,EMPLOYEE_LINK_ENTRY,...APP_ADMIN_FULL_ENTRIES,...CENTRAL_EMPLOYEE_ENTRIES,UNIFIED_PDM_ENTRY,PROJET_SIGNIN_ENTRY,EMPLOYEE_DEADLINE_ENTRY,...(governanceReadAppend ? GOVERNANCE_READ_ENTRIES : ERP_EXPENSE_ENTRIES)].map(identity)
     if (!Array.isArray(beforeEntries) || !Array.isArray(afterEntries)
       || beforeMigrations.baselineCount !== 10 || afterMigrations.baselineCount !== 10
       || !same(staticInputs(beforeMigrations), staticInputs(afterMigrations))
+      || (governanceReadAppend && beforeEntries.length !== 90)
       || (afterEntries.at(-1)?.path === ERP_EXPENSE_ENTRY.path && ![88,89,90].includes(beforeEntries.length))
       || beforeEntries.length < DEV058_MIGRATION_PREFIX_COUNT
       || (beforeEntries.length >= afterEntries.length && !post088RecoveryWorkflowContinuation)
@@ -413,6 +416,7 @@ export function assertToolInfrastructureTransition(root, beforeRevision, afterRe
       || !same(beforeEntries.slice(DEV058_MIGRATION_PREFIX_COUNT).map(identity), approvedSuffix.slice(0, beforeEntries.length - DEV058_MIGRATION_PREFIX_COUNT))
       || !same(afterEntries.slice(DEV058_MIGRATION_PREFIX_COUNT).map(identity), approvedSuffix.slice(0, afterEntries.length - DEV058_MIGRATION_PREFIX_COUNT))) fail('SOURCE_INPUT_DRIFT')
     disposition = post088RecoveryWorkflowContinuation ? 'DEV057_CENTRAL_EMPLOYEE_RECOVERY_WORKFLOW_APPEND'
+      : governanceReadAppend ? GOVERNANCE_READ_MODE
       : afterEntries.at(-1)?.path === ERP_EXPENSE_ENTRY.path ? ERP_EXPENSE_MODE
       : afterEntries.at(-1)?.version === EMPLOYEE_DEADLINE_ENTRY.version ? EMPLOYEE_DEADLINE_MODE
       : (beforeEntries.length === 88 && projetSignin) ? PROJET_SIGNIN_MODE

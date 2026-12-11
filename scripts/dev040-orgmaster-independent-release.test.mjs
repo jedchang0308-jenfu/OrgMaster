@@ -1,3 +1,4 @@
+import {GOVERNANCE_READ_ENTRY} from './lib/dev057-governance-read-migration.mjs'
 import {assertAdminScopeEntries} from './lib/dev070-fms-projection-current-migration.mjs'
 import { DEV057_EXTERNAL_ENTRY_COUNT, assertDev057ExternalMigrationEntries } from './lib/dev057-projed-external-migration.mjs'
 import assert from 'node:assert/strict'
@@ -392,7 +393,7 @@ test('OrgMaster exact baseline and all forward owner migrations through 070', ()
   const files = new Map(profile.migrations.entries.map((entry) => [entry.path, fs.readFileSync(new URL(`../${entry.path}`, import.meta.url))]))
   assert.equal(verifyDev040MigrationBytes(profile, files), true)
   const bundle = buildDev040MigrationBundle(profile, buildOrgmasterPackage(n1c), files, 'a'.repeat(40))
-  assert.equal(bundle.bundle.entries.length, 90)
+  assert.equal(bundle.bundle.entries.length, GOVERNANCE_READ_ENTRY.order)
   assert.equal(bundle.bundle.entries[88].version, 'dev057-orgmaster-092')
   assert.equal(bundle.bundle.entries[89].version, 'dev057-orgmaster-093')
   const changedScopedSignin = structuredClone(profile)
@@ -488,14 +489,14 @@ test('OrgMaster exact baseline and all forward owner migrations through 070', ()
   }
 })
 
-test('current 90-entry source freezes only the reviewed 64-entry Principal generation when explicitly selected', () => {
+test('current governance source freezes only the reviewed 64-entry Principal generation when explicitly selected', () => {
   const files = new Map(profile.migrations.entries.map(entry => [entry.path, fs.readFileSync(new URL(`../${entry.path}`, import.meta.url))]))
   const sourceRevision = 'a'.repeat(40)
   const build = selection => buildDev040MigrationBundle(profile, buildOrgmasterPackage(n1c), files, sourceRevision, selection)
   const principalSelection = { releaseMode: DEV057_PROJED_RELEASE_MODE, executionMode: 'migration_only' }
   const full = build(), selected = build(principalSelection)
-  assert.equal(profile.migrations.entries.length, 90)
-  assert.equal(full.bundle.entries.length, 90)
+  assert.equal(profile.migrations.entries.length, GOVERNANCE_READ_ENTRY.order)
+  assert.equal(full.bundle.entries.length, GOVERNANCE_READ_ENTRY.order)
   assert.equal(selected.bundle.entries.length, 64)
   assert.deepEqual(selected.bundle.entries, full.bundle.entries.slice(0, 64))
   assertDev057ProjedMigrationEntries(selected.bundle.entries)

@@ -18,7 +18,7 @@ async function requestDirectory(system: 'all' | UserSystemId): Promise<UsersSnap
         systems: [{ applicationId: 'projed', status: !account.enabled ? 'DISABLED' : account.loginEligible ? 'ELIGIBLE' : 'INELIGIBLE', projed: account }],
       })) }
   }
-  const response = await fetch('/api/orgmaster/users/v1', { credentials: 'same-origin', cache: 'no-store' })
+  const response = await fetch('/api/orgmaster/users/v1' + (system === 'all' ? '' : '?applicationId=' + encodeURIComponent(system)), { credentials: 'same-origin', cache: 'no-store' })
   if (!response.ok) throw new Error(response.status === 401 ? '登入已失效，請重新登入。' : response.status === 403 ? '需要 OrgMaster 管理員權限。' : '目前無法讀取清單，請重新載入。')
   const value = await response.json() as UsersSnapshot
   if (value.contractVersion !== USERS_VERSION || !Array.isArray(value.users) || !Array.isArray(value.systems)
@@ -46,12 +46,10 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
   const [error, setError] = useState(''), [notice, setNotice] = useState('')
   const dialog = useRef<HTMLDialogElement>(null), focusBefore = useRef<HTMLElement | null>(null)
   const actor = useRef({ principalId }), allowed = useRef(canManage), inFlight = useRef(false), loadGeneration = useRef(0)
-  const requestedScope = useRef(initialSystem === 'projed' ? 'projed' : 'all')
   if (actor.current.principalId !== principalId) actor.current = { principalId }
   allowed.current = canManage
   async function load(requestedSystem = system) {
     const expected = actor.current, generation = ++loadGeneration.current
-    requestedScope.current = requestedSystem === 'projed' ? 'projed' : 'all'
     setError('')
     try {
       const value = await requestDirectory(requestedSystem)
@@ -130,15 +128,10 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
       : row.employeeRelationship?.status === 'CONFLICT' ? '關係衝突' : '無法確認'
   }
   function changeSystem(next: 'all' | UserSystemId) {
+    if (next === system) return
     setSystem(next)
-    // An unavailable aggregate reader must not block the independently verified
-    // ProJED reader. Never present its result as another subsystem's eligibility.
-    if ((next === 'projed' && (!snapshot || !ready('projed')))
-      || (next !== 'projed' && (requestedScope.current === 'projed'
-        || (snapshot?.systems.length === 1 && snapshot.systems[0].applicationId === 'projed')))) {
-      setSnapshot(null)
-      void load(next)
-    }
+    setSnapshot(null); setSelected(null); setConfirm(null)
+    void load(next)
   }
   const query = search.trim().toLocaleLowerCase()
   const relevant = (row: DirectoryUser) => row.systems.filter(app => ready(app.applicationId) && (system === 'all' || system === app.applicationId))

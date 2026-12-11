@@ -2,6 +2,15 @@ import { describe, expect, it, vi } from 'vitest'
 import { createOrgmasterSessionRepository } from './orgmasterSessionRepository'
 
 describe('OrgMaster Principal session authenticatedAt persistence', () => {
+  it('reads the local admission proof and live Principal epoch together and rejects partial or malformed data',async()=>{
+    const query=vi.fn().mockResolvedValue({rows:[{admission_valid:true,principal_id:'principal-1',auth_epoch:'7',revoked_before:null}]})
+    const repository=createOrgmasterSessionRepository({query,end:vi.fn()} as any)
+    expect(await repository.readAdmissionState!('session-1')).toEqual({admissionValid:true,principalId:'principal-1',authEpoch:7,revokedBefore:null})
+    expect(query).toHaveBeenCalledExactlyOnceWith('SELECT * FROM orgmaster_core.read_session_admission_snapshot_v1($1::uuid)',['session-1'])
+    for(const rows of [[],[{admission_valid:true,principal_id:'principal-1',auth_epoch:null,revoked_before:null}],[{admission_valid:true,principal_id:'principal-1',auth_epoch:'9007199254740992',revoked_before:null}]]) {
+      query.mockResolvedValueOnce({rows});await expect(repository.readAdmissionState!('session-1')).rejects.toThrow('invalid session admission state')
+    }
+  })
   it('writes and reads provider-authenticated time independently from issuedAt', async () => {
     const authenticatedAt = '2026-09-02T11:55:00.000Z'
     const issuedAt = '2026-09-02T12:00:00.000Z'

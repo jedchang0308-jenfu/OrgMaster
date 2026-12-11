@@ -29,6 +29,7 @@ import {
   persistenceArtifactExists,
   orgmasterPdmPublicationEnabled,
   readPersistenceArtifact,
+  readPersistenceWorkspaceSnapshot,
   usesCloudSqlPersistence,
   writePersistenceArtifacts,
 } from './orgmasterPersistenceRepository'
@@ -110,6 +111,73 @@ function entryFailure(entry: OrgWorkspaceEntry, code: string): OrgWorkspaceVersi
   }
 }
 
+type DocumentSummary = { kind: OrgDocumentFile['kind']; updatedAt: string } | { failureCode: string }
+// Bound process-local validation results. Keep failed results too: an unchanged
+// damaged draft must remain visible without being parsed again every 1.5 seconds.
+const documentSummaries = new Map<string, DocumentSummary>()
+const localSummaryRevisions = new Map<string, { fingerprint: string; revision: string }>()
+const SUMMARY_CACHE_LIMIT = 2048
+function remember<K, V>(cache: Map<K, V>, key: K, value: V) {
+  cache.delete(key)
+  cache.set(key, value)
+  while (cache.size > SUMMARY_CACHE_LIMIT) cache.delete(cache.keys().next().value!)
+}
+function summarizeDocument(payload: unknown): DocumentSummary {
+  const parsed = parseOrgDocument(payload)
+  return parsed.ok ? { kind: parsed.document.kind, updatedAt: parsed.document.savedAt } : { failureCode: 'VERSION_INVALID' }
+}
+function entrySummary(entry: OrgWorkspaceEntry, revision: string, summary: DocumentSummary): OrgWorkspaceVersionSummary {
+  if ('failureCode' in summary) return entryFailure(entry, summary.failureCode)
+  if (summary.kind !== (entry.kind === 'current' ? 'document' : 'draft')) return entryFailure(entry, 'VERSION_INVALID')
+  return { ...entry, revision, updatedAt: summary.updatedAt, loadStatus: 'ready' }
+}
+
+async function readLocalEntrySummary(rootDirectory: string, entry: OrgWorkspaceEntry) {
+  const path = versionPath(rootDirectory, entry.id)
+  let fingerprint: string | undefined
+  try {
+    const metadata = await stat(path, { bigint: true })
+    fingerprint = `${metadata.dev}:${metadata.ino}:${metadata.size}:${metadata.mtimeNs}:${metadata.ctimeNs}`
+    const cached = localSummaryRevisions.get(path)
+    const summary = cached?.fingerprint === fingerprint ? documentSummaries.get(cached.revision) : undefined
+    if (summary && cached) return entrySummary(entry, cached.revision, summary)
+    const stored = await readPersistenceArtifact({ localPath: path, artifactKey: `orgmaster-versions/${entry.id}.json`, artifactKind: 'workspace-version' })
+    const validated = summarizeDocument(stored.payload)
+    remember(documentSummaries, stored.revision, validated)
+    remember(localSummaryRevisions, path, { fingerprint, revision: stored.revision })
+    return entrySummary(entry, stored.revision, validated)
+  } catch (error) {
+    if (fingerprint && (error instanceof SyntaxError || error instanceof OrgmasterPersistenceError)) {
+      const revision = `invalid-local-${hashBytes(`${path}:${fingerprint}`)}`
+      remember(documentSummaries, revision, { failureCode: 'VERSION_INVALID' })
+      remember(localSummaryRevisions, path, { fingerprint, revision })
+    }
+    return entryFailure(entry, 'VERSION_INVALID')
+  }
+}
+
+async function readCloudWorkspaceIndex(): Promise<OrgWorkspaceIndex> {
+  // Preserve the exact summaries represented by this request even if concurrent
+  // readers evict global cache entries before the database response returns.
+  const known = new Map(documentSummaries)
+  const rows = await readPersistenceWorkspaceSnapshot([...known.keys()])
+  const manifestRow = rows.find(row => row.artifact_key === 'orgmaster-workspace.v1.json')
+  if (!manifestRow) throw new WorkspaceStoreError('WORKSPACE_NOT_FOUND')
+  const parsed = validateWorkspaceManifest(manifestRow.payload)
+  if (!parsed.ok) throw new WorkspaceStoreError(parsed.code)
+  const artifacts = new Map(rows.map(row => [row.artifact_key, row]))
+  const versions = parsed.value.entries.map(entry => {
+    const row = artifacts.get(`orgmaster-versions/${entry.id}.json`)
+    if (!row || row.artifact_kind !== 'workspace-version') return entryFailure(entry, 'VERSION_INVALID')
+    const summary = row.payload === null ? known.get(row.revision) : summarizeDocument(row.payload)
+    if (!summary) throw new WorkspaceStoreError('PERSISTENCE_READ_FAILED')
+    remember(documentSummaries, row.revision, summary)
+    return entrySummary(entry, row.revision, summary)
+  })
+  return { app: 'OrgMaster', workspaceVersion: 1, currentVersionId: parsed.value.currentVersionId,
+    manifestRevision: manifestRow.revision, versions: sortWorkspaceEntries(versions) }
+}
+
 async function migrateWorkspace(rootDirectory: string) {
   const paths = getWorkspacePaths(rootDirectory)
   const legacy = await readStoredDocument(rootDirectory)
@@ -132,17 +200,17 @@ async function ensureManifest(rootDirectory: string) {
 }
 
 export async function getWorkspaceIndex(rootDirectory = process.cwd()): Promise<OrgWorkspaceIndex> {
-  await ensureManifest(rootDirectory)
-  const manifestRead = await readManifest(rootDirectory)
+  if (usesCloudSqlPersistence()) return readCloudWorkspaceIndex()
+  let manifestRead: Awaited<ReturnType<typeof readManifest>>
+  try {
+    manifestRead = await readManifest(rootDirectory)
+  } catch (error) {
+    if (!(error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT')) throw error
+    await migrateWorkspace(rootDirectory)
+    manifestRead = await readManifest(rootDirectory)
+  }
   const manifest = manifestRead.manifest
-  const summaries = await Promise.all(manifest.entries.map(async (entry) => {
-    await assertMigrationWritesAllowed(rootDirectory)
-    try {
-      return (await readVersion(rootDirectory, entry)).version
-    } catch (error) {
-      return entryFailure(entry, error instanceof WorkspaceStoreError ? error.code : 'VERSION_INVALID')
-    }
-  }))
+  const summaries = await Promise.all(manifest.entries.map(entry => readLocalEntrySummary(rootDirectory, entry)))
   return {
     app: 'OrgMaster',
     workspaceVersion: 1,

@@ -153,7 +153,7 @@ export function validateAndNormalizeFinancialCatalogRelease(value: unknown, publ
 export function publishedFinancialRoleCatalog(document: GovernanceDocumentV3) {
   const version = document.publishedVersions.find(entry => entry.id === document.activePolicyVersionId)
   const catalog = version?.kind === 'assignment-governance-v3'
-    ? version.externalRoleCatalogs.find(entry => entry.applicationId === FINANCIAL_APPLICATION_ID) : undefined
+    ? (version.externalRoleCatalogs === undefined ? [] : version.externalRoleCatalogs).find(entry => entry.applicationId === FINANCIAL_APPLICATION_ID) : undefined
   return catalog?.sourceKind === 'application-contract' && !validateFinancialExternalRoleCatalog(catalog).length ? catalog : undefined
 }
 
@@ -175,7 +175,7 @@ export async function readActiveFinancialRoleCatalog(root = process.cwd()) { ret
 export function rebaseFinancialCatalogAssignments(document: GovernanceDocumentV3, catalog: ExternalRoleCatalogSnapshotV1) {
   const roles = new Map(catalog.roles.map((role) => [role.stableRoleId, role]))
   const priorCatalogHash = (version: GovernanceDocumentV3['publishedVersions'][number]) => version.kind === 'assignment-governance-v3'
-    ? version.externalRoleCatalogs.find((entry) => entry.applicationId === FINANCIAL_APPLICATION_ID)
+    ? (version.externalRoleCatalogs === undefined ? [] : version.externalRoleCatalogs).find((entry) => entry.applicationId === FINANCIAL_APPLICATION_ID)
     : undefined
   return document.draft.roleAssignments.map((assignment) => {
     if (assignment.applicationId !== FINANCIAL_APPLICATION_ID || assignment.status !== 'active') return assignment
@@ -208,7 +208,7 @@ export async function publishFinancialCatalog(root: string, actor: GovernanceAct
   }
   const priorRelease = observed.document.publishedVersions
     .filter((version) => version.kind === 'assignment-governance-v3')
-    .flatMap((version) => version.externalRoleCatalogs)
+    .flatMap((version) => version.externalRoleCatalogs === undefined ? [] : version.externalRoleCatalogs)
     .filter((entry) => entry.applicationId === FINANCIAL_APPLICATION_ID && entry.sourceKind === 'application-contract')
     .find((entry) => entry.catalogVersion === catalog.catalogVersion)
   if (priorRelease) {

@@ -1,5 +1,6 @@
+import { GOVERNANCE_READ_ENTRY } from './dev057-governance-read-migration.mjs'
 import { LOCAL_SESSION_POLICY_ENTRY } from './dev060-local-session-policy-migration.mjs'
-import { EMPLOYEE_DEADLINE_ENTRY, assertCurrentOrgmasterMigrationEntries, assertHistoricalLocalSigninEntries } from './dev057-projet-signin-migration.mjs'
+import { EMPLOYEE_DEADLINE_ENTRY, assertCurrentOrgmasterMigrationEntries } from './dev057-projet-signin-migration.mjs'
 import {createHash,randomUUID} from 'node:crypto'
 import {readFile,lstat,realpath} from 'node:fs/promises'
 import path from 'node:path'
@@ -7,8 +8,7 @@ import {execFileSync} from 'node:child_process'
 import {pathToFileURL} from 'node:url'
 import {GoogleAuth,Impersonated,OAuth2Client} from 'google-auth-library'
 import {assertReviewedOrgmasterMigrationEntries} from './dev057-projed-principal-migration.mjs'
-import {unwrapMigrationTransaction} from './dev040-orgmaster-independent-release.mjs'
-import {assertFmsProjectionCurrentEntries} from './dev070-fms-projection-current-migration.mjs'
+import {sourceSha256,unwrapMigrationTransaction} from './dev040-orgmaster-independent-release.mjs'
 export const LOCAL_BRIDGE_PATH='db/migrations/local/046_dev070_local_administration_bridge_v1.sql'
 export const LOCAL_OWNER_BOOTSTRAP_PATH='db/dev-010/071_local_orgmaster_administration_owner_bootstrap_v2.sql'
 export const LOCAL_PERSISTENCE_COMPATIBILITY_PATH='db/dev-010/072_local_orgmaster_persistence_compatibility.sql'
@@ -19,23 +19,35 @@ const PRINCIPALS=['principal-workload:orgmaster-managed-identity-lifecycle','pri
 const canonical=value=>JSON.stringify(value,(_key,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v)
 export const localOwnerHash=value=>createHash('sha256').update(typeof value==='string'||Buffer.isBuffer(value)?value:canonical(value)).digest('hex')
 const fail=code=>{throw Object.assign(new Error('DEV070_LOCAL_'+code),{code:'DEV070_LOCAL_'+code})}
+// Local 091 is deliberately absent from every production release generation.
+// Validate its exact identity, then restore the sealed production order before
+// admitting a local source. This keeps legacy local history independently valid.
+function assertLocalOwnerMigrationEntries(entries) {
+ const policyIndex=LOCAL_SESSION_POLICY_ENTRY.order-1
+ if(entries?.[policyIndex]?.version!==LOCAL_SESSION_POLICY_ENTRY.version)return assertReviewedOrgmasterMigrationEntries(entries)
+ if(entries.some((entry,index)=>entry.order!==index+1))fail('LEDGER_UNKNOWN')
+ if(Object.entries(LOCAL_SESSION_POLICY_ENTRY).some(([key,value])=>entries[policyIndex][key]!==value))fail('LEDGER_UNKNOWN')
+ const production=entries.filter((_entry,index)=>index!==policyIndex).map((entry,index)=>({...entry,order:index+1}))
+ assertReviewedOrgmasterMigrationEntries(production)
+ return entries
+}
 export function localOwnerMigrationEntries(productionEntries) {
- if (productionEntries?.at(-1)?.version !== EMPLOYEE_DEADLINE_ENTRY.version) return assertReviewedOrgmasterMigrationEntries(productionEntries)
- assertCurrentOrgmasterMigrationEntries(productionEntries)
- const prefix = productionEntries.slice(0, LOCAL_SESSION_POLICY_ENTRY.order - 1)
- return [...prefix, LOCAL_SESSION_POLICY_ENTRY, ...productionEntries.slice(prefix.length).map(entry => ({...entry, order:entry.order + 1}))]
+ // Already-local historical generations retain their original ledger bytes.
+ if(productionEntries?.[LOCAL_SESSION_POLICY_ENTRY.order-1]?.version===LOCAL_SESSION_POLICY_ENTRY.version)return assertLocalOwnerMigrationEntries(productionEntries)
+ assertReviewedOrgmasterMigrationEntries(productionEntries)
+ const hasCurrentPrefix=productionEntries?.[EMPLOYEE_DEADLINE_ENTRY.order-1]?.version===EMPLOYEE_DEADLINE_ENTRY.version
+ if(!hasCurrentPrefix)return productionEntries
+ assertCurrentOrgmasterMigrationEntries(productionEntries.slice(0,EMPLOYEE_DEADLINE_ENTRY.order))
+ const prefix=productionEntries.slice(0,LOCAL_SESSION_POLICY_ENTRY.order-1)
+ return [...prefix,LOCAL_SESSION_POLICY_ENTRY,...productionEntries.slice(prefix.length).map(entry=>({...entry,order:entry.order+1}))]
 }
 export function validateLocalLedger(entries,rows,database){
- if(entries?.length===71||entries?.length===69&&entries.at(-1)?.version==='dev070-orgmaster-073')assertFmsProjectionCurrentEntries(entries)
- else if(entries.length === EMPLOYEE_DEADLINE_ENTRY.order+1){
-  assertHistoricalLocalSigninEntries(entries.slice(0,-1))
-  if(Object.entries({...EMPLOYEE_DEADLINE_ENTRY,order:entries.length}).some(([key,value])=>entries.at(-1)[key]!==value))fail('LEDGER_UNKNOWN')
- } else assertReviewedOrgmasterMigrationEntries(entries)
+ assertLocalOwnerMigrationEntries(entries)
  if(!Array.isArray(rows)||rows.length<39||rows.length>entries.length||new Set(rows.map(r=>r.version)).size!==rows.length)fail('LEDGER_UNKNOWN')
  const byVersion=new Map(rows.map(r=>[r.version,r]))
  // A reviewed FMS forward may already precede later DEV057 query-only appends.
  // Accept only that exact known historical layout; unknown/missing rows still fail.
- const candidate84=[85,86,87,88,89,90,91].includes(entries.length)&&rows.length===84&&!byVersion.has('dev057-orgmaster-082')&&byVersion.has('dev070-orgmaster-087')
+ const candidate84=[85,86,87,88,89,90,91,GOVERNANCE_READ_ENTRY.order,GOVERNANCE_READ_ENTRY.order+1].includes(entries.length)&&rows.length===84&&!byVersion.has('dev057-orgmaster-082')&&byVersion.has('dev070-orgmaster-087')
  // The reviewed DEV021 candidate predates main's independent employee-link
  // append. Validate its exact 85-entry generation minus 082; only reviewed
  // missing IDs (082 and any verified release suffix) may follow it.
@@ -48,6 +60,12 @@ export function validateLocalLedger(entries,rows,database){
  }
  return {count:rows.length,raw042:rows.find(r=>r.version==='dev057-orgmaster-042')?.checksum_sha256===entries[39].sourceSha256,pending:entries.filter(entry=>!byVersion.has(entry.version))}
 }
+export function localOwnerMigrationSource(entry,bytes){
+ const sql=unwrapMigrationTransaction(bytes)
+ // The production profile pins LF-normalized source, including on Windows.
+ if(sourceSha256(bytes)!==entry.sourceSha256||localOwnerHash(sql)!==entry.appliedSha256)fail('SOURCE_MISMATCH')
+ return {...entry,name:entry.path.split('/').at(-1).replace(/^\d{3}_/u,'').replace(/\.sql$/u,''),sql}
+}
 export async function readLocalOwnerSource(context){
  const root=context.ownerRoot,profile=JSON.parse(await readFile(path.join(root,'config/release/dev040-orgmaster-independent-production-v3.json'),'utf8'))
  // Current local status/bootstrap knows the separate FMS 073 forward without
@@ -55,9 +73,8 @@ export async function readLocalOwnerSource(context){
  const entries=localOwnerMigrationEntries(profile.migrations.entries)
  const migrations=[]
  for(const entry of entries.slice(39)){
-  const bytes=await readFile(path.join(root,entry.path)),sql=unwrapMigrationTransaction(bytes)
-  if(localOwnerHash(bytes)!==entry.sourceSha256||localOwnerHash(sql)!==entry.appliedSha256)fail('SOURCE_MISMATCH')
-  migrations.push({...entry,name:entry.path.split('/').at(-1).replace(/^\d{3}_/u,'').replace(/\.sql$/u,''),sql})
+  const bytes=await readFile(path.join(root,entry.path))
+  migrations.push(localOwnerMigrationSource(entry,bytes))
  }
  const localBytes=await readFile(path.join(root,LOCAL_BRIDGE_PATH)),localSql=unwrapMigrationTransaction(localBytes)
  const bootstrapBytes=await readFile(path.join(root,LOCAL_OWNER_BOOTSTRAP_PATH)),ownershipSql=unwrapMigrationTransaction(bootstrapBytes)

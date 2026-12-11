@@ -314,6 +314,18 @@ export async function readPersistenceArtifact(input: { localPath: string; artifa
   }
 }
 
+/** One statement/snapshot; omit document bodies whose exact revisions were validated by this process. */
+export async function readPersistenceWorkspaceSnapshot(knownRevisions: string[]) {
+  try {
+    const result = await database().query<{
+      artifact_key: string; artifact_kind: string; revision: string; payload: Record<string, unknown> | null
+    }>('SELECT artifact_key, artifact_kind, revision, payload FROM orgmaster_core.read_workspace_summary_v1($1::text[])', [knownRevisions])
+    return result.rows
+  } catch (error) {
+    throw mappedError(error, 'PERSISTENCE_READ_FAILED')
+  }
+}
+
 export async function writePersistenceArtifacts(changes: PersistenceArtifactWrite[], input?: { database?: Queryable; updatedBy?: string; reasonCode?: string; operationId?: string; entitlementChanges?: PersistenceEntitlementChange[] }) {
   if (!changes.length) throw new OrgmasterPersistenceError('PERSISTENCE_WRITE_FAILED')
   if (!usesCloudSqlPersistence() && !input?.database) {

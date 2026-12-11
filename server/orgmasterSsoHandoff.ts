@@ -333,8 +333,10 @@ export async function handleOrgmasterSsoRequest(request: IncomingMessage, respon
         assuranceLevel: localHandoff.googleProof.secondFactor === 'totp' ? 'aal2' as const : 'aal1' as const,
       } : { authenticatedAt: localHandoff.authenticatedAt, secondFactor: null },
     } : parseHandoff(exchanged, setup.issuer, now())
-    const principal = await setup.principals.resolveActivePrincipal(handoff.identity.identityIssuer, handoff.identity.identitySubject)
-    const authState = await setup.epochs.readPrincipalState(handoff.identity.principalId)
+    const [principal, authState] = await Promise.all([
+      setup.principals.resolveActivePrincipal(handoff.identity.identityIssuer, handoff.identity.identitySubject),
+      setup.epochs.readPrincipalState(handoff.identity.principalId),
+    ])
     if (principal.principalId !== handoff.identity.principalId || principal.employeeId !== handoff.identity.employeeId
       || localHandoff && String(principal.mappingVersion) !== localHandoff.mappingRevision
       || authState.authEpoch !== handoff.authState.authEpoch || (authState.revokedBefore && Date.parse(handoff.authentication.authenticatedAt) <= Date.parse(authState.revokedBefore))) throw new Error('stale handoff')

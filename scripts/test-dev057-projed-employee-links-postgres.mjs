@@ -52,6 +52,10 @@ await withAdministrationPostgresFixture(async fixture => {
  await adapter.initializePrincipalForAdministrationFixture({database:platform,handle,principalId:'principal-legacy'})
  const human = await createAdministrativeHumanFixture(fixture)
  const actor = { ...human.actor, principalId: human.principalId }
+ if (process.argv.includes('--governance-readers')) {
+  const { verifyGovernanceReaders } = await import('./lib/dev057-governance-reader-cases.mjs')
+  return verifyGovernanceReaders({ ...fixture, runtime, platform, projed, actor, check, human, adapter })
+ }
  const localId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', subject = 'synthetic-google-a'
  const principal = 'principal-personal:' + randomUUID(), employeeId = 'employee-two', identityId = randomUUID()
  await admin.query(`INSERT INTO orgmaster_core.principal_owners_v2 VALUES($1,'personal',NULL,'human_personal',clock_timestamp(),'isolated-employee-link-case')`,[principal])

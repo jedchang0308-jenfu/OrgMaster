@@ -1,5 +1,7 @@
 # OrgMaster 文件地圖
 
+- [2026-12-11 治理清單、工作區摘要及登入讀取改善](specs/DEV-057-governance-read-performance.md)涵蓋 DEV-057、DEV-070、DEV-020 的同一候選與配對證據。
+
 - Grease-Trap DEV-038 單一使用資格 source candidate：正常管理 UI／verified session writer、076 grant／Portal 同版本及同交易撤權，無預設任用、無正式發布。[任務](dev_task.md) · [契約、RD 證據及固定 72→73 發布準備](specs/DEV-057-identity-and-grant-contract-boundary.md#grease-trap-dev038)。
 
 - DEV-072 OrgMaster 專用 1010 測試資料：以唯讀正式匯出衍生組織樣本，加入 DEV-071 六部門職掌及辦法示例；原 shared-daily 保留。[任務入口](dev_task.md#dev-072-local-orgmaster-test-data) · [規格、來源與驗收](specs/DEV-072-local-production-derived-orgmaster-test-data.md)。

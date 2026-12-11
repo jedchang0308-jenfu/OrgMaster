@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { GOVERNANCE_READ_ENTRIES } from './lib/dev057-governance-read-migration.mjs'
 import { ERP_EXPENSE_ENTRIES, ERP_EXPENSE_MODE } from './lib/dev057-erp-expense-migration.mjs'
 import fs from 'node:fs/promises'
 import { createHash } from 'node:crypto'
@@ -22,7 +23,7 @@ async function main() {
   assertDev040V3Profile(profile, n1c)
   const args = parseOwnerStageArgs(process.argv.slice(2), profile.artifact.releaseBucket)
   const transport = createOwnerTransport({ token: process.env.GOOGLE_OAUTH_ACCESS_TOKEN ?? '' })
-  const sourceFiles = sourceRevision => new Map([...profile.migrations.entries,...ERP_EXPENSE_ENTRIES].map(entry => [entry.path, readGitBlob(root, entry.path, sourceRevision)]))
+  const sourceFiles = sourceRevision => new Map([...profile.migrations.entries,...ERP_EXPENSE_ENTRIES,...GOVERNANCE_READ_ENTRIES].map(entry => [entry.path, readGitBlob(root, entry.path, sourceRevision)]))
   const buildMigrationBundle = (sourceRevision, context = {}) => {
     const files = sourceFiles(sourceRevision)
     return buildDev040OwnerMigrationBundle(profile, buildOrgmasterPackage(n1c), files, sourceRevision, context)

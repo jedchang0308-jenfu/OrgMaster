@@ -12,27 +12,19 @@ type Account = {
 // Both the directory and ProJED login consume the same owner contract.
 // No app metadata, browser-supplied IDs, or email/name matching determines employment.
 export const USER_EMPLOYEE_RELATIONSHIPS_SQL = `
-WITH targets AS MATERIALIZED (
-  SELECT DISTINCT principal_id
-  FROM jsonb_to_recordset($1::jsonb) AS target(principal_id text)
-)
-SELECT relationship.*
-FROM (SELECT DISTINCT principal_id FROM targets) target
-CROSS JOIN LATERAL orgmaster_contract.read_principal_employee_relationship_v1(target.principal_id) relationship`
+SELECT * FROM orgmaster_contract.read_principal_employee_relationships_v1($1::text[])`
 
 export async function projectUserEmployeeRelationships<T extends { users: Account[] }>(
   database: Pick<OrgmasterDatabase, 'query'>, snapshot: T,
 ): Promise<T> {
   if (!Array.isArray(snapshot.users)) throw new Error('USER_DIRECTORY_INVALID')
   if (!snapshot.users.length) return snapshot
-  const targets = snapshot.users.flatMap(account => account.principalId ? [{
-    principal_id: account.principalId,
-  }] : [])
+  const targets = [...new Set(snapshot.users.flatMap(account => account.principalId ? [account.principalId] : []))]
   const relationships = new Map<string, EmployeeRelationship>()
   let available = true
   try {
     if (targets.length) {
-      const result = await database.query(USER_EMPLOYEE_RELATIONSHIPS_SQL, [JSON.stringify(targets)])
+      const result = await database.query(USER_EMPLOYEE_RELATIONSHIPS_SQL, [targets])
       for (const row of result.rows) {
         if (row.contract_version !== 'orgmaster.principal-employee-relationship.v1'
           || typeof row.principal_id !== 'string' || !['ACTIVE','NONE','CONFLICT'].includes(row.status)
