@@ -16,6 +16,7 @@ import { createOrgmasterDatabase, closeOrgmasterDatabase } from '../server/orgma
 import { createUsersService } from '../server/orgmasterUsers'
 import { createUsersMiddleware } from '../server/orgmasterUsersApi'
 import { createProjedUsersService } from '../server/orgmasterProjedUsers'
+import { createGreaseTrapQualificationService } from '../server/orgmasterGreaseTrap'
 import { createProjedExternalMiddleware } from '../server/orgmasterProjedExternalApi'
 import { createOrgmasterApiMiddleware } from '../server/orgmasterApi'
 import { createOrgmasterGovernanceMiddleware } from '../server/orgmasterGovernanceApi'
@@ -50,11 +51,15 @@ const output = resolve(root, 'output/dev057-normal-entry')
 await mkdir(output, { recursive: true })
 const hash = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')
 const sourceRevision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', windowsHide: true }).trim()
+const referenceServer = { source: 'eeb17fa9766070875f9ead54d28ab0586823fd0a',
+  path: 'output/dev057-server-candidates/eeb17fa9766070875f9ead54d28ab0586823fd0a/server.mjs',
+  sha256: '60c2edeaac2b92be31f3fc32e1fb810f24ca9a4b7636fee5265aad480df57c39' }
 const migrations: any[] = []
 const results: any[] = []
 const http: any[] = []
 const sqlEvents: any[] = []
 const browserRoutes: any[] = []
+const verificationFailures: any[] = []
 const requestPath = new AsyncLocalStorage<string>()
 let browser: Browser | undefined
 let server: ReturnType<typeof createServer> | undefined
@@ -66,6 +71,30 @@ let phase = 'setup'
 try {
   await admin.connect()
   await admin.query("SET statement_timeout='30s'; SET lock_timeout='5s'")
+  if (['both', 'platform', 'orgmaster'].includes(entranceSelection)) {
+    assert.equal(hash(await readFile(resolve(root, referenceServer.path))), referenceServer.sha256)
+    const receipt = JSON.parse(await readFile(resolve(root, 'output/dev057-shared-point-readers/108-109.json'), 'utf8'))
+    assert.equal(receipt.database, binding.database.databaseName)
+    for (const result of receipt.results) {
+      assert.equal(result.disposition, 'APPLIED')
+      assert.equal(hash(await readFile(resolve(root, result.path))), result.sourceSha256)
+      migrations.push({ file: result.path, sourceSha256: result.sourceSha256, state: 'OWNER_APPLIED_EXACT_RETAINED_FIXTURE' })
+    }
+    const readback = (await admin.query(`SELECT
+      (SELECT prosrc LIKE '%mapping_counts AS MATERIALIZED%' FROM pg_proc WHERE oid='orgmaster_core.evaluate_pdm_grants_v1(text,text,boolean,timestamptz,boolean)'::regprocedure) bulk_mapping,
+      (SELECT 'plan_cache_mode=force_custom_plan'=ANY(proconfig) FROM pg_proc WHERE oid='orgmaster_core.evaluate_pdm_accounts_v1(text,text,text,boolean,timestamptz,boolean)'::regprocedure) custom_plan`)).rows[0]
+    assert.equal(readback.bulk_mapping, true); assert.equal(readback.custom_plan, true)
+    if (process.env.DEV057_AFTER_METADATA === '1') {
+      const metadata = JSON.parse(await readFile(resolve(root, 'output/dev057-shared-point-readers/110.json'), 'utf8'))
+      assert.equal(metadata.database, binding.database.databaseName); assert.equal(metadata.disposition, 'APPLIED')
+      assert.equal(hash(await readFile(resolve(root, metadata.path))), metadata.sourceSha256)
+      migrations.push({ file: metadata.path, sourceSha256: metadata.sourceSha256, state: 'OWNER_APPLIED_EXACT_RETAINED_FIXTURE' })
+      const prior = await readFile(resolve(output, 'independent-results-before110.json'))
+      const independent = JSON.parse(prior.toString())
+      assert.equal(independent.results.filter((result: any) => result.concurrency === 4 && result.passed).length, 2)
+      results.push({ reusedEvidence: 'independent-results-before110.json', sha256: hash(prior), cases: ['four-way PDM/all eight HTTP200', 'qualification filters', 'empty search'], newScope: '110 display equivalence/search and normal roles/late response only' })
+    }
+  }
   // The owner fixture is retained by Platform. Only install missing OrgMaster
   // task readers after ledger/object readback; never replace an existing one.
   const entries = [
@@ -154,7 +183,7 @@ try {
   const runtime: OrgmasterAuthRuntime = { configResult: { configured: true, config }, ssoHandoffEnabled: true,
     firebase: { verifyIdToken: async () => { throw new Error('Firebase token login is outside this synthetic SSO fixture') } },
     principals: createPrincipalAdmissionRepository(pool), epochs: createAuthEpochRepository(pool), sessions: createOrgmasterSessionRepository(pool),
-    users: createUsersService(pool), projedUsers: createProjedUsersService(pool) }
+    users: createUsersService(pool), projedUsers: createProjedUsersService(pool), greaseTrapQualifications: createGreaseTrapQualificationService(pool) }
   const environment = { ...process.env, ORGMASTER_JENFU_SSO_HANDOFF_MODE: 'on', ORGMASTER_JENFU_SSO_BROKER_ORIGIN: binding.origin }
   const auth = createOrgmasterAuthMiddleware(() => runtime, false, { environment,
     serviceToken: async () => 'fixture-orgmaster',
@@ -165,6 +194,7 @@ try {
     } })
   const chain: any[] = [createOrgmasterMigrationGateMiddleware(root), auth,
     createProjedExternalMiddleware(runtime.projedUsers, undefined, 'users'), createUsersMiddleware(runtime.users),
+    createProjedExternalMiddleware(runtime.greaseTrapQualifications, undefined, 'grease-trap'),
     createWorkbenchPreferenceMiddleware(root), createOrgmasterApiMiddleware(root), createOrgmasterGovernanceMiddleware(root)]
   const types: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png' }
   server = createServer((request, response) => requestPath.run(new URL(request.url!, base).pathname, () => {
@@ -224,7 +254,7 @@ try {
   }
   async function checkpoint(name: string, page: Page) {
     await writeFile(resolve(output, name + '.txt'), await page.locator('body').innerText())
-    await page.screenshot({ path: resolve(output, name + '.png'), fullPage: true })
+    await page.screenshot({ path: resolve(output, name + '.png'), fullPage: false })
   }
   async function prepareUiWorkspace(page?: Page, verifiedFixtureSession?: any) {
     try { await readCurrentWorkspaceVersion(root); return }
@@ -311,14 +341,38 @@ try {
     results.push({ entrance, nativeCallback: 303, nativeSessionMe: 200, principalMatched: true, employeeMatched: true })
     await prepareUiWorkspace(page)
     await page.getByRole('navigation', { name: '功能清單' }).waitFor({ timeout: 120000 })
+    const initialAll = process.env.DEV057_RESUME_UI === '1' ? page.waitForResponse(response => {
+      const url = new URL(response.url()); return url.pathname === '/api/orgmaster/users/v1' && !url.searchParams.has('applicationId')
+    }, { timeout: 120000 }) : null
     await page.getByRole('button', { name: /^角色治理/ }).click()
     await page.getByRole('tablist', { name: '子系統' }).waitFor({ timeout: 120000 })
     await page.waitForFunction(() => document.querySelector('.governance-users')?.getAttribute('aria-busy') === 'false', undefined, { timeout: 120000 })
     const counts: Record<string, number> = {}
-    for (const tab of ['AI-PDM', '全部', 'ProJED', 'AI-PDM']) {
+    const snapshots: Record<string, any> = {}
+    if (initialAll) {
+      const response = await initialAll
+      assert.equal(response.status(), 200); snapshots['全部'] = await response.json()
+      counts['全部'] = await page.locator('.governance-users tbody tr').count()
+      assert.equal(counts['全部'], snapshots['全部'].users.length)
+      results.push({ entrance, continuation: 'Prior successful four-tab HTTP/UI evidence retained; only the affected equivalence/filters/roles/late-response cases continue',
+        initialAll: 200, displayed: counts['全部'] })
+    }
+    const directoryResponse = (tab: string) => page.waitForResponse(response => {
+      const url = new URL(response.url())
+      return url.pathname === (tab === 'ProJED' ? '/api/orgmaster/projed-users/v1' : '/api/orgmaster/users/v1')
+        && (tab === 'ProJED' || url.searchParams.get('applicationId') === (tab === 'AI-PDM' ? 'ai-pdm' : null))
+    }, { timeout: 120000 })
+    const normalizePdm = (snapshot: any) => snapshot.users.filter((user: any) => user.systems.some((system: any) => system.applicationId === 'ai-pdm'))
+      .map((user: any) => { const { observedAt: _observedAt, ...relationship } = user.employeeRelationship ?? {}; return { ...user,
+        employeeRelationship: relationship, systems: user.systems.filter((system: any) => system.applicationId === 'ai-pdm') } }).sort((left: any, right: any) => left.id.localeCompare(right.id))
+    for (const tab of initialAll ? ['AI-PDM'] : ['AI-PDM', '全部', 'ProJED', 'AI-PDM']) {
       const before = http.length
       const started = performance.now()
+      const responsePromise = directoryResponse(tab)
       await page.getByRole('tab', { name: tab, exact: true }).click()
+      const response = await responsePromise
+      assert.equal(response.status(), 200, entrance + '/' + tab + ' API status')
+      snapshots[tab] = await response.json()
       await page.getByRole('tab', { name: tab, exact: true }).waitFor()
       await page.waitForFunction(() => document.querySelector('.governance-users')?.getAttribute('aria-busy') === 'false', undefined, { timeout: 120000 })
       assert.equal(await page.locator('.governance-users [role="alert"]').count(), 0, entrance + '/' + tab + ' reader failure')
@@ -331,6 +385,15 @@ try {
       results.push({ entrance, tab, displayed, milliseconds: +(performance.now() - started).toFixed(2), requests })
       await checkpoint(entrance + '-' + tab.replaceAll('/', '-'), page)
     }
+    await writeFile(resolve(output, entrance + '-directory-snapshots.json'), JSON.stringify(snapshots, null, 2))
+    let sameDataPdmAllRowsEqual = true
+    try { assert.deepEqual(normalizePdm(snapshots['AI-PDM']), normalizePdm(snapshots['全部'])) }
+    catch {
+      sameDataPdmAllRowsEqual = false
+      verificationFailures.push({ entrance, case: 'same-data full-field equality', excluded: 'per-read employeeRelationship.observedAt only', snapshots: entrance + '-directory-snapshots.json' })
+    }
+    results.push({ entrance, sameDataPdmAllRowsEqual, pdmSetSha256: hash(JSON.stringify(normalizePdm(snapshots['AI-PDM']))), allUserCount: snapshots['全部'].users.length })
+    if (process.env.DEV057_AFTER_METADATA !== '1') {
     const reload = await Promise.all([
       page.waitForResponse(response => new URL(response.url()).pathname === '/api/orgmaster/users/v1'
         && new URL(response.url()).searchParams.get('applicationId') === 'ai-pdm'),
@@ -339,11 +402,120 @@ try {
     assert.equal(reload.status(), 200)
     await page.waitForFunction(() => document.querySelector('.governance-users')?.getAttribute('aria-busy') === 'false')
     assert.equal(await page.locator('.governance-users tbody tr').count(), counts['AI-PDM'])
+    }
+    try {
+    if (process.env.DEV057_AFTER_METADATA !== '1') {
+    for (const status of ['ELIGIBLE', 'INELIGIBLE', 'DISABLED', 'all']) {
+      await page.locator('.users-filters label').filter({ hasText: /^登入資格/ }).locator('select').selectOption(status)
+      const expected = snapshots['AI-PDM'].users.filter((user: any) => status === 'all' || user.systems.some((system: any) => system.applicationId === 'ai-pdm' && system.status === status)).length
+      assert.equal(await page.locator('.governance-users tbody tr').count(), expected)
+      results.push({ entrance, qualificationFilter: status, displayed: expected })
+    }
+    }
     const search = page.getByPlaceholder('姓名、Email 或 Principal')
+    const sample = snapshots['AI-PDM'].users.find((user: any) => user.displayName && user.email)
+    assert.ok(sample, 'The native profile metadata must include the retained name/email sample')
+    for (const field of ['displayName', 'email']) {
+      const query = sample[field].toLocaleLowerCase()
+      const expected = snapshots['AI-PDM'].users.filter((user: any) => [user.displayName, user.email, user.principalId, user.id].some(value => value?.toLocaleLowerCase().includes(query))).length
+      await search.fill(sample[field])
+      assert.equal(await page.locator('.governance-users tbody tr').count(), expected)
+      assert.ok(expected > 0)
+      results.push({ entrance, nativeProfileSearch: field, displayed: expected })
+      await checkpoint(entrance + '-search-' + field, page)
+    }
+    await search.fill('')
     await search.fill('DEV057-NO-SUCH-SYNTHETIC-USER')
     await page.getByText('沒有符合條件的使用者。', { exact: true }).waitFor()
+    await checkpoint(entrance + '-empty-search', page)
+    results.push({ entrance, emptySearch: 'PASS', displayed: 0 })
     await search.fill('')
-    results.push({ entrance, reload: 'PASS', emptySearch: 'PASS', principalMatched: true, employeeMatched: true })
+    await checkpoint(entrance + '-filtered-empty-restored', page)
+    // Follow the shipped user-detail action to the real role page, then return.
+    try {
+    await page.locator('.governance-users tbody tr').first().getByRole('button', { name: /^查看 / }).click()
+    const detail = page.getByRole('dialog')
+    const pdmDetail = detail.locator('.users-app-detail').filter({ has: page.getByText('AI-PDM', { exact: true }) })
+    const greaseResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/orgmaster/grease-trap-qualifications/v1')
+    await pdmDetail.getByRole('button', { name: '查看角色', exact: true }).click()
+    await page.getByRole('tablist', { name: '角色指派分頁' }).waitFor()
+    assert.equal((await greaseResponse).status(), 200, 'Normal roles page must use the native grease qualification route')
+    assert.equal(await page.locator('.governance-center [role="alert"]').count(), 0)
+    await checkpoint(entrance + '-roles', page)
+    results.push({ entrance, rolesDetailRoute: 'PASS', nativeGreaseRoute: 200 })
+    } catch (error: any) {
+      const message = String(error.message).split('\n')[0].replace(/https?:\/\/\S+/g, '<url>')
+      verificationFailures.push({ entrance, case: 'normal roles page', message })
+      results.push({ entrance, rolesDetailRoute: 'FAILED', message, fastSwitchContinues: true })
+      await checkpoint(entrance + '-roles-failure', page).catch(() => {})
+    }
+    const allResponse = directoryResponse('全部')
+    await page.getByRole('navigation', { name: '治理區段' }).getByRole('button', { name: '使用者管理', exact: true }).click()
+    assert.equal((await allResponse).status(), 200)
+    await page.waitForFunction(() => document.querySelector('.governance-users')?.getAttribute('aria-busy') === 'false')
+    // Hold one genuine PDM response, finish ProJED and a newer PDM request,
+    // then release the old response. No fabricated API payload is used.
+    let releaseLate!: () => void, receivedLate!: () => void, completedLate!: () => void
+    const releaseGate = new Promise<void>(resolve => { releaseLate = resolve })
+    const received = new Promise<void>(resolve => { receivedLate = resolve })
+    const completed = new Promise<void>(resolve => { completedLate = resolve })
+    let delayed = false
+    let oldResponseOutcome = 'pending'
+    const pattern = '**/api/orgmaster/users/v1?applicationId=ai-pdm'
+    const hold = async (route: any) => {
+      if (delayed) return route.continue()
+      delayed = true
+      try { const response = await route.fetch(); assert.equal(response.status(), 200); receivedLate(); await releaseGate;
+        await route.fulfill({ response }).then(() => { oldResponseOutcome = 'fulfilled after newer selection' }, () => { oldResponseOutcome = 'request cancelled by normal UI before old response release' }) }
+      finally { completedLate() }
+    }
+    await page.route(pattern, hold)
+    try {
+      await page.getByRole('tab', { name: 'AI-PDM', exact: true }).click()
+      let timeout: ReturnType<typeof setTimeout> | undefined
+      try { await Promise.race([received, new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('Native delayed PDM response timeout')), 35000) })]) }
+      finally { if (timeout) clearTimeout(timeout) }
+      const projedResponse = directoryResponse('ProJED')
+      await page.getByRole('tab', { name: 'ProJED', exact: true }).click()
+      assert.equal((await projedResponse).status(), 200)
+      await page.waitForFunction(() => document.querySelector('.governance-users')?.getAttribute('aria-busy') === 'false')
+      const latestPdm = directoryResponse('AI-PDM')
+      await page.getByRole('tab', { name: 'AI-PDM', exact: true }).click()
+      assert.equal((await latestPdm).status(), 200)
+      await page.waitForFunction(() => document.querySelector('.governance-users')?.getAttribute('aria-busy') === 'false')
+      releaseLate(); await completed
+      assert.equal(await page.getByRole('tab', { name: 'AI-PDM', exact: true }).getAttribute('aria-selected'), 'true')
+      assert.equal(await page.locator('.governance-users tbody tr').count(), counts['AI-PDM'])
+      results.push({ entrance, fastSwitchLateNativeResponse: 'PASS', oldResponseOutcome })
+    } finally { releaseLate(); await page.unroute(pattern, hold) }
+    } catch (error: any) {
+      const message = String(error.message).split('\n')[0].replace(/https?:\/\/\S+/g, '<url>')
+      verificationFailures.push({ entrance, case: 'independent UI controls', message })
+      results.push({ entrance, independentUiControls: 'FAILED', message, apiConcurrencyContinues: true })
+      await checkpoint(entrance + '-controls-failure', page).catch(() => {})
+    }
+    if (process.env.DEV057_CONCURRENCY === '1' && entrance === 'orgmaster') {
+      for (const app of ['ai-pdm', 'all']) {
+        const endpoint = base + '/api/orgmaster/users/v1' + (app === 'all' ? '' : '?applicationId=ai-pdm')
+        const expectedHash = hash(JSON.stringify(normalizePdm(snapshots[app === 'all' ? '全部' : 'AI-PDM'])))
+        const started = performance.now()
+        const requests = await Promise.all(Array.from({ length: 4 }, async (_, index) => {
+          const requestStarted = performance.now()
+          try {
+            const response = await page.request.get(endpoint, { timeout: 40000 })
+            const payload = await response.json()
+            return { index, status: response.status(), milliseconds: +(performance.now() - requestStarted).toFixed(2),
+              users: payload.users?.length ?? null, normalizedPdmHash: response.status() === 200 ? hash(JSON.stringify(normalizePdm(payload))) : null }
+          } catch (error: any) { return { index, status: null, milliseconds: +(performance.now() - requestStarted).toFixed(2), error: String(error.message).split('\n')[0].replace(/https?:\/\/\S+/g, '<url>') } }
+        }))
+        const passed = requests.every(request => request.status === 200 && request.normalizedPdmHash === expectedHash)
+        results.push({ entrance, concurrency: 4, applicationId: app, sqlDeadline: 'unchanged 30 seconds', requests, passed,
+          totalMilliseconds: +(performance.now() - started).toFixed(2) })
+        if (!passed) verificationFailures.push({ entrance, case: 'four-way directory ' + app, requests })
+        console.log(JSON.stringify({ event: 'four-way-directory', app, passed, requests }))
+      }
+    }
+    results.push({ entrance, reload: process.env.DEV057_AFTER_METADATA === '1' ? 'REUSED_BEFORE110' : 'PASS', principalMatched: true, employeeMatched: true })
   }
   async function prepareGovernanceDraft(session: any) {
     assert.equal(process.env.DEV057_PREPARE_GOVERNANCE_FIXTURE, '1')
@@ -516,10 +688,15 @@ try {
   await directContext.close()
   })
   if (entranceFailures.length) throw new Error('Normal entry failures: ' + entranceFailures.map(value => value.entrance).join(', '))
+  if (verificationFailures.length) {
+    await writeFile(resolve(output, 'verification-failures.json'), JSON.stringify({ verificationFailures, results, http, sqlEvents }, null, 2))
+    throw new Error('Verification cases failed: ' + verificationFailures.map(value => value.case).join(', '))
+  }
   const metrics = ['fixture','governance-fixture'].includes(entranceSelection) ? null : await (await fetch(binding.loopbackOrigin + binding.metricsPath, {signal:AbortSignal.timeout(10000)})).json()
   const evidence = JSON.stringify({ scope: 'ISOLATED_SYNTHETIC_NORMAL_SSO', entranceSelection, sourceRevision,
     scriptSha256: hash(await readFile(resolve(root, 'scripts/test-dev057-target-login-normal-entry.ts'))),
-    executedBundleSha256: hash(await readFile(new URL(import.meta.url))), sourceBinding: 'current worktree bundle; HEAD is not a sealed release claim', database: binding.database, migrations,
+    executedBundleSha256: hash(await readFile(new URL(import.meta.url))), referenceServer,
+    sourceBinding: 'Integration bundle executes production modules with the documented fixture transport; reference server bundle is independently hash-bound', database: binding.database, migrations,
     fixtureIdentity: { principalId: binding.principalId, employeeId: binding.employeeId }, results, http, sqlEvents,
     brokerMetrics: metrics, frontendSha256: hash(await readFile(resolve(root, 'dist/index.html'))), cleanup: 'Only owned 14880 server/browser/TLS-forwarder/pool; Platform retained fixture untouched' }, null, 2)
   await writeFile(resolve(output, 'result.json'), evidence)

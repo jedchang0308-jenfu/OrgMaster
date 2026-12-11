@@ -137,6 +137,16 @@ append metadata、來源hash、ledger及工具映像均由原owner驗證；若�
 
 這輪另發現 runtime 接受的歷史 `gov-old` 沒有 `organizationSnapshot`，GET 治理摘要直接 dereference 造成 500。修正僅將歷史摘要欄位回 `organizationVersionId: null`，相應 summary 型別可為 null；不補造歷史 snapshot，也不改新發布必要欄位或 validator。真 HTTP regression 同時驗回 200、現行摘要不變、原始檔 bytes 未改，以及損壞 draft 仍拒絕。`server/orgmasterGovernanceApi.test.ts` **25/25**、`tsc --noEmit` 通過；正常 UI 待清單 reader 修正與 FMS 獨占窗口結束後續驗。正常 governance GET 既有 `ensureGovernanceStore` 可能同步 system catalog，後續驗收會按可能寫入的入口安排共享窗口。
 
+108／109 及 FMS native catalog／control owner 提交後，兩入口的正常 AI-PDM／全部清單皆回 200、各顯示508人；逐筆保留原30秒503對照。Platform 單次 AI-PDM 3899.53／4321.94ms、全部10592.28／12446.09ms、ProJED685.78ms。兩入口的資格篩選均為具資格2／不具資格506／已停用0／全部508，空搜尋顯示0筆；這些是正常UI篩選結果，不宣稱原始API資料集為零筆。
+
+同一真 SSO session、同508筆資料，在原 SQL 30 秒期限下另外完成 AI-PDM／全部各4路一輪，**8／8 HTTP200、0次503**。AI-PDM 四筆4544.28–4743.06ms，全部13117.58–13251.83ms；各組回傳508人、同App完整資料摘要一致（只排除每次查詢本來更新的 `employeeRelationship.observedAt`）。[不可覆寫的獨立結果](../../output/dev057-normal-entry/independent-results-before110.json) 綁定執行腳本／integration bundle、108／109共享收據及固定 eeb17fa server reference SHA，並保留整體 `INCOMPLETE_WITH_RETAINED_FAILURES`：6人Email／其中4人顯示名稱的真實跨分頁差異未放寬。角色頁已實際導入，但當輪runner缺接既有油脂資格middleware造成404；會補用 production service／middleware，再續角色與快切，不以假回應遮蔽。各分頁已成功讀取及8路結果沿用，不重跑完整併發輪；110僅補展示等價與兩入口視覺。以上均為隔離合成500人樣本，非正式自然流量。
+
+**110 後最終兩入口 PASS。** [完整結果](../../output/dev057-normal-entry/result-both.json) 綁定 source `42d068ed7545d2f5de71af544f2bf7d9dee29c61`、110 owner receipt、執行 integration bundle SHA `7a0c13c68e479330b745762a5b52027c3979b69a26833bde3046319a1446319d`；同時獨立核對固定 eeb17fa server reference SHA `60c2edea…`。實際執行為 production modules 加具名隔離 transport 的 integration bundle，沒有宣稱直接啟動該 reference server 檔。Platform／OrgMaster callback 均303、session／me均200；兩入口508筆名單、資格、分類、姓名、Email與員工關係逐欄相等，唯一排除上述 observedAt。兩份正規化完整集合 SHA 均為 `a050ce2d9e5644f7f4b079fb3e30fce45efb987157a6c363afddda8a04c20a3d`。
+
+原搜尋沿 UI 實測姓名1筆、Email2筆、無符合搜尋0筆。經使用者明細的「查看角色」進正常角色頁，實際 production 油脂資格 service／middleware 回200、沒有角色頁錯誤。兩入口均先保留真實PDM回應、完成ProJED及較新的PDM請求，再放行舊回應；實際舊回應 fulfilled 後仍停在AI-PDM／508列。未登入清單401。代表 AI-PDM API 為2050.18／1966.57ms、正常全部4809.83–5182.52ms；沒有提高SQL30秒期限。已有8／8併發、資格篩選及重載結果以不可覆寫的 before110 收據SHA `07ea05cc…` 明確重用，不再整輪重跑。原503、6人展示差異、runner定位及漏middleware的各次失敗均保留；最終PASS只補關閉其受影響範圍。
+
+HTTP driver直接證明所送 `applicationId=ai-pdm` 及實際回應；它不觀測SQL函式內層calls。「其他App資格0次」是定版097／110單App資格分流與110隔離probe的組合證據：110只增加一次ProJED既有versioned raw顯示metadata batch，不讀取其登入資格，也未將姓名／Email排除比較。瀏覽器已檢視正常AI-PDM與角色頁截圖。自有14880、TLS50298、無視窗Edge與臨時cert均完成清理並讀回；共享PG／Portal由原owner保留。[清理讀回](../../output/dev057-normal-entry/cleanup-readback.json)。正式真人／自然流量仍未取得，這是RD隔離整鏈驗收。
+
 
 ### PDM 原生恢復任用與管理命令單人帳號相依
 
@@ -191,3 +201,29 @@ FMS owner 以真 verified actor 正常發布的原生 artifact 已由 OrgMaster 
 
 
 108／109 正式追加綁定已完成：原90筆基底加14筆096–109，總104筆；原前12筆來源未改。108 applied SHA `1f8c3a6d1ec56924b83098b1cf5605e04bbdcf176b5bb14674f033226c48e81c`，109 applied SHA同上；全部14筆source／applied以原normalizer逐檔一致且無占位，ERP094／095未加入。受影響metadata／local owner27案、planner／transport6案、migration Job／rotation24案均通過；實際本機owner source生成105筆（含唯一local091）、66個需讀migration檔，未另改localowner語義。這些是發布輸入及執行器驗證，並非正式schema或服務已發布。
+
+
+### 108／109共享配對與FMS原生目錄實際提交
+
+主流程在共享隔離庫套108／109後，真Org runtime、預設外部auto／jit on／30s／READ COMMITTED READ ONLY，三輪八次本人讀取後的exact全員聚合為1584.610／1026.561／989.046 ms；504位完整可任用人員、1004筆原始帳號逐欄及摘要與冷oracle一致。行政state三輪777.479／584.714／629.554 ms、owner continuity通過。外部plan mode仍auto，batch／policy／generation91／governance revision／pending0前後一致，未寫業務資料。收據 [109 shared read-only](../../output/dev057-shared-point-readers/109-readonly.json)。此樣本在FMS發布前取得；正式自然流量尚未取得。
+
+2026-12-11 12:32:21 UTC，既有真SSO actor沿正常 `publishFinancialCatalog`／verified-session v3 writer提交同一原生目錄command，治理revision讀回 `4fdf86fc758fdc4ed28b4ea665a1313f80631b5aeda59f928a5b0def780873ed`、ready=true。非治理artifacts、AI-PDM／油脂有效授權摘要、Principal epoch、published policy、既有editable draft與非FMS catalog均保留；未整包重建fixture。接著重新驗原生receiver授權讀回，12:33:03 UTC沿 `transition_fms_session_publication_v1` CAS由revision0啟用到1，operation SHA `c218e152a675883e4d99ab44a18f07a424332b1bd3b8d22270150b6c5ee0d452`，未直接UPDATE控制表。
+
+12:34:54 UTC只讀封存：enabled=true／revision1／ready=true，真正SESSION_USER `fms_runtime` 透過 `read_fms_session_publication_epoch_v1()` 讀回文字 `1`；當前native catalog版本、兩個hash及publisher Principal／Employee與owner artifact、共享binding逐項一致。收據於 [FMS catalog readback](../../output/dev057-fms-native-catalog/readback.json)、[normal publication](../../output/dev057-fms-native-catalog/publication.json)、[owner CAS transition](../../output/dev057-fms-native-catalog/transition.json)、[authenticated receiver](../../output/dev057-fms-native-catalog/receiver-readiness.json)。寫入窗口已交回workspace，後續未再共享寫入、未操作Platform core。這些證據不代替FMS真client完整SSO、native session及業務頁驗收；該範圍由main owner續行，也不代表正式服務已發布。
+
+### 分頁與全部清單共同顯示 metadata（110）
+
+108／109後的原生500人 UI 已無503，但同資料、逐欄的 Platform 清單 oracle 找到097顯示回歸：AI-PDM／全部皆508人，資格與Employee關係相等，仍有6筆email及4筆displayName不一致。首個完整差異保留於 `output/dev057-normal-entry/pdm-all-semantic-diff.json`，原snapshot為 `platform-directory-snapshots.json`，未把姓名／email排除比較。
+
+110只補selected非ProJED頁的共同顯示資料，沿既有 `projed_contract.read_user_directory_v1()` 原始profile契約，OrgMaster admissions先限同一批Principal；不讀ProJED發布任用、外部申請、login eligibility或Employee link資格，不需ProJED新介面或發布。按既有complete directory的 `lower(COALESCE(email,google_subject))` 第一帳號取值，含inactive／disabled／admission-only；中央Employee姓名優先，其他採原raw `display_name`與email，不另發明email作姓名fallback。all／ProJED路徑、使用者集合、資格及排序未改。目標批次無任何admission時先由own-table EXISTS短路，不plan或讀raw來源；缺schema／view／function、EXECUTE／SELECT拒絕時保留既有selected nullable metadata及全部用戶，明確涵蓋3F000。helper僅owner私用，runtime直接呼叫仍42501。
+
+`--governance-readers --directory-metadata-only` 在task-owned disposable PG **7/7** 通過：精確重現並修正6email／4display差異；all與ProJED完整JSON保持；中央姓名優先；disabled、admission-only、raw多列第一帳號排序一致；500個新增INELIGIBLE用戶完整保留；實際raw metadata **1批**、ProJED資格與Employee-link reader **0次**；缺schema／view／function及權限拒絕fallback、private ACL與unknown target均符合。新增案例以P0001探針驗unknown／實際owner但無admission／null／empty／混合targets均不呼叫raw，known admission反向驗探針確實生效；另在真schema rename後驗namespace不存在、known／unknown helper回空及selected完整snapshot不變。500個目標的metadata計畫 **1.349ms**，輸出位於 `output/dev057-directory-metadata/result.json`／`metadata-plan.json`。第一輪探針錯將raw的SECURITY INVOKER改成DEFINER，造成原owner缺probe INSERT權而被正常fallback，保留該失敗；只修探針保留原INVOKER並加完整metadata比較後通過，產品SQL未因探針改動。原6案初輪通過後，root review指出無任用仍plan partner來源與3F000相容角落，於共享套用前補齊並回歸7案，舊110 hash不再使用。
+
+來源：`db/migrations/110_dev057_directory_display_metadata.sql`（LF SHA-256 `168047cbbef063d9fc0d6b17e85171fd7ce3272dc7932465948a8d77a4b1a507`）、`scripts/lib/dev057-directory-metadata-cases.mjs`。沿108相同三個明確checkout環境變數，以 `tsx.cmd scripts/test-dev057-projed-employee-links-postgres.mjs --governance-readers --directory-metadata-only` 執行；exit0並由fixture finally收尾。DB boundary、node syntax及diff whitespace通過。此輪不寫共享或正式資料，原508人真SSO／畫面完整欄位再驗與共享schema-only套用由主流程接續，未以合成PG結果替代。
+
+
+### 110 正式追加 metadata 封存
+
+正式 profile 追加110至order105／`dev057-orgmaster-110`：原90筆歷史基底加15筆096–110，總105筆；前14筆entry逐欄保持，ERP094／095未加入。110使用上列最終source SHA `168047cbbef063d9fc0d6b17e85171fd7ce3272dc7932465948a8d77a4b1a507`，依既有normalizer計算applied SHA `a7f5fc6e06852ff8cbc43fec253b2c140fe475e07d808fd18f0f6e23a98f3219`；全部15筆source／applied逐檔核對一致且無占位。
+
+受影響metadata／local owner27案、planner／transport6案、105筆migration Job count gate4案、rotation精確prefix／ERP互斥count gate1案，共38案通過；其他不受影響的rotation證據沿用108／109已完成結果，沒有重跑整組。實際`readLocalOwnerSource`讀回106筆（唯一local091）、67個需讀migration檔，tail110及全部hash符合。測試紀錄為`.codex-tmp/dev057-final-{metadata,planner,count-gate,rotation-count,local-source}-110.log`，完整封存檢查為`.codex-tmp/dev057-final-15-entry-hash-bindings.json`。只更新release profile／metadata／精確suffix測試；未改110 SQL、localowner語義、runtime或共享資料。正式合併及發布仍由主流程待UI／owner整鏈後統一執行。
