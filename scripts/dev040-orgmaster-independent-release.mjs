@@ -5,13 +5,12 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { buildOrgmasterPackage } from './dev010-n1c-orgmaster-package.mjs'
-import { assertDev040ReleaseIntent, assertDev040V3Profile, buildDev040MigrationBundle, buildDev040MigrationBundleForIntent } from './lib/dev040-orgmaster-independent-release.mjs'
+import { assertDev040ReleaseIntent, assertDev040V3Profile, buildDev040OwnerMigrationBundle, buildDev040MigrationBundleForIntent } from './lib/dev040-orgmaster-independent-release.mjs'
 import { createOwnerTransport } from './lib/dev012-owner-release-runtime.mjs'
 import { verifyRoutineRelease } from './lib/dev040-routine-release.mjs'
 import { assertToolJobLiveReadback } from './lib/dev040-tool-image-rotation.mjs'
 import { createGitArchive, createGitSourceIdentity, executeOwnerStage, parseOwnerStageArgs, readGitBlob } from './lib/dev012-owner-stage-executor.mjs'
 import { reuseAppArtifactBuild } from './lib/dev040-app-artifact-reuse.mjs'
-import { DEV057_PROJED_RELEASE_MODE } from './lib/dev057-projed-principal-migration.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const profilePath = 'config/release/dev040-orgmaster-independent-production-v3.json'
@@ -25,10 +24,7 @@ async function main() {
   const sourceFiles = sourceRevision => new Map(profile.migrations.entries.map(entry => [entry.path, readGitBlob(root, entry.path, sourceRevision)]))
   const buildMigrationBundle = (sourceRevision, context = {}) => {
     const files = sourceFiles(sourceRevision)
-    return buildDev040MigrationBundle(profile, buildOrgmasterPackage(n1c), files, sourceRevision,
-      { releaseMode: context.releaseMode === DEV057_PROJED_RELEASE_MODE ? context.releaseMode : null,
-        executionMode: context.executionMode,
-        expectedManifestSha256: context.expectedManifestSha256 })
+    return buildDev040OwnerMigrationBundle(profile, buildOrgmasterPackage(n1c), files, sourceRevision, context)
   }
   const result = await executeOwnerStage({
     ...args, profile, profileSha256: createHash('sha256').update(readGitBlob(root, profilePath)).digest('hex'), transport,

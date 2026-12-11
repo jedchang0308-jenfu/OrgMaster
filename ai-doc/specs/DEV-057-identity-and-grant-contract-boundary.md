@@ -415,3 +415,9 @@ Jed 的測試 AI-PDM 管理任命沿原生 administration API 提交 command `39
 非正式持久目標沿 staging 008 與 `scripts/dev024-staging-erp-visibility.mjs`：固定jenfu_stg、PG17.10、marker及真實migrator SESSION_USER，plan READ ONLY，apply綁定精確090前身函式body、擴充既有staging ledger至008後套用同一份092 bytes；DDL／ledger在同一交易，不改一般ledger、任命、canonical資料或舊遷移。未知結果先讀回，不重送。此段不啟用或擴張正式migration executor／manifest；正式採用092仍依owner既有受保護append流程另行準備。
 
 隔離原生PG17.10 execution `erp-org-visibility-qc-1211-ec2b-49sx4` 9/9 PASS，涵蓋實際重複、唯讀plan、錯誤login拒絕、owner forward修正、管理者與請款角色可見、其他應用結果不變、重播唯讀、撤權不復活及runtime無DDL。持久資料庫寫入0；這不是持久部署或真人SSO通過。Dani正常角色預覽200、提交500且命令not_observed仍待修復；新增staging-only identity-fenced writer診斷，只記閉合SQLSTATE／exception／routine，不記SQL、payload、stack或錯誤message；production不輸出。ERP immediate原始表單語意與診斷共6項focused、正常tsc通過；DB boundary通過，保留既有036警告。
+
+### DEV-024 source alignment after ProJet 092（2026-12-11）
+
+本輪讀回master `31b42ca3ae84cac81790977d448f9f98f83ce476`（PR340／341），沿既有ERP PR337合併。保留主線90筆普通manifest與ProJet migration-only模式，以及ERP獨立87→88 full-release模式；不混用兩種append，不擴張正式發布權限。合併衝突涉及同一組CLI／來源驗證／migration runner／tool rotation／receipt分類，已合併兩邊條件；307項相關Node測試全部通過，包含拒絕ERP與ProJet append同時指定。主線沒有改動本輪server／src登入與治理應用程式；現役測試映像仍如實記為b0bc255，不把本次來源合併冒稱為已部署。
+
+因主線已使用092，新增093作為後續ERP visibility入口，SQL bytes與b0bc255的ERP候選092相同（source SHA `b7445a9e18fbdd36dc690523262474f0c85d689236f30e82729cb4e2c8a40bf0`）。原已提交092檔保留且不在正式manifest，已套用staging008不修改，checksum仍`67ec53388c1280b74bff671c30a72bdd6438e4c3f5fabf75e83831029d63285f`；staging owner helper只改讀取路徑至093，同一SQL定義與提交後唯讀判定不變。未執行主線ProJet092或任何正式migration。DB boundary通過，既有036警告保留。

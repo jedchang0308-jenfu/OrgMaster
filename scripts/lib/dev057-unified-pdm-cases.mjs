@@ -40,11 +40,56 @@ export async function verifyUnifiedPdmQualification({admin,connect,handle,actor,
     for(const name of ['082_dev070_application_admin_full_compatibility.sql','083_dev070_scoped_administration_admission.sql',
       '084_dev070_fms_scoped_lifecycle_targets.sql','085_dev070_platform_scoped_identity_reader_acl.sql',
       '086_dev070_grease_admin_qualification_writer.sql','087_dev070_projed_owner_admission.sql']){
-      await admin.query(await readFile(resolve('db/migrations',name),'utf8'))
+      await admin.query((await readFile(resolve('db/migrations',name),'utf8')).replace(/\r\n/gu,'\n'))
     }
-    await admin.query(await readFile(resolve('db/migrations/090_dev057_unified_pdm_qualification.sql'),'utf8'))
+    await admin.query((await readFile(resolve('db/migrations/090_dev057_unified_pdm_qualification.sql'),'utf8')).replace(/\r\n/gu,'\n'))
     assert.deepEqual((await admin.query('SELECT * FROM orgmaster_core.principal_owners_v2 WHERE principal_id=$1',[principal])).rows,ownership)
     assert.deepEqual(await businessSnapshot(),originalBusiness)
+  })
+  await check('ProJet admission uses the exact Principal without spilling inactive publication history', async () => {
+    const candidate = 'principal-scoped-projet:' + randomUUID()
+    const googleSubject = 'scoped-projet-' + randomUUID()
+    const issuer = 'https://accounts.google.com'
+    const alias = {id:'scoped-projet-legacy',principalId:candidate,employeeId,issuer,subject:googleSubject,status:'active',
+      validFrom:'2020-01-01T00:00:00.000Z',validTo:null}
+    const histories = Array.from({length:8},(_,index)=>({...publication,id:'scoped-history-'+index,padding:'x'.repeat(256*1024)}))
+    const migration = (await readFile(resolve('db/migrations/092_dev057_projet_scoped_principal_admission.sql'),'utf8')).replace(/\r\n/gu,'\n')
+    await admin.query('BEGIN')
+    publication.policy.identityLinks.push(alias)
+    document.publishedVersions.push(...histories)
+    try {
+      await admin.query("INSERT INTO orgmaster_core.principal_owners_v2 VALUES ($1,'employee',$2,'human_personal',clock_timestamp(),'scoped-fixture')",[candidate,employeeId])
+      await admin.query("INSERT INTO orgmaster_core.principal_subjects_v2 VALUES ($1,$2,$3,'employee',$4,clock_timestamp(),'scoped-fixture')",[issuer,googleSubject,candidate,employeeId])
+      await admin.query("INSERT INTO orgmaster_core.projed_principal_admissions(principal_id,google_subject,status) VALUES ($1,$2,'active')",[candidate,googleSubject])
+      await publish()
+      await admin.query("SET LOCAL work_mem='128kB'; SET LOCAL statement_timeout='2s'")
+      const select = 'SELECT * FROM orgmaster_contract.v_projed_principal_admissions_v1 WHERE principal_issuer=$1 AND principal_subject=$2 AND principal_id=$3'
+      const params = [issuer,googleSubject,candidate]
+      const appAdmin = "SELECT * FROM orgmaster_contract.v_projed_application_administrators_v1 WHERE principal_id=$1 AND application_id='projed'"
+      const baselineAdministrators = (await admin.query(appAdmin,[principal])).rows
+      const baseline = (await admin.query(select,params)).rows
+      assert.equal(baseline.length,1)
+      assert.equal(baseline[0].employee_id,employeeId)
+      const plan = async()=> (await admin.query('EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) '+select,params)).rows[0]['QUERY PLAN'][0].Plan
+      assert.ok((await plan())['Temp Written Blocks'] > 0,'The 090 baseline must reproduce the spill')
+      await admin.query(migration.replace(/^BEGIN;\s*$/mu,'').replace(/^COMMIT;\s*$/mu,''))
+      await admin.query("RESET ROLE; SET LOCAL statement_timeout='2s'")
+      assert.deepEqual((await admin.query(select,params)).rows,baseline)
+      assert.equal((await plan())['Temp Written Blocks'],0)
+      assert.deepEqual((await admin.query(appAdmin,[principal])).rows,baselineAdministrators)
+      const administratorPlan = (await admin.query('EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) '+appAdmin,[principal])).rows[0]['QUERY PLAN'][0].Plan
+      assert.equal(administratorPlan['Temp Written Blocks'],0)
+      assert.deepEqual((await admin.query(select,[issuer,googleSubject+'-wrong',candidate])).rows,[])
+      assert.deepEqual((await admin.query(select,[issuer,googleSubject,principal])).rows,[])
+      publication.policy.identityLinks.pop()
+      await publish()
+      assert.deepEqual((await admin.query(select,params)).rows,[])
+    } finally {
+      await admin.query('ROLLBACK')
+      publication.policy.identityLinks = publication.policy.identityLinks.filter(link=>link!==alias)
+      document.publishedVersions.splice(document.publishedVersions.length-histories.length,histories.length)
+    }
+    await admin.query(migration)
   })
   const runtime=await connect('orgmaster-prod-runtime@jenfu-platform-prod.iam')
   const pdm=await connect('unified_pdm_runtime')

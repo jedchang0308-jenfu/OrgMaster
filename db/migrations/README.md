@@ -2,6 +2,8 @@
 
 This directory owns the OrgMaster portion of the DEV-010 shared PostgreSQL database.
 
+ERP pilot source alignment (2026-12-11): master now owns `092_dev057_projet_scoped_principal_admission.sql`. The earlier committed, unapplied ERP visibility candidate `092_dev057_erp_portal_visibility.sql` is retained as an immutable historical source asset and is not included in the production manifest. Subsequent ERP visibility delivery uses `093_dev057_erp_portal_visibility.sql` with identical SQL bytes. The already-applied staging 008 checksum and definition remain unchanged; its owner reader resolves the new 093 path. No production migration is authorized by this alignment.
+
 ProJED source candidate (2026-11-19): the unchanged master release prefix contains 60 entries through 064. Unpublished ProJED drafts were renamed to 065–067 with unchanged SQL bytes; their dedicated append mode accepts only the exact 60–63 ledger prefixes. The current profile has 63 entries. These files have not been applied to production.
 
 ## Boundary

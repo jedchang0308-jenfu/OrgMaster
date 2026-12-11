@@ -48,5 +48,6 @@ COPY scripts/lib/dev057-central-employee-migration.mjs scripts/lib/dev057-centra
 COPY scripts/lib/dev057-central-employee-entries.mjs scripts/lib/dev057-central-employee-entries.mjs
 COPY scripts/lib/dev057-erp-expense-migration.mjs scripts/lib/dev057-erp-expense-migration.mjs
 COPY scripts/lib/dev057-unified-pdm-migration.mjs scripts/lib/dev057-unified-pdm-migration.mjs
+COPY scripts/lib/dev057-projet-signin-migration.mjs scripts/lib/dev057-projet-signin-migration.mjs
 COPY scripts/lib/dev060-local-session-policy-migration.mjs scripts/lib/dev060-local-session-policy-migration.mjs
 COPY scripts/lib/dev038-grease-admin-migration.mjs scripts/lib/dev038-grease-admin-migration.mjs

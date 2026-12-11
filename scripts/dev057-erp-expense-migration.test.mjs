@@ -30,7 +30,7 @@ test('ERP expense authority appends only immutable 090 to the existing 87-entry 
 test('ERP expense authority CLI and authority bind one exact owner migration',()=>{
  const flag='--dev057-erp-expense-append'
  assert.equal(parseDeployProductionArgs([flag]).dev057ErpExpenseAppend,true)
- for(const other of ['--dev057-central-employee-append','--dev070-app-admin-full-append','--migration-only','--reuse-aborted-app-artifact'])assert.throws(()=>parseDeployProductionArgs([flag,other]))
+ for(const other of ['--dev057-central-employee-append','--dev070-app-admin-full-append','--dev057-projet-signin-append','--migration-only','--reuse-aborted-app-artifact'])assert.throws(()=>parseDeployProductionArgs([flag,other]))
  const intent={sourceRevision:'a'.repeat(40),releaseId:'ORGMASTER-ERP-EXPENSE',baselineIntentRef:{uri:'gs://jenfu-platform-prod-orgmaster-release/receipts/baseline.json',sha256:'b'.repeat(64)}}
  const common={...intent,ownerApplicationId:'orgmaster',devId:'DEV-057',slice:ERP_EXPENSE_SLICE,remediation:ERP_EXPENSE_REMEDIATION}
  const readiness={...common,schemaVersion:'orgmaster.routine-release-readiness.v1'}

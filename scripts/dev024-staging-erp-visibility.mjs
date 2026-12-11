@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises'
 const digest=value=>createHash('sha256').update(value).digest('hex')
 const version='dev024-staging-erp-visibility-008'
 const path='db/migrations/staging/008_dev024_erp_portal_visibility.sql'
-const fixPath='db/migrations/092_dev057_erp_portal_visibility.sql'
+const fixPath='db/migrations/093_dev057_erp_portal_visibility.sql'
 const body=sql=>sql.match(/AS \$visibility\$([\s\S]*?)\$visibility\$/)?.[1]??null
 const fail=code=>{throw Object.assign(new Error(code),{code})}
 
