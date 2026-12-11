@@ -1,8 +1,9 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
-import { ensureGovernanceStore, getGovernancePaths, loadOrganizationSource, publishGovernanceChange, readGovernanceStore } from './orgmasterGovernanceStore'
+import { afterEach, expect, it, vi } from 'vitest'
+import * as erpCatalog from './erpExpenseCatalog'
+import { ensureGovernanceStore, getGovernancePaths, loadOrganizationSource, publishGovernanceChange, readGovernanceStore, validateAssignmentCandidate } from './orgmasterGovernanceStore'
 import { writeSyntheticWorkspaceFixture } from './syntheticWorkspaceFixture'
 import { readAiPdmRoleCatalog } from '../src/governance/aiPdmCatalog'
 import { buildOrganizationSnapshot, validateDocumentV3 } from '../src/governance/validation'
@@ -34,6 +35,24 @@ async function fixture() {
   const {basis:_basis,subjectKind:_subject,targetPrincipalId:_principal,sources:_sources,metadata:_metadata,createdByPrincipalId:_creator,createdReason:_reason,...value}=assignment('target-assignment',target.id)
   return {root,actor,value,current:await readGovernanceStore(root),source,catalog}
 }
+
+it('publishes an ERP applicant through the same immediate command as the role dialog', async () => {
+  const f = await fixture()
+  const ready = vi.spyOn(erpCatalog, 'erpExpenseCatalogReady').mockResolvedValue(true)
+  try {
+    const command = {type:'UPSERT_ROLE_ASSIGNMENT' as const,commandId:'erp-applicant-immediate',reason:'建立角色指派',value:{
+      id:'erp-applicant-assignment',employeeId:f.value.employeeId,applicationId:'erp-hcm' as const,
+      roleId:'role-erp-applicant',roleCodeSnapshot:'ERP_APPLICANT',roleNameSnapshot:'員工請款',
+      catalogVersion:'erp-hcm.expenses.v1',scope:{kind:'global' as const},status:'active' as const,
+      validFrom:'2026-01-01T00:00:00.000Z',validTo:null,effectState:'not-synchronized' as const,
+    }}
+    expect((await validateAssignmentCandidate(f.root, command.value)).status).toBe('valid')
+    const result = await publishGovernanceChange(f.root,f.current.revision,command,f.actor,{expectedOrganizationRevision:f.source.workspaceRevision})
+    const active = result.document.publishedVersions.find(row=>row.id===result.document.activePolicyVersionId)!
+    expect(active.policy.roleAssignments).toContainEqual(expect.objectContaining({id:command.value.id,applicationId:'erp-hcm'}))
+    expect((await readGovernanceStore(f.root)).revision).toBe(result.revision)
+  } finally {ready.mockRestore()}
+})
 
 it('publishes only the selected appointment atomically, preserves unrelated drafts, and replays exactly once',async()=>{
   const f=await fixture()

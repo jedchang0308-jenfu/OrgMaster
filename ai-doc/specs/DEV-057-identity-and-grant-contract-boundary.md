@@ -407,3 +407,11 @@ protected catalog trigger 持續啟用，僅在同一交易、精確 before/afte
 `scripts/dev024-staging-pdm-publication-owner.mjs` 只配置這次測試target。沿已存在的`transition_pdm_session_publication_v1`，不新增DDL或更改production operator。啟用前必須是原operation已取消且有terminal receipt、無PDM pending、control=false/revision0、原056/057 ledger相符、administration version2/root1未變。使用獨立owner OIDC audience、Google數字subject106752914849273100296、實際staging migrator SESSION_USER、PG17.10及database marker，拒絕runtime／prod／過期或超過5分鐘輸入。plan為READ ONLY；enable的CAS、鎖與pending拒絕由原生transition負責，同operation已提交只讀回PRESENT；不得重寫queue、任命、publication或ledger。8項source測試通過，覆蓋錯誤target／owner、過期／foreign source、pending、版本衝突與錯誤readback回滾。
 
 本次owner operator與應用映像是不同執行產物：新增operator檔案不冒稱已進入872a5e2映像。持久control與traffic結果須各自讀回後才記完成；不由來源測試推論已啟用，也不由此推論真人PDM或ERP請款驗收完成。
+
+### DEV-024 ERP Portal visibility correction（2026-12-11）
+
+Jed 的測試 AI-PDM 管理任命沿原生 administration API 提交 command `39c3cd0d-e9c4-4af1-80c4-0b530054e887`，administrationVersion=3，已讀回生效。首次重新進入PDM時 Platform authorize 回 `portal_contract_mismatch`。Platform runtime 原生唯讀 execution `erp-pl-portal-diag-1211-ec2b-q4q5s` 證明同一身分的 ai-pdm／orgmaster 各一筆，erp-hcm 兩筆，version=5。090前身已含ERP管理資格，090又UNION ALL完整ERP授權投影，重複來自同一產生端。保留089／090；新增092只讓ERP分支使用完整ERP投影，其餘應用沿前身原結果。撤回ERP投影後不能由舊管理資格分支復活。
+
+非正式持久目標沿 staging 008 與 `scripts/dev024-staging-erp-visibility.mjs`：固定jenfu_stg、PG17.10、marker及真實migrator SESSION_USER，plan READ ONLY，apply綁定精確090前身函式body、擴充既有staging ledger至008後套用同一份092 bytes；DDL／ledger在同一交易，不改一般ledger、任命、canonical資料或舊遷移。未知結果先讀回，不重送。此段不啟用或擴張正式migration executor／manifest；正式採用092仍依owner既有受保護append流程另行準備。
+
+隔離原生PG17.10 execution `erp-org-visibility-qc-1211-ec2b-49sx4` 9/9 PASS，涵蓋實際重複、唯讀plan、錯誤login拒絕、owner forward修正、管理者與請款角色可見、其他應用結果不變、重播唯讀、撤權不復活及runtime無DDL。持久資料庫寫入0；這不是持久部署或真人SSO通過。Dani正常角色預覽200、提交500且命令not_observed仍待修復；新增staging-only identity-fenced writer診斷，只記閉合SQLSTATE／exception／routine，不記SQL、payload、stack或錯誤message；production不輸出。ERP immediate原始表單語意與診斷共6項focused、正常tsc通過；DB boundary通過，保留既有036警告。
