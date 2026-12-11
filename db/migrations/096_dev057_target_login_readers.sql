@@ -95,15 +95,24 @@ BEGIN
      WHERE g.application_id=p_app AND g.principal_id=p_principal AND g.employee_id=employee
    ) rights;
  WHEN 'financial-management-system' THEN
-   SELECT jsonb_build_array(a.catalog_version,a.catalog_content_sha256,a.catalog_artifact_sha256,
-     (SELECT jsonb_agg(item-'assignmentVersion' ORDER BY item-'assignmentVersion') FROM jsonb_array_elements(a.assignments) item),
-     (SELECT jsonb_agg(item-'revision' ORDER BY item-'revision') FROM jsonb_array_elements(a.protected_grants) item),
-     a.full_access_grant),(orgmaster_core.read_administration_publication_v1()->>'versionNumber')::bigint
-     INTO effect,wire_version
-   FROM orgmaster_contract.read_fms_authority_for_principal_v5(p_principal,p_app) a
-   WHERE a.principal_id=p_principal AND a.employee_id=employee AND a.application_id=p_app
-     AND (jsonb_array_length(a.assignments)>0 OR a.full_access_grant IS NOT NULL
-       OR EXISTS (SELECT FROM orgmaster_core.read_target_app_administration_v1(p_principal,employee,p_app)));
+   WITH authority AS MATERIALIZED (
+     SELECT a.* FROM orgmaster_contract.read_fms_authority_for_principal_v5(p_principal,p_app) a
+     WHERE a.principal_id=p_principal AND a.employee_id=employee AND a.application_id=p_app
+   ), administration AS MATERIALIZED (
+     SELECT jsonb_build_array(g.grant_payload->>'id',g.grant_payload->>'validFrom',
+       g.grant_payload->>'validTo',g.definition) AS fact
+     FROM orgmaster_core.read_target_app_administration_v1(p_principal,employee,p_app) g
+   )
+   SELECT jsonb_build_array(
+     (SELECT jsonb_build_array(a.catalog_version,a.catalog_content_sha256,a.catalog_artifact_sha256,
+       (SELECT jsonb_agg(item-'assignmentVersion' ORDER BY item-'assignmentVersion') FROM jsonb_array_elements(a.assignments) item),
+       (SELECT jsonb_agg(item-'revision' ORDER BY item-'revision') FROM jsonb_array_elements(a.protected_grants) item),
+       a.full_access_grant) FROM authority a),
+     (SELECT jsonb_agg(fact ORDER BY fact) FROM administration)),
+     (orgmaster_core.read_administration_publication_v1()->>'versionNumber')::bigint
+   INTO effect,wire_version
+   WHERE EXISTS (SELECT FROM authority a WHERE jsonb_array_length(a.assignments)>0 OR a.full_access_grant IS NOT NULL)
+      OR EXISTS (SELECT FROM administration);
  WHEN 'grease-trap' THEN
    SELECT jsonb_agg(fact ORDER BY fact),max(version) INTO effect,wire_version FROM (
      SELECT jsonb_build_array('qualification',q.assignment_role,q.assignment_version,q.valid_from,q.valid_until) AS fact,q.assignment_version AS version
