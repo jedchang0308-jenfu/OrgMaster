@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { buildOrgmasterPackage } from './dev010-n1c-orgmaster-package.mjs'
-import { buildDev040MigrationBundle, sourceSha256, unwrapMigrationTransaction } from './lib/dev040-orgmaster-independent-release.mjs'
+import { buildDev040MigrationBundle, buildDev040MigrationBundleForIntent, buildDev040OwnerMigrationBundle, sourceSha256, unwrapMigrationTransaction } from './lib/dev040-orgmaster-independent-release.mjs'
 import { canonicalize, sha256 } from './lib/dev012-production-migration-runner.mjs'
 import { assertMigrationReceipt } from './lib/dev012-owner-stage-executor.mjs'
 import { parseDeployProductionArgs } from './dev040-deploy-production.mjs'
@@ -71,7 +71,15 @@ test('unified PDM receipt binds one or two planned appends and requires the comp
 })
 
 test('ProJet recovery appends only the scoped query to the exact 090 production ledger', () => {
-  const fix = buildDev040MigrationBundle(profile, source, files, 'c'.repeat(40), { releaseMode: PROJET_SIGNIN_MODE, executionMode:'migration_only' }).bundle
+  const context = { releaseMode: PROJET_SIGNIN_MODE, executionMode: 'migration_only' }
+  const revision = 'c'.repeat(40)
+  const built = buildDev040OwnerMigrationBundle(profile, source, files, revision, context)
+  const fix = built.bundle
+  const intent = { sourceRevision: revision, migrationManifestSha256: fix.manifestSha256 }
+  assert.equal(buildDev040OwnerMigrationBundle(profile, source, files, revision, { ...context, expectedManifestSha256: intent.migrationManifestSha256 }).bundleSha256, built.bundleSha256)
+  assert.equal(buildDev040MigrationBundleForIntent(profile, source, files, intent, 'migration_only').bundleSha256, built.bundleSha256)
+  assert.throws(() => buildDev040MigrationBundleForIntent(profile, source, files, intent, 'full_release'), /PROJET_SIGNIN_MIGRATION_ONLY_REQUIRED/)
+  assert.throws(() => buildDev040OwnerMigrationBundle(profile, source, files, revision, { ...context, executionMode: 'full_release' }), /PROJET_SIGNIN_MIGRATION_ONLY_REQUIRED/)
   assert.equal(assertProjetSigninAppend(complete,fix).pendingMigrationCount,1)
   assert.deepEqual(fix.entries.slice(0,-1), complete.entries)
   assert.equal(fix.entries.at(-1).version,PROJET_SIGNIN_ENTRY.version)

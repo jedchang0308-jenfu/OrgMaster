@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { PROJET_SIGNIN_SLICE, PROJET_SIGNIN_REMEDIATION } from './lib/dev057-projet-signin-migration.mjs'
+import { PROJET_SIGNIN_MODE, PROJET_SIGNIN_SLICE, PROJET_SIGNIN_REMEDIATION } from './lib/dev057-projet-signin-migration.mjs'
 import { UNIFIED_PDM_SLICE, UNIFIED_PDM_REMEDIATION } from './lib/dev057-unified-pdm-migration.mjs'
 import { CENTRAL_EMPLOYEE_SLICE, CENTRAL_EMPLOYEE_REMEDIATION } from "./lib/dev057-central-employee-migration.mjs"
 import { APP_ADMIN_FULL_ENTRIES, APP_ADMIN_FULL_MODE, APP_ADMIN_FULL_SLICE, APP_ADMIN_FULL_REMEDIATION, assertAppAdminFullEntries, assertAppAdminFullAppend, assertAppAdminFullReleaseAuthority } from './lib/dev070-app-admin-full-migration.mjs'
@@ -22,7 +22,7 @@ import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { buildOrgmasterPackage } from './dev010-n1c-orgmaster-package.mjs'
-import { assertDev040ReleaseIntent, assertDev040V3Profile, buildDev040MigrationBundle } from './lib/dev040-orgmaster-independent-release.mjs'
+import { assertDev040ReleaseIntent, assertDev040V3Profile, buildDev040OwnerMigrationBundle } from './lib/dev040-orgmaster-independent-release.mjs'
 import { buildReleaseIntent, buildRuntimeConfigReceipt, buildSourceFreeze, readGitAuthority } from './lib/dev012-owner-prerequisite-producer.mjs'
 import { createGitSourceIdentity, readGitBlob, verifyMigrationOnlyContinuation } from './lib/dev012-owner-stage-executor.mjs'
 import { readSmokeRotationProvider, readSmokeReuseProviderState } from './lib/dev057-smoke-rotation-continuation.mjs'
@@ -335,11 +335,8 @@ async function main() {
     ? JSON.parse(previousIntent.bytes).previousRevision : control.previousRevision)) throw new Error('ROUTINE_CONTROL_JOIN_INVALID')
   if ((baseline.repair || principalPreActivation || options.dev014PrincipalLifecycleV2Remediation) && !options.principalOnlyRecoveryRef) throw new Error('PRINCIPAL_ONLY_RECOVERY_REQUIRED')
   const service = await transport.getService(profile)
-  const buildMigrationBundle = async (revision, context = {}) => buildDev040MigrationBundle(profile, buildOrgmasterPackage(n1c),
-    new Map(profile.migrations.entries.map((entry) => [entry.path, readGitBlob(root, entry.path, revision)])), revision,
-    { releaseMode: context.releaseMode === DEV057_PROJED_RELEASE_MODE ? context.releaseMode : null,
-      executionMode: context.executionMode,
-      expectedManifestSha256: context.expectedManifestSha256 })
+  const buildMigrationBundle = async (revision, context = {}) => buildDev040OwnerMigrationBundle(profile, buildOrgmasterPackage(n1c),
+    new Map(profile.migrations.entries.map((entry) => [entry.path, readGitBlob(root, entry.path, revision)])), revision, context)
   if (options.resumeCapsuleRef) {
     const result = await resumeDeployProductionRelease({ options, git, profile, transport, service, baselineIntentRef,
       previousRevision, sourceIdentitySha256: sha256(createGitSourceIdentity(root, git.sourceRevision)), buildMigrationBundle,
@@ -359,7 +356,7 @@ async function main() {
   const deadlineAt = new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString()
   const sourceLock = buildSourceFreeze({ profile, releaseId, observedAt, git, sourceIdentityBytes: createGitSourceIdentity(root, git.sourceRevision),
     migrationBundle: await buildMigrationBundle(git.sourceRevision, {
-      releaseMode: options.dev057ProjedPrincipalAppend ? DEV057_PROJED_RELEASE_MODE : options.dev057ProjedExternalAppend ? 'DEV057_PROJED_EXTERNAL_APPEND' : null,
+      releaseMode: options.dev057ProjetSigninAppend ? PROJET_SIGNIN_MODE : options.dev057ProjedPrincipalAppend ? DEV057_PROJED_RELEASE_MODE : null,
       executionMode: options.migrationOnly ? 'migration_only' : 'full_release',
     }) })
   let appArtifactReuse = null
