@@ -23,6 +23,16 @@ export async function verifyGovernanceReaders(fixture) {
     await admin.query((await readFile(new URL('../../db/migrations/' + name, import.meta.url), 'utf8')).replaceAll('\r\n','\n'))
   }
   const principal = human.principalId
+  if (process.argv.includes('--scaled-directory-only')) {
+    for (const name of [
+      '097_dev057_scoped_user_directory.sql','101_dev057_session_admission_snapshot.sql',
+      '102_dev038_scoped_grease_trap_grants.sql','103_dev057_managed_refresh_relationship_fence.sql',
+      '105_dev070_scoped_pdm_manager_accounts.sql','106_dev070_scoped_administration_identity.sql',
+      '107_dev057_scoped_deferred_administration_fences.sql',
+    ]) await admin.query(await readFile(new URL('../../db/migrations/'+name,import.meta.url),'utf8'))
+    const {verifyScaledUserDirectory}=await import('./dev057-scaled-directory-cases.mjs')
+    return verifyScaledUserDirectory(fixture)
+  }
   if (process.argv.includes('--portal-principal-only')) {
     const {verifyPrincipalPortalVisibility}=await import('./dev057-principal-portal-cases.mjs')
     return verifyPrincipalPortalVisibility(fixture)
