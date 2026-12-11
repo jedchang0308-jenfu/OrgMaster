@@ -29,6 +29,75 @@ async function withCloudSqlMode<T>(run: () => Promise<T>) {
 }
 
 describe('workspace disk store', () => {
+  it('reuses unchanged summaries and notices a document save without a manifest change', async () => {
+    const path = await root()
+    await mkdir(join(path, 'data'), { recursive: true })
+    await writeFile(join(path, 'data', 'orgmaster-document.v4.json'), JSON.stringify(createOrgDocumentFile(screenshotOrganizationState, 'document')))
+    const initial = await getWorkspaceIndex(path)
+    const created = await createWorkspaceDraft(path, initial.currentVersionId, '摘要草稿', initial.manifestRevision)
+    const draft = await getWorkspaceVersion(path, created.createdVersionId)
+    const reader = vi.spyOn(persistenceRepository, 'readPersistenceArtifact')
+    const unchanged = await getWorkspaceIndex(path)
+    expect(reader.mock.calls.filter(([input]) => input.artifactKind === 'workspace-version')).toHaveLength(0)
+    const changed = createOrgDocumentFile({ ...draft.document.state, departments: [...draft.document.state.departments, { id: 'summary-new', name: '跨視窗修改', parentId: null }] }, 'draft', '2026-12-11T02:00:00Z')
+    const saved = await saveWorkspaceVersion(path, draft.version.id, changed, draft.version.revision, 'draft-edit')
+    reader.mockClear()
+    const refreshed = await getWorkspaceIndex(path)
+    expect(refreshed.manifestRevision).toBe(unchanged.manifestRevision)
+    expect(refreshed.versions.find(version => version.id === draft.version.id)).toMatchObject({ revision: saved.version.revision, updatedAt: changed.savedAt })
+    expect(reader.mock.calls.filter(([input]) => input.artifactKind === 'workspace-version')).toHaveLength(1)
+    reader.mockClear()
+    await getWorkspaceIndex(path)
+    expect(reader.mock.calls.filter(([input]) => input.artifactKind === 'workspace-version')).toHaveLength(0)
+    await writeFile(getWorkspaceVersionPath(path, draft.version.id), '{broken-json')
+    expect((await getWorkspaceIndex(path)).versions.find(version => version.id === draft.version.id)?.loadStatus).toBe('failed')
+    reader.mockClear()
+    expect((await getWorkspaceIndex(path)).versions.find(version => version.id === draft.version.id)?.loadStatus).toBe('failed')
+    expect(reader.mock.calls.filter(([input]) => input.artifactKind === 'workspace-version')).toHaveLength(0)
+  })
+
+  it('uses one cloud snapshot for cold, unchanged, changed, renamed and damaged versions', async () => {
+    const path = await root()
+    await mkdir(join(path, 'data'), { recursive: true })
+    await writeFile(join(path, 'data', 'orgmaster-document.v4.json'), JSON.stringify(createOrgDocumentFile(screenshotOrganizationState, 'document')))
+    const initial = await getWorkspaceIndex(path)
+    const created = await createWorkspaceDraft(path, initial.currentVersionId, '雲端摘要', initial.manifestRevision)
+    const manifest = JSON.parse(await readFile(getWorkspacePaths(path).manifest, 'utf8'))
+    const currentDocument = (await getWorkspaceVersion(path, initial.currentVersionId)).document
+    const draftDocument = (await getWorkspaceVersion(path, created.createdVersionId)).document
+    let draftRevision = `cloud-draft-${path}`
+    let draftPayload: Record<string, unknown> = draftDocument as unknown as Record<string, unknown>
+    let manifestRevision = 'manifest-cloud-1'
+    const bodies: number[] = []
+    const snapshot = vi.spyOn(persistenceRepository, 'readPersistenceWorkspaceSnapshot').mockImplementation(async known => {
+      const versions = [
+        { artifact_key: `orgmaster-versions/${initial.currentVersionId}.json`, artifact_kind: 'workspace-version', revision: `cloud-current-${path}`, payload: currentDocument as unknown as Record<string, unknown> },
+        { artifact_key: `orgmaster-versions/${created.createdVersionId}.json`, artifact_kind: 'workspace-version', revision: draftRevision, payload: draftPayload },
+      ].map(row => ({ ...row, payload: known.includes(row.revision) ? null : row.payload }))
+      bodies.push(versions.filter(row => row.payload !== null).length)
+      return [{ artifact_key: 'orgmaster-workspace.v1.json', artifact_kind: 'workspace-manifest', revision: manifestRevision, payload: manifest }, ...versions]
+    })
+    const reader = vi.spyOn(persistenceRepository, 'readPersistenceArtifact')
+    await withCloudSqlMode(async () => {
+      await getWorkspaceIndex(path)
+      await getWorkspaceIndex(path)
+      draftRevision += '-saved'
+      draftPayload = { ...draftPayload, savedAt: '2026-12-11T03:00:00Z' }
+      const saved = await getWorkspaceIndex(path)
+      expect(saved.manifestRevision).toBe('manifest-cloud-1')
+      expect(saved.versions.find(version => version.id === created.createdVersionId)?.updatedAt).toBe('2026-12-11T03:00:00Z')
+      manifestRevision = 'manifest-cloud-2'
+      Object.assign(manifest.entries[1], { name: '重新命名', status: 'archived', archivedAt: '2026-12-11T04:00:00Z' })
+      expect((await getWorkspaceIndex(path)).versions[1]).toMatchObject({ name: '重新命名', status: 'archived' })
+      draftRevision += '-damaged'
+      draftPayload = { ...draftPayload, state: { ...draftDocument.state, employees: 'corrupt' } }
+      expect((await getWorkspaceIndex(path)).versions[1]).toMatchObject({ loadStatus: 'failed', failureCode: 'VERSION_INVALID' })
+      expect((await getWorkspaceIndex(path)).versions[1].loadStatus).toBe('failed')
+      expect(bodies).toEqual([2, 0, 1, 0, 1, 0])
+      expect(snapshot).toHaveBeenCalledTimes(6)
+      expect(reader).not.toHaveBeenCalled()
+    })
+  })
   it('preserves the map when an older editor saves a document without its optional field', async () => {
     const path = await root()
     const legacyPath = getWorkspacePaths(path).manifest.replace('orgmaster-workspace.v1.json', 'orgmaster-document.v4.json')

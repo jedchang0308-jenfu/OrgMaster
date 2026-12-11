@@ -26,6 +26,13 @@
 - **資料與相容。** 目錄修訂代表版本新增、改名、封存等結構變更；一般存檔只改個別文件。須同時涵蓋兩種修訂。可重用持久層既有摘要；若保存額外摘要資料，讓內容與摘要在同一交易更新。既有版本同樣可讀，遺失／損壞的版本仍能被辨認。保留多視窗寫入衝突及未儲存編輯的保護。[原版本工作區契約](DEV-020-organization-version-workspace.md)
 - **正常入口驗收。** 同一組現行版與多份草稿，用兩個視窗開啟。資料無變動時，每輪索引讀取版本全文 **0 份**；只修改目前版本且目錄修訂不變時，另一視窗仍會發現並只載入變更的全文。另驗改名／封存與未儲存草稿衝突。比較改前後的每輪 SQL、全文份數與同步耗時。
 
+**2026-12-11 工作區實作與本機結果。** `098_dev020_workspace_summary.sql` 新增 OrgMaster runtime 專用 `read_workspace_summary_v1(text[])`，一個 SQL snapshot 回目錄與各文件 canonical revision；只回傳尚未驗證修訂的全文。server 以修訂雜湊保留現有完整 parser 的成功／失敗摘要，不另存需雙寫的持久摘要。一般存檔不依賴目錄修訂變化；本機 JSON 以檔案識別／大小／mtime／ctime 決定摘要失效。索引不再逐份執行 migration gate，已知損壞的選定版本也不重抓全文。
+
+- **針對性驗證：** `server/orgmasterWorkspaceStore.test.ts` 與 `src/workspace/serverSynchronization.test.ts` 共 24 個案例通過，涵蓋冷／暖摘要、文件單獨修訂、深層／JSON 損壞、改名／封存、CAS、未儲存衝突、隱藏暫停與請求防重疊。命令為 `node node_modules/vitest/vitest.mjs run server/orgmasterWorkspaceStore.test.ts src/workspace/serverSynchronization.test.ts --configLoader runner --maxWorkers=1 --testTimeout=30000 --pool=threads`。先前 sandbox 的 5 秒測試及 fork 啟動逾時保留為環境失敗，後續同案例通過；不作正式驗收解讀。
+- **實際 PostgreSQL 18.4：** `node scripts/test-dev020-workspace-summary-postgres.mjs` 使用自有一次性資料庫與 101 份合成版本，每輪均為 1 條摘要 SQL。冷啟動驗證 101 份全文／236.49 ms，暖機 0 份／40.49 ms，僅文件改動而目錄 SHA 不變時 1 份／10.44 ms，再次暖機 0 份／11.12 ms。`EXPLAIN ANALYZE` 為 102 列、6.712 ms、26 shared-hit blocks；無關角色執行 reader 與 runtime 直讀 table 均被 42501 拒絕，資料庫程序、port 與資料目錄已清理。這些耗時只屬隔離樣本，尚未取得正式自然流量改後對照。
+- **兩個正常頁面：** 使用本任務獨立 `13020`、無視窗 Edge 與合成 `dev-principal-local-admin`，同一現行版及三份草稿。無變更時兩窗版本 GET 0 次；只存選定草稿且目錄修訂不變時，每窗僅 GET 該版 1 次；改名／封存只更新摘要。另一窗存檔時保留本機未儲存部門並顯示衝突，放行延遲的舊 PUT 後 API 回 409，現行版內容不變。前三項成功證據沿用；dirty 案例第一次被 Vite source full reload 打斷，停止來源變動後只續跑該案並通過。[結果](../../output/playwright/dev020-workspace-summary/result.json)／[原失敗與前三項成功](../../output/playwright/dev020-workspace-summary/failure.json)／[衝突畫面](../../output/playwright/dev020-workspace-summary/unsaved-conflict.png)。測試 JSON 資料帶本任務 marker 並已清除，未使用正式資料或真人 Google 身分。
+- **明示界限：** 無異動 0 份全文是已驗證修訂的暖機行為；程序冷啟動或摘要快取逐出時仍需完整 parser 驗證既存文件，以保留損壞資料辨識。快取最多 2,048 份修訂，不新增資料庫寫入或跳過 parser；正式 migration／發布及正式自然樣本由本專案 owner 後續流程接續。
+
 <a id="managed-refresh"></a>
 
 ## 並行修復 · DEV-057 讓背景身分刷新能完成
@@ -69,3 +76,10 @@ OrgMaster 負責分類發布意圖及提供可讀的新版本。普通 PDM 任�
 補充整組讀取驗證9案通過，包含正式session schema相容／活動時間限頻、未知身分與App、ProJED舊新等價與撤回、跨consumer ACL、實際workload角色、ProJED 0eac33bd 原生consumer、FMS僅管理員放行與更換期限、其他App摘要獨立。
 
 正式發布尚未執行。以上隔離結果使用合成資料，正式自然流量樣本待 owner 發布後觀察。
+
+
+### 正式治理追加入口
+
+本切片沿受保護 master 的 Production Source QC 成功後執行 `npm run rotate:production:tools -- --check`，讀回 READY_FOR_IMAGE_BUILD。沿同 source 的 `--apply` 取得 APPLIED receipt，該階段 DDL 為0。其 receipt 位於原 bucket 的 `receipts/tool-rotations/<mergedSHA>/app-infra.json`，後續傳給 `npm run deploy:production -- --dev057-governance-read-append --tool-image-rotation-ref=URI#sha256=HASH`。正式 profile 只追加本切片，ERP094/095沿獨立lane。
+
+append metadata、來源hash、ledger及工具映像均由原owner驗證；若基底已有新infra，沿既有 `--applied-infra-baseline-source` 驗證歷史bridge。正式service／migration仍限原profile target。發布前須完成相關consumer整鏈，migration-only沿既有封存三階段與same-source續行。

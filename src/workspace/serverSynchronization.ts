@@ -26,6 +26,9 @@ async function synchronize(options: WorkspaceSynchronizationOptions, signal: Abo
   options.onIndex(indexResult.value)
   const requested = { ...options.current() }
   const version = indexResult.value.versions.find((candidate) => candidate.id === requested.versionId)
+  // The index has already validated this exact revision. Keep its visible
+  // failure metadata and back off instead of downloading a known-broken body.
+  if (version?.loadStatus === 'failed') return false
   if (!version || version.revision === requested.revision) return true
   const incoming = await loadWorkspaceVersion(version.id, signal)
   if (signal.aborted) return false

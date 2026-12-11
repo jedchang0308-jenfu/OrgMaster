@@ -155,6 +155,47 @@ describe('workspace server synchronization', () => {
     expect(callbacks.onIncoming).not.toHaveBeenCalled()
   })
 
+  it('detects the selected document revision while the manifest revision stays unchanged', async () => {
+    const callbacks = start()
+    callbacks.state.revision = 'new-revision'
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(loadVersion).not.toHaveBeenCalled()
+    const changed = { ...index, versions: [{ ...index.versions[0], revision: 'saved-in-other-window' }] }
+    loadIndex.mockResolvedValue({ status: 'loaded', value: changed })
+    loadVersion.mockResolvedValue({ status: 'loaded', value: { ...incoming, version: changed.versions[0] } })
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(callbacks.onIndex).toHaveBeenLastCalledWith(changed)
+    expect(loadVersion).toHaveBeenCalledTimes(1)
+    expect(callbacks.onIncoming).toHaveBeenCalledWith({ ...incoming, version: changed.versions[0] }, orgStateSignature(incoming.document.state), true)
+  })
+
+  it('updates renamed/archived metadata without fetching an unchanged selected body or other drafts', async () => {
+    const callbacks = start()
+    callbacks.state.revision = 'new-revision'
+    const changed = { ...index, manifestRevision: 'manifest-2', versions: [index.versions[0], { ...index.versions[0],
+      id: 'draft-other', name: '已改名', kind: 'draft' as const, status: 'archived' as const,
+      basedOnVersionId: 'current-1', archivedAt: '2026-12-11T00:00:00Z', revision: 'different-draft-revision' }] }
+    loadIndex.mockResolvedValue({ status: 'loaded', value: changed })
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(callbacks.onIndex).toHaveBeenCalledWith(changed)
+    expect(loadVersion).not.toHaveBeenCalled()
+    expect(callbacks.onConflict).not.toHaveBeenCalled()
+  })
+
+  it('retains a damaged selected version in the index without reloading its body', async () => {
+    const damaged = { ...index, versions: [{ ...index.versions[0], loadStatus: 'failed' as const, revision: '', failureCode: 'VERSION_INVALID' }] }
+    loadIndex.mockResolvedValue({ status: 'loaded', value: damaged })
+    const callbacks = start()
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(callbacks.onIndex).toHaveBeenCalledWith(damaged)
+    expect(loadVersion).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(2999)
+    expect(loadIndex).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(loadIndex).toHaveBeenCalledTimes(2)
+    expect(callbacks.onIncoming).not.toHaveBeenCalled()
+  })
+
   it('refreshes metadata for matching state without replacing the local document', async () => {
     const callbacks = start()
     callbacks.state.signature = orgStateSignature(incoming.document.state)
