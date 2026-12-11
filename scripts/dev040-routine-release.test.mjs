@@ -101,6 +101,65 @@ const buildBundle = (revision) => buildDev040MigrationBundle(profile, buildOrgma
 const oldSource = 'a'.repeat(40), newSource = 'b'.repeat(40)
 const bucket = profile.artifact.releaseBucket
 const oldBundle = buildBundle(oldSource), newBundle = buildBundle(newSource)
+const released090Ref = {
+  uri: 'gs://' + bucket + '/receipts/releases/ORGMASTER-REL-20261210071625000-19DCBDE/release-intent.json',
+  sha256: 'd888d37dac09cc2b171f8562cbffde1863653250cf973391122b49eb6dcf5fe1',
+}
+
+test('ordinary release verifies sealed 093 and keeps the released application on its original baseline', async () => {
+  const prefix = prefixBundle(oldBundle.bundle, 88)
+  const h = harness({ baselineBundle: prefix })
+  const originalRef = h.input.intent.baselineIntentRef
+  // Model the already verified RELEASED control reference with the runtime fixture.
+  const originalRead = h.input.transport.readJson.bind(h.input.transport)
+  const applied = buildBundle('4c6423d231a2893aad79a985b0e20309fa89ce62')
+  const { bundle } = applied
+  const core = { schemaVersion: 'jenfu.dev012.migration-receipt.v1', ownerApplicationId: 'orgmaster',
+    database: bundle.database, ledger: bundle.ledger, baselineCount: 10, minimumLedgerCount: 10,
+    ledgerCount: 90, replayed: 89, applied: 1, sourceRevision: bundle.sourceRevision, manifestSha256: bundle.manifestSha256,
+    executionName: 'orgmaster-prod-migration-runner-8c4hr', startedAt: '2026-12-11T05:51:46.772Z', completedAt: '2026-12-11T05:51:46.959Z',
+    crossDatabaseDenials: [{ database: 'jenfu_dev', denied: true }, { database: 'jenfu_stg', denied: true }], boundaryStatus: 'PASS', status: 'PASS' }
+  let nativeReceipt = { ...core, receiptSha256: sha256(canonicalize(core)) }
+  h.input.fingerprint = (_root, revision, tail = []) => {
+    const expected = revision === oldSource ? bundle.entries.slice(88) : []
+    assert.deepEqual(tail, expected)
+    return 'f'.repeat(64)
+  }
+  for (const row of [h.input.intent, h.input.values.authorization, h.input.values.readiness]) row.baselineIntentRef = released090Ref
+  const runtimeIntent = h.objects.get(originalRef.uri).value
+  const runtimePaths = releasePaths(profile, runtimeIntent, released090Ref.sha256)
+  const deployment = h.objects.get(h.paths.deployment).value
+  const deploymentRef = h.put(runtimePaths.deployment, { ...deployment, releaseIntentRef: released090Ref })
+  const candidate = h.objects.get(h.paths.candidate).value
+  const migrationRef = h.put(runtimePaths.migrate, h.objects.get(h.paths.migrate).value)
+  h.put(runtimePaths.candidate, stageReceipt({ profile, intent: runtimeIntent, stage: 'candidate', observedAt: candidate.observedAt,
+    facts: { ...candidate.facts, deploymentCapsuleRef: deploymentRef, migrationReceiptRef: migrationRef } }))
+  h.put(runtimePaths.terminal, h.objects.get(h.paths.terminal).value)
+  h.input.transport.readJson = async (ref, ...args) => {
+    if (ref.uri === released090Ref.uri) return { ref, value: runtimeIntent }
+    if (ref.uri.includes('/ORGMASTER-REL-20261211054130811-4C6423D/') || ref.uri.includes(bundle.manifestSha256)) {
+      const value = ref.uri.endsWith('/migrate.json') ? nativeReceipt : bundle
+      h.put(ref.uri, value)
+    }
+    return originalRead(ref, ...args)
+  }
+  const result = await verifyRoutineRelease(h.input)
+  assert.equal(result.releaseMode, 'ROUTINE_UNCHANGED_RUNTIME')
+  assert.equal(result.migrationDisposition, 'UNCHANGED_VERIFIED')
+  assert.equal(result.pendingMigrationCount, 0)
+  assert.deepEqual(result.baselineIntentRef, released090Ref)
+  assert.equal(result.previousRevision, h.input.intent.previousRevision)
+  assert.deepEqual(result.baselineMigrationRef, result.appliedSchemaBaseline.migrationReceiptRef)
+  assert.equal(result.appliedSchemaBaseline.migrationReceiptRef.sha256, '1e740abaf02f2341951f2c4e8e2975a232dd57cfcc70000e4de7126665906031')
+  await assert.rejects(verifyRoutineRelease({ ...h.input, fingerprint: (_root, revision) => revision }), /ROUTINE_INFRA_CHANGED/)
+  for (const [index, field] of [[0, 'sourceSha256'], [88, 'appliedSha256'], [89, 'sourceSha256'], [89, 'order']]) {
+    const changed = structuredClone(newBundle.bundle)
+    changed.entries[index][field] = field === 'order' ? 89 : '0'.repeat(64)
+    await assert.rejects(verifyRoutineRelease({ ...h.input, buildMigrationBundle: async () => ({ bundle: changed }) }), /ROUTINE_MIGRATION_CHANGED/)
+  }
+  nativeReceipt = { ...nativeReceipt, ledgerCount: 89 }
+  await assert.rejects(verifyRoutineRelease(h.input), { code: 'ERR_ASSERTION' }) // immutable transport digest mismatch
+})
 function prefixBundle(bundle, count) {
   const { manifestSha256: _manifestSha256, ...core } = bundle
   const value = { ...core, entries: bundle.entries.slice(0, count) }
