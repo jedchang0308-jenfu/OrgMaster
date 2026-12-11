@@ -289,6 +289,11 @@ describe('DEV-060 app permission projection HTTP contract', () => {
         { id: historical.id, organizationVersionId: null }, { id: current.id, organizationVersionId: 'workspace-a' },
       ])
       expect(await readFile(getGovernancePaths(root).current, 'utf8')).toBe(raw)
+      const currentSnapshot = current.organizationSnapshot
+      delete current.organizationSnapshot
+      await writeFile(getGovernancePaths(root).current, JSON.stringify(document))
+      expect((await fetch(url, { headers: { 'x-test-session': 'a' } })).status).toBe(500)
+      current.organizationSnapshot = currentSnapshot
       document.draft.applications.push(document.draft.applications[0])
       await writeFile(getGovernancePaths(root).current, JSON.stringify(document))
       expect((await fetch(url, { headers: { 'x-test-session': 'a' } })).status).toBe(500)

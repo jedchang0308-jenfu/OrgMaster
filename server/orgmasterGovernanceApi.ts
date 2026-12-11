@@ -365,7 +365,10 @@ async function handle(request: IncomingMessage, response: ServerResponse, root: 
     }, current.revision)
     return
   }
-  if (path === '/' && request.method === 'GET') { sendJson(response, 200, { document: sanitizedDocument(document), catalogs: await displayRoleCatalogs(document, root), erpExpenseCatalogReady: await erpExpenseCatalogReady().catch(() => false), revision: current.revision, activeVersionId: document.activePolicyVersionId, versions: document.publishedVersions.map((version: any) => ({ id: version.id, kind: version.kind ?? 'legacy-policy-v1', versionNumber: version.versionNumber, publishedAt: version.publishedAt, publishedByPrincipalId: version.publishedByPrincipalId, publishReason: version.publishReason, snapshotHash: version.snapshotHash, organizationVersionId: version.organizationSnapshot?.workspaceVersionId ?? null, effectState: version.effectState ?? 'legacy' })) }, current.revision); return }
+  if (path === '/' && request.method === 'GET') {
+    const activeVersion = document.publishedVersions.find(version => version.id === document.activePolicyVersionId)
+    if (activeVersion && !activeVersion.organizationSnapshot) throw new GovernanceStoreError('GOVERNANCE_READ_FAILED')
+    sendJson(response, 200, { document: sanitizedDocument(document), catalogs: await displayRoleCatalogs(document, root), erpExpenseCatalogReady: await erpExpenseCatalogReady().catch(() => false), revision: current.revision, activeVersionId: document.activePolicyVersionId, versions: document.publishedVersions.map((version: any) => ({ id: version.id, kind: version.kind ?? 'legacy-policy-v1', versionNumber: version.versionNumber, publishedAt: version.publishedAt, publishedByPrincipalId: version.publishedByPrincipalId, publishReason: version.publishReason, snapshotHash: version.snapshotHash, organizationVersionId: version.organizationSnapshot?.workspaceVersionId ?? null, effectState: version.effectState ?? 'legacy' })) }, current.revision); return }
   if (path === '/applications/financial-management-system/catalog/activation' && request.method === 'GET') {
     const workspace = await readFinancialCatalogActivationWorkspace(root, actor, { ...catalogOptions, handoffSource: readFinancialCatalogHandoffSource() ?? catalogOptions.handoffSource })
     sendJson(response, 200, workspace, workspace.governanceRevision); return
