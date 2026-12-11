@@ -944,6 +944,34 @@
         "path": "db/migrations/103_dev057_managed_refresh_relationship_fence.sql",
         "sourceSha256": "d55d94ac529bf672634a4e994d252cde794f59f94b5dae474d61e64fd679451d",
         "appliedSha256": "a103353536a240a6816d5b2519539bf531e59d44e95432501aeeb149096ad4bf"
+      },
+      {
+        "order": 99,
+        "version": "dev057-orgmaster-104",
+        "path": "db/migrations/104_dev057_principal_portal_visibility.sql",
+        "sourceSha256": "546111fb8ace799658a31e12f4f590f7bf9146e277d95c016310a7b67d3bff3d",
+        "appliedSha256": "408ebd82b6970c20b5da1ea5e826715863403065be91097ad0e7b55413eba172"
+      },
+      {
+        "order": 100,
+        "version": "dev070-orgmaster-105",
+        "path": "db/migrations/105_dev070_scoped_pdm_manager_accounts.sql",
+        "sourceSha256": "b328b4baa4f2ce77ad036606376a6ca447007c2876586164bf1ad83814759195",
+        "appliedSha256": "7f6b582f3eaa2833136656eb2207b8d7751fdaef484dee24e5ac7401607d1fb0"
+      },
+      {
+        "order": 101,
+        "version": "dev070-orgmaster-106",
+        "path": "db/migrations/106_dev070_scoped_administration_identity.sql",
+        "sourceSha256": "088cb96269dfaf4ca80cbcb22024b1b73c11f2892bd7edf770ffc430cc773a3d",
+        "appliedSha256": "064eae4adfff3a838c2b9b50a1b365bc5c4775528f3c9d6f19ad4f2068f14c5f"
+      },
+      {
+        "order": 102,
+        "version": "dev057-orgmaster-107",
+        "path": "db/migrations/107_dev057_scoped_deferred_administration_fences.sql",
+        "sourceSha256": "c97854a884168884bbbc9066795a9b098aaf0d27a581d73b7ac1be9681d67285",
+        "appliedSha256": "c77bc9da414c836947f62ec58b229e0cd086363b2a324eaca2da94ba8b7d6bfa"
       }
     ]
   },
