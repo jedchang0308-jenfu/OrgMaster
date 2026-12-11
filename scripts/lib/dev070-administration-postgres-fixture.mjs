@@ -102,7 +102,9 @@ export async function drainAdministrationFixtureEvents(fixture,consumePlatformEv
 }
 export async function createAdministrativeHumanFixture(fixture,{principalId='principal-legacy',assuranceLevel='aal1',authenticatedAt=new Date().toISOString(),expiresAt=new Date(Date.now()+60*60*1000).toISOString()}={}){
  const {admin,connect,handle}=fixture,runtime=await connect('orgmaster-prod-runtime@jenfu-platform-prod.iam')
- const native=(await runtime.query('SELECT principal_issuer,principal_subject,employee_id FROM orgmaster_contract.v_active_principal_accounts_v1 WHERE principal_id=$1',[principalId])).rows
+ const pointAvailable=(await admin.query("SELECT has_function_privilege('jenfu_orgmaster_runtime',to_regprocedure('orgmaster_contract.read_ai_pdm_active_principal_accounts_v1(text)'),'EXECUTE') AS allowed")).rows[0].allowed
+ const accountSource=pointAvailable?'orgmaster_contract.read_ai_pdm_active_principal_accounts_v1($1)':'orgmaster_contract.v_active_principal_accounts_v1'
+ const native=(await runtime.query('SELECT principal_issuer,principal_subject,employee_id FROM '+accountSource+' WHERE principal_id=$1',[principalId])).rows
  if(!native.length||new Set(native.map(value=>value.employee_id)).size!==1)throw new Error('DEV070_HUMAN_FIXTURE_NATIVE_TARGET_INVALID')
  const epoch=(await runtime.query('SELECT * FROM platform_contract.read_principal_auth_state_v3($1)',[principalId])).rows[0]
  if(!epoch)throw new Error('DEV070_PLATFORM_OWNER_EPOCH_FIXTURE_REQUIRED')
@@ -115,7 +117,7 @@ export async function createAdministrativeHumanFixture(fixture,{principalId='pri
   const target=options.target??null,grantId=options.grantId??null
   const batching=operation==='grant_application_administrators_batch'
   const body={contractVersion:batching?'orgmaster.administration-batch-command.v2':'orgmaster.administration-command.v1',commandId:options.commandId??randomUUID(),operation,target,grantId,...(batching?{applications:options.applications??[]}:{}),reason:options.reason??'隔離行政命令驗證',expected:{governanceRevision:artifact.revision,organizationRevision:(await admin.query('SELECT workspace_revision FROM orgmaster_core.v_current_workspace_employees_v1 LIMIT 1')).rows[0].workspace_revision,administrationVersion:administration.version},catalogBindings:options.catalogBindings??{}}
-  const targetFacts=target?(await runtime.query(`SELECT principal_id AS "principalId",min(employee_id) AS "employeeId",min(account_type) AS "accountType",min(mapping_version)::text AS "mappingVersion" FROM orgmaster_contract.v_active_principal_accounts_v1 WHERE principal_id=$1 AND employee_id=$2 AND employee_status='active' AND account_type IN('human_personal','human_privileged') GROUP BY principal_id HAVING count(DISTINCT account_type)=1`,[target.principalId,target.employeeId])).rows[0]:null
+  const targetFacts=target?(await runtime.query(`SELECT principal_id AS "principalId",min(employee_id) AS "employeeId",min(account_type) AS "accountType",min(mapping_version)::text AS "mappingVersion" FROM ${accountSource} WHERE principal_id=$1 AND employee_id=$2 AND employee_status='active' AND account_type IN('human_personal','human_privileged') GROUP BY principal_id HAVING count(DISTINCT account_type)=1`,[target.principalId,target.employeeId])).rows[0]:null
   const requestHash=(await admin.query('SELECT orgmaster_core.administration_sha256_v1($1::jsonb) hash',[JSON.stringify({actorId:principalId,environmentKey:handle.databaseName,payload:body})])).rows[0].hash
   const previewHash=(await admin.query('SELECT orgmaster_core.administration_sha256_v1($1::jsonb) hash',[JSON.stringify({requestHash,expected:body.expected,catalogBindings:body.catalogBindings,targetFacts,authentication:actor})])).rows[0].hash
   return {...body,previewHash}

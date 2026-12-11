@@ -34,7 +34,7 @@ export function createAdministrationStore(input:{database:Database;readSnapshot:
  async function targetFacts(command:AdministrationCommand) {
   if(!command.target) return null
   const result=await input.database.query(`SELECT principal_id AS "principalId",min(employee_id) AS "employeeId",min(account_type) AS "accountType",min(mapping_version)::text AS "mappingVersion"
-   FROM orgmaster_contract.v_active_principal_accounts_v1 WHERE principal_id=$1 AND employee_id=$2 AND employee_status='active' AND account_type IN('human_personal','human_privileged') GROUP BY principal_id HAVING count(DISTINCT employee_id)=1 AND count(DISTINCT account_type)=1`,[command.target.principalId,command.target.employeeId])
+   FROM orgmaster_contract.read_ai_pdm_active_principal_accounts_v1($1) WHERE principal_id=$1 AND employee_id=$2 AND employee_status='active' AND account_type IN('human_personal','human_privileged') GROUP BY principal_id HAVING count(DISTINCT employee_id)=1 AND count(DISTINCT account_type)=1`,[command.target.principalId,command.target.employeeId])
   if(result.rows.length!==1) throw new AdministrationError('ADMIN_TARGET_INVALID')
   return result.rows[0]
  }
