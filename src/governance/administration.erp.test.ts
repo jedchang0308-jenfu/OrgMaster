@@ -4,7 +4,7 @@ import { administrationHash, administrationPolicySchema, applyAdministrativeGran
 import { administrativeDefinitionBindings, isEffectiveFullAccessGrant } from './administrativeDefinitions'
 import { acceptedAdministrativeCatalogBindings, createAdministrationStore } from '../../server/orgmasterAdministrationStore'
 import type { GovernanceDocumentV3 } from './types'
-import erpSource from '../../contracts/orgmaster-administration/staging/erp-administrative-definition.json'
+import erpSource from '../../contracts/orgmaster-administration/v5/erp-administrative-definition.json'
 import existingSource from '../../contracts/orgmaster-administration/v4/administrative-definitions.json'
 
 const binding = administrativeDefinitionBindings['erp-hcm']
@@ -36,12 +36,14 @@ describe('staging ERP normal administration', () => {
     }
   })
 
-  it('offers the ERP binding only on the exact staging database', () => {
+  it('offers the ERP binding only on the exact admitted staging and production databases', () => {
     const { document } = setup()
-    for (const environment of [undefined, 'jenfu_prod', 'jenfu_dev', 'isolated']) {
+    for (const environment of [undefined, 'jenfu_dev', 'isolated']) {
       expect(acceptedAdministrativeCatalogBindings(document, environment)['erp-hcm']).toBeUndefined()
     }
     expect(acceptedAdministrativeCatalogBindings(document, 'jenfu_stg')['erp-hcm']).toEqual(binding)
+    expect(acceptedAdministrativeCatalogBindings(document, 'jenfu_prod')['erp-hcm']).toBeUndefined()
+    expect(acceptedAdministrativeCatalogBindings(document, 'jenfu_prod', true)['erp-hcm']).toEqual(binding)
   })
 
   it('creates one exact Principal global/manual app grant with no business role impersonation', () => {

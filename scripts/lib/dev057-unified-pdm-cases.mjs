@@ -81,15 +81,43 @@ export async function verifyUnifiedPdmQualification({admin,connect,handle,actor,
       assert.equal(administratorPlan['Temp Written Blocks'],0)
       assert.deepEqual((await admin.query(select,[issuer,googleSubject+'-wrong',candidate])).rows,[])
       assert.deepEqual((await admin.query(select,[issuer,googleSubject,principal])).rows,[])
+      const deadlineMigration = await readFile(resolve('db/migrations/093_dev057_scoped_employee_relationship_deadlines.sql'),'utf8')
+      await admin.query(deadlineMigration.replace(/^BEGIN;\s*$/mu,'').replace(/^COMMIT;\s*$/mu,''))
+      await admin.query("RESET ROLE; SET LOCAL statement_timeout='2s'")
+      const employment = 'SELECT status,valid_until FROM orgmaster_contract.read_projed_employee_relationship_v1($1,$2)'
+      const relationship = async () => (await admin.query(employment,[candidate,googleSubject])).rows[0]
+      const boundary = days => new Date(Date.now() + days * 86400000).toISOString()
+      const ends = boundary(20), starts = boundary(10), unrelated = boundary(2)
+      alias.validTo = ends
+      publication.policy.identityLinks.push({...alias,id:'other-person',principalId:'other-person',validTo:unrelated})
+      histories[0].policy = {...publication.policy,identityLinks:[{...alias,validTo:unrelated}]}
+      await publish()
+      assert.deepEqual(await relationship(),{status:'ACTIVE',valid_until:new Date(ends)})
+      const deadlinePlan = await admin.query('EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) '+employment,[candidate,googleSubject])
+      assert.equal(deadlinePlan.rows[0]['QUERY PLAN'][0].Plan['Temp Written Blocks'],0)
+      publication.policy.identityLinks.push({...alias,id:'scheduled-link',validFrom:starts,validTo:null})
+      await publish()
+      assert.deepEqual(await relationship(),{status:'ACTIVE',valid_until:new Date(starts)})
+      publication.policy.identityLinks.pop()
+      alias.validTo = boundary(-1)
+      await publish()
+      assert.deepEqual(await relationship(),{status:'NONE',valid_until:null})
+      alias.validTo = null
+      await publish()
+      assert.deepEqual(await relationship(),{status:'ACTIVE',valid_until:null})
+      publication.policy.identityLinks.pop() // unrelated principal
       publication.policy.identityLinks.pop()
       await publish()
       assert.deepEqual((await admin.query(select,params)).rows,[])
+      assert.deepEqual(await relationship(),{status:'NONE',valid_until:null})
     } finally {
       await admin.query('ROLLBACK')
       publication.policy.identityLinks = publication.policy.identityLinks.filter(link=>link!==alias)
+      publication.policy.identityLinks = publication.policy.identityLinks.filter(link=>!['other-person','scheduled-link'].includes(link.id))
       document.publishedVersions.splice(document.publishedVersions.length-histories.length,histories.length)
     }
     await admin.query(migration)
+    await admin.query(await readFile(resolve('db/migrations/093_dev057_scoped_employee_relationship_deadlines.sql'),'utf8'))
   })
   const runtime=await connect('orgmaster-prod-runtime@jenfu-platform-prod.iam')
   const pdm=await connect('unified_pdm_runtime')
@@ -197,7 +225,7 @@ export async function verifyUnifiedPdmQualification({admin,connect,handle,actor,
     await admin.query("UPDATE orgmaster_core.managed_identity_observations SET directory_state='present' WHERE identity_record_id=$1",[identity.identity_record_id])
   })
   const {verifyPdmNativeRevocation}=await import('./dev057-pdm-native-revocation-cases.mjs')
-  await verifyPdmNativeRevocation({admin,runtime,pdm,connect,actor,principal,subject,employeeId,check,agree})
+  await verifyPdmNativeRevocation({admin,runtime,pdm,connect,actor,principal,subject,employeeId,check,agree,restoreForErp:Boolean(process.env.ORGMASTER_DEV057_ERP_ROOT)})
   await check('final readback preserves the original PDM profile, Principal, UUID, board permissions and business data',async()=>{
     assert.deepEqual((await admin.query('SELECT * FROM ai_pdm_core.users WHERE id=$1',[pdmUserId])).rows,originalPdmProfile)
     const account=(await admin.query('SELECT principal_id,pdm_user_id,employee_id,account_type,company_id FROM ai_pdm_core.principal_accounts WHERE principal_id=$1',[principal])).rows

@@ -1,5 +1,6 @@
+import { EMPLOYEE_DEADLINE_MODE, EMPLOYEE_DEADLINE_SLICE, EMPLOYEE_DEADLINE_REMEDIATION, PROJET_SIGNIN_MODE, PROJET_SIGNIN_SLICE, PROJET_SIGNIN_REMEDIATION } from './lib/dev057-projet-signin-migration.mjs'
 import { UNIFIED_PDM_MODE, UNIFIED_PDM_SLICE, UNIFIED_PDM_REMEDIATION } from './lib/dev057-unified-pdm-migration.mjs'
-import { ERP_EXPENSE_ENTRY, ERP_EXPENSE_MODE, ERP_EXPENSE_SLICE, ERP_EXPENSE_REMEDIATION } from './lib/dev057-erp-expense-migration.mjs'
+import { ERP_EXPENSE_ENTRY, ERP_EXPENSE_ENTRIES, ERP_EXPENSE_MODE, ERP_EXPENSE_SLICE, ERP_EXPENSE_REMEDIATION } from './lib/dev057-erp-expense-migration.mjs'
 import {EMPLOYEE_LINK_MODE,EMPLOYEE_LINK_SLICE,EMPLOYEE_LINK_REMEDIATION} from './lib/dev057-projed-employee-link-migration.mjs'
 import {GOVERNANCE_UPDATE_MODE,GOVERNANCE_UPDATE_SLICE,GOVERNANCE_UPDATE_REMEDIATION} from './lib/dev070-governance-update-migration.mjs'
 import {APP_ADMIN_FULL_MODE,APP_ADMIN_FULL_SLICE,APP_ADMIN_FULL_REMEDIATION} from './lib/dev070-app-admin-full-migration.mjs'
@@ -3094,13 +3095,17 @@ function sealedSchemaPredecessor(h, change = {}) {
  h.input.transport.readBytes=async(...args)=>{try{return await readBytes(...args)}catch(error){if(error.message==='MISSING')error.code='MISSING';throw error}}
  const sourceRevision=change.sourceRevision??oldSource, releaseId='SCHEMA-PREVIOUS', deadlineAt='2020-01-02T00:00:00Z'
  const identity={bytes:Buffer.from('synthetic sealed Git tree'),tree:'7'.repeat(40)}
- const sourceBundle=prefixBundle({...oldBundle.bundle,sourceRevision},64)
+ const [baselineCount, entryCount, releaseMode, slice, remediation] = change.projetSignin
+  ? [88,89,PROJET_SIGNIN_MODE,PROJET_SIGNIN_SLICE,PROJET_SIGNIN_REMEDIATION]
+  : [60,64,DEV057_PROJED_RELEASE_MODE,'057-PROJED-PRINCIPAL',DEV057_PROJED_REMEDIATION]
+ const pendingMigrationCount = entryCount - baselineCount
+ const sourceBundle=prefixBundle({...oldBundle.bundle,sourceRevision},entryCount)
  if(change.prefix)sourceBundle.entries=sourceBundle.entries.map((e,i)=>i===0?{...e,sourceSha256:'0'.repeat(64)}:e)
  const {manifestSha256:ignored,...bundleCore}=sourceBundle;sourceBundle.manifestSha256=sha256(canonicalize(bundleCore))
  const row=(name,value)=>h.put(`gs://${bucket}/receipts/schema-predecessor/${name}.json`,value)
  const common={ownerApplicationId:'orgmaster',projectId:profile.target.projectId,sourceRevision,releaseId,environment:'production',
   baselineIntentRef:h.input.intent.baselineIntentRef,expiresAt:deadlineAt,observedAt:'2020-01-01T00:00:00Z',status:'PASS',releaseAuthority:true,evidenceScope:'PRODUCTION_BOUND',remainingHumanAction:0,
-  devId:'DEV-057',slice:'057-PROJED-PRINCIPAL',remediation:DEV057_PROJED_REMEDIATION}
+  devId:'DEV-057',slice,remediation}
  const sourceLockRef=row('source',{schemaVersion:'jenfu.dev012.owner-source-lock.v1',ownerApplicationId:'orgmaster',repository:profile.application.repository,branch:profile.application.branch,
   releaseId,sourceRevision:change.sourceLockRevision??sourceRevision,sourceTree:identity.tree,sourceSha256:sha256(identity.bytes),migrationManifestSha256:sourceBundle.manifestSha256,
   clean:true,remoteRef:'refs/heads/'+profile.application.branch,remoteRevision:sourceRevision,status:'SOURCE_FROZEN',releaseAuthority:true,evidenceScope:'PRODUCTION_BOUND',observedAt:common.observedAt})
@@ -3113,19 +3118,19 @@ function sealedSchemaPredecessor(h, change = {}) {
  const ref=h.put(`gs://${bucket}/receipts/releases/${releaseId}/release-intent.json`,previous),paths=releasePaths(profile,previous,ref.sha256)
  const names={sourceLock:'sourceLockRef',authorization:'authorizationPolicyRef',readiness:'readinessReceiptRef',foundation:'foundationReceiptRef',infra:'infraReceiptRef',runtimeConfig:'runtimeConfigRef'}
  const {sourceRevision:ignoredSource,manifestSha256:ignoredManifest,...migrationInputs}=sourceBundle
- const routine={releaseMode:DEV057_PROJED_RELEASE_MODE,controlledTransition:{releaseMode:DEV057_PROJED_RELEASE_MODE},migrationDisposition:'FORWARD_APPLY',pendingMigrationCount:4,migrationInputsSha256:sha256(canonicalize(migrationInputs)),previousRevision:previous.previousRevision,baselineIntentRef:previous.baselineIntentRef}
+ const routine={releaseMode,controlledTransition:{releaseMode},migrationDisposition:'FORWARD_APPLY',pendingMigrationCount,migrationInputsSha256:sha256(canonicalize(migrationInputs)),previousRevision:previous.previousRevision,baselineIntentRef:previous.baselineIntentRef}
  const prepare=h.put(paths.prepare,stageReceipt({profile,intent:previous,stage:'prepare',observedAt:'2020-01-01T00:00:01Z',facts:{routine,migrationRunnerDigest:runner,prerequisiteRefs:Object.fromEntries(Object.entries(names).map(([k,v])=>[k,previous[v]]))}}))
  const facts={artifactDigest:`${profile.artifact.uri}@sha256:${'d'.repeat(64)}`,sourceObject:{uri:`gs://${bucket}/source/fixture.tar.gz`,sha256:'e'.repeat(64),generation:'1',crc32c:'fixture'},
   migrationBundleRef:h.put(`gs://${bucket}/source/migration-bundles/schema64.json`,sourceBundle),provenanceReceiptRef:row('provenance',{}),sbomReceiptRef:row('sbom',{}),scanReceiptRef:row('scan',{})}
  const build=h.put(paths.build,stageReceipt({profile,intent:previous,stage:'build',previousReceiptRef:change.join?{...prepare,sha256:'0'.repeat(64)}:prepare,observedAt:'2020-01-01T00:00:02Z',facts}))
  h.put(paths.deployment,{schemaVersion:profile.schemas.deploymentCapsule,ownerApplicationId:'orgmaster',sourceRevision,releaseIntentRef:ref,releaseIntentSha256:ref.sha256,deadlineAt,buildReceiptRef:build,migrationRunnerDigest:runner,...facts})
  const receipt={schemaVersion:'jenfu.dev012.migration-receipt.v1',ownerApplicationId:change.owner??'orgmaster',sourceRevision,database:change.database??'jenfu_prod',ledger:'orgmaster_core.schema_migrations',manifestSha256:sourceBundle.manifestSha256,
-  baselineCount:10,minimumLedgerCount:10,ledgerCount:change.ledgerCount??64,applied:4,replayed:60,crossDatabaseDenials:[{database:'jenfu_dev',denied:true},{database:'jenfu_stg',denied:true}],boundaryStatus:'PASS',status:'PASS',startedAt:'2020-01-01T00:00:03Z',completedAt:change.completedAt??'2020-01-01T00:00:04Z'}
+  baselineCount:10,minimumLedgerCount:10,ledgerCount:change.ledgerCount??entryCount,applied:pendingMigrationCount,replayed:baselineCount,crossDatabaseDenials:[{database:'jenfu_dev',denied:true},{database:'jenfu_stg',denied:true}],boundaryStatus:'PASS',status:'PASS',startedAt:'2020-01-01T00:00:03Z',completedAt:change.completedAt??'2020-01-01T00:00:04Z'}
  h.put(paths.migrate,{...receipt,receiptSha256:sha256(canonicalize(receipt))})
  if(change.candidate)h.put(paths.candidate,{unexpected:true})
  if(change.missing)h.objects.delete(paths[change.missing])
  const readSourceIdentity=(_root,revision)=>{assert.equal(revision,sourceRevision);return identity}
- const input={root:'.',profile,transport:h.input.transport,ref,intent:h.input.intent,baseline:{activeRevision:previous.previousRevision,bundle:{value:prefixBundle(oldBundle.bundle,60)}},readSourceIdentity}
+ const input={root:'.',profile,transport:h.input.transport,ref,intent:h.input.intent,baseline:{activeRevision:previous.previousRevision,bundle:{value:prefixBundle(oldBundle.bundle,baselineCount)}},readSourceIdentity}
  return {ref,input,identity,paths}
 }
 
@@ -3493,11 +3498,20 @@ test('central employee planner admits only the unchanged 86-entry prefix plus 08
  await assert.rejects(verifyRoutineRelease(h.input),/AUTHORITY_INVALID/)
 })
 
-test('ERP expense planner accepts exactly the 87-to-88 full release with its own authority', async () => {
-  const erpProfile={...profile,migrations:{...profile.migrations,entries:[...profile.migrations.entries.slice(0,87),ERP_EXPENSE_ENTRY]}}
-  const erpFiles=new Map(erpProfile.migrations.entries.map(e=>[e.path,fs.readFileSync(e.path)]))
-  const erpBundle=buildDev040MigrationBundle(erpProfile,buildOrgmasterPackage(n1c),erpFiles,newSource)
-  const h = harness({ baselineBundle: prefixBundle(oldBundle.bundle, 87), currentBundle: erpBundle })
+test('ordinary releases preserve an already-adopted ERP generation without adding forward authority',async()=>{
+ const erpFiles=new Map([...profile.migrations.entries,...ERP_EXPENSE_ENTRIES].map(e=>[e.path,fs.readFileSync(e.path)]))
+ const build=revision=>buildDev040MigrationBundle(profile,buildOrgmasterPackage(n1c),erpFiles,revision,{releaseMode:ERP_EXPENSE_MODE,executionMode:'full_release'})
+ const h=harness({baselineBundle:build(oldSource).bundle,currentBundle:build(newSource)})
+ const plan=await verifyRoutineRelease(h.input)
+ assert.equal(plan.migrationDisposition,'UNCHANGED_VERIFIED')
+ assert.equal(plan.pendingMigrationCount,0)
+ assert.notEqual(plan.releaseMode,ERP_EXPENSE_MODE)
+})
+
+for (const count of [88,89,90]) test(`ERP expense planner accepts only the exact ${count}-to-92 full release with its own authority`, async () => {
+  const erpFiles=new Map([...profile.migrations.entries,...ERP_EXPENSE_ENTRIES].map(e=>[e.path,fs.readFileSync(e.path)]))
+  const erpBundle=buildDev040MigrationBundle(profile,buildOrgmasterPackage(n1c),erpFiles,newSource,{releaseMode:ERP_EXPENSE_MODE,executionMode:'full_release'})
+  const h = harness({ baselineBundle: prefixBundle(oldBundle.bundle, count), currentBundle: erpBundle })
   const common = { devId: 'DEV-057', slice: ERP_EXPENSE_SLICE, remediation: ERP_EXPENSE_REMEDIATION }
   Object.assign(h.input.values.authorization, common, {
     schemaVersion: 'orgmaster.routine-release-authorization.v1', authorizationBasis: 'OPERATOR_INVOKED_DEPLOY_PRODUCTION',
@@ -3506,7 +3520,7 @@ test('ERP expense planner accepts exactly the 87-to-88 full release with its own
   attachForwardInfra(h)
   const plan = await verifyRoutineRelease(h.input)
   assert.equal(plan.releaseMode, ERP_EXPENSE_MODE)
-  assert.equal(plan.pendingMigrationCount, 1)
+  assert.equal(plan.pendingMigrationCount, 92-count)
   await assert.rejects(verifyRoutineRelease({ ...h.input, executionMode: 'migration_only' }), /ERP_EXPENSE_FULL_RELEASE_REQUIRED/)
   h.input.values.readiness.remediation = CENTRAL_EMPLOYEE_REMEDIATION
   await assert.rejects(verifyRoutineRelease(h.input), /AUTHORITY_INVALID/)
@@ -3523,4 +3537,28 @@ for (const count of [86, 87]) test(`unified PDM planner binds the exact ${count}
  assert.equal(plan.pendingMigrationCount,88-count)
  h.input.values.readiness.remediation=CENTRAL_EMPLOYEE_REMEDIATION
  await assert.rejects(verifyRoutineRelease(h.input),/AUTHORITY_INVALID/)
+})
+
+
+test('093 migration consumes only the completed 092 prefix and preserves the runtime baseline', async () => {
+ for (const change of [{}, {prefix:true}, {ledgerCount:88}]) {
+  const h=harness({baselineBundle:prefixBundle(oldBundle.bundle,88),currentBundle:newBundle})
+  const predecessor=sealedSchemaPredecessor(h,{...change,projetSignin:true})
+  const common={devId:'DEV-057',slice:EMPLOYEE_DEADLINE_SLICE,remediation:EMPLOYEE_DEADLINE_REMEDIATION,schemaPredecessorRef:predecessor.ref}
+  h.input.values.authorization={...h.input.values.authorization,...common,schemaVersion:'orgmaster.routine-release-authorization.v1',authorizationBasis:'OPERATOR_INVOKED_DEPLOY_PRODUCTION'}
+  h.input.values.readiness={...h.input.values.readiness,...common,schemaVersion:'orgmaster.routine-release-readiness.v1'}
+  attachForwardInfra(h)
+  h.input.executionMode='migration_only'
+  h.input.readSchemaPredecessorSourceIdentity=predecessor.input.readSourceIdentity
+  if (change.prefix || change.ledgerCount) {
+   await assert.rejects(verifyRoutineRelease(h.input),change.prefix?/MIGRATION_PREFIX_001_031_DRIFT/:/MIGRATION_RECEIPT_INVALID/)
+   continue
+  }
+  const plan=await verifyRoutineRelease(h.input)
+  assert.equal(plan.releaseMode,EMPLOYEE_DEADLINE_MODE)
+  assert.equal(plan.pendingMigrationCount,1)
+  assert.equal(plan.schemaPredecessor.applicationReleased,false)
+  assert.deepEqual(plan.baselineIntentRef,h.input.intent.baselineIntentRef)
+  await assert.rejects(verifyRoutineRelease({...h.input,executionMode:'full_release'}),/EMPLOYEE_DEADLINE_MIGRATION_ONLY_REQUIRED/)
+ }
 })

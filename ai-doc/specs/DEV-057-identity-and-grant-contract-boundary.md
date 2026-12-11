@@ -429,3 +429,16 @@ Dani ERP 角色的原生表單 validate200、changes500 `GOVERNANCE_READ_FAILED`
 五個既有治理寫入入口統一沿 `loadGovernanceWriteSource`，在 verified writer 的同一交易重用 `withAdministrativePrincipalSource`／`v_active_principal_accounts_v1`。不建立另一連線，不補造 legacy link，不變更任命、DDL、IAM、session fence、撤權順序或 CAS。原生來源空集合或讀取失敗不得 fallback；真正失去最後 root 仍拒絕，並映射至既有 `GOVERNANCE_ADMIN_CONTINUITY_REQUIRED`，不再偽裝成未知500。
 
 47項 focused 通過，涵蓋實際命令／原生 Principal 資格、錯誤 Principal 與空集合拒絕、來源失敗、既有交易要求、檔案模式及 continuity error。相關呼叫端41項通過，原生 PostgreSQL product case 因未提供隔離目標而1項明確 skipped，不算 native PASS；正常 typecheck 通過。這些是來源驗證，不表示 Dani 任命已生效；測試映像部署後仍須先查回原 command，再由已授權真人管理流程驗證，保留真實同單驗收未完成狀態。
+
+
+### ERP/HCM 正式來源序列與普通發布隔離（2026-12-11）
+
+本輪沿 PR337 合併 master `4c6423d` 的正式 092／093，保留所有舊 migration 與既有 ledger 身分。`090_dev057_erp_expense_authority.sql`、ERP 舊 092／093 visibility 候選及 staging001–008 均維持原 bytes，不把 staging owner 工具轉用正式環境。
+
+普通 owner profile 與 master 同為 90 筆，未接入 ERP 的普通發布只建置至 093，不讀取或套用 ERP foundation。明確 `--dev057-erp-expense-append` 才選入新 094 authority／Portal visibility 與 095 原生管理目錄，形成 92 筆 bundle；接受經完整驗證的 88／89／90 筆前綴，必要時順序包含既有 ProJet092／093，計畫 pending 為 4／3／2。Runner 只收實際 ledger88–92，逐筆校驗完整 immutable prefix、拒絕未知／重排／壞 hash；收據固定完整92筆，applied 不超過該計畫 pending。選項維持 full_release，不能混用其他 append 或 migration_only。首次接入後，普通發布沿已封存92筆 baseline 保留同一 generation，不追加或降回90。
+
+094 必須先有 ERP owner 的 runtime 角色、schema 與兩個已授權 versioned lifecycle prepare/publish 函式；缺少時整筆交易拒絕。ERP 權限讀取仍須 exact Principal／Employee／issuer／subject、有效中央員工關係、明示角色或 exact-Principal 管理任命；不存在 email 或顯示名稱 fallback。Portal ERP 分支自安裝即唯一，其他應用保留完整前身。095 沿既有原生 administration writer、CAS、同交易 audit 與 app-scoped lifecycle 擴充 ERP，不建立人員、管理任命、業務角色或測試 bootstrap。
+
+新增 administration v5 schema／ERP definition；既有 v1–v4 定義與 hash 不變。正式表單只有在095的 versioned definition readiness 讀回 exact hash 後才提供 ERP binding，未安裝前維持普通目錄。受核准管理任命沿原生 API 發布／撤銷；ERP 與 OrgMaster runtime 都沒有彼此 core 存取或 DDL 權限。
+
+驗證沿同一 task-owned disposable PG17.10、獨立合成人員與資料，讀取 Platform 候選、AI-PDM、ProJED 與 hash-bound ERP0.121.3 owner SQL；未使用正式 snapshot、身分、任命或資料。本機 source/QC、隔離 native PostgreSQL 與正式發布／真人驗收分別記錄，前兩者不構成正式發布證據。首敗與後續修正結果留於原任務 output，不覆寫舊收據。

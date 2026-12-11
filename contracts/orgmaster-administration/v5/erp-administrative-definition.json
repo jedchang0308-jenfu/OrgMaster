@@ -1,0 +1,18 @@
+{
+  "schemaVersion": "orgmaster.erp-administrative-definition.v1",
+  "definition": {
+    "applicationId": "erp-hcm",
+    "catalogVersion": "erp-hcm.expenses.v1",
+    "stableRoleId": "role-erp-administrator",
+    "roleCode": "ERP_ADMINISTRATOR",
+    "capabilities": [
+      "claim:finance",
+      "claim:review",
+      "claim:submit"
+    ],
+    "scopeKind": "global",
+    "subjectKind": "principal",
+    "basis": "manual"
+  },
+  "definitionSha256": "8c64585572da7c57a55d52afd94714a1a43f2549a5c8bf18fa35f6128e64c723"
+}

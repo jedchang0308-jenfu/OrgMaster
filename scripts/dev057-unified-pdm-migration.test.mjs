@@ -82,6 +82,16 @@ test('ProJet recovery appends only the scoped query to the exact 090 production 
   assert.throws(() => buildDev040OwnerMigrationBundle(profile, source, files, revision, { ...context, executionMode: 'full_release' }), /PROJET_SIGNIN_MIGRATION_ONLY_REQUIRED/)
   assert.equal(assertProjetSigninAppend(complete,fix).pendingMigrationCount,1)
   assert.deepEqual(fix.entries.slice(0,-1), complete.entries)
+  const ordinary = buildDev040OwnerMigrationBundle(profile, source, files, revision).bundle
+  assert.deepEqual(ordinary.entries.slice(0,fix.entries.length),fix.entries)
+  assert.deepEqual(ordinary.entries.slice(88,90).map(({order,version})=>[order,version]),[
+    [89,'dev057-orgmaster-092'],[90,'dev057-orgmaster-093'],
+  ])
+  for (const field of ['order','sourceSha256','appliedSha256']) {
+    const changed = structuredClone(profile)
+    changed.migrations.entries[88][field] = field === 'order' ? 90 : '0'.repeat(64)
+    assert.throws(()=>buildDev040OwnerMigrationBundle(changed,source,files,revision),/PROJET_SIGNIN_MIGRATION_SET_INVALID/)
+  }
   assert.equal(fix.entries.at(-1).version,PROJET_SIGNIN_ENTRY.version)
   assert.equal(fix.entries.some(entry=>entry.version==='dev060-orgmaster-091'),false)
   assert.throws(()=>assertProjetSigninEntries([...fix.entries.slice(0,-1),{...fix.entries.at(-1),appliedSha256:'0'.repeat(64)}]))

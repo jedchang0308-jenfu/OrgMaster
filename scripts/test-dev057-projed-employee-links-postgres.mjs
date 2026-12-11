@@ -309,9 +309,20 @@ await withAdministrationPostgresFixture(async fixture => {
   assert.equal((await admin.query('SELECT role FROM projed_core.project_members WHERE project_id=$1 AND user_id=$2',[unrelated,localId])).rows[0].role,'member')
  })
  await verifyCentralEmployeeLoginCases({admin,projed,handle,login,withSession,guard,businessSnapshot,check,originalPrincipal:principal})
+ let erpTarget
+ if(process.env.ORGMASTER_DEV057_ERP_ROOT){
+  const {prepareErpManagedTargetFixture}=await import('./lib/dev057-erp-production-cases.mjs')
+  erpTarget=await prepareErpManagedTargetFixture({admin,handle},{templateEmployeeId:employeeId})
+  await drainAdministrationFixtureEvents(fixture,adapter.createAdministrationLifecycleFixtureDispatch({database:platform,handle}))
+ }
  if(process.env.ORGMASTER_DEV057_PDM_ROOT){
   const {verifyUnifiedPdmQualification}=await import('./lib/dev057-unified-pdm-cases.mjs')
   await verifyUnifiedPdmQualification({admin,connect,handle,actor,principal,subject,employeeId,check,businessSnapshot})
  }
-}, {platformRoot})
+ if(process.env.ORGMASTER_DEV057_ERP_ROOT){
+  assert.ok(process.env.ORGMASTER_DEV057_PDM_ROOT,'ERP onboarding checks require the native unified-PDM prerequisite')
+  const {verifyErpExpenseProduction}=await import('./lib/dev057-erp-production-cases.mjs')
+  await verifyErpExpenseProduction({admin,connect,handle,actor,principal,subject,employeeId,check,platformRoot,erpRoot:process.env.ORGMASTER_DEV057_ERP_ROOT,erpTarget})
+ }
+}, {platformRoot,maxConnections:process.env.ORGMASTER_DEV057_ERP_ROOT?24:16})
 console.log(JSON.stringify({passed,environment:'task-owned disposable PostgreSQL',identity:'synthetic verified Google/Directory fixture; no production mutation'}))

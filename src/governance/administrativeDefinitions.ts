@@ -1,5 +1,5 @@
 import source from '../../contracts/orgmaster-administration/v2/administrative-definitions.json' with { type: 'json' }
-import erpSource from '../../contracts/orgmaster-administration/staging/erp-administrative-definition.json' with { type: 'json' }
+import erpSource from '../../contracts/orgmaster-administration/v5/erp-administrative-definition.json' with { type: 'json' }
 import { ADMINISTRATIVE_APPLICATION_IDS } from './administrationContract.ts'
 import fullAccessSource from '../../contracts/orgmaster-administration/v4/administrative-definitions.json' with { type: 'json' }
 import type { AdministrativeApplicationId, AdministrativeCatalogBindingV1, AdministrativeGrantV1 } from './types'

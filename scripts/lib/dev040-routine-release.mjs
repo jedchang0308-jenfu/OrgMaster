@@ -1,5 +1,5 @@
 import { ERP_EXPENSE_MODE, ERP_EXPENSE_SLICE, assertErpExpenseAppend, assertErpExpenseReleaseAuthority } from './dev057-erp-expense-migration.mjs'
-import { PROJET_SIGNIN_MODE, PROJET_SIGNIN_SLICE, assertProjetSigninAppend, assertProjetSigninReleaseAuthority } from './dev057-projet-signin-migration.mjs'
+import { EMPLOYEE_DEADLINE_MODE, EMPLOYEE_DEADLINE_SLICE, assertEmployeeDeadlineAppend, assertEmployeeDeadlineReleaseAuthority, PROJET_SIGNIN_MODE, PROJET_SIGNIN_SLICE, assertProjetSigninAppend, assertProjetSigninReleaseAuthority } from './dev057-projet-signin-migration.mjs'
 import { UNIFIED_PDM_MODE, UNIFIED_PDM_SLICE, assertUnifiedPdmAppend, assertUnifiedPdmReleaseAuthority } from './dev057-unified-pdm-migration.mjs'
 import { CENTRAL_EMPLOYEE_MODE, CENTRAL_EMPLOYEE_SLICE, assertCentralEmployeeAppend, assertCentralEmployeeReleaseAuthority } from "./dev057-central-employee-migration.mjs"
 import { APP_ADMIN_FULL_ENTRIES, APP_ADMIN_FULL_MODE, APP_ADMIN_FULL_SLICE, APP_ADMIN_FULL_REMEDIATION, assertAppAdminFullEntries, assertAppAdminFullAppend, assertAppAdminFullReleaseAuthority } from './dev070-app-admin-full-migration.mjs'
@@ -773,6 +773,13 @@ export function readSchemaPredecessorGitIdentity(root, sourceRevision) {
     tree: run(['rev-parse', `${sourceRevision}^{tree}`]).toString('utf8').trim() }
 }
 export async function readDev057ExternalSchemaPredecessor({ root, profile, transport, ref, intent, baseline, readSourceIdentity }) {
+  return readDev057SchemaPredecessor({ root, profile, transport, ref, intent, baseline, readSourceIdentity }, {
+    releaseMode: DEV057_PROJED_RELEASE_MODE, pendingMigrationCount: 4,
+    assertReleaseAuthority: assertDev057ProjedReleaseAuthority, assertAppend: assertDev057ProjedAppend,
+  })
+}
+
+async function readDev057SchemaPredecessor({ root, profile, transport, ref, intent, baseline, readSourceIdentity }, recipe) {
   assertDev057SchemaPredecessorRef(ref)
   if (profile.application.id !== 'orgmaster' || profile.target.projectId !== 'jenfu-platform-prod'
     || profile.artifact.releaseBucket !== 'jenfu-platform-prod-orgmaster-release') fail('DEV057_SCHEMA_PREDECESSOR_INVALID')
@@ -796,8 +803,8 @@ export async function readDev057ExternalSchemaPredecessor({ root, profile, trans
     || d.deadlineAt !== previous.deadlineAt || !same(d.buildReceiptRef, build.ref)
     || prepare.value.previousReceiptRef !== null || !same(build.value.previousReceiptRef, prepare.ref)
     || d.productionDataRef || d.firstPrincipalBootstrapRef
-    || routine?.releaseMode !== DEV057_PROJED_RELEASE_MODE || routine.controlledTransition?.releaseMode !== DEV057_PROJED_RELEASE_MODE
-    || routine.migrationDisposition !== 'FORWARD_APPLY' || routine.pendingMigrationCount !== 4
+    || routine?.releaseMode !== recipe.releaseMode || routine.controlledTransition?.releaseMode !== recipe.releaseMode
+    || routine.migrationDisposition !== 'FORWARD_APPLY' || routine.pendingMigrationCount !== recipe.pendingMigrationCount
     || routine.previousRevision !== baseline.activeRevision || !same(routine.baselineIntentRef, intent.baselineIntentRef)
     || prepare.value.facts.migrationRunnerDigest !== d.migrationRunnerDigest
     || !d.migrationRunnerDigest?.startsWith(`${profile.artifact.migrationRunnerUri}@sha256:`)) fail('DEV057_SCHEMA_PREDECESSOR_INVALID')
@@ -809,7 +816,7 @@ export async function readDev057ExternalSchemaPredecessor({ root, profile, trans
   if (!same(prepare.value.facts.prerequisiteRefs, Object.fromEntries(Object.entries(names).map(([name, field]) => [name, previous[field]])))) fail('DEV057_SCHEMA_PREDECESSOR_INVALID')
   const values = Object.fromEntries(await Promise.all(Object.entries(names).map(async ([name, field]) =>
     [name, (await transport.readJson(previous[field], bucket, ['receipts'])).value])))
-  assertDev057ProjedReleaseAuthority(values.readiness, values.authorization, previous)
+  recipe.assertReleaseAuthority(values.readiness, values.authorization, previous)
   const source = values.sourceLock
   const { assertMigrationReceipt } = await import('./dev012-owner-stage-executor.mjs')
   const identity = (readSourceIdentity ?? readSchemaPredecessorGitIdentity)(root, previous.sourceRevision)
@@ -831,7 +838,7 @@ export async function readDev057ExternalSchemaPredecessor({ root, profile, trans
   assertMigrationBundle(bundle.value, { target: { ownerApplicationId: 'orgmaster', ledger: profile.migrations.ledger, baselineCount: 10 },
     sourceRevision: previous.sourceRevision, bytes: bundle.bytes, bundleSha256: d.migrationBundleRef.sha256 })
   if (bundle.value.manifestSha256 !== previous.migrationManifestSha256) fail('DEV057_SCHEMA_PREDECESSOR_INVALID')
-  const previousAppend = assertDev057ProjedAppend(baseline.bundle.value, bundle.value)
+  const previousAppend = recipe.assertAppend(baseline.bundle.value, bundle.value)
   if (routine.migrationInputsSha256 !== previousAppend.migrationInputsSha256) fail('DEV057_SCHEMA_PREDECESSOR_INVALID')
   assertMigrationReceipt(migration.value, profile, previous, { allowForward: true, forwardPlan: routine })
   for (const field of ['provenanceReceiptRef', 'sbomReceiptRef', 'scanReceiptRef']) {
@@ -960,14 +967,14 @@ export function assertToolRotationReleaseCompatibility({ toolRotation, toolRotat
   if (!toolRotation && !toolRotationPredecessor) return
   const controlledSmokeRotation = controlledTransition?.releaseMode === DEV060_RELEASE_MODE && allowControlledSmokeRotation === true
   if (repair || runtimeChanged || (controlledTransition
-    && ((toolRotationPredecessor && !controlledSmokeRotation) || ![DEV058_RELEASE_MODE, DEV059_RELEASE_MODE, DEV060_RELEASE_MODE,DEV070_RELEASE_MODE, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE, DEV057_USERS_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE,FULL_ACCESS_MODE,CANONICAL_WRITE_MODE,GREASE_ADMIN_MODE,EMPLOYEE_LINK_MODE,GOVERNANCE_UPDATE_MODE,APP_ADMIN_FULL_MODE,CENTRAL_EMPLOYEE_MODE,ERP_EXPENSE_MODE,PROJET_SIGNIN_MODE,UNIFIED_PDM_MODE].includes(controlledTransition.releaseMode)))) fail('TOOL_ROTATION_ORDINARY_ONLY')
+    && ((toolRotationPredecessor && !controlledSmokeRotation) || ![DEV058_RELEASE_MODE, DEV059_RELEASE_MODE, DEV060_RELEASE_MODE,DEV070_RELEASE_MODE, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE, DEV057_USERS_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE,FULL_ACCESS_MODE,CANONICAL_WRITE_MODE,GREASE_ADMIN_MODE,EMPLOYEE_LINK_MODE,GOVERNANCE_UPDATE_MODE,APP_ADMIN_FULL_MODE,CENTRAL_EMPLOYEE_MODE,ERP_EXPENSE_MODE,EMPLOYEE_DEADLINE_MODE,PROJET_SIGNIN_MODE,UNIFIED_PDM_MODE].includes(controlledTransition.releaseMode)))) fail('TOOL_ROTATION_ORDINARY_ONLY')
 }
 
 // DEV-058/059/060/070 may append their exact schema after an already verified tool-image
 // rotation.  The infra receipt remains bound to that rotation source; all
 // other forward transitions stay bound to the current release source.
 export function resolveMigrationInfraReceiptSource({ controlledTransition, toolRotation, toolRotationPredecessor = null, intentSourceRevision }) {
-  if (![DEV058_RELEASE_MODE, DEV059_RELEASE_MODE, DEV060_RELEASE_MODE,DEV070_RELEASE_MODE, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE, DEV057_USERS_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE,FULL_ACCESS_MODE,CANONICAL_WRITE_MODE,GREASE_ADMIN_MODE,EMPLOYEE_LINK_MODE,GOVERNANCE_UPDATE_MODE,APP_ADMIN_FULL_MODE,CENTRAL_EMPLOYEE_MODE,ERP_EXPENSE_MODE,PROJET_SIGNIN_MODE,UNIFIED_PDM_MODE].includes(controlledTransition?.releaseMode)) return intentSourceRevision
+  if (![DEV058_RELEASE_MODE, DEV059_RELEASE_MODE, DEV060_RELEASE_MODE,DEV070_RELEASE_MODE, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE, DEV057_USERS_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE,FULL_ACCESS_MODE,CANONICAL_WRITE_MODE,GREASE_ADMIN_MODE,EMPLOYEE_LINK_MODE,GOVERNANCE_UPDATE_MODE,APP_ADMIN_FULL_MODE,CENTRAL_EMPLOYEE_MODE,ERP_EXPENSE_MODE,EMPLOYEE_DEADLINE_MODE,PROJET_SIGNIN_MODE,UNIFIED_PDM_MODE].includes(controlledTransition?.releaseMode)) return intentSourceRevision
   const rotation = toolRotation ?? toolRotationPredecessor?.continuationEvidence ?? null
   if (rotation == null) return intentSourceRevision
   if (rotation.evidenceScope !== 'OWNER_SEALED_TOOL_IMAGE_ROTATION' || rotation.ddlExecuted !== 0
@@ -1006,10 +1013,12 @@ export async function verifyRoutineRelease({ root, profile, transport, intent, v
     const expected = buildRuntimeConfig(profile, { plainEnvironment: runtimeConfig.plainEnvironment, secretVersions: baselineRuntime.secretVersions })
     if (!same(expected, runtimeConfig)) fail('DEV057_CALLER_RUNTIME_CHANGED')
   }
-  if ((values.readiness?.schemaPredecessorRef !== undefined || values.authorization?.schemaPredecessorRef !== undefined)
-    && (!projedExternalAppend || executionMode !== 'migration_only')) fail('DEV057_SCHEMA_PREDECESSOR_MODE_INVALID')
   const erpExpenseAppend = values.readiness?.devId === 'DEV-057' && values.readiness?.slice === ERP_EXPENSE_SLICE
   if (erpExpenseAppend && executionMode !== 'full_release') fail('ERP_EXPENSE_FULL_RELEASE_REQUIRED')
+  const employeeDeadlineAppend = values.readiness?.devId === 'DEV-057' && values.readiness?.slice === EMPLOYEE_DEADLINE_SLICE
+  if (employeeDeadlineAppend && executionMode !== 'migration_only') fail('EMPLOYEE_DEADLINE_MIGRATION_ONLY_REQUIRED')
+  if ((values.readiness?.schemaPredecessorRef !== undefined || values.authorization?.schemaPredecessorRef !== undefined)
+    && (!(projedExternalAppend || employeeDeadlineAppend) || executionMode !== 'migration_only')) fail('DEV057_SCHEMA_PREDECESSOR_MODE_INVALID')
   const projetSigninAppend = values.readiness?.devId === 'DEV-057' && values.readiness?.slice === PROJET_SIGNIN_SLICE
   if (projetSigninAppend && executionMode !== 'migration_only') fail('PROJET_SIGNIN_MIGRATION_ONLY_REQUIRED')
   const unifiedPdmAppend = values.readiness?.devId === 'DEV-057' && values.readiness?.slice === UNIFIED_PDM_SLICE
@@ -1031,7 +1040,7 @@ export async function verifyRoutineRelease({ root, profile, transport, intent, v
   const lifecycleGuard = values.readiness?.devId === 'DEV-014' && values.readiness?.slice === '014-PRINCIPAL-LIFECYCLE-V2'
   const lifecycleEnable = values.readiness?.devId === 'DEV-014' && values.readiness?.slice === '014-PRINCIPAL-LIFECYCLE-ENABLE'
   if (lifecycleGuard) assertDev014PrincipalLifecycleRuntimeGuard(profile, baselineRuntime, runtimeConfig)
-  const controlledTransition = erpExpenseAppend ? assertErpExpenseReleaseAuthority(values.readiness,values.authorization,intent) : projetSigninAppend ? assertProjetSigninReleaseAuthority(values.readiness,values.authorization,intent) : unifiedPdmAppend ? assertUnifiedPdmReleaseAuthority(values.readiness,values.authorization,intent) : centralEmployeeAppend ? assertCentralEmployeeReleaseAuthority(values.readiness,values.authorization,intent) : employeeLinkAppend ? assertEmployeeLinkReleaseAuthority(values.readiness,values.authorization,intent) : appAdminFullAppend ? assertAppAdminFullReleaseAuthority(values.readiness,values.authorization,intent) : governanceUpdateAppend ? assertGovernanceUpdateReleaseAuthority(values.readiness,values.authorization,intent) : greaseAdminAppend ? assertGreaseAdminReleaseAuthority(values.readiness,values.authorization,intent) : canonicalWriteAppend ? assertCanonicalWriteReleaseAuthority(values.readiness,values.authorization,intent) : fullAccessAppend ? assertFullAccessReleaseAuthority(values.readiness,values.authorization,intent) : greaseTrapAppend ? assertGreaseTrapReleaseAuthority(values.readiness,values.authorization,intent) : fmsAuthorityAppend && values.readiness.slice === ADMIN_SCOPE_SLICE
+  const controlledTransition = erpExpenseAppend ? assertErpExpenseReleaseAuthority(values.readiness,values.authorization,intent) : employeeDeadlineAppend ? assertEmployeeDeadlineReleaseAuthority(values.readiness,values.authorization,intent) : projetSigninAppend ? assertProjetSigninReleaseAuthority(values.readiness,values.authorization,intent) : unifiedPdmAppend ? assertUnifiedPdmReleaseAuthority(values.readiness,values.authorization,intent) : centralEmployeeAppend ? assertCentralEmployeeReleaseAuthority(values.readiness,values.authorization,intent) : employeeLinkAppend ? assertEmployeeLinkReleaseAuthority(values.readiness,values.authorization,intent) : appAdminFullAppend ? assertAppAdminFullReleaseAuthority(values.readiness,values.authorization,intent) : governanceUpdateAppend ? assertGovernanceUpdateReleaseAuthority(values.readiness,values.authorization,intent) : greaseAdminAppend ? assertGreaseAdminReleaseAuthority(values.readiness,values.authorization,intent) : canonicalWriteAppend ? assertCanonicalWriteReleaseAuthority(values.readiness,values.authorization,intent) : fullAccessAppend ? assertFullAccessReleaseAuthority(values.readiness,values.authorization,intent) : greaseTrapAppend ? assertGreaseTrapReleaseAuthority(values.readiness,values.authorization,intent) : fmsAuthorityAppend && values.readiness.slice === ADMIN_SCOPE_SLICE
     ? assertAdminScopeReleaseAuthority(values.readiness,values.authorization,intent) : fmsProjectionAppend ? assertFmsProjectionCurrentReleaseAuthority(values.readiness,values.authorization,intent) : projedUsersAppend ? assertDev057UsersReleaseAuthority(values.readiness,values.authorization,intent) : projedExternalAppend
     ? assertDev057ExternalReleaseAuthority(values.readiness, values.authorization, intent)
     : projedPrincipalAppend
@@ -1107,7 +1116,7 @@ export async function verifyRoutineRelease({ root, profile, transport, intent, v
     repair: Boolean(baseline.repair), runtimeChanged, allowControlledSmokeRotation: controlledSmokeRotation })
   const infrastructureHash = lifecycleGuard
     ? (root, revision) => transitionFingerprint(root, revision, [], dev014PrincipalLifecycleInfrastructureInputs)
-    : [ERP_EXPENSE_MODE,PROJET_SIGNIN_MODE,UNIFIED_PDM_MODE,CENTRAL_EMPLOYEE_MODE,APP_ADMIN_FULL_MODE,EMPLOYEE_LINK_MODE,GOVERNANCE_UPDATE_MODE,GREASE_ADMIN_MODE,CANONICAL_WRITE_MODE,FULL_ACCESS_MODE,GREASE_TRAP_MODE,ADMIN_SCOPE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,DEV057_USERS_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE, DEV057_PROJED_RELEASE_MODE, DEV070_RELEASE_MODE, DEV058_RELEASE_MODE, DEV059_RELEASE_MODE, DEV060_RELEASE_MODE, 'DEV013_CONTROLLED_ENVIRONMENT', 'DEV014_PRODUCER_CONTRACT_REMEDIATION', 'DEV014_APPLICATION_REGISTRATION_REMEDIATION', 'DEV014_ACTIVATION_CONTRACT_REMEDIATION', 'DEV014_PROJECTION_CONTRACT_REMEDIATION', 'DEV014_MANAGED_PRINCIPAL_PROJECTION_REMEDIATION', 'DEV057_WRITER_FENCE_REMEDIATION', 'DEV057_PRINCIPAL_CONTRACT_REMEDIATION', 'DEV057_CUTOVER_SOURCE_REMEDIATION', 'DEV057_PRINCIPAL_GRANTS_V3_REMEDIATION', 'DEV057_PRINCIPAL_GRANTS_V4_REMEDIATION', 'DEV057_EMPLOYEE_NUMBER_COMMAND_RECEIPT_V2_REMEDIATION'].includes(controlledTransition?.releaseMode) ? transitionFingerprint : fingerprint
+    : [ERP_EXPENSE_MODE,EMPLOYEE_DEADLINE_MODE,PROJET_SIGNIN_MODE,UNIFIED_PDM_MODE,CENTRAL_EMPLOYEE_MODE,APP_ADMIN_FULL_MODE,EMPLOYEE_LINK_MODE,GOVERNANCE_UPDATE_MODE,GREASE_ADMIN_MODE,CANONICAL_WRITE_MODE,FULL_ACCESS_MODE,GREASE_TRAP_MODE,ADMIN_SCOPE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,DEV057_USERS_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE, DEV057_PROJED_RELEASE_MODE, DEV070_RELEASE_MODE, DEV058_RELEASE_MODE, DEV059_RELEASE_MODE, DEV060_RELEASE_MODE, 'DEV013_CONTROLLED_ENVIRONMENT', 'DEV014_PRODUCER_CONTRACT_REMEDIATION', 'DEV014_APPLICATION_REGISTRATION_REMEDIATION', 'DEV014_ACTIVATION_CONTRACT_REMEDIATION', 'DEV014_PROJECTION_CONTRACT_REMEDIATION', 'DEV014_MANAGED_PRINCIPAL_PROJECTION_REMEDIATION', 'DEV057_WRITER_FENCE_REMEDIATION', 'DEV057_PRINCIPAL_CONTRACT_REMEDIATION', 'DEV057_CUTOVER_SOURCE_REMEDIATION', 'DEV057_PRINCIPAL_GRANTS_V3_REMEDIATION', 'DEV057_PRINCIPAL_GRANTS_V4_REMEDIATION', 'DEV057_EMPLOYEE_NUMBER_COMMAND_RECEIPT_V2_REMEDIATION'].includes(controlledTransition?.releaseMode) ? transitionFingerprint : fingerprint
   const infrastructureSha256 = infrastructureHash(root, intent.sourceRevision)
   const infrastructureBaselineRevision = controlledTransition?.releaseMode === 'DEV014_LOGIN_FIXTURE_CORRECTION'
     ? values.infra?.sourceRevision
@@ -1135,8 +1144,13 @@ export async function verifyRoutineRelease({ root, profile, transport, intent, v
     expectedManifestSha256: intent.migrationManifestSha256,
   })
   if (current.bundle.manifestSha256 !== intent.migrationManifestSha256) fail('MIGRATION_MANIFEST_MISMATCH')
-  const schemaPredecessor = controlledTransition?.schemaPredecessorRef
-    ? await readDev057ExternalSchemaPredecessor({ root, profile, transport, ref: controlledTransition.schemaPredecessorRef, intent, baseline, readSourceIdentity: readSchemaPredecessorSourceIdentity }) : null
+  const predecessorInput = { root, profile, transport, ref: controlledTransition?.schemaPredecessorRef, intent, baseline, readSourceIdentity: readSchemaPredecessorSourceIdentity }
+  const schemaPredecessor = employeeDeadlineAppend
+    ? await readDev057SchemaPredecessor(predecessorInput, {
+      releaseMode: PROJET_SIGNIN_MODE, pendingMigrationCount: 1,
+      assertReleaseAuthority: assertProjetSigninReleaseAuthority, assertAppend: assertProjetSigninAppend,
+    })
+    : predecessorInput.ref ? await readDev057ExternalSchemaPredecessor(predecessorInput) : null
   const appliedSchemaBundle = appArtifactReuse?.appliedSchema
     ? await transport.readJson(appArtifactReuse.appliedSchema.migrationBundleRef, profile.artifact.releaseBucket, [profile.artifact.migrationBundlePrefix]) : null
   const migrationBaseline = appliedSchemaBundle?.value ?? schemaPredecessor?.bundle.value ?? baseline.bundle.value
@@ -1163,7 +1177,8 @@ export async function verifyRoutineRelease({ root, profile, transport, intent, v
   } catch (error) {
     if (lifecycleEnable) throw error // enablement executes zero DDL, without append fallback
     if (!controlledTransition || error?.code !== 'ROUTINE_MIGRATION_CHANGED') throw error
-    migration = controlledTransition.releaseMode === ERP_EXPENSE_MODE ? assertErpExpenseAppend(migrationBaseline,current.bundle) : controlledTransition.releaseMode === PROJET_SIGNIN_MODE ? assertProjetSigninAppend(migrationBaseline,current.bundle)
+    migration = erpExpenseAppend ? assertErpExpenseAppend(migrationBaseline,current.bundle) : employeeDeadlineAppend ? assertEmployeeDeadlineAppend(migrationBaseline,current.bundle)
+      : controlledTransition.releaseMode === PROJET_SIGNIN_MODE ? assertProjetSigninAppend(migrationBaseline,current.bundle)
       : controlledTransition.releaseMode === UNIFIED_PDM_MODE ? assertUnifiedPdmAppend(migrationBaseline,current.bundle) : controlledTransition.releaseMode === CENTRAL_EMPLOYEE_MODE ? assertCentralEmployeeAppend(migrationBaseline,current.bundle) : controlledTransition.releaseMode === EMPLOYEE_LINK_MODE ? assertEmployeeLinkAppend(migrationBaseline,current.bundle) : controlledTransition.releaseMode === APP_ADMIN_FULL_MODE ? assertAppAdminFullAppend(migrationBaseline,current.bundle) : controlledTransition.releaseMode === GOVERNANCE_UPDATE_MODE ? assertGovernanceUpdateAppend(migrationBaseline,current.bundle) : controlledTransition.releaseMode === GREASE_ADMIN_MODE ? assertGreaseAdminAppend(migrationBaseline,current.bundle) : controlledTransition.releaseMode === CANONICAL_WRITE_MODE ? assertCanonicalWriteAppend(migrationBaseline,current.bundle)
       : controlledTransition.releaseMode === FULL_ACCESS_MODE ? assertFullAccessAppend(migrationBaseline,current.bundle)
       : controlledTransition.releaseMode === GREASE_TRAP_MODE

@@ -67,3 +67,5 @@ Formal manifest order 49 appends to the unchanged 48-entry predecessor.
   issuer/subject and matching Principal/Employee pair. JF-FMS authenticates
   the cookie and checks Platform revocation before invoking it. The lookup
   reads name metadata without evaluating financial assignments or grants.
+
+ERP production source alignment (2026-12-11): master now owns formal `093_dev057_scoped_employee_relationship_deadlines.sql`. Retain all earlier ERP 090/092/093 candidates and applied staging001-008 unchanged. The ordinary production profile stays at its exact 90-entry master generation. Only the explicit ERP append recipe adds `094_dev057_erp_expense_authority.sql` and `095_dev057_erp_administration_catalog.sql`, with the earlier formal 092/093 dependencies when absent. It preserves an exact reviewed 88/89/90-entry prefix, never renumbers an applied ledger, and requires the ERP owner lifecycle contracts first. No production operation was executed by this source alignment.

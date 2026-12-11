@@ -126,6 +126,7 @@ const files = [
   'config/release/dev040-orgmaster-independent-production-v3.json', 'config/release/dev040-production-release-infra-plan.json',
   'scripts/lib/dev040-orgmaster-independent-release.mjs', 'scripts/dev040-orgmaster-independent-release.mjs',
   'scripts/lib/dev058-role-policy-migration.mjs', 'scripts/lib/dev059-fms-authority-migration.mjs',
+  'scripts/lib/dev057-erp-expense-migration.mjs', 'scripts/dev057-erp-expense-migration.test.mjs',
   'scripts/lib/dev060-fms-catalog-activation-migration.mjs',
   'scripts/lib/dev057-projed-external-migration.mjs', 'scripts/lib/dev057-projed-external-migration.test.mjs',
   'server/orgmasterProjedExternal.ts', 'server/orgmasterProjedExternalApi.ts', 'server/orgmasterProjedExternal.test.ts',
@@ -155,7 +156,7 @@ const files = [
   'src/components/GovernanceAdministrators.tsx', 'src/components/GovernanceCenter.tsx', 'src/components/FmsCatalogActivationWorkspace.tsx',
 
   'ai-doc/specs/DEV-070-platform-super-admin-authority-contract.md',
-  ...['contracts/orgmaster-administration/v1', 'contracts/orgmaster-administration-bootstrap/v1', 'contracts/orgmaster-fms-authority/v3', 'contracts/orgmaster-fms-administration-initialization/v1', 'contracts/ai-pdm-role-policy-catalog/v3', 'contracts/orgmaster-administration-enrollment/v1', 'contracts/orgmaster-administration-lifecycle/v1', 'contracts/orgmaster-fms-catalog-initialization-activation/v1', 'contracts/fms-catalog-initialization-handoff/v1'].flatMap(directory => fs.readdirSync(path.join(root, directory)).filter(name => name.endsWith('.json')).map(name => `${directory}/${name}`)),
+  ...['contracts/orgmaster-administration/v1', 'contracts/orgmaster-administration/v5', 'contracts/orgmaster-administration-bootstrap/v1', 'contracts/orgmaster-fms-authority/v3', 'contracts/orgmaster-fms-administration-initialization/v1', 'contracts/ai-pdm-role-policy-catalog/v3', 'contracts/orgmaster-administration-enrollment/v1', 'contracts/orgmaster-administration-lifecycle/v1', 'contracts/orgmaster-fms-catalog-initialization-activation/v1', 'contracts/fms-catalog-initialization-handoff/v1'].flatMap(directory => fs.readdirSync(path.join(root, directory)).filter(name => name.endsWith('.json')).map(name => `${directory}/${name}`)),
   'scripts/dev040-orgmaster-independent-release.test.mjs', 'scripts/dev040-production-migration-runner.mjs',
   'scripts/dev040-production-migration-runner.test.mjs', 'scripts/qc-dev-040-r2-independent-release.mjs',
   'scripts/lib/orgmaster-production-database.mjs', 'scripts/lib/orgmaster-production-database.test.mjs',

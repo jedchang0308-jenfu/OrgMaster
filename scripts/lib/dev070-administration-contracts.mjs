@@ -111,5 +111,33 @@ export async function generateAdministrationContracts(root, check = false) {
       if (normalizeLineEndings(await readFile(filename, 'utf8')) !== value) throw new Error('ADMINISTRATION_V4_CONTRACT_DRIFT:' + name)
     } else await writeFile(filename, value)
   }
-  return { path: destination, manifestSha256: sha256(bytes['contract-manifest.json']),v2ManifestSha256:sha256(v2Bytes['contract-manifest.json']),fmsManifestSha256:sha256(fmsBytes), v4ManifestSha256: sha256(currentBytes['contract-manifest.json']) }
+  // The additive ERP contract is published separately; v1-v4 remain byte stable.
+  const erpDefinitionBytes = normalizeLineEndings(await readFile(resolve(root, 'contracts/orgmaster-administration/v5/erp-administrative-definition.json'), 'utf8'))
+  const erpPayloads = {
+    'policy.schema.json': z.toJSONSchema(runtime.administrationPolicySchema),
+    'command.schema.json': z.toJSONSchema(runtime.administrationCommandV1Schema),
+    'batch-command.schema.json': z.toJSONSchema(runtime.administrationBatchCommandSchema),
+  }
+  const erpBytes = Object.fromEntries(Object.entries(erpPayloads).map(([name, value]) => [name, JSON.stringify(value, null, 2) + '\n']))
+  erpBytes['contract-manifest.json'] = JSON.stringify({
+    contractVersion: 'orgmaster.administration-manifest.v5', owner: 'orgmaster',
+    predecessor: 'orgmaster.administration-manifest.v4',
+    additionalDefinition: { path: 'erp-administrative-definition.json', sha256: sha256(erpDefinitionBytes) },
+    files: Object.fromEntries(Object.entries(erpBytes).map(([name, value]) => [name, sha256(value)])),
+    compatibility: { existingDefinitionsAndContractsPreserved: true, noAutomaticGrants: true },
+    projections: { erp: 'orgmaster_contract.read_erp_session_authority_v1(text,text,text,text)',
+      portal: 'orgmaster_contract.v_portal_app_visibility_v1' },
+    prerequisites: ['erp_hcm_contract.erp_lifecycle_prepare_v1(text,text,text,bigint,bigint)',
+      'erp_hcm_contract.erp_lifecycle_publish_v1(text,text,text,bigint,bigint)'],
+    ddl: ['094_dev057_erp_expense_authority.sql', '095_dev057_erp_administration_catalog.sql'],
+  }, null, 2) + '\n'
+  const erpDestination = resolve(root, 'contracts/orgmaster-administration/v5')
+  if (!check) await mkdir(erpDestination, { recursive: true })
+  for (const [name, value] of Object.entries(erpBytes)) {
+    const filename = resolve(erpDestination, name)
+    if (check) {
+      if (normalizeLineEndings(await readFile(filename, 'utf8')) !== value) throw new Error('ADMINISTRATION_V5_CONTRACT_DRIFT:' + name)
+    } else await writeFile(filename, value)
+  }
+  return { path: destination, manifestSha256: sha256(bytes['contract-manifest.json']),v2ManifestSha256:sha256(v2Bytes['contract-manifest.json']),fmsManifestSha256:sha256(fmsBytes), v4ManifestSha256: sha256(currentBytes['contract-manifest.json']), v5ManifestSha256: sha256(erpBytes['contract-manifest.json']) }
 }
