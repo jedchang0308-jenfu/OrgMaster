@@ -1,5 +1,7 @@
 # OrgMaster 開發任務
 
+- **2026-12-11 / DEV-057、DEV-070、DEV-020 讀取改善進行中**。治理清單依App分流與批次員工關係、Platform目標資格reader、ProJED單人管理員、背景刷新、工作區摘要與一般請求身分成本沿[同一交接](specs/DEV-057-governance-read-performance.md)。清單及雙窗隔離驗證已完成，登入快照與跨站正常入口驗證進行中，正式發布待完成既有受保護流程。
+
 - **2026-12-10 / DEV-057 正式封裝續接**：PDM #664 已正式 RELEASED、OrgMaster #336 已合併；正式 baseline 仍為完整 86 筆（088），090 原 87→88 gate 在寫入前拒絕。修正既有封裝以精確 86→88（089＋090）或 87→88 續接，保留歷史 hash／順序、ledger 及按計畫綁定的 applied 上限。未改帳號／UUID／角色或業務 SQL；正式 090 尚未執行。
 
 - **2026-12-08 / DEV-057 與 AI-PDM DEV-121 共用有效資格**：統一中央員工 mapping／accounts／grants evaluator；治理目錄與 PDM 登入共用 V6，PDM-only 停用沿單一 owner 投影。保留原 Principal、UUID、角色與資料；關係異動沿 PDM revoke-before-publish。來源含受控 OrgMaster 090（完整87→88）及前置 PDM 113，沿[現行契約](specs/DEV-057-identity-and-grant-contract-boundary.md#unified-pdm-qualification)。隔離原生驗證與來源封裝進行中，未正式發布，未宣稱 Han 本人登入。

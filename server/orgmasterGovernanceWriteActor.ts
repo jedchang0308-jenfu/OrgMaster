@@ -2,6 +2,7 @@ import type { OrgmasterDatabase } from './orgmasterDatabase'
 import type { GovernanceActorContext } from '../src/governance/types'
 import { createPrincipalAdmissionRepository, PrincipalAdmissionError } from './orgmasterPrincipalAdmissionRepository'
 import { createAuthEpochRepository } from './orgmasterAuthEpochRepository'
+import { readSessionAdmissionState } from './orgmasterSessionRepository'
 
 export class GovernanceWriteActorError extends Error {
   constructor(public readonly code: 'IDENTITY_CONTEXT_REQUIRED' | 'IDENTITY_AUTHORITY_UNAVAILABLE') { super(code) }
@@ -47,14 +48,24 @@ export async function assertCurrentGovernanceWriteActor(
       || row.assurance_level !== actor.assuranceLevel) {
       throw new GovernanceWriteActorError('IDENTITY_CONTEXT_REQUIRED')
     }
-    const principal = await createPrincipalAdmissionRepository(database).resolveActivePrincipal(actor.issuer, actor.subject)
-    if (principal.principalId !== actor.principalId || principal.employeeId !== actor.employeeId) {
+    const localPersistent = localActor && row.local_persistent === true && row.local_policy_version === 'jenfu.local-session-policy.v1'
+    if (!localPersistent && (!Number.isFinite(new Date(row.expires_at).getTime()) || new Date(row.expires_at).getTime() <= Date.now())) {
       throw new GovernanceWriteActorError('IDENTITY_CONTEXT_REQUIRED')
     }
+    let state: {authEpoch:number;revokedBefore:string|null}
+    if (!localActor) {
+      const admission=await readSessionAdmissionState(database,actor.sessionId)
+      if(!admission.admissionValid || admission.principalId!==actor.principalId) throw new GovernanceWriteActorError('IDENTITY_CONTEXT_REQUIRED')
+      state=admission
+    } else {
+      const principal = await createPrincipalAdmissionRepository(database).resolveActivePrincipal(actor.issuer, actor.subject)
+      if (principal.principalId !== actor.principalId || principal.employeeId !== actor.employeeId) {
+        throw new GovernanceWriteActorError('IDENTITY_CONTEXT_REQUIRED')
+      }
     // Cross-owner epoch authority is read through its existing contract. This read
     // linearizes authentication; it does not lock or cancel a later Platform revoke.
-    const state = await createAuthEpochRepository(database).readPrincipalState(actor.principalId)
-    const localPersistent = localActor && row.local_persistent === true && row.local_policy_version === 'jenfu.local-session-policy.v1'
+      state = await createAuthEpochRepository(database).readPrincipalState(actor.principalId)
+    }
     if ((!localPersistent && (!Number.isFinite(new Date(row.expires_at).getTime()) || new Date(row.expires_at).getTime() <= Date.now()))
       || state.authEpoch !== actor.principalAuthEpoch
       || (state.revokedBefore !== null && Date.parse(actor.authenticatedAt) <= Date.parse(state.revokedBefore))) {

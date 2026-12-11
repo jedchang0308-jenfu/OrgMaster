@@ -11,7 +11,8 @@ const session = { principal_id: 'P', employee_id: 'E', identity_issuer: 'issuer'
 const principal = { contract_version: 'orgmaster.session-principal.v2', principal_issuer: 'issuer',
   principal_subject: 'subject', principal_id: 'P', employee_id: 'E', employee_status: 'active',
   mapping_version: 1, published_at: actor.authenticatedAt }
-function database(rows = [[session], [principal], [{ principal_id: 'P', auth_epoch: 3, revoked_before: null }]]) {
+const admission = {admission_valid:true,principal_id:'P',auth_epoch:3,revoked_before:null}
+function database(rows = [[session], [admission]]) {
   const query = vi.fn(async (_sql: string, _params?: unknown[]) => ({ rows: rows.shift() ?? [] }))
   return { query, db: { query } as unknown as Pick<OrgmasterDatabase, 'query'> }
 }
@@ -37,8 +38,8 @@ describe('governance native write actor recheck', () => {
     await assertCurrentGovernanceWriteActor(db, actor, true)
     expect(query.mock.calls[0][0]).toContain('FOR SHARE')
     expect(query.mock.calls[0][1]).toEqual([actor.sessionId])
-    expect(query.mock.calls[1][0]).toContain('v_orgmaster_session_principals_v2')
-    expect(query.mock.calls[2][0]).toContain('platform_contract.read_principal_auth_state_v3')
+    expect(query.mock.calls[1][0]).toContain('read_session_admission_snapshot_v1')
+    expect(query).toHaveBeenCalledTimes(2)
     expect(query.mock.calls[0][0]).not.toMatch(/local_persistent|local_policy_version/)
   })
   it.each([
@@ -59,26 +60,26 @@ describe('governance native write actor recheck', () => {
     await expect(assertCurrentGovernanceWriteActor(db, actor, true)).rejects.toMatchObject({ code: 'IDENTITY_CONTEXT_REQUIRED' })
   })
   it('rejects a current native mapping that resolves to another canonical Principal', async () => {
-    const { db } = database([[session], [{ ...principal, principal_id: 'other' }]])
+    const { db } = database([[session], [{ ...admission, principal_id: 'other' }]])
     await expect(assertCurrentGovernanceWriteActor(db, actor, true)).rejects.toMatchObject({ code: 'IDENTITY_CONTEXT_REQUIRED' })
   })
   it('rejects a withdrawn native mapping, even with an unchanged session', async () => {
-    const { db } = database([[session], []])
+    const { db } = database([[session], [{...admission,admission_valid:false}]])
     await expect(assertCurrentGovernanceWriteActor(db, actor, true)).rejects.toMatchObject({ code: 'IDENTITY_CONTEXT_REQUIRED' })
   })
   it('fails closed on ambiguous mappings or contract faults', async () => {
-    for (const rows of [[principal, principal], [{ ...principal, contract_version: 'wrong' }]]) {
+    for (const rows of [[admission, admission], [{ ...admission, admission_valid: undefined }]]) {
       const { db } = database([[session], rows])
       await expect(assertCurrentGovernanceWriteActor(db, actor, true)).rejects.toMatchObject({ code: 'IDENTITY_AUTHORITY_UNAVAILABLE' })
     }
   })
   it.each([{ auth_epoch: 4, revoked_before: null }, { auth_epoch: 3, revoked_before: actor.authenticatedAt }])(
     'rejects a principal epoch or revoked-before withdrawal (%j)', async mutation => {
-      const { db } = database([[session], [principal], [{ principal_id: 'P', ...mutation }]])
+      const { db } = database([[session], [{...admission, ...mutation}]])
       await expect(assertCurrentGovernanceWriteActor(db, actor, true)).rejects.toMatchObject({ code: 'IDENTITY_CONTEXT_REQUIRED' })
     })
   it('fails closed on a missing or unavailable epoch authority', async () => {
-    const { db } = database([[session], [principal], []])
+    const { db } = database([[session], []])
     await expect(assertCurrentGovernanceWriteActor(db, actor, true)).rejects.toMatchObject({ code: 'IDENTITY_AUTHORITY_UNAVAILABLE' })
     await expect(assertCurrentGovernanceWriteActor({ query: vi.fn().mockRejectedValue(new Error('offline')) } as unknown as Pick<OrgmasterDatabase, 'query'>, actor, true)).rejects.toMatchObject({ code: 'IDENTITY_AUTHORITY_UNAVAILABLE' })
   })

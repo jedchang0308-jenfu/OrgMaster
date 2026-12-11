@@ -40,6 +40,7 @@ type SessionRow = {
 }
 
 export type OrgmasterSessionRepository = {
+  readAdmissionState?(sessionId: string): Promise<{ admissionValid: boolean; principalId: string; authEpoch: number; revokedBefore: string | null }>
   create(input: Omit<OrgmasterSession, 'id' | 'revokedAt' | 'sessionSchemaVersion' | 'epochKind' | 'principalAuthEpoch'> &
     { sessionIdHash: string; sessionSchemaVersion: 2; epochKind: 'principal'; principalAuthEpoch: number; localPersistent?: boolean; localPolicyVersion?: string | null }): Promise<OrgmasterSession>
   findByHash(sessionIdHash: string): Promise<OrgmasterSession | null>
@@ -72,10 +73,21 @@ function mapSession(row: SessionRow): OrgmasterSession {
   }
 }
 
+export async function readSessionAdmissionState(database: Pick<OrgmasterDatabase, 'query'>, sessionId: string) {
+  const result = await database.query<{admission_valid:boolean;principal_id:string;auth_epoch:string|number;revoked_before:Date|string|null}>(
+    'SELECT * FROM orgmaster_core.read_session_admission_snapshot_v1($1::uuid)', [sessionId])
+  const row=result.rows[0], authEpoch=Number(row?.auth_epoch)
+  if(result.rows.length!==1 || typeof row?.admission_valid!=='boolean' || !row.principal_id
+    || row.auth_epoch==null || !Number.isSafeInteger(authEpoch) || authEpoch<0) throw new Error('invalid session admission state')
+  return {admissionValid:row.admission_valid,principalId:row.principal_id,authEpoch,
+    revokedBefore:row.revoked_before==null?null:new Date(row.revoked_before).toISOString()}
+}
+
 export function createOrgmasterSessionRepository(database: OrgmasterDatabase, { localSessionPolicy = false } = {}): OrgmasterSessionRepository {
   const policyColumns = localSessionPolicy ? ', local_persistent, local_policy_version' : ''
   const selection = 'id, identity_issuer, identity_subject, principal_id, employee_id, auth_epoch, session_schema_version, epoch_kind, principal_auth_epoch, issued_at, authenticated_at, expires_at, revoked_at, assurance_level' + policyColumns
   return {
+    readAdmissionState: sessionId => readSessionAdmissionState(database,sessionId),
     async create(input) {
       if (input.sessionSchemaVersion !== 2 || input.epochKind !== 'principal' ||
         !Number.isSafeInteger(input.principalAuthEpoch) || input.principalAuthEpoch < 0) {
@@ -99,20 +111,28 @@ export function createOrgmasterSessionRepository(database: OrgmasterDatabase, { 
       return mapSession(result.rows[0])
     },
     async findByHash(sessionIdHash) {
-      const result = await database.query<SessionRow>(`
-        WITH touched AS (
+      // A locking read observes the latest row after a concurrent revoker commits.
+      // A data-modifying CTE with a SELECT fallback could instead return its old
+      // statement snapshot when the UPDATE recheck rejected the revoked row.
+      const result = await database.query<SessionRow & { heartbeat_due: boolean }>(`
+        SELECT ${selection},
+          (revoked_at IS NULL AND last_seen_at < CURRENT_TIMESTAMP - INTERVAL '1 minute') AS heartbeat_due
+        FROM orgmaster_core.app_sessions
+        WHERE session_id_hash=$1 AND app_id='orgmaster'
+        FOR SHARE
+      `, [sessionIdHash])
+      const row = result.rows[0]
+      if (row?.heartbeat_due && !row.revoked_at) {
+        // This write is advisory and cannot restore a revoked session. Recheck
+        // the interval so concurrent readers produce at most one heartbeat.
+        await database.query(`
           UPDATE orgmaster_core.app_sessions
           SET last_seen_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP
           WHERE session_id_hash=$1 AND app_id='orgmaster' AND revoked_at IS NULL
             AND last_seen_at < CURRENT_TIMESTAMP - INTERVAL '1 minute'
-          RETURNING ${selection}
-        )
-        SELECT * FROM touched
-        UNION ALL
-        SELECT ${selection} FROM orgmaster_core.app_sessions
-        WHERE session_id_hash=$1 AND app_id='orgmaster' AND NOT EXISTS (SELECT FROM touched)
-      `, [sessionIdHash])
-      return result.rows[0] ? mapSession(result.rows[0]) : null
+        `, [sessionIdHash])
+      }
+      return row ? mapSession(row) : null
     },
     async revokeByHash(sessionIdHash, reason) {
       await database.query(`

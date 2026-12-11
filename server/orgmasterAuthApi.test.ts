@@ -46,6 +46,45 @@ async function listen(runtime: OrgmasterAuthRuntime, businessRead: () => void = 
 }
 
 describe('OrgMaster auth middleware', () => {
+  it('reuses database-fenced admission on normal reads while enforcing live epoch, revocation and expiry', async () => {
+    const {runtime,config,sessions}=configuredRuntime()
+    const key=hashSessionToken(config.sessionHashPepper,'snapshot-session')
+    const session:OrgmasterSession={id:'snapshot-row',identityIssuer:config.identityIssuer,identitySubject:'uid-1',principalId:'principal-1',employeeId:'employee-1',authEpoch:0,
+      sessionSchemaVersion:2,epochKind:'principal',principalAuthEpoch:0,issuedAt:new Date().toISOString(),authenticatedAt:new Date().toISOString(),expiresAt:'2099-01-01T00:00:00Z',revokedAt:null,assuranceLevel:'aal1'}
+    sessions.set(key,session)
+    const admission=vi.fn(async()=>({admissionValid:true,principalId:'principal-1',authEpoch:0,revokedBefore:null as string|null}))
+    runtime.sessions!.readAdmissionState=admission
+    let businessReads=0
+    const base=await listen(runtime,()=>businessReads++)
+    const headers={cookie:'orgmaster_session=snapshot-session'}
+    for(let index=0;index<4;index++)expect((await fetch(base+'/api/protected',{headers})).status).toBe(200)
+    expect(businessReads).toBe(4);expect(admission).toHaveBeenCalledTimes(4)
+    expect(runtime.sessions!.findByHash).toHaveBeenCalledTimes(4)
+    expect(runtime.principals!.resolveActivePrincipal).not.toHaveBeenCalled()
+    expect(runtime.epochs!.readPrincipalState).not.toHaveBeenCalled()
+    admission.mockResolvedValueOnce({admissionValid:true,principalId:'principal-1',authEpoch:1,revokedBefore:null})
+    expect((await fetch(base+'/api/protected',{headers})).status).toBe(401)
+    admission.mockResolvedValueOnce({admissionValid:true,principalId:'principal-1',authEpoch:0,revokedBefore:'2099-01-01T00:00:00.000Z'})
+    expect((await fetch(base+'/api/protected',{headers})).status).toBe(401)
+    admission.mockResolvedValueOnce({admissionValid:false,principalId:'principal-1',authEpoch:0,revokedBefore:null})
+    expect((await fetch(base+'/api/protected',{headers})).status).toBe(401)
+    sessions.set(key,{...session,revokedAt:new Date().toISOString()})
+    expect((await fetch(base+'/api/protected',{headers})).status).toBe(401)
+    sessions.set(key,{...session,expiresAt:'2020-01-01T00:00:00Z'})
+    expect((await fetch(base+'/api/protected',{headers})).status).toBe(401)
+    expect(admission).toHaveBeenCalledTimes(7);expect(businessReads).toBe(4)
+  })
+
+  it('fails closed if the admission source fails or returns another Principal',async()=>{
+    const {runtime,config,sessions}=configuredRuntime()
+    sessions.set(hashSessionToken(config.sessionHashPepper,'snapshot-session'),{id:'snapshot-row',identityIssuer:config.identityIssuer,identitySubject:'uid-1',principalId:'principal-1',employeeId:'employee-1',authEpoch:0,
+      sessionSchemaVersion:2,epochKind:'principal',principalAuthEpoch:0,issuedAt:new Date().toISOString(),authenticatedAt:new Date().toISOString(),expiresAt:'2099-01-01T00:00:00Z',revokedAt:null,assuranceLevel:'aal1'})
+    runtime.sessions!.readAdmissionState=vi.fn().mockRejectedValueOnce(new Error('private source detail')).mockResolvedValueOnce({admissionValid:true,principalId:'forged-principal',authEpoch:0,revokedBefore:null})
+    const business=vi.fn(),base=await listen(runtime,business),headers={cookie:'orgmaster_session=snapshot-session'}
+    const failure=await fetch(base+'/api/protected',{headers});expect(failure.status).toBe(503);expect(await failure.text()).not.toContain('private source detail')
+    expect((await fetch(base+'/api/protected',{headers})).status).toBe(401)
+    expect(business).not.toHaveBeenCalled();expect(runtime.principals!.resolveActivePrincipal).not.toHaveBeenCalled()
+  })
   it('keeps local principal sandbox requests on native session middleware and hides synthetic development profiles', async () => {
     vi.stubEnv('ORGMASTER_PERSISTENCE_MODE', '')
     vi.stubEnv('ORGMASTER_POSTGRES_URL', '')

@@ -51,6 +51,18 @@
 | 清單案例 | 由具權限管理員進入「全部」、AI-PDM、ProJED，依序切頁及重載。AI-PDM 分頁查其他 App 的資格 **0 次**；同一資料的名單、資格與分類等價。真空清單、來源不可用、登入失效與無管理權各有正確結果。隔離重現兩次正式 503 的讀取路徑，再按可比流量比較清單可使用時間與逾時數。 |
 | 一般請求 | `verifySession` 會依序讀登入、重查有效人員對應、核對撤銷世代。優先讓登入當下的一次解析結果可重用；一般讀寫僅核對本地登入有效、資源範圍及必要的操作權限。確認既有撤銷／到期能涵蓋後再移除重複查詢。比較 SSO 回呼、首次身分讀取及打開工作區前後耗時；驗證合法登入、終止後拒絕與越權拒絕。[工作階段驗證](../../server/orgmasterAuthApi.ts) |
 
+### 2026-12-11 一般請求與 writer 入站快照結果
+
+`101_dev057_session_admission_snapshot.sql` 新增 OrgMaster 自有的 session admission snapshot／generation。既有登入在首次一般請求以現行 `v_orgmaster_session_principals_v2` 完整核對一次，保留 provider-pair 的唯一性、Principal／Employee、契約版本與 mapping version。後續在同來源及有效期限內重用結果；每次仍讀本地 session 及 Platform `read_principal_auth_state_v3` 的即時 epoch／revoked-before，並非程序內 TTL 或略過撤銷。時間邊界與 canonical 採同一 `CURRENT_TIMESTAMP`，已在查詢中跨過的邊界不會被排除而延長快照。
+
+- **正常 API 與交易邊界：** AuthApi 改用 session repository 的 `readAdmissionState`，暖機後每次一般請求為 session 讀取與快照／live epoch 讀取各一條。writer helper 保留原 exact session 綁定與 `FOR SHARE`，在同交易內使用同一快照及 live epoch；最後實際 SQL identity-fenced v3 writer、管理權限判定、CAS、audit 與既有撤銷交易界線維持原檢查。
+- **失效來源與一般存檔：** Principal、provider pair、員工關係、Directory／admission、lifecycle 與有效發布改動會在同交易使快照失效。零筆 UPDATE 或相同列不失效。非 current 草稿、治理 draft-only、current 文件非員工內容，以及實際 copy-batch writer 切換到相同登入來源的批次，不使所有登入重新解析；current 員工、發布或來源完整性變動仍會失效。首次讀取、相關來源變動、有效邊界到達時會重新讀 canonical，不能將暖機零展開解讀為永久不查權威來源。
+- **例外分支：** 只有能另以本地普通角色、Platform root 或 OrgMaster direct-admin 證明入站的身分會快取。若唯一入站依據是外部 AI-PDM 管理員 catalog，仍逐請求讀 canonical，避免未受 OrgMaster trigger 管理的外部 catalog 變動被快照遮蔽。本機持續登入與 synthetic development profile 沿既有保護及驗證路徑；正式環境不採用本機旗標。這一版沒有合併 PDM 普通發布 v2。
+- **針對性測試：** `node node_modules/vitest/vitest.mjs run --configLoader runner --no-cache --maxWorkers=1 server/orgmasterAuthApi.test.ts server/orgmasterSessionRepository.test.ts server/orgmasterGovernanceWriteActor.test.ts`，三檔 **57/57** 通過。涵蓋快照路徑不再呼叫 JS Principal／epoch reader、即時 epoch 與 revoked-before 拒絕、失效／到期 session、不符 Principal、來源中斷及 writer 原綁定／本機限制。`tsc --noEmit` 與 DB boundary 通過，僅保留既有 036 warning。
+- **真實隔離 PG／HTTP 八案：** 設定 `ORGMASTER_DEV057_PROJED_ROOT=C:/Users/user/.codex/worktrees/a04f/ProJED`、`ORGMASTER_DEV057_PDM_ROOT=C:/VIBE CODING/AI_PDM`，執行 `C:/VIBE CODING/ProJED/ProJED/node_modules/.bin/tsx.cmd scripts/test-dev057-projed-employee-links-postgres.mjs --governance-readers --session-snapshot-only`。八案全部通過：正式 schema 無本機欄位、五次實際 HTTP（**10 SQL、0 次 canonical 展開、合計 50.680 ms**）、writer helper（**2 SQL、0 次 canonical 展開**）、來源改動只重驗一次、草稿／current 非身分內容、到期邊界重驗、真 copy-batch 一般存檔、已提交登出／到期與 writer 拒絕。runtime 直接改私有快照 table 被 42501 拒絕，資料庫／HTTP 資源由 fixture 清理。heartbeat 每分鐘若需寫入，該次仍可多一條活動時間 UPDATE，不包含在上述暖機樣本。
+
+以上是 task-owned PostgreSQL 與合成 verified session 的 RD 自查。首次 SSO、跨站真人入口、正式一般流量與寫入整鏈的實測不由此八案代替；正式自然樣本仍須發布後依相同操作讀回。
+
 <a id="pdm-publication-v2"></a>
 
 ## 交給 Platform 主控的 AI-PDM 普通發布
@@ -69,7 +81,7 @@ OrgMaster 負責分類發布意圖及提供可讀的新版本。普通 PDM 任�
 - FMS 隔離案例證實可由 effective administration 單獨放行，當時原生 authority 為零列。摘要納入有效 grant ID、起訖與 definition。以正常 owner replace 命令改 FMS 到期日，摘要改變，AI-PDM 與 grease-trap 的資格摘要相同。
 - 099 將背景影響對象的 SQL 移入 owner SECURITY DEFINER，依 SESSION_USER 綁定 workload，保留可信 Directory key、遞迴委派、別名及確認連結。隔離角色通過具名對象、未知來源回完整判定、foreign role 拒絕。實際排程完整刷新提交及正式自然週期仍待驗。
 - 100 對已確認員工連結先 materialize 本人有效 link，供 JENFU/DEV-007 的 505 人同資料計畫配對。此版仍待該計畫讀回及三識別／衝突回歸。
-- Session repository 在正式未套本機091欄位時可 create/read/revoke。一般查詢的 last_seen_at 每分鐘最多寫一次，兩次連讀的 updated_at 相同且 revoke 讀回有效。身分與 epoch 查核併行，74項 auth/SSO測試通過。一般API省除重型重查仍在開發。已整合受保護master 6ee27d9的正式schema修復，並重驗107項session/writer/auth/SSO。
+- Session repository 在正式未套本機091欄位時可 create/read/revoke。一般查詢的 last_seen_at 每分鐘最多寫一次，兩次連讀的 updated_at 相同且 revoke 讀回有效。身分與 epoch 查核併行，74項 auth/SSO測試通過。一般API省除重型重查已由101完成上述聚焦與八案隔離驗證。已整合受保護master 6ee27d9的正式schema修復，並重驗107項session/writer/auth/SSO。
 - 清單聚焦 Vitest 41/41。四人隔離PG六案通過，新舊名單／資格等價，AI-PDM 其他App資格0次。舊all 468.922 ms，新AI-PDM 244.921 ms，batch employee 8.783 ms。正式負載與兩次歷史503的逐筆比較仍待取得。
 - 工作區24項聚焦測試通過。101版本隔離PG每輪1 SQL，冷101全文236.49 ms，暖0全文40.49 ms，單文件修改且目錄SHA相同時1全文10.44 ms，再暖0全文11.12 ms。EXPLAIN 102 rows、6.712 ms、26 shared hit blocks。冷啟動須完整驗既存文件一次，後續依修訂重用驗證摘要。雙窗正常UI四案通過，詳本文件DEV-020段落。
 

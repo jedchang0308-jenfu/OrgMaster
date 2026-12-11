@@ -375,7 +375,18 @@ async function verifySession(request: IncomingMessage, runtime: OrgmasterAuthRun
     session.principalAuthEpoch < 0 || !session.authenticatedAt) {
     throw new OrgmasterAuthError(401, 'auth_session_invalid', true)
   }
-  const [principal, state] = await Promise.all([
+  let state: {authEpoch:number;revokedBefore:string|null}
+  if (sessions.readAdmissionState && !session.localPersistent) {
+    let admission: Awaited<ReturnType<NonNullable<typeof sessions.readAdmissionState>>>
+    try { admission=await sessions.readAdmissionState(session.id) }
+    catch(error) {
+      emitLocalAuthDiagnostic(request,runtime,correlationId,'principal_resolution',error)
+      throw new OrgmasterAuthError(503,'auth_server_not_configured')
+    }
+    if(!admission.admissionValid || admission.principalId!==session.principalId) throw new OrgmasterAuthError(401,'auth_session_invalid',true)
+    state=admission
+  } else {
+  const [principal, currentState] = await Promise.all([
     principals.resolveActivePrincipal(session.identityIssuer, session.identitySubject).catch(error => {
       emitLocalAuthDiagnostic(request, runtime, correlationId, 'principal_resolution', error)
       throw error
@@ -387,6 +398,8 @@ async function verifySession(request: IncomingMessage, runtime: OrgmasterAuthRun
   ])
   if (principal.principalId !== session.principalId || principal.employeeId !== session.employeeId) {
     throw new OrgmasterAuthError(401, 'auth_session_invalid', true)
+  }
+  state=currentState
   }
   if (state.authEpoch !== session.principalAuthEpoch) throw new OrgmasterAuthError(401, 'auth_epoch_stale', true)
   if (state.revokedBefore && Date.parse(session.authenticatedAt) <= Date.parse(state.revokedBefore)) {
