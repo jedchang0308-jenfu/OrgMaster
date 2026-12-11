@@ -270,6 +270,7 @@ export function buildDev040MigrationBundle(profile, n1cPackage, files, sourceRev
     || ![undefined, null, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE,FULL_ACCESS_MODE,CANONICAL_WRITE_MODE,GREASE_ADMIN_MODE,EMPLOYEE_LINK_MODE,GOVERNANCE_UPDATE_MODE,APP_ADMIN_FULL_MODE,CENTRAL_EMPLOYEE_MODE,PROJET_SIGNIN_MODE,UNIFIED_PDM_MODE].includes(selection.releaseMode)
     || ![undefined, 'full_release', 'migration_only'].includes(selection.executionMode)
     || (selection.expectedManifestSha256 != null && !H64.test(selection.expectedManifestSha256))) fail('MIGRATION_SELECTION_INVALID')
+  if (selection.releaseMode === PROJET_SIGNIN_MODE && selection.executionMode !== 'migration_only') fail('PROJET_SIGNIN_MIGRATION_ONLY_REQUIRED')
   if ([DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE].includes(selection.releaseMode) && selection.executionMode !== 'migration_only') fail('DEV057_PROJED_PRINCIPAL_MIGRATION_ONLY_REQUIRED')
   // Validate the entire current generation, including the deferred 069 SQL.
   // A selected release must never hide an unreviewed or corrupted suffix.
@@ -297,12 +298,26 @@ export function buildDev040MigrationBundle(profile, n1cPackage, files, sourceRev
   return result
 }
 
+export function buildDev040OwnerMigrationBundle(profile, n1cPackage, files, sourceRevision, context = {}) {
+  const { releaseMode, executionMode, expectedManifestSha256 } = context
+  return buildDev040MigrationBundle(profile, n1cPackage, files, sourceRevision, {
+    releaseMode: releaseMode === PROJET_SIGNIN_MODE || releaseMode === DEV057_PROJED_RELEASE_MODE ? releaseMode : null,
+    executionMode, expectedManifestSha256,
+  })
+}
+
 // The current source also contains the external 069 application endpoints.
 // Its reviewed 64-entry generation is safe only for the three migration jobs,
 // never for candidate creation/full continuation of that newer application.
 export function buildDev040MigrationBundleForIntent(profile, n1cPackage, files, intent, executionMode = 'full_release') {
   const full = buildDev040MigrationBundle(profile, n1cPackage, files, intent.sourceRevision)
   if (full.bundle.manifestSha256 === intent.migrationManifestSha256) return full
+  const projetSignin = buildDev040OwnerMigrationBundle(profile, n1cPackage, files, intent.sourceRevision,
+    { releaseMode: PROJET_SIGNIN_MODE, executionMode: 'migration_only' })
+  if (projetSignin.bundle.manifestSha256 === intent.migrationManifestSha256) {
+    if (executionMode !== 'migration_only') fail('PROJET_SIGNIN_MIGRATION_ONLY_REQUIRED')
+    return projetSignin
+  }
   const external = buildDev040MigrationBundle(profile, n1cPackage, files, intent.sourceRevision, {releaseMode:DEV057_EXTERNAL_RELEASE_MODE,executionMode:'migration_only'})
   if (external.bundle.manifestSha256 === intent.migrationManifestSha256) {
     if (executionMode !== 'migration_only') fail('DEV057_PROJED_PRINCIPAL_MIGRATION_ONLY_REQUIRED')
