@@ -39,6 +39,7 @@ describe('governance native write actor recheck', () => {
     expect(query.mock.calls[0][1]).toEqual([actor.sessionId])
     expect(query.mock.calls[1][0]).toContain('v_orgmaster_session_principals_v2')
     expect(query.mock.calls[2][0]).toContain('platform_contract.read_principal_auth_state_v3')
+    expect(query.mock.calls[0][0]).not.toMatch(/local_persistent|local_policy_version/)
   })
   it.each([
     { sessionId: undefined }, { sessionId: 'not-uuid' }, { principalId: '' }, { employeeId: null },

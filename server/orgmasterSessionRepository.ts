@@ -72,8 +72,9 @@ function mapSession(row: SessionRow): OrgmasterSession {
   }
 }
 
-export function createOrgmasterSessionRepository(database: OrgmasterDatabase): OrgmasterSessionRepository {
-  const selection = 'id, identity_issuer, identity_subject, principal_id, employee_id, auth_epoch, session_schema_version, epoch_kind, principal_auth_epoch, issued_at, authenticated_at, expires_at, revoked_at, assurance_level, local_persistent, local_policy_version'
+export function createOrgmasterSessionRepository(database: OrgmasterDatabase, { localSessionPolicy = false } = {}): OrgmasterSessionRepository {
+  const policyColumns = localSessionPolicy ? ', local_persistent, local_policy_version' : ''
+  const selection = 'id, identity_issuer, identity_subject, principal_id, employee_id, auth_epoch, session_schema_version, epoch_kind, principal_auth_epoch, issued_at, authenticated_at, expires_at, revoked_at, assurance_level' + policyColumns
   return {
     async create(input) {
       if (input.sessionSchemaVersion !== 2 || input.epochKind !== 'principal' ||
@@ -81,19 +82,20 @@ export function createOrgmasterSessionRepository(database: OrgmasterDatabase): O
         throw new Error('invalid principal session epoch binding')
       }
       if (input.localPersistent === true
-        ? input.localPolicyVersion !== 'jenfu.local-session-policy.v1' || !['urn:orgmaster:standalone','urn:jenfu:local-principal-sandbox'].includes(input.identityIssuer)
+        ? !localSessionPolicy || input.localPolicyVersion !== 'jenfu.local-session-policy.v1' || !['urn:orgmaster:standalone','urn:jenfu:local-principal-sandbox'].includes(input.identityIssuer)
         : input.localPolicyVersion != null) throw new Error('invalid local session policy binding')
       const now = new Date().toISOString()
+      const policyValues = localSessionPolicy ? [input.localPersistent ?? false, input.localPolicyVersion ?? null] : []
       const result = await database.query<SessionRow>(`
         INSERT INTO orgmaster_core.app_sessions (
           id, session_id_hash, identity_issuer, identity_subject, principal_id, employee_id,
           app_id, auth_epoch, issued_at, authenticated_at, expires_at, last_seen_at, revoked_at, revoke_reason,
           assurance_level, created_at, updated_at,
-          session_schema_version, epoch_kind, principal_auth_epoch, local_persistent, local_policy_version
+          session_schema_version, epoch_kind, principal_auth_epoch${policyColumns}
         ) VALUES ($1, $2, $3, $4, $5, $6, 'orgmaster', $7, $8, $9, $10, $8, NULL, NULL, $11, $12, $12,
-          $13, $14, $15, $16, $17)
+          $13, $14, $15${localSessionPolicy ? ', $16, $17' : ''})
         RETURNING ${selection}
-      `, [randomUUID(), input.sessionIdHash, input.identityIssuer, input.identitySubject, input.principalId, input.employeeId, input.authEpoch, input.issuedAt, input.authenticatedAt, input.expiresAt, input.assuranceLevel, now, input.sessionSchemaVersion, input.epochKind, input.principalAuthEpoch, input.localPersistent ?? false, input.localPolicyVersion ?? null])
+      `, [randomUUID(), input.sessionIdHash, input.identityIssuer, input.identitySubject, input.principalId, input.employeeId, input.authEpoch, input.issuedAt, input.authenticatedAt, input.expiresAt, input.assuranceLevel, now, input.sessionSchemaVersion, input.epochKind, input.principalAuthEpoch, ...policyValues])
       return mapSession(result.rows[0])
     },
     async findByHash(sessionIdHash) {
