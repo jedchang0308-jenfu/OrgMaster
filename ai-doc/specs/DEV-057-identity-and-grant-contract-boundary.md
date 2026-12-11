@@ -421,3 +421,11 @@ Jed 的測試 AI-PDM 管理任命沿原生 administration API 提交 command `39
 本輪讀回master `31b42ca3ae84cac81790977d448f9f98f83ce476`（PR340／341），沿既有ERP PR337合併。保留主線90筆普通manifest與ProJet migration-only模式，以及ERP獨立87→88 full-release模式；不混用兩種append，不擴張正式發布權限。合併衝突涉及同一組CLI／來源驗證／migration runner／tool rotation／receipt分類，已合併兩邊條件；307項相關Node測試全部通過，包含拒絕ERP與ProJet append同時指定。主線沒有改動本輪server／src登入與治理應用程式；現役測試映像仍如實記為b0bc255，不把本次來源合併冒稱為已部署。
 
 因主線已使用092，新增093作為後續ERP visibility入口，SQL bytes與b0bc255的ERP候選092相同（source SHA `b7445a9e18fbdd36dc690523262474f0c85d689236f30e82729cb4e2c8a40bf0`）。原已提交092檔保留且不在正式manifest，已套用staging008不修改，checksum仍`67ec53388c1280b74bff671c30a72bdd6438e4c3f5fabf75e83831029d63285f`；staging owner helper只改讀取路徑至093，同一SQL定義與提交後唯讀判定不變。未執行主線ProJet092或任何正式migration。DB boundary通過，既有036警告保留。
+
+### DEV-024 native administrator eligibility for ordinary governance writes（2026-12-11）
+
+Dani ERP 角色的原生表單 validate200、changes500 `GOVERNANCE_READ_FAILED` 保留；最新 command `7934d216-efb0-4f45-a01d-1efeca11967b` 查回 not_observed。唯讀 runtime execution `erp-org-root-source-1211-ec2b-jfkbp` 確認 initialized=true、root grants=1、legacy identity links=0、native eligible principals=1，writeCount=0。相同 managed-only root 形態的來源回歸先重現 `LAST_PLATFORM_ADMIN`：一般治理發布只載入工作區，錯用舊 identityLinks／admissions 判斷最後一位 root；原生管理員任命已使用有效 Principal 契約，故可成功。
+
+五個既有治理寫入入口統一沿 `loadGovernanceWriteSource`，在 verified writer 的同一交易重用 `withAdministrativePrincipalSource`／`v_active_principal_accounts_v1`。不建立另一連線，不補造 legacy link，不變更任命、DDL、IAM、session fence、撤權順序或 CAS。原生來源空集合或讀取失敗不得 fallback；真正失去最後 root 仍拒絕，並映射至既有 `GOVERNANCE_ADMIN_CONTINUITY_REQUIRED`，不再偽裝成未知500。
+
+47項 focused 通過，涵蓋實際命令／原生 Principal 資格、錯誤 Principal 與空集合拒絕、來源失敗、既有交易要求、檔案模式及 continuity error。相關呼叫端41項通過，原生 PostgreSQL product case 因未提供隔離目標而1項明確 skipped，不算 native PASS；正常 typecheck 通過。這些是來源驗證，不表示 Dani 任命已生效；測試映像部署後仍須先查回原 command，再由已授權真人管理流程驗證，保留真實同單驗收未完成狀態。

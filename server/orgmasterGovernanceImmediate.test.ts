@@ -3,7 +3,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import * as erpCatalog from './erpExpenseCatalog'
-import { ensureGovernanceStore, getGovernancePaths, loadOrganizationSource, publishGovernanceChange, readGovernanceStore, validateAssignmentCandidate } from './orgmasterGovernanceStore'
+import { ensureGovernanceStore, getGovernancePaths, loadOrganizationSource, loadGovernanceWriteSource, publishGovernanceChange, readGovernanceStore, validateAssignmentCandidate, withActorWrite } from './orgmasterGovernanceStore'
+import * as persistence from './orgmasterPersistenceRepository'
+import * as workspace from './orgmasterWorkspaceStore'
+import {applyGovernanceCommandV3} from '../src/governance/commands'
+import {ADMINISTRATION_POLICY_CONTRACT} from '../src/governance/administrationContract'
+import {AdministrationError} from '../src/governance/administration'
 import { writeSyntheticWorkspaceFixture } from './syntheticWorkspaceFixture'
 import { readAiPdmRoleCatalog } from '../src/governance/aiPdmCatalog'
 import { buildOrganizationSnapshot, validateDocumentV3 } from '../src/governance/validation'
@@ -35,6 +40,40 @@ async function fixture() {
   const {basis:_basis,subjectKind:_subject,targetPrincipalId:_principal,sources:_sources,metadata:_metadata,createdByPrincipalId:_creator,createdReason:_reason,...value}=assignment('target-assignment',target.id)
   return {root,actor,value,current:await readGovernanceStore(root),source,catalog}
 }
+
+it('uses the current native principal for a managed-only root when preparing an ERP business assignment',async()=>{
+  const f=await fixture(),document=structuredClone(f.current.document)
+  document.draft.identityLinks=[];document.draft.principalAdmissions=[]
+  document.draft.administration={contractVersion:ADMINISTRATION_POLICY_CONTRACT,version:1,initializedByCommandId:'00000000-0000-4000-8000-000000000102',grants:[{
+    id:'00000000-0000-4000-8000-000000000101',principalId:f.actor.principalId,employeeId:f.actor.employeeId!,roleCode:'platform_super_admin',applicationId:null,subjectKind:'principal',basis:'manual',scope:{kind:'platform'},status:'active',validFrom:'2026-01-01T00:00:00.000Z',validTo:null,createdBy:{kind:'principal',id:f.actor.principalId},reason:'fixture root',catalogBinding:null,
+  }]}
+  const command={type:'UPSERT_ROLE_ASSIGNMENT' as const,commandId:'managed-root-erp-claim',reason:'建立角色指派',value:{...f.value,applicationId:'erp-hcm' as const,roleId:'role-erp-applicant',roleCodeSnapshot:'ERP_APPLICANT',roleNameSnapshot:'員工請款',catalogVersion:'erp-hcm.expenses.v1',scope:{kind:'global' as const}}}
+  expect(()=>applyGovernanceCommandV3(document,command,f.actor.principalId,f.source,[f.catalog])).toThrowError(expect.objectContaining({code:'LAST_PLATFORM_ADMIN'}))
+  const nativeQuery=vi.fn().mockResolvedValue({rows:[{principalId:f.actor.principalId,employeeId:f.actor.employeeId,accountType:'human_personal',status:'active'}]})
+  const spies=[
+    vi.spyOn(persistence,'usesCloudSqlPersistence').mockReturnValue(true),
+    vi.spyOn(persistence,'currentPersistenceTransactionDatabase').mockReturnValue({query:nativeQuery} as never),
+    vi.spyOn(workspace,'getWorkspaceIndex').mockResolvedValue({currentVersionId:f.source.workspaceVersionId} as never),
+    vi.spyOn(workspace,'getWorkspaceVersion').mockResolvedValue({version:{revision:f.source.workspaceRevision},document:{savedAt:f.source.sourceDataAt,state:f.source.state}} as never),
+  ]
+  try{
+    const source=await loadGovernanceWriteSource(f.root)
+    expect(()=>applyGovernanceCommandV3(document,command,f.actor.principalId,{...source,administrativePrincipals:[]},[f.catalog])).toThrowError(expect.objectContaining({code:'LAST_PLATFORM_ADMIN'}))
+    expect(()=>applyGovernanceCommandV3(document,command,f.actor.principalId,{...source,administrativePrincipals:[{principalId:'different-principal',employeeId:f.actor.employeeId!,accountType:'human_personal',status:'active'}]},[f.catalog])).toThrowError(expect.objectContaining({code:'LAST_PLATFORM_ADMIN'}))
+    const applied=applyGovernanceCommandV3(document,command,f.actor.principalId,source,[f.catalog])
+    expect(applied.status).toBe('applied')
+    expect(applied.document.draft.administration).toEqual(document.draft.administration)
+    expect(applied.document.draft.roleAssignments).toContainEqual(expect.objectContaining({applicationId:'erp-hcm',employeeId:f.value.employeeId}))
+    expect(nativeQuery).toHaveBeenCalledTimes(1)
+    expect(nativeQuery.mock.calls[0][0]).toContain('orgmaster_contract.v_active_principal_accounts_v1')
+  }finally{for(const spy of spies.reverse())spy.mockRestore()}
+})
+
+it('returns the existing continuity refusal when native eligibility really removes the last root',async()=>{
+  const f=await fixture()
+  await expect(withActorWrite(f.root,f.actor,async()=>{throw new AdministrationError('LAST_PLATFORM_ADMIN')})).rejects.toMatchObject({code:'GOVERNANCE_ADMIN_CONTINUITY_REQUIRED'})
+  expect((await readGovernanceStore(f.root)).revision).toBe(f.current.revision)
+})
 
 it('publishes an ERP applicant through the same immediate command as the role dialog', async () => {
   const f = await fixture()
