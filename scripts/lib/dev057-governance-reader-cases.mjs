@@ -23,6 +23,10 @@ export async function verifyGovernanceReaders(fixture) {
     await admin.query((await readFile(new URL('../../db/migrations/' + name, import.meta.url), 'utf8')).replaceAll('\r\n','\n'))
   }
   const principal = human.principalId
+  if (process.argv.includes('--portal-principal-only')) {
+    const {verifyPrincipalPortalVisibility}=await import('./dev057-principal-portal-cases.mjs')
+    return verifyPrincipalPortalVisibility(fixture)
+  }
   if (process.argv.includes('--relationship-fence-only')) {
     const {verifyManagedRefreshRelationshipFence}=await import('./dev057-relationship-fence-cases.mjs')
     return verifyManagedRefreshRelationshipFence(fixture)
@@ -96,6 +100,13 @@ export async function verifyGovernanceReaders(fixture) {
     await human.commit(command)
     await drain()
   }
+  if(process.argv.includes('--reconciliation-fences-only')){
+    const {verifyReconciliationFences}=await import('./dev057-reconciliation-fence-cases.mjs')
+    return verifyReconciliationFences({...fixture,target,drain})
+  }
+  const {verifyScopedPdmManagerAccounts}=await import('./dev057-pdm-manager-accounts-cases.mjs')
+  await verifyScopedPdmManagerAccounts({...fixture,target,drain})
+  if(process.argv.includes('--pdm-manager-only'))return
   await check('managed refresh uses actual workload binding, rejects foreign role and preserves fallback',async()=>{
     await admin.query("INSERT INTO orgmaster_core.employee_number_assignments(employee_id,employee_number,revision,assigned_at,assigned_by,updated_at,updated_by) VALUES($1,'JFS8199',1,now(),'isolated-test',now(),'isolated-test') ON CONFLICT(employee_id) DO NOTHING",[target.employeeId])
     const key = (await admin.query('SELECT directory_customer_id,directory_user_id FROM orgmaster_core.managed_daily_identities WHERE principal_id=$1',[target.principalId])).rows[0]
