@@ -399,3 +399,11 @@ protected catalog trigger 持續啟用，僅在同一交易、精確 before/afte
 持久唯讀 Job `erp-org-pdm-state-1211-ec2b-z6xwb` 確認原 operation=`427b9342-9a0f-40e2-a835-738d47f8df87`，baseline5→6、已過期、沒有prepare/terminal receipt、decision=null，administration仍version1/root1；native publication control enabled=false/revision0。早期staging opt-in producer可建立intent，但原lifecycle reconciler只在DB control=true時處理publication，故無法收尾這筆pre-activation操作。reconciler新增只讀pending檢查，在未啟用新發布時仍沿原協定收尾既有事件；不改control、不自行授權或發布任命、不手改pending row。先reconcile原操作終態與收據，再由owner以既有transition函式核對無pending後啟用native control；重新預覽需綁定新來源／revision，不把舊失敗寫成成功。
 
 四檔39項focused回歸PASS，涵蓋cold-start budget、安全readback重試上限、deny/conflict/receipt拒絕、unknown-write readback及pre-activation queue收尾。正常專案 typecheck `node node_modules/typescript/bin/tsc --noEmit` PASS；單獨tsconfig.node的舊target檢查不能當專案typecheck入口，無修改設定。受測來源仍須完成既有CI、build、staging candidate／native transport驗證再切換；真人任命與同單請款另行驗收。
+
+#### DEV-024 staging publication owner configuration
+
+872a5e2 測試映像 `sha256:4d97abd5aee233051c57d39d79aa57dc64216242ee16836e313136e480d77e46` 已建立0%候選，現役7ba37fd仍承接100%。原生Google caller／audience拒絕4項通過；雙跳readback首敗由provider確認Platform冷啟動11.978s／PDM13.274s，保留原FAIL，一次有界唯讀重驗回原生404通過。候選正常lifecycle `erp-org-reconcile-1211-ec2b-6hnmc` 200、selected1/completed1、globalLogout ready，使用實際typed runtime，收尾原expired intent，未直接改queue；提交後另由owner唯讀交易核對原operation cancelled與terminal receipt。
+
+`scripts/dev024-staging-pdm-publication-owner.mjs` 只配置這次測試target。沿已存在的`transition_pdm_session_publication_v1`，不新增DDL或更改production operator。啟用前必須是原operation已取消且有terminal receipt、無PDM pending、control=false/revision0、原056/057 ledger相符、administration version2/root1未變。使用獨立owner OIDC audience、Google數字subject106752914849273100296、實際staging migrator SESSION_USER、PG17.10及database marker，拒絕runtime／prod／過期或超過5分鐘輸入。plan為READ ONLY；enable的CAS、鎖與pending拒絕由原生transition負責，同operation已提交只讀回PRESENT；不得重寫queue、任命、publication或ledger。8項source測試通過，覆蓋錯誤target／owner、過期／foreign source、pending、版本衝突與錯誤readback回滾。
+
+本次owner operator與應用映像是不同執行產物：新增operator檔案不冒稱已進入872a5e2映像。持久control與traffic結果須各自讀回後才記完成；不由來源測試推論已啟用，也不由此推論真人PDM或ERP請款驗收完成。
