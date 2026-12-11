@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { readLifecycleSnapshot, runMain, safeReadbackErrorCode } from './dev014-production-lifecycle-readback.mjs'
+import { readLifecycleSnapshot, readRefreshWindowSnapshot, runMain, safeReadbackErrorCode } from './dev014-production-lifecycle-readback.mjs'
+import { runMain as runOwnerJob } from './dev040-production-migration-runner.mjs'
 import { crc32cBase64 } from './lib/dev012-production-migration-runner.mjs'
 import { TARGET } from './lib/orgmaster-production-database.mjs'
 
@@ -59,6 +60,72 @@ function publishFetch(outputRef, capture) {
     return Response.json({ generation: '1', crc32c: crc32cBase64(capture.bytes) })
   }
 }
+
+function refreshWindowDatabase(overrides = {}) {
+  const calls=[]
+  let identityReads=0
+  return {calls,async query(sql,params=[]) {
+    calls.push({sql,params})
+    if(sql.startsWith('SELECT current_database')) return {rows:[{database:'jenfu_prod',session_user:TARGET.login,effective_user:++identityReads===1?TARGET.login:'jenfu_orgmaster_migrator',transaction_read_only:'on',snapshot_at:'2026-12-12T01:00:00Z',...overrides.identity}]}
+    if(sql.includes('GROUP BY 1,2,3')) return {rows:overrides.refresh ?? [{trigger:'periodic',state:'completed',completion_disposition:'applied',count:'4',completed_in_window:'3',first_completed_at:'2026-12-11T14:00:00Z',last_completed_at:'2026-12-12T00:59:00Z',max_attempts:1}]}
+    if(sql.includes('GROUP BY 1 ORDER')) return {rows:overrides.errors ?? [{code:'42501',count:'1'},{code:'private@example.test',count:'1'}]}
+    if(sql.includes('expired_leases')) return {rows:[{count:'2',expired_leases:'0'}]}
+    return {rows:[]}
+  }}
+}
+
+test('refresh window reads persisted completion times with no ledger or worker dependency',async()=>{
+  const db=refreshWindowDatabase(),since='2026-12-11T13:51:33Z'
+  const result=await readRefreshWindowSnapshot(db,since)
+  assert.equal(result.appliedInWindow,3)
+  assert.equal(result.refresh[0].count,4)
+  assert.equal(result.ledgerRead,false)
+  assert.equal(result.queueRead,true)
+  assert.equal(result.databaseWrites,0)
+  assert.deepEqual(result.currentOpen,{count:2,expiredLeases:0})
+  assert.deepEqual(result.currentLastErrorsOnRowsUpdatedInWindow,[{code:'42501',count:1},{code:'OTHER_SANITIZED',count:1}])
+  assert.ok(!JSON.stringify(result).includes('private@example.test'))
+  assert.equal(db.calls[0].sql,'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY')
+  assert.equal(db.calls.at(-1).sql,'COMMIT')
+  assert.ok(db.calls.every(({sql})=>!sql.includes('schema_migrations')&&!/enqueue|claim_|complete_managed|platform_core|ai_pdm_core/u.test(sql)))
+  assert.deepEqual(db.calls.find(({sql})=>sql.includes('GROUP BY 1,2,3')).params,[since,'2026-12-12T01:00:00.000Z'])
+})
+
+test('refresh window rejects wrong SQL identity, future cutoff and inconsistent completions',async()=>{
+  for(const overrides of [{identity:{session_user:'another_login'}},{identity:{effective_user:'jenfu_orgmaster_migrator'}},{identity:{transaction_read_only:'off'}},{identity:{database:'jenfu_dev'}}]) {
+    const db=refreshWindowDatabase(overrides)
+    await assert.rejects(readRefreshWindowSnapshot(db,'2026-12-11T13:51:33Z'),/DATABASE_IDENTITY_INVALID/u)
+    assert.equal(db.calls.at(-1).sql,'ROLLBACK')
+    assert.ok(!db.calls.some(({sql})=>sql.includes('orgmaster_core')))
+  }
+  const future=refreshWindowDatabase()
+  await assert.rejects(readRefreshWindowSnapshot(future,'2026-12-13T00:00:00Z'),/ARG_INVALID/u)
+  assert.ok(!future.calls.some(({sql})=>sql.includes('orgmaster_core')))
+  const invalid=refreshWindowDatabase({refresh:[{trigger:'periodic',state:'completed',completion_disposition:'applied',count:'1',completed_in_window:'2',first_completed_at:'2026-12-11T14:00:00Z',last_completed_at:'2026-12-11T15:00:00Z',max_attempts:1}]})
+  await assert.rejects(readRefreshWindowSnapshot(invalid,'2026-12-11T13:51:33Z'),/COUNT_INVALID/u)
+  assert.equal(invalid.calls.at(-1).sql,'ROLLBACK')
+})
+
+test('native owner Job closed readback publishes a source-bound receipt without migration or worker execution',async()=>{
+  const source='c'.repeat(40),output=`gs://${TARGET.releaseBucket}/receipts/releases/DEV014-LIFECYCLE-READBACK/refresh-window/${source}/first.json`
+  const db=refreshWindowDatabase(),capture={}
+  class Client {async connect(){} async end(){} query(sql,params){return db.query(sql,params)}}
+  const result=await runOwnerJob({argv:['--managed-refresh-readback',`--source-revision=${source}`,`--output-ref=${output}`,'--created-after=2026-12-11T13:51:33Z'],environment:productionEnvironment(source),Client,fetchImpl:publishFetch(output,capture)})
+  assert.equal(result.mode,'refresh-window')
+  assert.equal(result.sourceRevision,source)
+  assert.deepEqual(JSON.parse(capture.bytes),result)
+  assert.equal(result.appliedInWindow,3)
+  assert.equal(db.calls.at(-1).sql,'COMMIT')
+})
+
+test('closed owner readback refuses mode, SQL, target and publication-prefix overrides before credentials',async()=>{
+  const source='c'.repeat(40),output=`gs://${TARGET.releaseBucket}/receipts/releases/DEV014-LIFECYCLE-READBACK/refresh-window/${source}/first.json`
+  const base=['--managed-refresh-readback',`--source-revision=${source}`,`--output-ref=${output}`,'--created-after=2026-12-11T13:51:33Z']
+  for(const extra of ['--mode=runtime','--sql=SELECT 1','--database=jenfu_dev','--created-after=2026-01-01T00:00:00Z']) {
+    await assert.rejects(runOwnerJob({argv:[...base,extra],environment:productionEnvironment(source),fetchImpl:async()=>assert.fail('must not obtain credentials')}),/ARG_INVALID/u)
+  }
+  await assert.rejects(runOwnerJob({argv:base.map(a=>a===`--output-ref=${output}`?`--output-ref=gs://${TARGET.releaseBucket}/receipts/releases/DEV014-LIFECYCLE-READBACK/other.json`:a),environment:productionEnvironment(source),fetchImpl:async()=>assert.fail('must not obtain credentials')}),/ARG_INVALID/u)
+})
 
 test('migrator uses one read-only snapshot, the original SQL login, and bounded owner-only aggregates', async()=>{
   const db=database(); const result=await readLifecycleSnapshot(db)
