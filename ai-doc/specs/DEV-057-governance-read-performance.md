@@ -83,9 +83,14 @@ OrgMaster 負責分類發布意圖及提供可讀的新版本。普通 PDM 任�
 - 100 對已確認員工連結先 materialize 本人有效 link，供 JENFU/DEV-007 的 505 人同資料計畫配對。此版仍待該計畫讀回及三識別／衝突回歸。
 - Session repository 在正式未套本機091欄位時可 create/read/revoke。一般查詢的 last_seen_at 每分鐘最多寫一次，兩次連讀的 updated_at 相同且 revoke 讀回有效。身分與 epoch 查核併行，74項 auth/SSO測試通過。一般API省除重型重查已由101完成上述聚焦與八案隔離驗證。已整合受保護master 6ee27d9的正式schema修復，並重驗107項session/writer/auth/SSO。
 - 清單聚焦 Vitest 41/41。四人隔離PG六案通過，新舊名單／資格等價，AI-PDM 其他App資格0次。舊all 468.922 ms，新AI-PDM 244.921 ms，batch employee 8.783 ms。正式負載與兩次歷史503的逐筆比較仍待取得。
+- 097 支援兩個明確前置：原直接 `projed_employee_links_v1 link` 與本任務100的 `selected_links` 本人來源，兩者互斥辨認，未知 body 仍以 predecessor drift 拒絕。正常順序與先100再097的隔離回歸各6/6通過；後者使用 `--directory-only --directory-after-point`，避免跨站共用 fixture 已先套100時被誤當來源漂移。兩輪只刷新這項受影響驗證，未取代28人HTTP／畫面或正式入口證據。
 - 工作區24項聚焦測試通過。101版本隔離PG每輪1 SQL，冷101全文236.49 ms，暖0全文40.49 ms，單文件修改且目錄SHA相同時1全文10.44 ms，再暖0全文11.12 ms。EXPLAIN 102 rows、6.712 ms、26 shared hit blocks。冷啟動須完整驗既存文件一次，後續依修訂重用驗證摘要。雙窗正常UI四案通過，詳本文件DEV-020段落。
 
 補充整組讀取驗證9案通過，包含正式session schema相容／活動時間限頻、未知身分與App、ProJED舊新等價與撤回、跨consumer ACL、實際workload角色、ProJED 0eac33bd 原生consumer、FMS僅管理員放行與更換期限、其他App摘要獨立。
+
+102 油脂現役 v1／v2 reader 改用本人範圍，同行審查已逐項對照：legacy user／administrator 與 direct admin 合併後，assignment version 仍取 max，任一角色無到期時仍保留無上限，v2 的管理員有效期仍依原 LEAST 限制；帳號型態及身份別名集合不變。審查發現 NULL Employee 原本會由通用管理員 helper 解讀為不篩選，已將私有 roles helper 設為 STRICT，維持 NULL Principal／Employee 零列。主控的最新隔離10/10通過，包含純 legacy user 版本7、generic admin 撤回後 `application_admin=false`、到期／未來生效／retired 與原 view 零列對照。此處是同行 source review 與主控 RD 隔離結果，不是正式自然流量驗收。
+
+103 保留背景刷新第一個有效失敗：088 的快照鍵只有 trigger depth，`observations INSERT ... ON CONFLICT DO UPDATE` 會在相同深度執行兩組 statement trigger，UPDATE 的 AFTER 清除 INSERT 使用的鍵後，INSERT 的 AFTER 報 `PROJED_EMPLOYEE_RELATIONSHIP_FENCE_MISSING`。103 只將鍵改為 relation OID＋TG_OP＋depth，未改 applied 088，也不放寬 missing-fence。`scripts/test-dev057-projed-employee-links-postgres.mjs --governance-readers --relationship-fence-only`（同上 ProJED／PDM checkout 環境，以 tsx 執行）在自建 PG **7/7** 通過：修前重現原 observations upsert、修後同案、完整 function body 除鍵外等價且 owner／ACL／SECURITY DEFINER／search_path 保持、mixed INSERT／UPDATE、同 relation／operation 巢狀 UPDATE、跨 relation 巢狀 upsert、實際缺少 BEFORE 時仍拒絕並回滾。完整原生 claim／complete 的提交結果另見本文件 managed-refresh 段；兩份結果各支持自己的驗證範圍。
 
 正式發布尚未執行。以上隔離結果使用合成資料，正式自然流量樣本待 owner 發布後觀察。
 
