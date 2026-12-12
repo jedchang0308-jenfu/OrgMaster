@@ -50,6 +50,7 @@ COPY scripts/lib/dev057-projed-employee-link-migration.mjs scripts/lib/dev057-pr
 COPY scripts/lib/dev057-central-employee-migration.mjs scripts/lib/dev057-central-employee-migration.mjs
 COPY scripts/lib/dev057-central-employee-entries.mjs scripts/lib/dev057-central-employee-entries.mjs
 COPY scripts/lib/dev057-governance-read-migration.mjs scripts/lib/dev057-governance-read-migration.mjs
+COPY scripts/lib/dev057-login-performance-migration.mjs scripts/lib/dev057-login-performance-migration.mjs
 COPY scripts/lib/dev057-erp-expense-migration.mjs scripts/lib/dev057-erp-expense-migration.mjs
 COPY scripts/lib/dev057-unified-pdm-migration.mjs scripts/lib/dev057-unified-pdm-migration.mjs
 COPY scripts/lib/dev057-projet-signin-migration.mjs scripts/lib/dev057-projet-signin-migration.mjs

@@ -1,3 +1,4 @@
+import {LOGIN_PERFORMANCE_MODE,LOGIN_PERFORMANCE_SLICE,LOGIN_PERFORMANCE_REMEDIATION} from './lib/dev057-login-performance-migration.mjs'
 import { captureMaintenanceBaseline, buildHoldingTemplate } from './lib/dev038-db-free-maintenance.mjs'
 import { dbFreeDescriptor } from './lib/dev038-db-free-release.mjs'
 import { DEV057_EXTERNAL_RELEASE_MODE, DEV057_EXTERNAL_REMEDIATION } from './lib/dev057-projed-external-migration.mjs'
@@ -1090,7 +1091,7 @@ test('DEV-057 ProJED principal append requires exact 64-row native receipt and f
   assert.throws(() => assertMigrationReceipt(stageReceipt, profile, intent, { allowForward: true, forwardPlan }), /MIGRATION_RECEIPT_INVALID/u)
 })
 
-async function projedInput(releaseId, remediation = DEV057_PROJED_REMEDIATION, actualBundle = false, external = false) {
+async function projedInput(releaseId, remediation = DEV057_PROJED_REMEDIATION, actualBundle = false, external = false, login = false) {
     const h = recordedHarness('orgmaster')
     let rebuild, guard
     if (actualBundle) {
@@ -1099,11 +1100,11 @@ async function projedInput(releaseId, remediation = DEV057_PROJED_REMEDIATION, a
       const n1c = read('config/dev-010/n1c-orgmaster.json')
       const files = new Map(sourceProfile.migrations.entries.map(entry => [entry.path, fs.readFileSync(entry.path)]))
       rebuild = (revision, context = {}) => buildDev040MigrationBundle(sourceProfile, buildOrgmasterPackage(n1c), files, revision,
-        { releaseMode: context.releaseMode === DEV057_PROJED_RELEASE_MODE ? context.releaseMode : null,
+        { releaseMode: [LOGIN_PERFORMANCE_MODE,DEV057_PROJED_RELEASE_MODE].includes(context.releaseMode) ? context.releaseMode : null,
           executionMode: context.executionMode,
           expectedManifestSha256: context.expectedManifestSha256 })
       guard = (intent, executionMode) => buildDev040MigrationBundleForIntent(sourceProfile, buildOrgmasterPackage(n1c), files, intent, executionMode)
-      const selected = rebuild(H40, { releaseMode: external ? null : DEV057_PROJED_RELEASE_MODE, executionMode: 'migration_only' })
+      const selected = rebuild(H40, { releaseMode: login ? LOGIN_PERFORMANCE_MODE : external ? null : DEV057_PROJED_RELEASE_MODE, executionMode: 'migration_only' })
       h.migrationBytes = selected.bytes
       h.migrationManifestSha256 = selected.bundle.manifestSha256
       const createBuild = h.transport.createBuild.bind(h.transport)
@@ -1126,7 +1127,7 @@ async function projedInput(releaseId, remediation = DEV057_PROJED_REMEDIATION, a
       releaseAuthority: true, evidenceScope: 'PROVIDER', status: 'PASS', environment: 'production',
       projectId: 'jenfu-platform-prod', remainingHumanAction: 0, expiresAt: '2999-01-01T00:00:00.000Z',
       ownerApplicationId: intent.ownerApplicationId, sourceRevision: intent.sourceRevision, releaseId: intent.releaseId,
-      baselineIntentRef: intent.baselineIntentRef, devId: 'DEV-057', slice: external ? '057-PROJED-EXTERNAL' : '057-PROJED-PRINCIPAL', remediation,
+      baselineIntentRef: intent.baselineIntentRef, devId: 'DEV-057', slice: login ? LOGIN_PERFORMANCE_SLICE : external ? '057-PROJED-EXTERNAL' : '057-PROJED-PRINCIPAL', remediation,
     }
     const authorization = await h.transport.putJson(`gs://${bucket}/receipts/prerequisites/${releaseId}-projed-authorization.json`,
       { ...common, schemaVersion: 'orgmaster.routine-release-authorization.v1', authorizationBasis: 'OPERATOR_INVOKED_DEPLOY_PRODUCTION' }, { bucket, prefix: 'receipts' })
@@ -1140,9 +1141,9 @@ async function projedInput(releaseId, remediation = DEV057_PROJED_REMEDIATION, a
     input.verifyRoutineRelease = async ({ intent: currentIntent }) => ({
       baselineIntentRef: currentIntent.baselineIntentRef,
       baselineMigrationRef: { uri: `gs://${bucket}/receipts/baseline-migrate.json`, sha256: 'e'.repeat(64) },
-      migrationDisposition: 'FORWARD_APPLY', pendingMigrationCount: external ? 1 : 4,
-      releaseMode: external ? DEV057_EXTERNAL_RELEASE_MODE : DEV057_PROJED_RELEASE_MODE,
-      controlledTransition: { releaseMode: external ? DEV057_EXTERNAL_RELEASE_MODE : DEV057_PROJED_RELEASE_MODE },
+      migrationDisposition: 'FORWARD_APPLY', pendingMigrationCount: login ? 2 : external ? 1 : 4,
+      releaseMode: login ? LOGIN_PERFORMANCE_MODE : external ? DEV057_EXTERNAL_RELEASE_MODE : DEV057_PROJED_RELEASE_MODE,
+      controlledTransition: { releaseMode: login ? LOGIN_PERFORMANCE_MODE : external ? DEV057_EXTERNAL_RELEASE_MODE : DEV057_PROJED_RELEASE_MODE },
       toolImageRotation: {
         evidenceScope: 'OWNER_SEALED_TOOL_IMAGE_ROTATION',
         sourceRevision: currentIntent.sourceRevision,
@@ -1375,4 +1376,28 @@ test('DB-free owner rollback returns to holding, removes tag and proves candidat
  assert.equal(h.service().traffic.some(row=>row.tag),false)
  assert.deepEqual(h.activated,[h.holding,candidateRevision,h.holding])
  assert.equal(h.activated.includes(previousRevision),false)
+})
+
+for(const installed of [105,106,107])test(`login performance normal owner prepare/build/migrate carries exact mode and bounded ${installed}-row resume`,async()=>{
+ const c=await projedInput('DEV057-LOGIN-PERFORMANCE-'+installed,LOGIN_PERFORMANCE_REMEDIATION,true,false,true),h=c.h
+ let jobs=0
+ h.transport.runMigrationJob=async({outputUri,migrationMode})=>{
+  jobs++;assert.equal(migrationMode,LOGIN_PERFORMANCE_MODE)
+  const core={schemaVersion:'jenfu.dev012.migration-receipt.v1',ownerApplicationId:'orgmaster',sourceRevision:H40,
+    database:'jenfu_prod',ledger:'orgmaster_core.schema_migrations',manifestSha256:c.intent.migrationManifestSha256,
+    baselineCount:10,minimumLedgerCount:10,ledgerCount:107,applied:107-installed,replayed:installed,
+    crossDatabaseDenials:[{database:'jenfu_dev',denied:true},{database:'jenfu_stg',denied:true}],boundaryStatus:'PASS',status:'PASS'}
+  await h.transport.putJson(outputUri,{...core,receiptSha256:sha256(canonicalize(core))})
+ }
+ const input={...c.input,verifyToolJobReadback:async()=>({migrationRunnerDigest:c.infra.migrationRunnerDigest})}
+ for(const stage of ['prepare','build','migrate'])await executeOwnerStage({...input,stage})
+ await executeOwnerStage({...input,stage:'migrate'})
+ assert.equal(jobs,1,'sealed completed receipt prevents a second schema execution')
+ if(installed===105) {
+  let terminal
+  for(const stage of ['candidate','entrypoint','verify','decision','activate','canonical','finalize']) terminal=await executeOwnerStage({...input,stage})
+  const receipt=(await h.transport.readJson(terminal.ref)).value
+  assert.equal(receipt.facts.result,'RELEASED')
+  assert.equal(jobs,1)
+ }
 })

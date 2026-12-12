@@ -6,6 +6,27 @@ import { createAdditionalAdministrationTargetFixture, drainAdministrationFixture
 import { installPdmNativeFixture } from './dev057-pdm-native-fixture.mjs'
 import { verifyScopedUserDirectory } from './dev057-scoped-directory-cases.mjs'
 
+async function verifyDirectoryQualificationInNativeFixture(fixture){
+  const {admin,handle}=fixture
+  assert.equal(handle.targetClass,'task-owned-local');assert.equal(handle.host,'127.0.0.1')
+  const apply=async name=>admin.query(await readFile(new URL('../../db/migrations/'+name,import.meta.url),'utf8'))
+  if(!(await admin.query("SELECT to_regprocedure('orgmaster_core.read_user_directory_v2(jsonb,text)') function")).rows[0].function)
+    await apply('097_dev057_scoped_user_directory.sql')
+  if(!(await admin.query("SELECT strpos(prosrc,'mapping_counts AS MATERIALIZED')>0 installed FROM pg_proc WHERE oid='orgmaster_core.evaluate_pdm_grants_v1(text,text,boolean,timestamptz,boolean)'::regprocedure")).rows[0].installed)
+    await apply('108_dev057_bulk_pdm_mapping_cardinality.sql')
+  if(!(await admin.query("SELECT COALESCE('plan_cache_mode=force_custom_plan'=ANY(proconfig),false) installed FROM pg_proc WHERE oid='orgmaster_core.evaluate_pdm_accounts_v1(text,text,text,boolean,timestamptz,boolean)'::regprocedure")).rows[0].installed)
+    await apply('109_dev057_accounts_function_plan_cache.sql')
+  if(!(await admin.query("SELECT to_regprocedure('orgmaster_core.read_user_directory_metadata_batch_v1(text[])') function")).rows[0].function)
+    await apply('110_dev057_directory_display_metadata.sql')
+  if(!(await admin.query("SELECT to_regprocedure('orgmaster_core.read_user_directory_orgmaster_principals_v1()') function")).rows[0].function)
+    await apply('112_dev057_directory_orgmaster_qualification.sql')
+  // Native owner rows deliberately have no appointment/mapping: every existing
+  // directory must keep them visible and INELIGIBLE rather than reducing rows.
+  await admin.query("INSERT INTO orgmaster_core.principal_owners_v2 SELECT 'qualification-unappointed-'||n,'personal',NULL,'human_personal',clock_timestamp(),'isolated-directory-contract' FROM generate_series(0,499) n ON CONFLICT DO NOTHING")
+  const {verifyDirectoryQualificationSnapshot}=await import('./dev057-directory-qualification-cases.mjs')
+  await verifyDirectoryQualificationSnapshot(fixture)
+}
+
 export async function verifyGovernanceReaders(fixture) {
   const { admin, handle, runtime, platform, projed, actor, check, human, adapter } = fixture
   assert.equal(handle.targetClass, 'task-owned-local')
@@ -23,6 +44,7 @@ export async function verifyGovernanceReaders(fixture) {
     await admin.query((await readFile(new URL('../../db/migrations/' + name, import.meta.url), 'utf8')).replaceAll('\r\n','\n'))
   }
   const principal = human.principalId
+  if(process.argv.includes('--directory-qualification-only'))return verifyDirectoryQualificationInNativeFixture(fixture)
   if (process.argv.includes('--scaled-directory-only') || process.argv.includes('--directory-metadata-only')) {
     for (const name of [
       '097_dev057_scoped_user_directory.sql','101_dev057_session_admission_snapshot.sql',
@@ -50,6 +72,10 @@ export async function verifyGovernanceReaders(fixture) {
   if (process.argv.includes('--session-snapshot-only')) {
     const {verifySessionAdmissionSnapshots}=await import('./dev057-session-snapshot-cases.mjs')
     return verifySessionAdmissionSnapshots(fixture)
+  }
+  if(process.argv.includes('--session-principal-only')){
+    const {verifyScopedSessionPrincipalPairs}=await import('./dev057-session-principal-pair-cases.mjs')
+    return verifyScopedSessionPrincipalPairs(fixture)
   }
   if (process.argv.includes('--directory-only')) return verifyScopedUserDirectory(fixture)
   const employee = (await runtime.query('SELECT employee_id FROM orgmaster_core.app_sessions WHERE id=$1',[actor.sessionId])).rows[0].employee_id
@@ -228,5 +254,7 @@ export async function verifyGovernanceReaders(fixture) {
       assert.deepEqual((await grease.query(statement(1),params)).rows,[])
     }
   })
-
+  // Keep the directory clone on the same canonical native contract regression
+  // path, so future administration/identity edits cannot silently drift it.
+  await verifyDirectoryQualificationInNativeFixture(fixture)
 }

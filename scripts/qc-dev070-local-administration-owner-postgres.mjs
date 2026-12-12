@@ -11,6 +11,7 @@ import {verifyAiPdmCatalogReaderCompatibility} from './lib/dev070-ai-pdm-catalog
 import {verifyLocalOwnerBootstrapAcl,verifyLocalPersistenceCompatibility} from './lib/dev070-local-owner-bootstrap-postgres-qc.mjs'
 import {verifyPdmManagerEligibility,verifyPdmManagerWithScopedReaders} from './lib/dev070-pdm-manager-postgres-qc.mjs'
 import {verifyFmsProjectionCurrent} from './lib/dev070-fms-projection-current-postgres-qc.mjs'
+import {verifySessionPrincipalPairContract} from './lib/dev057-session-principal-pair-postgres-qc.mjs'
 
 // This component installs actual Org source fragments and all of local 046.
 // FMS contract objects below are explicit ABI stubs, not a cross-owner proof.
@@ -175,6 +176,9 @@ try{
  const projectionDatabase=database+'_073'
  await createDatabase(projectionDatabase)
  process.stdout.write(JSON.stringify(await verifyFmsProjectionCurrent({admin:await connect(undefined,projectionDatabase),root}))+'\n')
+ const sessionPairDatabase=database+'_111'
+ await createDatabase(sessionPairDatabase)
+ process.stdout.write(JSON.stringify(await verifySessionPrincipalPairContract({admin:await connect(undefined,sessionPairDatabase),root}))+'\n')
 }catch(error){
  process.stderr.write(JSON.stringify({scope:'DEV070_POSTGRES_COMPONENT_FIRST_FAILURE',code:typeof error.code==='string'?error.code:'ASSERTION',message:error.message})+'\n')
  throw error
