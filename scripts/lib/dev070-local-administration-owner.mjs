@@ -1,3 +1,4 @@
+import { LOGIN_PERFORMANCE_ENTRY } from './dev057-login-performance-migration.mjs'
 import { GOVERNANCE_READ_ENTRY } from './dev057-governance-read-migration.mjs'
 import { LOCAL_SESSION_POLICY_ENTRY } from './dev060-local-session-policy-migration.mjs'
 import { EMPLOYEE_DEADLINE_ENTRY, assertCurrentOrgmasterMigrationEntries } from './dev057-projet-signin-migration.mjs'
@@ -47,7 +48,7 @@ export function validateLocalLedger(entries,rows,database){
  const byVersion=new Map(rows.map(r=>[r.version,r]))
  // A reviewed FMS forward may already precede later DEV057 query-only appends.
  // Accept only that exact known historical layout; unknown/missing rows still fail.
- const candidate84=[85,86,87,88,89,90,91,GOVERNANCE_READ_ENTRY.order,GOVERNANCE_READ_ENTRY.order+1].includes(entries.length)&&rows.length===84&&!byVersion.has('dev057-orgmaster-082')&&byVersion.has('dev070-orgmaster-087')
+ const candidate84=[85,86,87,88,89,90,91,GOVERNANCE_READ_ENTRY.order,GOVERNANCE_READ_ENTRY.order+1,LOGIN_PERFORMANCE_ENTRY.order,LOGIN_PERFORMANCE_ENTRY.order+1].includes(entries.length)&&rows.length===84&&!byVersion.has('dev057-orgmaster-082')&&byVersion.has('dev070-orgmaster-087')
  // The reviewed DEV021 candidate predates main's independent employee-link
  // append. Validate its exact 85-entry generation minus 082; only reviewed
  // missing IDs (082 and any verified release suffix) may follow it.

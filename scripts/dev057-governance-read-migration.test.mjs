@@ -37,7 +37,7 @@ test('governance release appends only the exact reviewed readers to the protecte
 })
 
 test('adopted governance manifest remains readable in later ordinary releases and in the sealed owner continuation',()=>{
- const ordinary=buildDev040OwnerMigrationBundle(profile,n1c,files,'a'.repeat(40)).bundle
+ const ordinary=buildDev040OwnerMigrationBundle(profile,n1c,files,'a'.repeat(40),{expectedManifestSha256:complete.manifestSha256,executionMode:'full_release'}).bundle
  assert.equal(ordinary.entries.length,entryCount)
  const intent={sourceRevision:'a'.repeat(40),migrationManifestSha256:complete.manifestSha256}
  for(const executionMode of ['full_release','migration_only']) {

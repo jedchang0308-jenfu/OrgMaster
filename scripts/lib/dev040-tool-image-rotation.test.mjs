@@ -1,3 +1,4 @@
+import {LOGIN_PERFORMANCE_ENTRIES,LOGIN_PERFORMANCE_MODE} from './dev057-login-performance-migration.mjs'
 import {GOVERNANCE_READ_ENTRIES,GOVERNANCE_READ_MODE} from './dev057-governance-read-migration.mjs'
 import { ERP_EXPENSE_ENTRIES } from './dev057-erp-expense-migration.mjs'
 import { LOCAL_SESSION_POLICY_ENTRY } from './dev060-local-session-policy-migration.mjs'
@@ -2134,4 +2135,19 @@ test('governance tool append binds the exact 90-entry prefix and excludes separa
  assertRotationCode(()=>assertToolInfrastructureTransition(sourceFixture.root,before,drift),'SOURCE_INPUT_DRIFT')
  const mixed=commitProfileVariant(before,profile=>{profile.migrations.entries=[...baseline,...ERP_EXPENSE_ENTRIES,...GOVERNANCE_READ_ENTRIES]},'mixed ERP governance authority')
  assertRotationCode(()=>assertToolInfrastructureTransition(sourceFixture.root,before,mixed),'SOURCE_INPUT_DRIFT')
+})
+
+test('login performance tool rotation permits only the sealed 105-entry prefix plus two reviewed migrations',()=>{
+ const baseline=JSON.parse(fs.readFileSync(PRODUCTION_PROFILE_PATH,'utf8')).migrations.entries.slice(0,105)
+ const before=commitProfileVariant(sourceFixture.rotationSourceRevision,p=>{p.migrations.entries=baseline},'login performance 105 predecessor')
+ const after=commitProfileVariant(before,p=>{p.migrations.entries=[...baseline,...LOGIN_PERFORMANCE_ENTRIES]},'login performance exact 107 successor')
+ assert.equal(assertToolInfrastructureTransition(sourceFixture.root,before,after).disposition,LOGIN_PERFORMANCE_MODE)
+ for(const index of [0,104,105,106]) {
+  const drift=commitProfileVariant(after,p=>{p.migrations.entries[index].appliedSha256='0'.repeat(64)},'login performance hash drift '+index)
+  assertRotationCode(()=>assertToolInfrastructureTransition(sourceFixture.root,before,drift),'SOURCE_INPUT_DRIFT')
+ }
+ const runtime=commitProfileVariant(after,p=>{p.runtime.timeoutSeconds+=1},'login performance runtime drift')
+ assertRotationCode(()=>assertToolInfrastructureTransition(sourceFixture.root,before,runtime),'SOURCE_INPUT_DRIFT')
+ const extra=commitProfileVariant(after,p=>{p.migrations.entries.push({...LOGIN_PERFORMANCE_ENTRIES.at(-1),order:108})},'unreviewed login suffix')
+ assertRotationCode(()=>assertToolInfrastructureTransition(sourceFixture.root,before,extra),'SOURCE_INPUT_DRIFT')
 })

@@ -1,3 +1,5 @@
+import {LOGIN_PERFORMANCE_MODE,LOGIN_PERFORMANCE_ENTRY} from './lib/dev057-login-performance-migration.mjs'
+import {LOGIN_PERFORMANCE_TARGET} from './dev040-production-migration-runner.mjs'
 import {GOVERNANCE_READ_MODE,GOVERNANCE_READ_ENTRY} from './lib/dev057-governance-read-migration.mjs'
 import {GOVERNANCE_READ_TARGET} from './dev040-production-migration-runner.mjs'
 import { EMPLOYEE_DEADLINE_MODE } from './lib/dev057-projet-signin-migration.mjs'
@@ -83,12 +85,12 @@ const environment = {
   CLOUD_RUN_JOB: TARGET.job,
 }
 
-function fixture({governanceRead=false,erpExpense=false,employeeDeadline=false,unifiedPdm=false,centralEmployee=false,employeeLink=false,administration=false, projed=false, external=false, users=false, scoped=false, greaseTrap=false, fullAccess=false, canonicalWrite=false, greaseAdmin=false,governanceUpdate=false,appAdminFull=false}={}) {
+function fixture({loginPerformance=false,governanceRead=false,erpExpense=false,employeeDeadline=false,unifiedPdm=false,centralEmployee=false,employeeLink=false,administration=false, projed=false, external=false, users=false, scoped=false, greaseTrap=false, fullAccess=false, canonicalWrite=false, greaseAdmin=false,governanceUpdate=false,appAdminFull=false}={}) {
   const profile = JSON.parse(readFileSync(new URL('../config/release/dev040-orgmaster-independent-production-v3.json', import.meta.url), 'utf8'))
   const n1c = JSON.parse(readFileSync(new URL('../config/dev-010/n1c-orgmaster.json', import.meta.url), 'utf8'))
   const files = new Map([...profile.migrations.entries,...(erpExpense?ERP_EXPENSE_ENTRIES:[])].map((entry) => [entry.path, readFileSync(path.join(repositoryRoot, entry.path))]))
-  const complete=buildDev040MigrationBundle(profile, buildOrgmasterPackage(n1c), files, H40, governanceRead ? {releaseMode:GOVERNANCE_READ_MODE,executionMode:"full_release"} : erpExpense ? {releaseMode:ERP_EXPENSE_MODE,executionMode:"full_release"} : {})
-  if (governanceRead) return repackBundle(complete.bundle)
+  const complete=buildDev040MigrationBundle(profile, buildOrgmasterPackage(n1c), files, H40, loginPerformance ? {releaseMode:LOGIN_PERFORMANCE_MODE,executionMode:"full_release"} : governanceRead ? {releaseMode:GOVERNANCE_READ_MODE,executionMode:"full_release"} : erpExpense ? {releaseMode:ERP_EXPENSE_MODE,executionMode:"full_release"} : {})
+  if (loginPerformance || governanceRead) return repackBundle(complete.bundle)
   if (employeeDeadline) return repackBundle({...complete.bundle,entries:complete.bundle.entries.slice(0,90)})
   if (unifiedPdm) return repackBundle({...complete.bundle,entries:complete.bundle.entries.slice(0,88)})
   if (erpExpense) return repackBundle(complete.bundle)
@@ -408,7 +410,8 @@ test('schema runner rejects bootstrap arguments before credential, network or da
   await assert.rejects(() => runMain({ argv: ['--bootstrap-ref', 'gs://irrelevant'], fetchImpl: () => assert.fail('must not fetch credentials'), Client: class { constructor() { assert.fail('must not connect') } } }), /MIGRATION_ARGUMENT_INVALID/)
 })
 
-for(const mode of ['legacy', 'administration', 'projed', 'external', 'users', 'scoped', 'grease-trap', 'full-access', 'canonical-write', 'grease-admin', 'governance-update','app-admin-full','employee-link','central-employee','unified-pdm','employee-deadline','erp-expense','erp-expense-replay','governance-read','governance-read-resume','governance-read-replay'])test(`${mode} schema runner entrypoint migrates and publishes without business data`, async () => {
+for(const mode of ['legacy', 'administration', 'projed', 'external', 'users', 'scoped', 'grease-trap', 'full-access', 'canonical-write', 'grease-admin', 'governance-update','app-admin-full','employee-link','central-employee','unified-pdm','employee-deadline','erp-expense','erp-expense-replay','governance-read','governance-read-resume','governance-read-replay','login-performance','login-performance-resume','login-performance-replay'])test(`${mode} schema runner entrypoint migrates and publishes without business data`, async () => {
+  const loginPerformance = mode.startsWith('login-performance')
   const governanceRead = mode.startsWith('governance-read')
   const employeeDeadline = mode === 'employee-deadline'
   const unifiedPdm = mode === 'unified-pdm'
@@ -426,9 +429,9 @@ for(const mode of ['legacy', 'administration', 'projed', 'external', 'users', 's
   const administration = mode === 'administration'
   const projed = mode === 'projed'
   const scoped = mode === 'scoped'
-  const target=governanceRead ? GOVERNANCE_READ_TARGET : erpExpense ? ERP_EXPENSE_TARGET : employeeDeadline ? EMPLOYEE_DEADLINE_TARGET : unifiedPdm ? UNIFIED_PDM_TARGET : centralEmployee ? CENTRAL_EMPLOYEE_TARGET : employeeLink ? EMPLOYEE_LINK_TARGET : appAdminFull ? APP_ADMIN_FULL_TARGET : governanceUpdate ? GOVERNANCE_UPDATE_TARGET : greaseAdmin ? GREASE_ADMIN_TARGET : canonicalWrite ? CANONICAL_WRITE_TARGET : fullAccess ? FULL_ACCESS_TARGET : greaseTrap ? GREASE_TRAP_TARGET : scoped ? ADMIN_SCOPE_TARGET : users ? DEV057_USERS_TARGET : external ? DEV057_EXTERNAL_TARGET : projed ? DEV057_PROJED_TARGET : administration?DEV070_TARGET:TARGET
-  const baselineCount = governanceRead ? (mode.endsWith('-replay') ? GOVERNANCE_READ_ENTRY.order : mode.endsWith('-resume') ? 92 : 90) : mode === 'erp-expense-replay' ? 92 : erpExpense ? 88 : employeeDeadline ? 89 : unifiedPdm ? 87 : centralEmployee ? 86 : appAdminFull ? 79 : employeeLink ? 78 : governanceUpdate ? 76 : greaseAdmin ? 75 : canonicalWrite ? 74 : fullAccess ? 73 : greaseTrap ? 72 : scoped ? 71 : users ? 65 : external ? 64 : projed ? 60 : 31
-  const input = fixture({governanceRead,erpExpense,employeeDeadline,unifiedPdm,centralEmployee,employeeLink,administration, projed, external, users, scoped, greaseTrap, fullAccess, canonicalWrite, greaseAdmin, governanceUpdate,appAdminFull})
+  const target=loginPerformance ? LOGIN_PERFORMANCE_TARGET : governanceRead ? GOVERNANCE_READ_TARGET : erpExpense ? ERP_EXPENSE_TARGET : employeeDeadline ? EMPLOYEE_DEADLINE_TARGET : unifiedPdm ? UNIFIED_PDM_TARGET : centralEmployee ? CENTRAL_EMPLOYEE_TARGET : employeeLink ? EMPLOYEE_LINK_TARGET : appAdminFull ? APP_ADMIN_FULL_TARGET : governanceUpdate ? GOVERNANCE_UPDATE_TARGET : greaseAdmin ? GREASE_ADMIN_TARGET : canonicalWrite ? CANONICAL_WRITE_TARGET : fullAccess ? FULL_ACCESS_TARGET : greaseTrap ? GREASE_TRAP_TARGET : scoped ? ADMIN_SCOPE_TARGET : users ? DEV057_USERS_TARGET : external ? DEV057_EXTERNAL_TARGET : projed ? DEV057_PROJED_TARGET : administration?DEV070_TARGET:TARGET
+  const baselineCount = loginPerformance ? (mode.endsWith('-replay') ? 107 : mode.endsWith('-resume') ? 106 : 105) : governanceRead ? (mode.endsWith('-replay') ? GOVERNANCE_READ_ENTRY.order : mode.endsWith('-resume') ? 92 : 90) : mode === 'erp-expense-replay' ? 92 : erpExpense ? 88 : employeeDeadline ? 89 : unifiedPdm ? 87 : centralEmployee ? 86 : appAdminFull ? 79 : employeeLink ? 78 : governanceUpdate ? 76 : greaseAdmin ? 75 : canonicalWrite ? 74 : fullAccess ? 73 : greaseTrap ? 72 : scoped ? 71 : users ? 65 : external ? 64 : projed ? 60 : 31
+  const input = fixture({loginPerformance,governanceRead,erpExpense,employeeDeadline,unifiedPdm,centralEmployee,employeeLink,administration, projed, external, users, scoped, greaseTrap, fullAccess, canonicalWrite, greaseAdmin, governanceUpdate,appAdminFull})
   const requests = [], statements = []
   const ledger = ledgerFor(input.bundle, baselineCount)
   let published
@@ -459,6 +462,7 @@ for(const mode of ['legacy', 'administration', 'projed', 'external', 'users', 's
   if(scoped)argv.push('--migration-mode',ADMIN_SCOPE_MODE)
   if(fullAccess)argv.push('--migration-mode',FULL_ACCESS_MODE)
   if(employeeLink)argv.push('--migration-mode',EMPLOYEE_LINK_MODE)
+  if(loginPerformance)argv.push('--migration-mode',LOGIN_PERFORMANCE_MODE)
   if(governanceRead)argv.push('--migration-mode',GOVERNANCE_READ_MODE)
   if(erpExpense)argv.push('--migration-mode',ERP_EXPENSE_MODE)
   if(employeeDeadline)argv.push('--migration-mode',EMPLOYEE_DEADLINE_MODE)
@@ -580,5 +584,23 @@ test('governance runner rejects missing baseline, ERP ledger and checksum drift 
    const statements=[]
    await assert.rejects(executeProductionMigration({bundle:input.bundle,database:fakeDatabase(ledger,statements),target:GOVERNANCE_READ_TARGET,sourceRevision:H40,denyDatabaseConnect:async()=>true}),/MIGRATION_(EXISTING_LEDGER_COUNT_INVALID|LEDGER_PREFIX_MISMATCH)/)
    assert.equal(writesStarted(statements),false)
+ }
+})
+
+test('login performance fixed runner accepts only verified 105/106/107 prefixes and refuses drift before writes',async()=>{
+ const input=fixture({loginPerformance:true})
+ assert.equal(input.bundle.entries.length,107)
+ for(const count of [105,106,107]) {
+  const ledger=ledgerFor(input.bundle,count),statements=[]
+  const receipt=await executeProductionMigration({bundle:input.bundle,database:fakeDatabase(ledger,statements),target:LOGIN_PERFORMANCE_TARGET,sourceRevision:H40,denyDatabaseConnect:async()=>true})
+  assert.equal(receipt.ledgerCount,107);assert.equal(receipt.applied,107-count);assert.equal(receipt.replayed,count)
+ }
+ for(const kind of ['short','unknown','old-hash','new-hash']) {
+  const ledger=ledgerFor(input.bundle,kind==='short'?104:kind==='new-hash'?106:105),statements=[]
+  if(kind==='unknown')ledger.push({...ledger.at(-1),version:'unreviewed'})
+  if(kind==='old-hash')ledger[104].checksum_sha256='0'.repeat(64)
+  if(kind==='new-hash')ledger[105].checksum_sha256='0'.repeat(64)
+  await assert.rejects(executeProductionMigration({bundle:input.bundle,database:fakeDatabase(ledger,statements),target:LOGIN_PERFORMANCE_TARGET,sourceRevision:H40,denyDatabaseConnect:async()=>true}),/MIGRATION_(?:EXISTING_LEDGER_COUNT_INVALID|LEDGER_PREFIX_MISMATCH)/)
+  assert.equal(writesStarted(statements),false)
  }
 })

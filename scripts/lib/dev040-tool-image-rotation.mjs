@@ -1,3 +1,4 @@
+import { LOGIN_PERFORMANCE_ENTRY, LOGIN_PERFORMANCE_MODE, assertLoginPerformanceAppend } from './dev057-login-performance-migration.mjs'
 import { GOVERNANCE_READ_ENTRIES, GOVERNANCE_READ_ENTRY, GOVERNANCE_READ_MODE } from './dev057-governance-read-migration.mjs'
 import { ERP_EXPENSE_ENTRIES, ERP_EXPENSE_ENTRY, ERP_EXPENSE_MODE } from './dev057-erp-expense-migration.mjs'
 import { EMPLOYEE_DEADLINE_ENTRY, EMPLOYEE_DEADLINE_MODE, PROJET_SIGNIN_ENTRY, PROJET_SIGNIN_MODE, assertHistoricalLocalSigninEntries } from './dev057-projet-signin-migration.mjs'
@@ -382,6 +383,13 @@ export function assertToolInfrastructureTransition(root, beforeRevision, afterRe
 
   const beforeProfile = readProductionProfile(root, beforeRevision)
   const afterProfile = readProductionProfile(root, afterRevision)
+  if (afterProfile.migrations?.entries?.at(-1)?.path === LOGIN_PERFORMANCE_ENTRY.path
+    && !same(beforeProfile.migrations,afterProfile.migrations)) {
+    try { assertLoginPerformanceAppend(beforeProfile.migrations,afterProfile.migrations) } catch { fail('SOURCE_INPUT_DRIFT') }
+    const withoutMigrations=({migrations,...rest})=>rest
+    if (!same(withoutMigrations(beforeProfile),withoutMigrations(afterProfile)) || !same(nonRecipeInfrastructureEntries(root,beforeRevision),nonRecipeInfrastructureEntries(root,afterRevision))) fail('SOURCE_INPUT_DRIFT')
+    return {disposition:LOGIN_PERFORMANCE_MODE,beforeFingerprint,afterFingerprint}
+  }
   const callerProfileAppend = isDev057CallerProfileAppend(beforeProfile, afterProfile)
   let disposition
   if (callerProfileAppend) disposition = 'DEV057_PROJED_CALLER_PROFILE_APPEND'

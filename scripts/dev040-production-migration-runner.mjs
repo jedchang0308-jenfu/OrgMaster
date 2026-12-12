@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { LOGIN_PERFORMANCE_ENTRY, LOGIN_PERFORMANCE_MODE, assertLoginPerformanceEntries } from './lib/dev057-login-performance-migration.mjs'
 import { GOVERNANCE_READ_ENTRY, GOVERNANCE_READ_MODE, assertGovernanceReadEntries } from './lib/dev057-governance-read-migration.mjs'
 import { ERP_EXPENSE_ENTRY, ERP_EXPENSE_MODE, assertErpExpenseEntries } from './lib/dev057-erp-expense-migration.mjs'
 import { EMPLOYEE_DEADLINE_ENTRY, EMPLOYEE_DEADLINE_MODE, assertCurrentOrgmasterMigrationEntries, PROJET_SIGNIN_ENTRY, PROJET_SIGNIN_MODE, assertProjetSigninEntries } from './lib/dev057-projet-signin-migration.mjs'
@@ -61,6 +62,7 @@ export const DEV057_PROJED_TARGET = Object.freeze({
 })
 
 export const FULL_ACCESS_TARGET = Object.freeze({...TARGET,entryCount:74,allowedExistingLedgerCounts:Object.freeze([73,74])})
+export const LOGIN_PERFORMANCE_TARGET = Object.freeze({...TARGET,entryCount:LOGIN_PERFORMANCE_ENTRY.order,allowedExistingLedgerCounts:Object.freeze([105,106,107])})
 export const GOVERNANCE_READ_TARGET = Object.freeze({...TARGET,entryCount:GOVERNANCE_READ_ENTRY.order,allowedExistingLedgerCounts:Object.freeze(Array.from({length:GOVERNANCE_READ_ENTRY.order-90+1},(_,index)=>90+index))})
 export const ERP_EXPENSE_TARGET = Object.freeze({ ...TARGET, entryCount: ERP_EXPENSE_ENTRY.order, allowedExistingLedgerCounts: Object.freeze([88, 89, 90, 91, 92]) })
 export const EMPLOYEE_DEADLINE_TARGET = Object.freeze({...TARGET,entryCount:EMPLOYEE_DEADLINE_ENTRY.order,allowedExistingLedgerCounts:Object.freeze([89,90])})
@@ -86,7 +88,7 @@ export function parseOrgmasterRunnerArgs(argv) {
     const key = argv[index]
     const value = argv[index + 1]
     if (key === '--migration-mode') {
-      if (migrationMode !== null || ![DEV060_RELEASE_MODE,DEV070_RELEASE_MODE, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE, DEV057_USERS_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE,FULL_ACCESS_MODE,CANONICAL_WRITE_MODE,GREASE_ADMIN_MODE,EMPLOYEE_LINK_MODE,GOVERNANCE_UPDATE_MODE,APP_ADMIN_FULL_MODE,CENTRAL_EMPLOYEE_MODE,GOVERNANCE_READ_MODE,ERP_EXPENSE_MODE,EMPLOYEE_DEADLINE_MODE,PROJET_SIGNIN_MODE,UNIFIED_PDM_MODE].includes(value)) throw new ProductionMigrationError('MIGRATION_ARGUMENT_INVALID', key)
+      if (migrationMode !== null || ![LOGIN_PERFORMANCE_MODE,DEV060_RELEASE_MODE,DEV070_RELEASE_MODE, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE, DEV057_USERS_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE,FULL_ACCESS_MODE,CANONICAL_WRITE_MODE,GREASE_ADMIN_MODE,EMPLOYEE_LINK_MODE,GOVERNANCE_UPDATE_MODE,APP_ADMIN_FULL_MODE,CENTRAL_EMPLOYEE_MODE,GOVERNANCE_READ_MODE,ERP_EXPENSE_MODE,EMPLOYEE_DEADLINE_MODE,PROJET_SIGNIN_MODE,UNIFIED_PDM_MODE].includes(value)) throw new ProductionMigrationError('MIGRATION_ARGUMENT_INVALID', key)
       migrationMode = value
     } else {
       baseArgs.push(key, value)
@@ -107,7 +109,7 @@ export async function runMain({ argv = process.argv.slice(2), environment = proc
   }
   if(argv.includes('--operation-mode'))return (await import('./dev070-production-enrollment-intent-runner.mjs')).runEnrollmentIntentJob({argv,environment,fetchImpl,Client})
   const args = parseOrgmasterRunnerArgs(argv)
-  const target = args.migrationMode === GOVERNANCE_READ_MODE ? GOVERNANCE_READ_TARGET : args.migrationMode === ERP_EXPENSE_MODE ? ERP_EXPENSE_TARGET : args.migrationMode === EMPLOYEE_DEADLINE_MODE ? EMPLOYEE_DEADLINE_TARGET : args.migrationMode === PROJET_SIGNIN_MODE ? PROJET_SIGNIN_TARGET : args.migrationMode === UNIFIED_PDM_MODE ? UNIFIED_PDM_TARGET : args.migrationMode === CENTRAL_EMPLOYEE_MODE ? CENTRAL_EMPLOYEE_TARGET : args.migrationMode === EMPLOYEE_LINK_MODE ? EMPLOYEE_LINK_TARGET : args.migrationMode === APP_ADMIN_FULL_MODE ? APP_ADMIN_FULL_TARGET : args.migrationMode === GOVERNANCE_UPDATE_MODE ? GOVERNANCE_UPDATE_TARGET : args.migrationMode === GREASE_ADMIN_MODE ? GREASE_ADMIN_TARGET : args.migrationMode === CANONICAL_WRITE_MODE ? CANONICAL_WRITE_TARGET : args.migrationMode === FULL_ACCESS_MODE ? FULL_ACCESS_TARGET : args.migrationMode === GREASE_TRAP_MODE ? GREASE_TRAP_TARGET : args.migrationMode === ADMIN_SCOPE_MODE ? ADMIN_SCOPE_TARGET : args.migrationMode === FMS_PROJECTION_CURRENT_RELEASE_MODE ? FMS_PROJECTION_CURRENT_TARGET : args.migrationMode === DEV057_USERS_RELEASE_MODE ? DEV057_USERS_TARGET : args.migrationMode === DEV057_EXTERNAL_RELEASE_MODE ? DEV057_EXTERNAL_TARGET : args.migrationMode === DEV057_PROJED_RELEASE_MODE ? DEV057_PROJED_TARGET : args.migrationMode === DEV070_RELEASE_MODE ? DEV070_TARGET : args.migrationMode === DEV060_RELEASE_MODE ? DEV060_TARGET : TARGET
+  const target = args.migrationMode === LOGIN_PERFORMANCE_MODE ? LOGIN_PERFORMANCE_TARGET : args.migrationMode === GOVERNANCE_READ_MODE ? GOVERNANCE_READ_TARGET : args.migrationMode === ERP_EXPENSE_MODE ? ERP_EXPENSE_TARGET : args.migrationMode === EMPLOYEE_DEADLINE_MODE ? EMPLOYEE_DEADLINE_TARGET : args.migrationMode === PROJET_SIGNIN_MODE ? PROJET_SIGNIN_TARGET : args.migrationMode === UNIFIED_PDM_MODE ? UNIFIED_PDM_TARGET : args.migrationMode === CENTRAL_EMPLOYEE_MODE ? CENTRAL_EMPLOYEE_TARGET : args.migrationMode === EMPLOYEE_LINK_MODE ? EMPLOYEE_LINK_TARGET : args.migrationMode === APP_ADMIN_FULL_MODE ? APP_ADMIN_FULL_TARGET : args.migrationMode === GOVERNANCE_UPDATE_MODE ? GOVERNANCE_UPDATE_TARGET : args.migrationMode === GREASE_ADMIN_MODE ? GREASE_ADMIN_TARGET : args.migrationMode === CANONICAL_WRITE_MODE ? CANONICAL_WRITE_TARGET : args.migrationMode === FULL_ACCESS_MODE ? FULL_ACCESS_TARGET : args.migrationMode === GREASE_TRAP_MODE ? GREASE_TRAP_TARGET : args.migrationMode === ADMIN_SCOPE_MODE ? ADMIN_SCOPE_TARGET : args.migrationMode === FMS_PROJECTION_CURRENT_RELEASE_MODE ? FMS_PROJECTION_CURRENT_TARGET : args.migrationMode === DEV057_USERS_RELEASE_MODE ? DEV057_USERS_TARGET : args.migrationMode === DEV057_EXTERNAL_RELEASE_MODE ? DEV057_EXTERNAL_TARGET : args.migrationMode === DEV057_PROJED_RELEASE_MODE ? DEV057_PROJED_TARGET : args.migrationMode === DEV070_RELEASE_MODE ? DEV070_TARGET : args.migrationMode === DEV060_RELEASE_MODE ? DEV060_TARGET : TARGET
   assertRunnerTarget(environment, target)
   parseGsUri(args.bundleRef, target.releaseBucket, 'source/migration-bundles')
   parseGsUri(args.outputRef, target.releaseBucket, 'receipts')
@@ -118,7 +120,8 @@ export async function runMain({ argv = process.argv.slice(2), environment = proc
     value = JSON.parse(object.bytes.toString('utf8'))
   } catch { throw new Error('MIGRATION_INPUT_JSON_INVALID') }
   const bundle = assertMigrationBundle(value, { target, sourceRevision: args.sourceRevision, bundleSha256: args.bundleSha256, bytes: object.bytes })
-  if (args.migrationMode === GOVERNANCE_READ_MODE) assertGovernanceReadEntries(bundle.entries)
+  if (args.migrationMode === LOGIN_PERFORMANCE_MODE) assertLoginPerformanceEntries(bundle.entries)
+  else if (args.migrationMode === GOVERNANCE_READ_MODE) assertGovernanceReadEntries(bundle.entries)
   else if (args.migrationMode === ERP_EXPENSE_MODE) assertErpExpenseEntries(bundle.entries)
   else if (args.migrationMode === EMPLOYEE_DEADLINE_MODE) assertCurrentOrgmasterMigrationEntries(bundle.entries)
   else if (args.migrationMode === PROJET_SIGNIN_MODE) assertProjetSigninEntries(bundle.entries)

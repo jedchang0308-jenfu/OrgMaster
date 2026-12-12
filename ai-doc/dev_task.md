@@ -1,5 +1,7 @@
 # OrgMaster 開發任務
 
+- **2026-12-12 / DEV-057 登入至預設完整清單的後續效能改善（驗證中）**：111限縮同issuer／subject的canonical資格，112共用完整目錄內重複映射與任免輸入；同一還原資料、原生SSO及相同前端的510筆逐欄相等，最終冷／暖可操作27.029／36.133→10.914／14.636秒，清單SQL12.639／17.356→5.144／8.346秒；先前after19.193／21.186秒亦保留以呈現變異。這是各一輪隔離結果，正式仍為下列既有版本；最終降級／拒絕、required CI及owner發布續行，見[同一DEV](specs/DEV-057-governance-read-performance.md#1212-登入至完整預設清單的後續效能切片111112驗證中)。
+
 - **2026-12-12 / DEV-057、DEV-070、DEV-020 讀取改善已正式發布並補自然讀回**。[PR #346](https://github.com/jedchang0308-jenfu/OrgMaster/pull/346) 來源`973d6a3`／workflow`48794141373` RELEASED，現役`orgmaster-prod-674c47b1289a`／100%，帳本105筆、本次096–110共15筆。隔離兩入口508人、併發8/8、雙窗及刷新整鏈通過；正式原超管兩入口AI-PDM均7筆、workspace摘要45/45 HTTP200。原owner只讀工具[PR #348](https://github.com/jedchang0308-jenfu/OrgMaster/pull/348)及正常tool rotation後，正式持久讀回發布後96筆periodic completed/applied、目前open/過期lease0；至12/12 01:12:51原42501再現0。三筆相依維護503、正式跨窗修改及一般API重型SQL次數的界限沿[同一交接](specs/DEV-057-governance-read-performance.md#1212-正式自然刷新持久終態讀回)，未為紀錄重跑runtime發布。
 
 - **2026-12-10 / DEV-057 正式封裝續接**：PDM #664 已正式 RELEASED、OrgMaster #336 已合併；正式 baseline 仍為完整 86 筆（088），090 原 87→88 gate 在寫入前拒絕。修正既有封裝以精確 86→88（089＋090）或 87→88 續接，保留歷史 hash／順序、ledger 及按計畫綁定的 applied 上限。未改帳號／UUID／角色或業務 SQL；正式 090 尚未執行。

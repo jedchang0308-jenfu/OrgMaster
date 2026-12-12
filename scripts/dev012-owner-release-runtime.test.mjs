@@ -1,3 +1,4 @@
+import {LOGIN_PERFORMANCE_MODE} from './lib/dev057-login-performance-migration.mjs'
 import { GOVERNANCE_READ_MODE } from './lib/dev057-governance-read-migration.mjs'
 import { CANONICAL_WRITE_MODE } from './lib/dev070-canonical-write-migration.mjs'
 import assert from 'node:assert/strict'
@@ -362,7 +363,7 @@ test('schema migration transport rejects initialization inputs before any provid
   assert.equal(calls, 0)
 })
 
-for (const mode of [GOVERNANCE_READ_MODE, DEV070_RELEASE_MODE, CANONICAL_WRITE_MODE]) test(`${mode} transport binds the OrgMaster job and rejects a foreign owner before provider calls`,async()=>{
+for (const mode of [LOGIN_PERFORMANCE_MODE,GOVERNANCE_READ_MODE, DEV070_RELEASE_MODE, CANONICAL_WRITE_MODE]) test(`${mode} transport binds the OrgMaster job and rejects a foreign owner before provider calls`,async()=>{
  const own=JSON.parse(fs.readFileSync(new URL('../config/release/dev040-orgmaster-independent-production-v3.json',import.meta.url))),ownBucket=own.artifact.releaseBucket
  const jobName=`projects/${own.target.projectId}/locations/${own.target.region}/jobs/${own.migrations.jobName}`
  const environment={OWNER_APPLICATION_ID:'orgmaster',RELEASE_BUCKET:ownBucket,GOOGLE_CLOUD_PROJECT:'jenfu-platform-prod',GOOGLE_CLOUD_REGION:'asia-east1',CLOUD_SQL_INSTANCE_CONNECTION_NAME:'jenfu-platform-prod:asia-east1:jenfu-platform-prod-pg',POSTGRES_DATABASE:'jenfu_prod',POSTGRES_IAM_LOGIN:'orgmaster-prod-migrator@jenfu-platform-prod.iam',POSTGRES_SOCKET:'/cloudsql/jenfu-platform-prod:asia-east1:jenfu-platform-prod-pg'}

@@ -993,6 +993,20 @@
         "path": "db/migrations/110_dev057_directory_display_metadata.sql",
         "sourceSha256": "168047cbbef063d9fc0d6b17e85171fd7ce3272dc7932465948a8d77a4b1a507",
         "appliedSha256": "a7f5fc6e06852ff8cbc43fec253b2c140fe475e07d808fd18f0f6e23a98f3219"
+      },
+      {
+        "order": 106,
+        "version": "dev057-orgmaster-111",
+        "path": "db/migrations/111_dev057_scoped_session_principal.sql",
+        "sourceSha256": "8a2e530d8e3768b572ec1c907b298d81ea9fe0dcc6f3b6cb9213d3baf17d91f2",
+        "appliedSha256": "149605612d8eae5204f4d3ffe2fe811b1ce429960c81efdf3accaa79e11a4ad9"
+      },
+      {
+        "order": 107,
+        "version": "dev057-orgmaster-112",
+        "path": "db/migrations/112_dev057_directory_orgmaster_qualification.sql",
+        "sourceSha256": "1f2b6481525769cfd66aa62b75d9aa3fe634f3bc717fdce67a9e6d496f85d347",
+        "appliedSha256": "bf24b59372c0e1db60f5fa4e2690749da779306490e72d28c6f71fe3b55890fa"
       }
     ]
   },
