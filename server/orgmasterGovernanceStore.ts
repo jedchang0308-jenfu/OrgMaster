@@ -230,20 +230,20 @@ async function readV3Raw(root: string): Promise<GovernanceStoreRead> {
     stage = 'governance_v3_owned_catalog_validate'
     const ownedCatalogs = storedGovernanceCatalogs(document)
     // This proves readability/provenance, never permission to create a new grant.
-    let catalogs: ExternalRoleCatalogSnapshotV1[]
-    if (ownedCatalogs && !validateDocumentV3(document, source, ownedCatalogs).length) {
-      catalogs = ownedCatalogs
-    } else {
+    // Validate the draft only once when its audit-bound catalogs suffice.
+    // Missing provenance or invalid references still require live catalogs.
+    const ownedIssues = ownedCatalogs && validateDocumentV3(document, source, ownedCatalogs)
+    if (!ownedIssues || ownedIssues.length) {
       stage = 'governance_v3_catalog_history_read'
       const activeCatalogs = await readApplicationRoleCatalogs(root).catch(error => {
         recordGovernanceSessionReadFailure('governance_v3_active_catalog_read', error)
         throw error
       })
-      catalogs = await governanceCatalogsWithHistory(document, activeCatalogs)
+      const catalogs = await governanceCatalogsWithHistory(document, activeCatalogs)
+      stage = 'governance_v3_document_validate'
+      const issues = validateDocumentV3(document, source, catalogs)
+      if (issues.length) throw new GovernanceStoreError('GOVERNANCE_READ_FAILED', issues)
     }
-    stage = 'governance_v3_document_validate'
-    const issues = validateDocumentV3(document, source, catalogs)
-    if (issues.length) throw new GovernanceStoreError('GOVERNANCE_READ_FAILED', issues)
     return { raw: stored.raw, document, revision: stored.revision }
   } catch (error) {
     recordGovernanceSessionReadFailure(stage, error)

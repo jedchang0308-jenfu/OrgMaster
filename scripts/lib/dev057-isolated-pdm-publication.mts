@@ -68,13 +68,26 @@ export async function isolatedPublicationClient<T extends Client>(
 // Like qc-dev057-pdm-session-publication-postgres, the assignment mutation is
 // synthetic. Native impact, locking, intent, prepare, commit, terminal delivery
 // and reviewer proof all run on the disposable cluster. No generated receipt.
-export async function publishIsolatedRoleChange({ handle, principalId, employeeId, relay,
+export async function publishIsolatedRoleChange({ handle, principalId, employeeId, relay, productionClient,
   commandKey = randomUUID(), roleId = 'role-qa' }: {
-  handle: Handle; principalId: string; employeeId: string; relay: Relay; commandKey?: string; roleId?: string
+  handle: Handle; principalId: string; employeeId: string; relay: Relay; commandKey?: string; roleId?: string; productionClient?: Client
 }) {
   const writer = handle.client
   const deny = async (): Promise<never> => { throw new Error('EXPECTED_ORDINARY_PUBLICATION') }
-  const client = await isolatedPublicationClient(handle, { dispatch: deny, readback: deny }, relay)
+  let client: Client
+  if (productionClient) {
+    await verifyCluster(handle)
+    // The fixture-only ALTER also creates a column. Require the protocol
+    // constraint from 116 to distinguish a migrated database from that setup.
+    const protocol = await writer.query(`SELECT 1 FROM pg_catalog.pg_constraint
+      WHERE conrelid='orgmaster_core.pdm_session_publication_v1'::regclass
+        AND conname='pdm_preserving_publication_scope' AND contype='c' AND convalidated`)
+    assert.equal(protocol.rows.length, 1, 'Migration 116 required')
+    assert.ok(productionClient.isolatedPublication, 'Runtime v2 transport required')
+    client = productionClient
+  } else {
+    client = await isolatedPublicationClient(handle, { dispatch: deny, readback: deny }, relay)
+  }
   const readRoles = async () => (await writer.query(`SELECT DISTINCT stable_role_id
     FROM orgmaster_contract.read_ai_pdm_principal_effective_grants_v6()
     WHERE principal_id=$1 AND employee_id=$2 ORDER BY stable_role_id`, [principalId, employeeId])).rows.map(row => row.stable_role_id)

@@ -57,9 +57,9 @@
 
 改後 4/4 正常旅程成功，510 筆逐欄雜湊一致，AI-PDM 510 筆、2 筆有資格。匿名 401，無權 403 由伺服器測試覆蓋。第一組 Platform 暖機腳本誤點已開啟面板，定位逾時保留於 `before-platform`，依 aria-pressed 修正後重新配對。兩入口重開至搜尋 2,422／2,298 ms，兩次斷線後重試成功，模擬失焦 3.2 秒各 0 個背景請求。共機建置與測試負載會變動。完整畫面、分頁、跨站及重開時間尚未達標。
 
-**成長與回歸。** `health-1797171058364/growth.json` 各組先留首次、再取 20 筆身分點查，nearest-rank p50／p95 為基準 72.64／89.94 ms、歷史 28 → 280 版 80.71／124.32 ms、使用者 510 → 2,550 人 74.48／92.93 ms。歷史 p95 增加 38%，超過目標。5 倍使用者增加 3.3%。均核對同人資格及完整筆數。這是 SQL 點查，未證明完整登入 p95。原生 ABI 拒絕、撤銷、競爭、未生效、到期、外部來源及復原 18 組通過。相關 Vitest 161 項、發布與傳送 37 項通過。DEV-040 等 358 項首跑 46 項因測試中更動來源與 115 雜湊失敗，固定後由 `output/release4.log` 至 `release6.log` 重驗所有失敗。建置與 DB boundary 通過。尚缺十人同步登入、實際 72 小時、真人 Google、正式 503 後測、雲端 CPU、完整三方 A/B 及撤銷讀回，不能據此切換或發布。
+**成長與回歸。** `health-1797171058364/growth.json` 各組先留首次、再取 20 筆身分點查，nearest-rank p50／p95 為基準 72.64／89.94 ms、歷史 28 → 280 版 80.71／124.32 ms、使用者 510 → 2,550 人 74.48／92.93 ms。歷史 p95 增加 38%，超過目標。5 倍使用者增加 3.3%。均核對同人資格及完整筆數。這是 SQL 點查，未證明完整登入 p95。原生 ABI 拒絕、撤銷、競爭、未生效、到期、外部來源及復原 18 組通過。相關 Vitest 161 項、發布與傳送 37 項通過。DEV-040 等 358 項首跑 46 項因測試中更動來源與 115 雜湊失敗，固定後由 `output/release4.log` 至 `release6.log` 重驗所有失敗。建置與 DB boundary 通過。尚缺十人同步登入、實際 6 小時、真人 Google、正式 503 後測、雲端 CPU、完整三方 A/B 及撤銷讀回，不能據此切換或發布。
 
-**重跑。** 在乾淨候選建置後，執行 `node scripts/test-dev057-health.mjs <Platform-38a4-root> growth`。最後一參數改為 `direct` 或 `platform` 可測各入口。主控協調後用 `platform 4320` 進行 72 小時，記錄週期操作、斷線恢復、失焦、重開、程序 CPU、記憶體及連線池至 `round-1/cycles.jsonl`。引數 4320 是分鐘。PG 與合成資料只在自有拋棄環境運作。
+**重跑。** 在乾淨候選建置後，執行 `node scripts/test-dev057-health.mjs <Platform-38a4-root> growth`。最後一參數改為 `direct` 或 `platform` 可測各入口。本輪依 12/13 22:54 更新，重跑時用 `platform 360` 進行 6 小時，記錄週期操作、斷線恢復、失焦、重開、程序 CPU、記憶體及連線池至 `round-1/cycles.jsonl`。最後引數是分鐘。PG 與合成資料只在自有拋棄環境運作。
 
 **三方接點。** 從 `scripts/lib/dev057-isolated-pdm-publication.mts` 呼叫 `publishIsolatedRoleChange({handle, principalId, employeeId, relay, commandKey, roleId: 'role-qa'})`。handle 提供專屬 client、dataRoot、host、port、databaseName、targetClass。relay 接受固定路徑與 command，回傳原生 Response。只允許 dev014 或精確 jenfu_local_dev014 隔離命名。此入口合成任用寫入，走原生 impact、鎖定、outbox、讀回及終態查核。普通改權須帳號時間軸不變且明確注入 v2，停用、強制終止、全域登出維持 v1。無三方確認前正式預設仍為 v1。
 
@@ -77,7 +77,13 @@
 
 **116 查核。** 原有 PG 測試先遇 409 目錄版本衝突，再發現測試庫欠缺 099 的刷新讀取與 065 擁有者資料。補回完整管理資格前置與原生必要讀取後，`output/qc116d.log` 通過未決 v1 接續、欄位權限、管理 HTTP、Directory 停用、維護與排空。另用 57bd 原庫加 116，`output/role116.log` 的回傳由真實 PDM 接收函式產生，經產品用戶端注入本機 fetch 適配器，遺失終態後讀回且無重派，角色由研發變更為研發加品保。此處未驗實際網路或憑證。發送端等 40 項、遷移與本機 32 項、型別及 DB boundary 通過。三方 34 的完整登入證據仍限原始輸入。
 
-**72 小時進行中。** 固定 286fe7f、SQL 111–115，並未包括後加的發送端與 116。啟動命令 `node scripts/test-dev057-health.mjs <Platform-38a4-root> platform 4320`。短測 `health-1797172790592` 及長跑 `health-1797172945494` 均為同 510 筆資料。兩次冷登入可操作／搜尋完成分別為 3,898／4,153、4,958／5,012 ms。AI-PDM 切入／重載／返回分別為 655／631／662、783／930／1,354 ms，每次 510 筆、2 筆有資格且內容雜湊相等。樣本不足以推估 p95。長跑實際起訖為台北時間 12/13 22:43:44 起，預計 12/16 22:43:44 後完成。輸出位於 `health-1797172945494/after-platform/round-1/`，低頻查看 `soak.json` 和 `cycles.jsonl`。最後核對 `after-platform/result.json`、`round-1/cleanup.json` 及外層 `cleanup.json`。首輪重開及恢復 3,352／1,365 ms，等待、閒置請求、HTTP 錯誤均 0。未到期且尚無最終資源趨勢結論。
+**6 小時進行中。** 12/13 22:54 已改為六站各 6 小時，沿原程序累計。 固定 286fe7f、SQL 111–115，並未包括後加的發送端與 116。保留當時的啟動命令 `node scripts/test-dev057-health.mjs <Platform-38a4-root> platform 4320` 與原始 deadline，依更新後的 360 分鐘驗收。短測 `health-1797172790592` 及長跑 `health-1797172945494` 均為同 510 筆資料。兩次冷登入可操作／搜尋完成分別為 3,898／4,153、4,958／5,012 ms。AI-PDM 切入／重載／返回分別為 655／631／662、783／930／1,354 ms，每次 510 筆、2 筆有資格且內容雜湊相等。樣本不足以推估 p95。長跑自台北時間 12/13 22:43:44.930 起算，12/14 04:43:44.930 後的首筆完整週期為末筆。輸出位於 `health-1797172945494/after-platform/round-1/`，低頻查看 `soak.json` 和 `cycles.jsonl`。最後核對 `after-platform/result.json`、`round-1/cleanup.json` 及外層 `cleanup.json`。首輪重開及恢復 3,352／1,365 ms，等待、閒置請求、HTTP 錯誤均 0。未到期且尚無最終資源趨勢結論。
+
+原量測器在開始時固定截止時間。自有背景收尾程序 PID 33340 依 `soak-72h-286fe7f/six-hour-status.json` 監看，核對啟動時間、程序樹、專屬設定檔、PG 路徑及連接埠。屆時只關閉本次測試用無視窗 Edge，讓原程序自行收尾。提前關閉的原測試器可能非零退出，保留原碼與每筆樣本，另驗有效時長及清理。應用與 broker PID 41772、埠 62353／55937，PG PID 15760、埠 64769，父程序 PID 40440。耐久不含 116。不得以此宣稱已達原先較長的時程。
+
+**產品接線重測。** [240cde4 的來源 CI](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/49124175435) 已通過。在 57bd 另加 116 後，`publishIsolatedRoleChange({handle, ...person, relay, productionClient})` 會核對隔離叢集及 116 的已驗證約束，再採用帶 v2 的產品端，該次不執行測試 DDL。原前置仍可沿用。重測 `output/role116prod.log` 在真實 PDM 接收函式讀回研發 → 研發加品保，未使用備援 relay。完整 HTTP 三方接線由主控協調。
+
+**開發交接。** 治理讀取若以稽核綁定的原目錄驗證成功，直接採用該次驗證結果，移除重複驗證同份草稿的成本。無法證明來源或有參照錯誤時仍沿原始目錄與歷史核對。既有治理、API 及發送端 42 項通過，改善幅度待獨立量測。主控安排驗證時請用另一乾淨候選副本，先 `npm ci`、`npm run build`，再依上方 `growth`、`direct`、`platform` 各自啟動拋棄 PG。需 PG18、無視窗 Edge、38a4 合成備份與原生 broker。發送端回歸設 `DEV070_PLATFORM_FIXTURE_ROOT` 為 38a4 的 Platform 根目錄後執行 `node scripts/qc-dev057-pdm-session-publication-postgres.mjs`。不重啟本輪耐久，末輪和清理結果由主控於屆期後統一核對。
 
 ## 正式失敗與優先順序
 
