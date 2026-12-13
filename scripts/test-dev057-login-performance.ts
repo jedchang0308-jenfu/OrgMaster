@@ -65,7 +65,9 @@ async function inspect(options: Options) {
   for (const key of ['principalId', 'employeeId', 'identityIssuer', 'identitySubject']) assert.ok(binding[key])
   const files = [...options.matrix ? ['server/orgmasterGovernanceStore.ts', 'server/orgmasterGovernanceApi.ts',
     'server/orgmasterApi.ts', 'server/orgmasterPersistenceRepository.ts', 'db/migrations/117_dev057_current_governance_read.sql',
-    'db/migrations/118_dev057_directory_batch_assembly.sql', 'db/migrations/119_dev057_identity_scoped_mappings.sql', 'src/components/GovernanceUsers.tsx',
+    'db/migrations/118_dev057_directory_batch_assembly.sql', 'db/migrations/119_dev057_identity_scoped_mappings.sql',
+    'db/migrations/120_dev057_directory_relationship_reuse.sql', 'src/components/GovernanceUsers.tsx', 'src/components/GovernanceUsers.css',
+    'server/orgmasterUserEmployeeRelationships.ts',
     'src/components/GovernanceCenter.tsx', 'src/governance/apiClient.ts'] : [], 'server/orgmasterServer.ts', 'server/orgmasterSsoHandoff.ts', 'db/migrations/115_dev057_current_governance_inputs.sql', 'server/orgmasterAuthApi.ts', 'server/orgmasterPrincipalAdmissionRepository.ts',
     'server/orgmasterManagedIdentityRepository.ts', 'server/orgmasterSessionRepository.ts', 'server/orgmasterUsers.ts']
   const products: Record<string, string> = {}

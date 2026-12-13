@@ -223,7 +223,7 @@ async function capturePlans(client,cases,detail=false) {
     totals.tempRead=plan['Temp Read Blocks']
     totals.sharedHits=plan['Shared Hit Blocks']
     totals.ms=Number(event.message.slice(0,start).match(/([\d.]+) ms/)?.[1])
-    if(detail && scans.length) totals.nested.push({context,sources,scans,inclusiveMs:totals.ms})
+    if(detail && scans.length) totals.nested.push({context,sources,scans,inclusiveMs:totals.ms,tempWritten:totals.tempWritten})
   }
   await client.query(`SET LOCAL auto_explain.log_analyze=on; SET LOCAL auto_explain.log_timing=off;
     SET LOCAL auto_explain.log_buffers=on; SET LOCAL auto_explain.log_format='json';
@@ -353,7 +353,62 @@ export async function prepareJourneyGroup(handle,client,database,group,b,publish
         const {rows}=await client.query(sql,args)
         assert.equal(createHash('sha256').update(JSON.stringify(rows)).digest('hex'),hashes[label],label+' identity drift')
       }
-      comparison={before,after,assembled,relationships,finalRelationships,priorPlans,priorIdentityPlans}
+      const adminProjection=async()=> {
+        const full=(await client.query(`SELECT principal_id,employee_id,application_id FROM
+          orgmaster_core.read_portal_application_admin_for_principal_v1($1) ORDER BY 1,2,3`,[b.principalId])).rows
+        const compact=(await client.query(`SELECT grant_payload->>'principalId' principal_id,
+          grant_payload->>'employeeId' employee_id,grant_payload->>'applicationId' application_id
+          FROM orgmaster_core.current_session_admin_v1($1) WHERE grant_payload->>'roleCode'='application_system_admin'
+          ORDER BY 1,2,3`,[b.principalId])).rows
+        assert.ok(full.length>0)
+        assert.equal(JSON.stringify(full)===JSON.stringify(compact),true,'Administrator projection mismatch')
+        return createHash('sha256').update(JSON.stringify(full)).digest('hex')
+      }
+      const authority=await adminProjection()
+      const priorDirectoryPlans=await capturePlans(client,directories.slice(0,2),true)
+      await client.query(unwrapMigrationTransaction(read('db/migrations/120_dev057_directory_relationship_reuse.sql','utf8')))
+      await client.query('RESET ROLE')
+      assert.equal(await adminProjection(),authority,'Administrator authority drift')
+      const legacy=await snapshot()
+      assert.deepEqual(legacy.map(r=>r.hash),assembled.map(r=>r.hash),'Legacy directory drift')
+      const reused=[]
+      const originals=(await client.query(batch,[targetIds])).rows
+      const normalize=list=>list.map(({contract_version,principal_id,employee_id,status,relationship_source,observed_at})=>
+        [contract_version,principal_id,employee_id,status,relationship_source,new Date(observed_at).toISOString()])
+        .sort((a,b)=>a[1].localeCompare(b[1]))
+      const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
+      for(const [index,[label,sql,args]] of directories.entries()) {
+        args[0]={...actor,includeEmployeeRelationships:true}
+        const start=performance.now()
+        const {_employeeRelationships:linked,...directory}=(await client.query(sql,args)).rows[0].directory
+        const ms=performance.now()-start
+        assert.equal(hash(directory),assembled[index].hash,label+' directory reuse drift')
+        if(label==='users-projed')assert.equal(linked,undefined)
+        else assert.equal(hash(normalize(linked)),hash(normalize(originals)),label+' relationship drift')
+        reused.push({label,ms,rows:directory.users.length,hash:hash(directory),linked:linked?.length,
+          relationshipHash:linked?hash(normalize(linked)):undefined})
+      }
+      assert.deepEqual(await scope(),relationships,'Shared read relationship drift')
+      const [,reader,params]=directories[1]
+      await client.query('SAVEPOINT runtime_acl')
+      await client.query('SET LOCAL ROLE jenfu_orgmaster_runtime')
+      const runtime=(await client.query(reader,params)).rows[0].directory
+      assert.equal(hash(normalize(runtime._employeeRelationships)),hash(normalize(originals)))
+      await client.query('SAVEPOINT invalid_actor')
+      await assert.rejects(client.query(reader,[{...params[0],principalId:'dev057-denied'},params[1]]),
+        e=>e.message==='IDENTITY_CONTEXT_REQUIRED')
+      await client.query('ROLLBACK TO invalid_actor')
+      await client.query('RESET ROLE')
+      await client.query('REVOKE EXECUTE ON FUNCTION orgmaster_contract.read_principal_employee_relationships_v1(text[]) FROM jenfu_orgmaster_runtime')
+      await client.query('SET LOCAL ROLE jenfu_orgmaster_runtime')
+      const revoked=(await client.query(reader,params)).rows[0].directory
+      assert.equal(revoked._employeeRelationships,undefined)
+      assert.equal(hash(revoked),assembled[1].hash)
+      await client.query('ROLLBACK TO runtime_acl')
+      for(const [label,sql,args] of queries) {
+        assert.equal(hash((await client.query(sql,args)).rows),hashes[label],label+' 120 drift')
+      }
+      comparison={before,after,assembled,relationships,finalRelationships,priorPlans,priorIdentityPlans,priorDirectoryPlans,legacy,reused,authority,invalidActorDenied:true,revokedBatchWithheld:true}
       queries.push(...directories.slice(0,2),...tests)
     }
     const [projection]=(await client.query(`SELECT c.revision=trim(a.canonical_sha256) AS revision,

@@ -11,9 +11,13 @@ export function createUsersService(database: Pick<OrgmasterDatabase, 'query'> | 
     try {
       await beforeQuery?.()
       const target = typeof database === 'function' ? database() : database
-      const result = await target.query('SELECT orgmaster_core.read_user_directory_v2($1::jsonb,$2::text) AS result', [JSON.stringify({ ...persistenceActorContext(actor), principalId: actor.principalId }), applicationId ?? null])
+      const result = await target.query('SELECT orgmaster_core.read_user_directory_v2($1::jsonb,$2::text) AS result', [JSON.stringify({ ...persistenceActorContext(actor), principalId: actor.principalId, includeEmployeeRelationships: true }), applicationId ?? null])
       if (result.rows.length !== 1 || !result.rows[0].result) throw new Error('result_missing')
-      return await projectUserEmployeeRelationships(target, result.rows[0].result)
+      // Only reuse rows returned by this authorized directory read. The hint is
+      // server-owned and older readers can ignore it. Keep the private payload
+      // out of the public snapshot, including on an empty result.
+      const { _employeeRelationships, ...snapshot } = result.rows[0].result
+      return await projectUserEmployeeRelationships(target, snapshot, _employeeRelationships)
     } catch (error) {
       const message = error instanceof Error ? error.message : ''
       if (message === 'USER_DIRECTORY_ADMIN_REQUIRED') throw new UserDirectoryError(403, message)

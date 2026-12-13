@@ -26,6 +26,15 @@ export async function comparePdmDirectory(handle, publish, cases, connect, creat
   }
   const v6 = 'orgmaster_contract.read_ai_pdm_principal_effective_grants_v6()'
   const directory = 'orgmaster_core.read_directory_pdm_principals_v1()'
+  const companion = `orgmaster_core.directory_pdm_eligibility_v1((
+    SELECT COALESCE(jsonb_object_agg(r.principal_id,r.employee_id) FILTER (WHERE r.status='ACTIVE'),'{}'::jsonb)
+    FROM orgmaster_contract.read_principal_employee_relationships_v1(
+      ARRAY(SELECT principal_id FROM orgmaster_core.principal_owners_v2 WHERE account_type<>'service')) r))`
+  const checkCompanion = async (record,ids) => {
+    const selected = ((await client.query('SELECT '+companion+' AS ids')).rows[0].ids ?? []).sort()
+    record.companionHash = hash(selected)
+    assert.equal(record.companionHash,hash(ids),record.label+' same-read employee projection')
+  }
   const hash = list => createHash('sha256').update(JSON.stringify(list)).digest('hex')
   const compareNative = async label => {
     const full = (await client.query(`SELECT DISTINCT principal_id,role_code FROM ${v6}`)).rows
@@ -34,6 +43,7 @@ export async function comparePdmDirectory(handle, publish, cases, connect, creat
     const record = { label, full: ids.length, selected: selected.length, hash: hash(ids), selectedHash: hash(selected),
       administrators: full.filter(r => r.role_code === 'application_system_admin').length }
     assert.equal(record.hash, record.selectedHash, label)
+    await checkCompanion(record,ids)
     return { full, ids, record }
   }
   const initial = await compareNative('native-pdm-app-administrator')
@@ -96,6 +106,7 @@ export async function comparePdmDirectory(handle, publish, cases, connect, creat
       assert.equal(record.delegated, viaDelegate, label)
       assert.equal(record.hash, hash(eligible.map(i => people[i].principal).sort()), label + ' canonical grants')
       assert.equal(record.selectedHash, record.hash, label + ' directory drift')
+      await checkCompanion(record,ids)
       record.status = 'PASS'
     }
     for (const n of [0, 1, 4, 5]) await check('direct-' + n, grants.slice(0, n), [], n, grants.slice(0, n).map((_, i) => i))

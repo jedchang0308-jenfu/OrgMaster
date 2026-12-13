@@ -23,7 +23,7 @@ test('login performance release appends only the exact reviewed readers to the p
  assert.equal(complete.entries.length,entryCount)
  assert.equal(assertLoginPerformanceEntries(complete.entries),complete.entries)
  assert.equal(assertReviewedOrgmasterMigrationEntries(complete.entries),complete.entries)
- assert.deepEqual(complete.entries.slice(105).map(e=>e.path.match(/\/(\d{3})_/u)[1]),['111','112','113','114','115','116','117','118','119'])
+ assert.deepEqual(complete.entries.slice(105).map(e=>e.path.match(/\/(\d{3})_/u)[1]),['111','112','113','114','115','116','117','118','119','120'])
  assert.equal(assertLoginPerformanceAppend(previous,complete).pendingMigrationCount,pendingCount)
  for(const entry of LOGIN_PERFORMANCE_ENTRIES){
    assert.equal(sourceSha256(files.get(entry.path)),entry.sourceSha256)

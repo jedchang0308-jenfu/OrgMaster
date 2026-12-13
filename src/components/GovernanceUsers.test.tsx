@@ -21,6 +21,34 @@ async function render(canManage=true,principalId='admin'){await act(async()=>roo
 async function click(label:string,scope:ParentNode=host){const button=[...scope.querySelectorAll('button')].find(node=>node.textContent===label);expect(button).toBeDefined();await act(async()=>button!.click())}
 async function select(index:number,value:string){const node=host.querySelectorAll('select')[index];Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value')!.set!.call(node,value);await act(async()=>node.dispatchEvent(new Event('change',{bubbles:true})))}
 
+it('keeps every row and every column across layout blocks and searches the last employee',async()=>{
+ const snapshot=data()
+ const seed=snapshot.users[0]
+ snapshot.users=Array.from({length:101},(_,i)=>({...seed,id:'principal:'+i,principalId:'id-'+i,displayName:'員工 '+i,
+   systems:[{applicationId:'ai-pdm',status:i===100?'ELIGIBLE':'INELIGIBLE'}]}))
+ vi.stubGlobal('fetch',vi.fn().mockResolvedValue(Response.json(snapshot)))
+ await render()
+ const rows=()=>host.querySelectorAll('tbody tr')
+ expect(host.querySelectorAll('tbody').length).toBeGreaterThan(1)
+ expect(rows()).toHaveLength(101)
+ expect([...rows()].every(row=>row.children.length===5)).toBe(true)
+ const last=rows()[100].querySelector<HTMLButtonElement>('button[aria-label="查看 員工 100"]')!
+ expect(last.tabIndex).toBe(0)
+ await act(async()=>{last.focus();last.click()})
+ expect(host.querySelector('dialog[open] h2')?.textContent).toBe('員工 100')
+ await click('關閉')
+ expect(document.activeElement).toBe(last)
+ const search=host.querySelector('input[type=search]')!
+ for(const [value,count] of [['id-100',1],['unmatched',0],['',101]] as const){
+   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(search,value)
+   await act(async()=>search.dispatchEvent(new Event('input',{bubbles:true})))
+   expect(rows()).toHaveLength(count)
+ }
+ await select(1,'ELIGIBLE')
+ expect(rows()).toHaveLength(1)
+ expect(rows()[0].textContent).toContain('員工 100')
+})
+
 it('requests the selected App directly and displays an authorized empty directory',async()=>{
  const fetcher=vi.fn().mockResolvedValue(Response.json({contractVersion:'orgmaster.users.v1',systems:[{applicationId:'ai-pdm',state:'READY'}],users:[]}))
  vi.stubGlobal('fetch',fetcher)

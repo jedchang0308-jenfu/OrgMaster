@@ -15,7 +15,7 @@ export const USER_EMPLOYEE_RELATIONSHIPS_SQL = `
 SELECT * FROM orgmaster_contract.read_principal_employee_relationships_v1($1::text[])`
 
 export async function projectUserEmployeeRelationships<T extends { users: Account[] }>(
-  database: Pick<OrgmasterDatabase, 'query'>, snapshot: T,
+  database: Pick<OrgmasterDatabase, 'query'>, snapshot: T, included?: unknown,
 ): Promise<T> {
   if (!Array.isArray(snapshot.users)) throw new Error('USER_DIRECTORY_INVALID')
   if (!snapshot.users.length) return snapshot
@@ -24,8 +24,18 @@ export async function projectUserEmployeeRelationships<T extends { users: Accoun
   let available = true
   try {
     if (targets.length) {
-      const result = await database.query(USER_EMPLOYEE_RELATIONSHIPS_SQL, [targets])
-      for (const row of result.rows) {
+      // The owner may already have supplied the same contract for its native
+      // rows. A ProJED-only Principal can still require an independent lookup.
+      // A missing or partial result never proves absence of employment.
+      if (included !== undefined && !Array.isArray(included)) throw new Error('USER_EMPLOYEE_RELATIONSHIP_INVALID')
+      const supplied = included ?? []
+      const remaining = new Set(targets)
+      for (const row of supplied) {
+        if (!remaining.delete(row.principal_id)) throw new Error('USER_EMPLOYEE_RELATIONSHIP_INVALID')
+      }
+      const additional = remaining.size
+        ? (await database.query(USER_EMPLOYEE_RELATIONSHIPS_SQL, [[...remaining]])).rows : []
+      for (const row of [...supplied, ...additional]) {
         if (row.contract_version !== 'orgmaster.principal-employee-relationship.v1'
           || typeof row.principal_id !== 'string' || !['ACTIVE','NONE','CONFLICT'].includes(row.status)
           || (row.status === 'ACTIVE' ? typeof row.employee_id !== 'string' || !row.employee_id
@@ -34,7 +44,7 @@ export async function projectUserEmployeeRelationships<T extends { users: Accoun
         const observed = row.observed_at instanceof Date ? row.observed_at.toISOString() : row.observed_at
         if (typeof observed !== 'string' || !Number.isFinite(Date.parse(observed))) throw new Error('USER_EMPLOYEE_RELATIONSHIP_INVALID')
         relationships.set(row.principal_id, {
-          status: row.status, employeeId: row.employee_id, observedAt: observed,
+          status: row.status, employeeId: row.employee_id, observedAt: new Date(observed).toISOString(),
           ...(row.status === 'ACTIVE' ? { source: row.relationship_source } : {}),
         })
       }

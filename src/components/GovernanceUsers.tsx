@@ -55,6 +55,8 @@ type Props = {
   onIdentityStatus?: (link: UserIdentityLink) => void
 }
 const emptyLinks: UserIdentityLink[] = []
+// Every user still has a real row. A block is only a browser layout boundary.
+const rowsPerBlock = 32
 function employeeRelationshipLabel(row: DirectoryUser) {
   return row.employeeRelationship?.status === 'ACTIVE' ? '員工關係有效'
     : row.employeeRelationship?.status === 'NONE' ? '無有效員工關係'
@@ -187,21 +189,16 @@ export function GovernanceUsers({ projection, canManage, principalId, initialSys
     void load(next)
   }, [system, load])
   const query = search.trim().toLocaleLowerCase()
-  // Keep the complete HTML table. Dialog state, busy messages and clocks do
-  // not change the rows. A new response or filter always recomputes them.
-  const rows = useMemo(() => {
-    const visible = []
+  // Own row elements only for the current response. Keep stable block keys
+  // while typing or filtering so unaffected rows and buttons stay mounted.
+  const table = useMemo(() => {
+    const entries = []
     for (const row of users) {
-      if (kind !== 'all' && employeeIdentityKind(row.employeeRelationship) !== kind) continue
-      if (query && ![row.displayName, row.email, row.principalId, row.id,
-        ...(byPrincipal.get(row.principalId ?? '') ?? []).flatMap(link => [link.subjectHint, link.employeeName])
-      ].some(value => value?.toLocaleLowerCase().includes(query))) continue
       const apps = row.systems.filter(app => ready(app.applicationId) && (system === 'all' || system === app.applicationId))
       if (system !== 'all' && !apps.length) continue
-      if (status !== 'all' && !apps.some(app => app.status === status)) continue
       const label = directoryUserLabel(row)
       const listed = system === 'all' ? apps.filter(app => app.status === 'ELIGIBLE' || app.applicationId === 'projed') : apps
-      visible.push(<tr key={row.id}>
+      const element = <tr key={row.id}>
         <td><strong>{label}</strong>{row.email && row.email !== label && <small>{row.email}</small>}{!row.email && row.principalId && row.principalId !== label && <small>{row.principalId}</small>}</td>
         <td>{employeeIdentityLabel(row.employeeRelationship)}</td>
         <td>{employeeRelationshipLabel(row)}</td>
@@ -214,10 +211,30 @@ export function GovernanceUsers({ projection, canManage, principalId, initialSys
           focusBefore.current = document.activeElement as HTMLElement
           setSelected(row.id); setConfirm(null)
         }}>查看</button></td>
-      </tr>)
+      </tr>
+      entries.push({ row, apps, element })
     }
-    return visible
-  }, [users, byPrincipal, kind, status, system, query, ready, changeSystem])
+    return entries
+  }, [users, system, ready, changeSystem])
+  const rows = useMemo(() => {
+    const blocks = []
+    for (let start = 0; start < table.length; start += rowsPerBlock) {
+      const visible = []
+      for (let i = start; i < start + rowsPerBlock && i < table.length; ++i) {
+        const { row, apps, element } = table[i]
+        if (kind !== 'all' && employeeIdentityKind(row.employeeRelationship) !== kind) continue
+        if (status !== 'all' && !apps.some(app => app.status === status)) continue
+        if (query && ![row.displayName, row.email, row.principalId, row.id,
+          ...(byPrincipal.get(row.principalId ?? '') ?? []).flatMap(link => [link.subjectHint, link.employeeName])
+        ].some(value => value?.toLocaleLowerCase().includes(query))) continue
+        visible.push(element)
+      }
+      if (visible.length) blocks.push(
+        <tbody key={start} style={{ '--directory-rows': visible.length } as React.CSSProperties}>{visible}</tbody>
+      )
+    }
+    return blocks
+  }, [table, byPrincipal, kind, status, query])
   const tabs = [{ id: 'all' as const, name: '全部' }, ...USER_SYSTEMS]
   function close() { setSelected(null); setConfirm(null) }
   const feedback = <>{error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
@@ -242,7 +259,7 @@ export function GovernanceUsers({ projection, canManage, principalId, initialSys
     {users.some(row => row.employeeRelationship?.status === 'CONFLICT') && <p role="status">中央員工關係有衝突，請確認綁定。</p>}
     {!snapshot && !error && <p role="status"><InlineSpinner />載入中…</p>}
     {snapshot && !rows.length && <p>{users.length ? '沒有符合條件的使用者。' : '尚無使用者。'}</p>}
-    {!!rows.length && <div className="users-table"><table><thead><tr><th scope="col">使用者</th><th scope="col">身分類型</th><th scope="col">員工關係</th><th scope="col">{system === 'all' ? '子系統資格' : '登入資格'}</th><th scope="col"><span className="users-sr-only">操作</span></th></tr></thead><tbody>{rows}</tbody></table></div>}
+    {!!rows.length && <div className="users-table"><table><thead><tr><th scope="col">使用者</th><th scope="col">身分類型</th><th scope="col">員工關係</th><th scope="col">{system === 'all' ? '子系統資格' : '登入資格'}</th><th scope="col"><span className="users-sr-only">操作</span></th></tr></thead>{rows}</table></div>}
     <dialog ref={dialog} className="users-dialog" aria-labelledby="users-detail-title" onCancel={event => { event.preventDefault(); close() }}>
       {current && <><div className="users-detail-heading"><div><h2 id="users-detail-title">{directoryUserLabel(current)}</h2><small>{current.email}</small></div><button className="users-link" aria-label="關閉使用者明細" onClick={close}>關閉</button></div>
         <p>中央員工身分：{employeeIdentityLabel(current.employeeRelationship)}</p>

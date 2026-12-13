@@ -1056,6 +1056,13 @@
         "path": "db/migrations/119_dev057_identity_scoped_mappings.sql",
         "sourceSha256": "d93e9d68a6308fddc88db9ed0049de400edf919e9d62fb6255a1ecd714a89a71",
         "appliedSha256": "1861ceb12e87ef7c82f7acd7dea2cc327f3958c7560f232c461453e9a8f5c46e"
+      },
+      {
+        "order": 115,
+        "version": "dev057-orgmaster-120",
+        "path": "db/migrations/120_dev057_directory_relationship_reuse.sql",
+        "sourceSha256": "5da7e50d1d818b736aea7da634f3b33d80349ea1a85997e558bfb988d1735010",
+        "appliedSha256": "c60c88a1cd52bf7f9b3ce236fd4d3b5dcda16bd8765203fcca382d13b4e7fc9a"
       }
     ]
   },

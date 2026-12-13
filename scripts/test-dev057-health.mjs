@@ -53,7 +53,8 @@ const through116=[...loginMigrations,'115_dev057_current_governance_inputs','116
 const currentRead='117_dev057_current_governance_read'
 const assembly='118_dev057_directory_batch_assembly'
 const identity='119_dev057_identity_scoped_mappings'
-const currentMigrations=[...through116,currentRead,assembly,identity]
+const directoryReuse='120_dev057_directory_relationship_reuse'
+const currentMigrations=[...through116,currentRead,assembly,identity,directoryReuse]
 async function migrate(names,client=handle.client) {
   const hashes={}
   for (const name of names) {
@@ -85,7 +86,7 @@ try {
       report.migrations=await migrate([...through116,currentRead,assembly])
       const {compareIdentity}=await import('./lib/dev057-identity-comparison.mjs')
       await compareIdentity(handle,old,await publicationFixture(),report.cases,connect,async()=>{
-        Object.assign(report.migrations,await migrate([identity]))
+        Object.assign(report.migrations,await migrate([identity,directoryReuse]))
       })
       report.status='PASS'
     } finally {
@@ -265,7 +266,7 @@ async function runMatrix(restore) {
       }
       try{
         const installed=await migrate(mode==='profile'?through116:currentMigrations,client)
-        if(mode==='profile')for(const name of [currentRead,assembly,identity])installed[name]=digest((await readFile('db/migrations/'+name+'.sql','utf8')).replaceAll('\r\n','\n'))
+        if(mode==='profile')for(const name of [currentRead,assembly,identity,directoryReuse])installed[name]=digest((await readFile('db/migrations/'+name+'.sql','utf8')).replaceAll('\r\n','\n'))
         report.migrations??=installed
         assert.deepEqual(installed,report.migrations)
         const row=await prepareJourneyGroup(handle,client,database,group,old,publish,mode==='profile'?async()=>{

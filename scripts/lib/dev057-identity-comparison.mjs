@@ -30,7 +30,7 @@ export async function compareIdentity(handle, binding, publish, cases, connect, 
   await append()
   const platform = await connect('platform-prod-runtime@jenfu-platform-prod.iam')
   const org = await connect('orgmaster-prod-runtime@jenfu-platform-prod.iam')
-  const start = async label => {
+  const start = label => {
     const record = { label, status: 'FAILED' }
     cases.push(record)
     return record
@@ -38,7 +38,7 @@ export async function compareIdentity(handle, binding, publish, cases, connect, 
   // EXCEPT ALL compares all columns at native precision and keeps duplicate
   // rows. Never log provider values, subjects, Principal IDs or SQL text.
   async function compare(label, params, expected, visible, db = client) {
-    const record = await start(label)
+    const record = start(label)
     const diff = (a,b) => `WITH a AS MATERIALIZED (${a}), b AS MATERIALIZED (${b})
       SELECT (SELECT count(*)::int FROM a) AS n,NOT EXISTS (
         (SELECT * FROM a EXCEPT ALL SELECT * FROM b) UNION ALL
@@ -63,7 +63,7 @@ export async function compareIdentity(handle, binding, publish, cases, connect, 
   await client.query('BEGIN')
   try {
     const denied = async (label,ddl,queries,code) => {
-      const record = await start(label)
+      const record = start(label)
       await client.query('SAVEPOINT source')
       await client.query(ddl)
       await client.query('SET LOCAL ROLE jenfu_platform_runtime')
@@ -81,6 +81,13 @@ export async function compareIdentity(handle, binding, publish, cases, connect, 
     await denied('reader-unavailable','ALTER FUNCTION orgmaster_core.read_employee_mappings_at_v1(text,timestamptz,boolean) RENAME TO dev057_missing_reader',
       [...same,[current,['dev057-absent','missing']],[`SELECT * FROM ${target}($1,$2)`,pair]],'42883')
     await compare('restored',pair,1,1)
+    await client.query('SAVEPOINT admission')
+    const control=await client.query(`UPDATE orgmaster_core.managed_identity_admission_authority
+      SET admission_enabled=false WHERE singleton AND admission_enabled`)
+    assert.equal(control.rowCount,1)
+    await compare('managed-admission-withdrawn',pair,0,0)
+    await client.query('ROLLBACK TO admission')
+    await compare('managed-admission-restored',pair,1,1)
     const where = `artifact_key='orgmaster-governance.v3.json' AND batch_id=(
       SELECT active_batch_id FROM orgmaster_core.persistence_authority WHERE singleton)`
     const {payload} = (await client.query('SELECT payload FROM orgmaster_core.persistence_artifacts WHERE '+where)).rows[0]

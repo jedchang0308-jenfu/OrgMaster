@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import type { EmployeeRelationship } from '../src/governance/employeeRelationship'
 import { projectUserEmployeeRelationships, USER_EMPLOYEE_RELATIONSHIPS_SQL } from './orgmasterUserEmployeeRelationships'
 import { createUsersService } from './orgmasterUsers'
 import { createProjedUsersService } from './orgmasterProjedUsers'
@@ -12,6 +13,30 @@ const accounts = ['jed', 'dani', 'peter', 'han'].map(id => ({ principalId: id, g
 }))
 
 describe('central employee display metadata', () => {
+  it('consumes the same-read owner rows once and never publishes the private companion', async () => {
+    const linked = { ...active('jed'), observed_at: '2026-12-06T18:00:00.000123+08:00' }
+    const query = vi.fn().mockResolvedValue({ rows: [{ result: {
+      users: [{ principalId: 'jed', kind: 'nonemployee' }], _employeeRelationships: [linked],
+    } }] })
+    const result = await createUsersService({ query }).read(actor, 'ai-pdm')
+    expect(query).toHaveBeenCalledOnce()
+    expect(JSON.parse(query.mock.calls[0][1][0])).toMatchObject({ includeEmployeeRelationships: true })
+    expect(result).toEqual({ users: [{ principalId: 'jed', kind: 'employee',
+      employeeRelationship: { employeeId: 'employee-jed', status: 'ACTIVE', source: 'CENTRAL', observedAt: observed } }] })
+  })
+  it('looks up only the additional ProJED Principal and rejects duplicate or foreign rows', async () => {
+    const snapshot: { users: Array<{ principalId: string; employeeRelationship?: EmployeeRelationship }> } =
+      { users: [{ principalId: 'jed' }, { principalId: 'dani' }] }
+    const query = vi.fn().mockResolvedValue({ rows: [active('dani')] })
+    const result = await projectUserEmployeeRelationships({ query }, snapshot, [active('jed')])
+    expect(query).toHaveBeenCalledExactlyOnceWith(USER_EMPLOYEE_RELATIONSHIPS_SQL, [['dani']])
+    expect(result.users.map(row => row.employeeRelationship?.employeeId)).toEqual(['employee-jed','employee-dani'])
+    for (const invalid of [[active('jed'), active('jed')], [active('unknown')], null, {}]) {
+      const unavailable = await projectUserEmployeeRelationships({ query }, snapshot, invalid)
+      expect(unavailable.users.every(row => row.employeeRelationship?.status === 'UNAVAILABLE')).toBe(true)
+    }
+    expect(query).toHaveBeenCalledOnce()
+  })
   it('uses the same central classification for both directories without changing account, app or role facts', async () => {
     const direct = { contractVersion: 'orgmaster.projed-users.v1', users: structuredClone(accounts) }
     const aggregate = { contractVersion: 'orgmaster.users.v1', systems: [], users: accounts.map(account => ({
