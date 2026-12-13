@@ -1007,6 +1007,13 @@
         "path": "db/migrations/112_dev057_directory_orgmaster_qualification.sql",
         "sourceSha256": "1f2b6481525769cfd66aa62b75d9aa3fe634f3bc717fdce67a9e6d496f85d347",
         "appliedSha256": "bf24b59372c0e1db60f5fa4e2690749da779306490e72d28c6f71fe3b55890fa"
+      },
+      {
+        "order": 108,
+        "version": "dev057-orgmaster-113",
+        "path": "db/migrations/113_dev057_login_statement_reuse.sql",
+        "sourceSha256": "4fb1b621cb4bcae1dfd185895ba5c6d3dcb9f38e19590e85675f554339d5ee4e",
+        "appliedSha256": "aebc90f977051469910162f7b9d4509331638dd9a069066d176d9434fb082ab6"
       }
     ]
   },

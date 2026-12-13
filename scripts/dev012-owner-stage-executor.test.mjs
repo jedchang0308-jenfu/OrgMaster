@@ -1141,7 +1141,7 @@ async function projedInput(releaseId, remediation = DEV057_PROJED_REMEDIATION, a
     input.verifyRoutineRelease = async ({ intent: currentIntent }) => ({
       baselineIntentRef: currentIntent.baselineIntentRef,
       baselineMigrationRef: { uri: `gs://${bucket}/receipts/baseline-migrate.json`, sha256: 'e'.repeat(64) },
-      migrationDisposition: 'FORWARD_APPLY', pendingMigrationCount: login ? 2 : external ? 1 : 4,
+      migrationDisposition: 'FORWARD_APPLY', pendingMigrationCount: login ? 1 : external ? 1 : 4,
       releaseMode: login ? LOGIN_PERFORMANCE_MODE : external ? DEV057_EXTERNAL_RELEASE_MODE : DEV057_PROJED_RELEASE_MODE,
       controlledTransition: { releaseMode: login ? LOGIN_PERFORMANCE_MODE : external ? DEV057_EXTERNAL_RELEASE_MODE : DEV057_PROJED_RELEASE_MODE },
       toolImageRotation: {
@@ -1378,14 +1378,14 @@ test('DB-free owner rollback returns to holding, removes tag and proves candidat
  assert.equal(h.activated.includes(previousRevision),false)
 })
 
-for(const installed of [105,106,107])test(`login performance normal owner prepare/build/migrate carries exact mode and bounded ${installed}-row resume`,async()=>{
+for(const installed of [107,108])test(`login performance normal owner prepare/build/migrate carries exact mode and bounded ${installed}-row resume`,async()=>{
  const c=await projedInput('DEV057-LOGIN-PERFORMANCE-'+installed,LOGIN_PERFORMANCE_REMEDIATION,true,false,true),h=c.h
  let jobs=0
  h.transport.runMigrationJob=async({outputUri,migrationMode})=>{
   jobs++;assert.equal(migrationMode,LOGIN_PERFORMANCE_MODE)
   const core={schemaVersion:'jenfu.dev012.migration-receipt.v1',ownerApplicationId:'orgmaster',sourceRevision:H40,
     database:'jenfu_prod',ledger:'orgmaster_core.schema_migrations',manifestSha256:c.intent.migrationManifestSha256,
-    baselineCount:10,minimumLedgerCount:10,ledgerCount:107,applied:107-installed,replayed:installed,
+    baselineCount:10,minimumLedgerCount:10,ledgerCount:108,applied:108-installed,replayed:installed,
     crossDatabaseDenials:[{database:'jenfu_dev',denied:true},{database:'jenfu_stg',denied:true}],boundaryStatus:'PASS',status:'PASS'}
   await h.transport.putJson(outputUri,{...core,receiptSha256:sha256(canonicalize(core))})
  }

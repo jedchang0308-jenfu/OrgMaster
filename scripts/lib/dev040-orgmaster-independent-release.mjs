@@ -1,4 +1,4 @@
-import { LOGIN_PERFORMANCE_ENTRIES, LOGIN_PERFORMANCE_ENTRY, LOGIN_PERFORMANCE_MODE, LOGIN_PERFORMANCE_SLICE, assertLoginPerformanceEntries, assertLoginPerformanceAppend, assertLoginPerformanceReleaseAuthority } from './dev057-login-performance-migration.mjs'
+import { assertPriorLoginEntries, LOGIN_PERFORMANCE_ENTRIES, LOGIN_PERFORMANCE_ENTRY, LOGIN_PERFORMANCE_MODE, LOGIN_PERFORMANCE_SLICE, assertLoginPerformanceEntries, assertLoginPerformanceAppend, assertLoginPerformanceReleaseAuthority } from './dev057-login-performance-migration.mjs'
 import { GOVERNANCE_READ_ENTRIES, GOVERNANCE_READ_MODE, assertGovernanceReadEntries } from './dev057-governance-read-migration.mjs'
 import { ERP_EXPENSE_ENTRIES, ERP_EXPENSE_ENTRY, ERP_EXPENSE_MODE, assertErpExpenseEntries } from './dev057-erp-expense-migration.mjs'
 import { EMPLOYEE_DEADLINE_MODE, EMPLOYEE_DEADLINE_ENTRY, PROJET_SIGNIN_ENTRY, PROJET_SIGNIN_MODE, assertCurrentOrgmasterMigrationEntries, assertProjetSigninEntries } from './dev057-projet-signin-migration.mjs'
@@ -98,7 +98,7 @@ const PRODUCTION_MIGRATION_PATHS = [
 ]
 
 function assertProfileMigrationEntries(entries) {
-  return entries?.length === 90 ? assertCurrentOrgmasterMigrationEntries(entries) : entries?.length === 105 ? assertGovernanceReadEntries(entries) : assertLoginPerformanceEntries(entries)
+  return entries?.length === 90 ? assertCurrentOrgmasterMigrationEntries(entries) : entries?.length === 105 ? assertGovernanceReadEntries(entries) : entries?.length === 107 ? assertPriorLoginEntries(entries) : assertLoginPerformanceEntries(entries)
 }
 
 function fail(code, detail = '') {
@@ -170,7 +170,7 @@ export function assertDev040V3Profile(profile, n1c) {
   if (JSON.stringify(profile.environment.controlledValues) !== JSON.stringify({ ORGMASTER_JENFU_SSO_HANDOFF_MODE: { defaultValue: 'on', allowedValues: ['on'] }, ORGMASTER_PRINCIPAL_LIFECYCLE_ENABLED: { defaultValue: 'false', allowedValues: ['false', 'true'] } })) fail('ENVIRONMENT_VALUE_DRIFT')
   if (profile.environment.allowedSecretIds?.ORGMASTER_POSTGRES_URL !== 'orgmaster-prod-postgres-url' || profile.environment.allowedSecretIds?.ORGMASTER_SESSION_HASH_PEPPER !== 'orgmaster-prod-session-pepper' || profile.environment.numericVersionsRequired !== true) fail('SECRET_BOUNDARY_DRIFT')
   const order = profile.migrations?.entries?.map((entry) => entry.path)
-  if (profile.migrations?.ledger !== 'orgmaster_core.schema_migrations' || profile.migrations?.baselineCount !== 10 || JSON.stringify(order) !== JSON.stringify(profile.migrations.entries.length === 90 ? PRODUCTION_MIGRATION_PATHS : [...PRODUCTION_MIGRATION_PATHS,...GOVERNANCE_READ_ENTRIES.map(entry=>entry.path),...(profile.migrations.entries.length === LOGIN_PERFORMANCE_ENTRY.order ? LOGIN_PERFORMANCE_ENTRIES.map(entry=>entry.path) : [])]) || JSON.stringify(order.slice(0, 10)) !== JSON.stringify(n1c.migration.order)) fail('MIGRATION_MANIFEST_DRIFT')
+  if (profile.migrations?.ledger !== 'orgmaster_core.schema_migrations' || profile.migrations?.baselineCount !== 10 || JSON.stringify(order) !== JSON.stringify(profile.migrations.entries.length === 90 ? PRODUCTION_MIGRATION_PATHS : [...PRODUCTION_MIGRATION_PATHS,...GOVERNANCE_READ_ENTRIES.map(entry=>entry.path),...(LOGIN_PERFORMANCE_ENTRIES.filter(entry=>entry.order<=profile.migrations.entries.length).map(entry=>entry.path))]) || JSON.stringify(order.slice(0, 10)) !== JSON.stringify(n1c.migration.order)) fail('MIGRATION_MANIFEST_DRIFT')
   if (profile.migrations.entries.some((entry, index) => entry.order !== index + 1 || !H64.test(entry.sourceSha256) || !H64.test(entry.appliedSha256))) fail('MIGRATION_MANIFEST_DRIFT')
   const immutablePrefixSha256 = createHash('sha256').update(JSON.stringify(profile.migrations.entries.slice(0, 29).map(({ order: entryOrder, version, path, sourceSha256, appliedSha256 }) => [entryOrder, version, path, sourceSha256, appliedSha256]))).digest('hex')
   if (immutablePrefixSha256 !== DEV057_MIGRATION_PREFIX_001_029_SHA256) fail('MIGRATION_PREFIX_001_029_DRIFT')
@@ -318,6 +318,10 @@ export function buildDev040OwnerMigrationBundle(profile, n1cPackage, files, sour
   if (!releaseMode && expectedManifestSha256 && executionMode !== 'migration_only') {
     const ordinary = buildDev040MigrationBundle(profile,n1cPackage,files,sourceRevision,{executionMode})
     if (ordinary.bundle.manifestSha256 === expectedManifestSha256) return ordinary
+    if (profile.migrations.entries.length >= 107) {
+      const prior = buildDev040MigrationBundle(priorLoginProfile(profile),n1cPackage,files,sourceRevision,{executionMode})
+      if (prior.bundle.manifestSha256 === expectedManifestSha256) return prior
+    }
     const historicalProfile = {...profile,migrations:{...profile.migrations,entries:profile.migrations.entries.slice(0,90)}}
     const historical = buildDev040MigrationBundle(historicalProfile,n1cPackage,files,sourceRevision,{executionMode})
     if (historical.bundle.manifestSha256 === expectedManifestSha256) return historical
@@ -337,9 +341,16 @@ export function buildDev040OwnerMigrationBundle(profile, n1cPackage, files, sour
 // The current source also contains the external 069 application endpoints.
 // Its reviewed 64-entry generation is safe only for the three migration jobs,
 // never for candidate creation/full continuation of that newer application.
+function priorLoginProfile(profile) {
+  return {...profile,migrations:{...profile.migrations,entries:profile.migrations.entries.slice(0,107)}}
+}
 export function buildDev040MigrationBundleForIntent(profile, n1cPackage, files, intent, executionMode = 'full_release') {
   const full = buildDev040MigrationBundle(profile, n1cPackage, files, intent.sourceRevision)
   if (full.bundle.manifestSha256 === intent.migrationManifestSha256) return full
+  if (profile.migrations.entries.length >= 107) {
+    const prior = buildDev040MigrationBundle(priorLoginProfile(profile),n1cPackage,files,intent.sourceRevision)
+    if (prior.bundle.manifestSha256 === intent.migrationManifestSha256) return prior
+  }
   const historicalProfile = {...profile,migrations:{...profile.migrations,entries:profile.migrations.entries.slice(0,90)}}
   const historical = buildDev040MigrationBundle(historicalProfile,n1cPackage,files,intent.sourceRevision)
   if (historical.bundle.manifestSha256 === intent.migrationManifestSha256) return historical
