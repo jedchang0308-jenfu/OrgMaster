@@ -12,10 +12,17 @@ export const LOGIN_PERFORMANCE_ENTRIES = Object.freeze([
   { order: 107, version: 'dev057-orgmaster-112', path: 'db/migrations/112_dev057_directory_orgmaster_qualification.sql',
     sourceSha256: '1f2b6481525769cfd66aa62b75d9aa3fe634f3bc717fdce67a9e6d496f85d347',
     appliedSha256: 'bf24b59372c0e1db60f5fa4e2690749da779306490e72d28c6f71fe3b55890fa' },
+  { order: 108, version: 'dev057-orgmaster-113', path: 'db/migrations/113_dev057_login_statement_reuse.sql',
+    sourceSha256: '4fb1b621cb4bcae1dfd185895ba5c6d3dcb9f38e19590e85675f554339d5ee4e',
+    appliedSha256: 'aebc90f977051469910162f7b9d4509331638dd9a069066d176d9434fb082ab6' },
+  { order: 109, version: 'dev057-orgmaster-114', path: 'db/migrations/114_dev057_directory_login_inputs.sql',
+    sourceSha256: 'bf8736956413115e9c033a832330d8ba3d89606fce25e71a2f2a2685de9ba148',
+    appliedSha256: '906a3e4571bf508423fe917bb38fd18a11523c3a75309dd689a9f8dab3d62abf' },
 ].map(Object.freeze))
 export const LOGIN_PERFORMANCE_ENTRY = LOGIN_PERFORMANCE_ENTRIES.at(-1)
+export const LOGIN_PERFORMANCE_PENDING = Object.freeze(LOGIN_PERFORMANCE_ENTRIES.filter(entry=>entry.order>107))
 export const LOGIN_PERFORMANCE_REMEDIATION = Object.freeze({
-  kind: 'LOGIN_READ_PERFORMANCE', migrationEntries: LOGIN_PERFORMANCE_ENTRIES,
+  kind: 'LOGIN_READ_PERFORMANCE', migrationEntries: LOGIN_PERFORMANCE_PENDING,
   contractVersion: 'orgmaster.login-read.v1',
 })
 const fail = code => { throw Object.assign(new Error(code), { code }) }
@@ -23,23 +30,29 @@ const same = (a,b) => canonicalize(a) === canonicalize(b)
 const identity = ({order,version,path,sourceSha256,appliedSha256}) => ({order,version,path,sourceSha256,appliedSha256})
 
 export function assertLoginPerformanceEntries(entries) {
+  return verifyEntries(entries, LOGIN_PERFORMANCE_ENTRY.order)
+}
+export function assertPriorLoginEntries(entries) {
+  return verifyEntries(entries, 107)
+}
+function verifyEntries(entries, count) {
   if (GOVERNANCE_READ_ENTRY.order !== LOGIN_PERFORMANCE_BASELINE_COUNT
-    || !Array.isArray(entries) || entries.length !== LOGIN_PERFORMANCE_ENTRY.order) fail('LOGIN_PERFORMANCE_MIGRATION_SET_INVALID')
+    || !Array.isArray(entries) || entries.length !== count) fail('LOGIN_PERFORMANCE_MIGRATION_SET_INVALID')
   assertGovernanceReadEntries(entries.slice(0, LOGIN_PERFORMANCE_BASELINE_COUNT))
-  if (!same(entries.slice(LOGIN_PERFORMANCE_BASELINE_COUNT).map(identity), LOGIN_PERFORMANCE_ENTRIES)
+  if (!same(entries.slice(LOGIN_PERFORMANCE_BASELINE_COUNT).map(identity), LOGIN_PERFORMANCE_ENTRIES.slice(0,count-LOGIN_PERFORMANCE_BASELINE_COUNT))
     || entries.slice(LOGIN_PERFORMANCE_BASELINE_COUNT).some(entry => entry.name != null
       && entry.name !== entry.path.split('/').at(-1).replace(/^\d{3}_/u,'').replace(/\.sql$/u,''))) fail('LOGIN_PERFORMANCE_MIGRATION_SET_INVALID')
   return entries
 }
 
 export function assertLoginPerformanceAppend(before,after) {
-  assertGovernanceReadEntries(before?.entries)
+  if (before?.entries?.length !== 107) fail('LOGIN_PERFORMANCE_APPEND_INVALID')
   assertLoginPerformanceEntries(after?.entries)
   const inputs = ({sourceRevision,manifestSha256,entries,...rest}) => rest
   if (before.baselineCount !== 10 || !same(inputs(before),inputs(after))
-    || !same(before.entries,after.entries.slice(0,LOGIN_PERFORMANCE_BASELINE_COUNT))) fail('LOGIN_PERFORMANCE_APPEND_INVALID')
+    || !same(before.entries,after.entries.slice(0,107))) fail('LOGIN_PERFORMANCE_APPEND_INVALID')
   const {sourceRevision,manifestSha256,...body}=after
-  return {migrationDisposition:'FORWARD_APPLY',pendingMigrationCount:LOGIN_PERFORMANCE_ENTRIES.length,migrationInputsSha256:sha256(canonicalize(body))}
+  return {migrationDisposition:'FORWARD_APPLY',pendingMigrationCount:LOGIN_PERFORMANCE_PENDING.length,migrationInputsSha256:sha256(canonicalize(body))}
 }
 
 export function assertLoginPerformanceReleaseAuthority(readiness,authorization,intent=null) {

@@ -3651,11 +3651,13 @@ test('ordinary release preserves the adopted governance manifest without forward
  assert.notEqual(plan.releaseMode,GOVERNANCE_READ_MODE)
 })
 
-for(const executionMode of ['full_release','migration_only'])test(`login performance planner retains exact 105-to-107 authority through ${executionMode}`,async()=>{
+for(const executionMode of ['full_release','migration_only'])test(`login performance planner retains exact 107-to-109 authority through ${executionMode}`,async()=>{
  const currentProfile=JSON.parse(fs.readFileSync('config/release/dev040-orgmaster-independent-production-v3.json'))
  const files=new Map(currentProfile.migrations.entries.map(e=>[e.path,fs.readFileSync(e.path)]))
  const build=(revision,mode)=>buildDev040MigrationBundle(currentProfile,buildOrgmasterPackage(n1c),files,revision,{releaseMode:mode,executionMode})
- const baseline=build(oldSource,GOVERNANCE_READ_MODE).bundle,current=build(newSource,LOGIN_PERFORMANCE_MODE)
+ const prior=structuredClone(currentProfile)
+ prior.migrations.entries=prior.migrations.entries.slice(0,107)
+ const baseline=buildDev040MigrationBundle(prior,buildOrgmasterPackage(n1c),files,oldSource).bundle,current=build(newSource,LOGIN_PERFORMANCE_MODE)
  const h=harness({baselineBundle:baseline,currentBundle:current});h.input.executionMode=executionMode
  await assert.rejects(verifyRoutineRelease(h.input),/ROUTINE_MIGRATION_CHANGED/)
  const common={devId:'DEV-057',slice:LOGIN_PERFORMANCE_SLICE,remediation:LOGIN_PERFORMANCE_REMEDIATION}
@@ -3667,11 +3669,11 @@ for(const executionMode of ['full_release','migration_only'])test(`login perform
  h.input.values.readiness.remediation=GOVERNANCE_READ_REMEDIATION
  await assert.rejects(verifyRoutineRelease(h.input),/AUTHORITY_INVALID/)
 })
-test('ordinary release preserves adopted login performance 107 without new append authority',async()=>{
+test('ordinary release preserves adopted login performance 109 without new append authority',async()=>{
  const currentProfile=JSON.parse(fs.readFileSync('config/release/dev040-orgmaster-independent-production-v3.json'))
  const files=new Map(currentProfile.migrations.entries.map(e=>[e.path,fs.readFileSync(e.path)]))
  const build=revision=>buildDev040MigrationBundle(currentProfile,buildOrgmasterPackage(n1c),files,revision)
- assert.equal(build(oldSource).bundle.entries.length,107)
+ assert.equal(build(oldSource).bundle.entries.length,109)
  const h=harness({baselineBundle:build(oldSource).bundle,currentBundle:build(newSource)})
  const plan=await verifyRoutineRelease(h.input)
  assert.equal(plan.migrationDisposition,'UNCHANGED_VERIFIED');assert.equal(plan.pendingMigrationCount,0)

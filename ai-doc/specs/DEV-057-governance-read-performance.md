@@ -321,3 +321,43 @@ Platform owner持有的同一正式Google身分，台北00:44:55從Portal地圖�
 正式新revision的唯讀日誌窗 **11:44:11.792–11:50:38.186**：callback303／3.653秒、首次me200／2.167秒各一筆；偏好設定GET200約6.865毫秒，登出後me401。該窗無`users/v1`，沒有可辨認的完整清單筆數或UI可操作時間，亦未由access log辨認人員；沒有新revision ERROR／42501／42883／42P01紀錄。這是有界單窗，不宣稱正式全流量無錯，亦不把背景路由HTTP200當刷新已提交。[唯讀觀察](../../output/dev057-login-production-release/request-observations.json)。
 
 既有全清單正常入口仍是`GET /api/orgmaster/users/v1`（不帶application參數）。目前owner canonical profile只設偏好設定一個authenticated probe；其既有憑證僅在workflow中，本機兩個對應credential環境值均不存在，收據不含可重用cookie，也不能由governance-session200推定完整目錄管理權限。因此此聊天未額外呼叫正式全清單，沒有新增帳號、任用、IAM／Secret或另造憑證取得方式；同一正式超管的全流程時間／筆數留待主控既有正常入口獨立讀回。不可把本機510人27.03／36.13→10.91／14.64秒，或上述不同身分的正式smoke，宣稱成正式7人整個登入已同條件改善到該秒數。文件回填不另重跑runtime發布。
+
+## 1213 共用登入查詢去重
+
+DEV-057 候選 113，基底 9f1e9de。12/10 08:00 起至 12/13 取樣時的 Cloud Run request log 按 revision 分組，Platform c155ce318d17 的 authorize 與 token 各 12 筆，中位 448／490 ms，me 成功 8 筆中位 2336 ms。OrgMaster f038356ad5ba callback 及 me 各 2 筆，中位 3667／2138 ms。AI-PDM b6543ba0fdc9 callback 3 筆中位 5346 ms。油脂 logout-1d33d08 callback 1 筆 865 ms。JF-FMS dev068-9b042516 未取得同版成功 callback，不能借用 dev071 數值。這些是路由級基線，未配對全程。
+
+OrgMaster 針對同一人依每筆任命重讀 native account，App 與平台管理分支又各做一次。用 12/12 相同 SHA 129005d4…6b5f1 的合成備份恢復到獨立 PG、補 111／112、ANALYZE。在單次合法身分讀取中，pg_stat_xact_user_functions 的有效管理資格呼叫 2→1，帳號 10→1，員工對應 13→2。113 在查詢內共用映射、管理資格及帳號。PDM 只重用同一函式內相同 Principal＋Employee 的 native eligibility，所有候選仍逐一查 catalog。FMS 與油脂沿原 target 版本雜湊與資格條件，private helper 僅接收該次已讀完整 native rows。沒有跨請求快取、權限期限或 session 變更。
+
+同交易、原生 runtime 角色、改前／改後交替 3 組，逐組比對完整有序 JSON 相等。以下單位 ms，target 數字為單次查詢，authorize 和 token 保留各自重新讀取。
+
+|查詢|前|後|
+|---|---|---|
+|OrgMaster 身分|1188 / 1003 / 995|335 / 355 / 328|
+|Platform 可見清單|1829 / 1814 / 1674|1078 / 966 / 948|
+|AI-PDM session authority|420 / 454 / 398|257 / 233 / 226|
+|AI-PDM target|386 / 452 / 369|257 / 220 / 206|
+|JF-FMS target|173 / 192 / 151|121 / 106 / 103|
+|油脂 target|159 / 171 / 145|94 / 93 / 91|
+
+沿 scripts/test-dev057-login-performance.ts 同前端、同合成帳號、同原生 Platform broker，冷／暖各一次，暖組先做 8 次 me 再重新走 SSO。從發起到實際操作確認，冷 15561→9364 ms，暖 14031→9103 ms。改後 callback 1202／1071 ms、me 942／1054 ms、users 5465／5307 ms。全部 510 筆去掉 observedAt 後逐欄摘要一致，未登入 401。兩次測試啟動時 broker 均有 auth_server_not_configured 診斷，四次受測流程均成功。參見本機 output/dev057-login-performance/benchmark 下 before-base113 與 after-new113 的 result.json。單輪受機器負載影響，不能把全程差值全歸給 113，亦不代表首次 Google 或正式全程。後續優先分析完整清單。
+
+發布沿 DEV-040 --dev057-login-performance-append，原 107 筆逐筆不變，僅加 113 到第 108 筆，既有 108 筆允許校驗重播。保持工具映像輪替與受保護來源檢查。首輪測試誤將原 107 當截斷，已補明確 predecessor 重建及拒絕 106，migration_only 不允許僅靠舊 hash 選取。隔離 PG 五項通過，另在恢復庫比對 canonical 4 組含拒絕與兩種管理投影。已釋放本次資料庫與連接埠。待合併與另行正式發布後，以同一入口與帳號類型配對每站可操作時間，區分重走 Google 和既有工作階段，保留成功率、樣本數及尾端延遲。
+
+## 1213 第二輪完整清單與登入
+
+沿 PR #352 的 f6432ed，維持 113 原始位元組，新增 114。對同一組 510 筆合成資料，原查詢逐一為 501 個身分展開相同的 505 人工作區，並重複展開生命週期事件、治理身分任用及同一人的管理員帳號。114 在查詢內共用員工與待處理事件，依同一版本序號配對身分及任用，依 Principal 彙整原生帳號後回接原授權。保留原始資料列、security_barrier、任用期限、關聯、撤權與 catalog 判定。登入與清單用 092 的版本選擇器，不跨請求保存任何權限資料。
+
+合成 PG 沿 12/12 備份復原、套用 111–113、ANALYZE。114 前後同交易比對 19 組，含全部與各分頁的 systems、完整 users、帳號、映射、兩種管理任命、登入與 Portal／App 結果，全部相同。全清單 SQL 4184→2092 ms。另以原生 PG 測試 113／114 前後相同、缺少授權時拒絕、private helper ACL 等 5 項通過。元件測試初次重建已存在的 092 函式失敗，移除重複建立後，既有 111／112 及 114 管理帳號與版本區塊通過身分歧義、撤權、到期、尚未生效與相依物件缺失等測試。完整映射及帳號區塊另由原生 PG 與恢復庫驗證。
+
+同前端與同一個 Platform 合成 broker，使用 scripts/test-dev057-login-performance.ts，兩回合各冷／暖，暖組先做 8 次 me，再進行 SSO。取 interactionConfirmedMs，包含實際操作確認，單位 ms。510 筆逐欄比對排除 observedAt，四組摘要一致。匿名檢查 401，未縮減清單。沿用 broker 的啟動診斷，受測登入全數通過。
+
+|回合|113 操作|114 操作|113 清單 HTTP|114 清單 HTTP|
+|---|---:|---:|---:|---:|
+|1 冷|9568|5292|5348|2479|
+|1 暖|9354|4947|5654|2669|
+|2 冷|8862|5140|5049|2495|
+|2 暖|8755|4828|5059|2583|
+
+本機收據 output/dev057-login-performance/benchmark/{before-reuse114,after-first114}/result.json。基底與前端一致，後組資料庫另套 114。完整互動中位數 9.11→5.04 秒，清單仍占約 2.5 秒。樣本限這組既有 Platform 工作階段與合成身分，無法推估 Google 首登、正式 p95 或其他站的全程。正式環境仍需各站分組後測。
+
+本節取代上一節的單筆發布計數。沿原受控登入 append，原 107 筆封存不動，新 108／109 分別是 113／114。runner 允許完整原前綴 107、驗證後接續 108 或重播 109，未授權變更或 checksum 漂移仍拒絕。本輪僅開發驗證。

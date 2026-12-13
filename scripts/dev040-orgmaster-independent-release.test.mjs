@@ -530,7 +530,8 @@ test('current governance source freezes only the reviewed 64-entry Principal gen
   const corruptSuffix = new Map(files); corruptSuffix.set(profile.migrations.entries[64].path, Buffer.from('corrupted deferred migration'))
   assert.throws(() => buildDev040MigrationBundle(profile, buildOrgmasterPackage(n1c), corruptSuffix, sourceRevision,
     principalSelection), /MIGRATION_CHECKSUM_MISMATCH/)
-  const shortProfile = structuredClone(profile); shortProfile.migrations.entries.pop()
+  // 107 is now the exact released predecessor. 106 is a truncated, unsealed generation.
+  const shortProfile = structuredClone(profile); shortProfile.migrations.entries.length = 106
   assert.throws(() => buildDev040MigrationBundle(shortProfile, buildOrgmasterPackage(n1c), files, sourceRevision,
     principalSelection), /LOGIN_PERFORMANCE_MIGRATION_SET_INVALID/)
   const changedSuffix = structuredClone(profile); changedSuffix.migrations.entries[64].appliedSha256 = '0'.repeat(64)

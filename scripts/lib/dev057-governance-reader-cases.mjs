@@ -75,7 +75,8 @@ export async function verifyGovernanceReaders(fixture) {
   }
   if(process.argv.includes('--session-principal-only')){
     const {verifyScopedSessionPrincipalPairs}=await import('./dev057-session-principal-pair-cases.mjs')
-    return verifyScopedSessionPrincipalPairs(fixture)
+    await verifyScopedSessionPrincipalPairs(fixture)
+    return verifyLoginReuse(fixture)
   }
   if (process.argv.includes('--directory-only')) return verifyScopedUserDirectory(fixture)
   const employee = (await runtime.query('SELECT employee_id FROM orgmaster_core.app_sessions WHERE id=$1',[actor.sessionId])).rows[0].employee_id
@@ -257,4 +258,62 @@ export async function verifyGovernanceReaders(fixture) {
   // Keep the directory clone on the same canonical native contract regression
   // path, so future administration/identity edits cannot silently drift it.
   await verifyDirectoryQualificationInNativeFixture(fixture)
+}
+
+// Exercise the real session, list and target readers on the same transaction
+// timestamp. Compare the complete multiset, including assignment versions.
+export async function verifyLoginReuse({admin,handle,check,human}) {
+  assert.equal(handle.targetClass,'task-owned-local')
+  assert.equal(handle.host,'127.0.0.1')
+  const sql = async file => (await readFile(new URL('../../db/migrations/'+file,import.meta.url),'utf8')).replaceAll('\r\n','\n')
+  for (const file of ['097_dev057_scoped_user_directory.sql','108_dev057_bulk_pdm_mapping_cardinality.sql','109_dev057_accounts_function_plan_cache.sql','112_dev057_directory_orgmaster_qualification.sql']) {
+    await admin.query(await sql(file))
+  }
+  const {rows} = await admin.query('SELECT * FROM orgmaster_contract.v_orgmaster_session_principals_v2 WHERE principal_id=$1',[human.principalId])
+  assert.ok(rows.length)
+  const row = rows[0]
+  const principal = row.principal_id, pair = [row.principal_issuer,row.principal_subject]
+  const sample = async () => {
+    const out = []
+    const collect = async (fn,args) => {
+      const result = await admin.query('SELECT to_jsonb(t) AS tuple FROM orgmaster_contract.'+fn+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') t ORDER BY 1',args)
+      out.push(result.rows)
+    }
+    for (const id of [principal,'missing-login-principal']) {
+      await collect('read_orgmaster_session_principals_for_identity_v1',id===principal ? pair : ['unknown','unknown'])
+      await collect('read_portal_principal_visibility_v1',[id,...pair])
+      for (const app of ['ai-pdm','financial-management-system','grease-trap','unknown']) {
+        await collect('read_portal_target_visibility_v1',[id,app])
+      }
+      await collect('read_ai_pdm_session_authority_v1',[id,row.employee_id])
+    }
+    for (const view of ['v_active_principal_mappings_v1','v_active_principal_accounts_v1',
+        'v_application_administrator_grants_v1','v_platform_administrator_grants_v1']) {
+      out.push((await admin.query('SELECT to_jsonb(t) AS tuple FROM orgmaster_contract.'+view+' t ORDER BY 1')).rows)
+    }
+    out.push((await admin.query('SELECT to_jsonb(t) AS tuple FROM orgmaster_core.read_user_directory_orgmaster_principals_v1() t ORDER BY 1')).rows)
+    return out
+  }
+  await check('113/114 preserve login rows, versions, empty and denied targets and private ACL',async()=>{
+    await admin.query('BEGIN')
+    try {
+      const before = await sample()
+      assert.equal(before[0].length,1)
+      assert.ok(before[1].length)
+      assert.deepEqual(before[5],[])
+      for(const denied of before.slice(7,13)) assert.deepEqual(denied,[])
+      await admin.query((await sql('113_dev057_login_statement_reuse.sql')).replace('BEGIN;','').replace('COMMIT;',''))
+      await admin.query('RESET ROLE')
+      assert.deepEqual(await sample(),before)
+      await admin.query((await sql('114_dev057_directory_login_inputs.sql')).replace('BEGIN;','').replace('COMMIT;',''))
+      await admin.query('RESET ROLE')
+      assert.deepEqual(await sample(),before)
+      const acl = await admin.query(`SELECT has_function_privilege(role_name,
+        'orgmaster_core.read_login_app_admin_v1(text,text,text,orgmaster_contract.v_active_principal_accounts_v1[])',
+        'EXECUTE') AS allowed FROM (VALUES ('jenfu_orgmaster_runtime'),('jenfu_platform_runtime')) roles(role_name)`)
+      assert.deepEqual(acl.rows.map(r=>r.allowed),[false,false])
+    } finally {
+      await admin.query('ROLLBACK')
+    }
+  })
 }

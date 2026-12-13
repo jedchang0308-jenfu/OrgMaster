@@ -1,5 +1,6 @@
 # OrgMaster 開發任務
 
+- **2026-12-13 / DEV-057 [第二輪完整清單與登入](specs/DEV-057-governance-read-performance.md#1213-第二輪完整清單與登入)**：PR #352 追加 114，保留 113。510 筆清單從 SSO 至操作確認中位 9.11 → 5.04 秒，兩輪冷暖各一筆，內容一致。發布前綴 107 → 109。待正式發布與各站後測。
 - **2026-12-12 / DEV-057 登入與完整清單後續改善已正式發布**：[PR #350](https://github.com/jedchang0308-jenfu/OrgMaster/pull/350)來源`1f2f322`／workflow`48925771697` RELEASED，現役`orgmaster-prod-f038356ad5ba`／100%，帳本107筆、本次111／112共2筆且原105逐筆不變。同資料510筆逐欄相等，最終隔離冷／暖可操作27.029／36.133→10.914／14.636秒（先前after19.193／21.186亦保留變異），OrgMaster資格分支同交易約減36.9%。正式canonical SSO／me／資料讀取與登出拒絕PASS；新revision正式全清單時間與筆數尚無樣本，不以煙測代替。詳[原DEV正式讀回及界限](specs/DEV-057-governance-read-performance.md#1212-登入效能正式發布與後測界限)。
 
 - **2026-12-12 / DEV-057、DEV-070、DEV-020 前版讀取改善已正式發布並補自然讀回**。[PR #346](https://github.com/jedchang0308-jenfu/OrgMaster/pull/346) 來源`973d6a3`／workflow`48794141373` RELEASED，當次現役`orgmaster-prod-674c47b1289a`／100%，帳本105筆、本次096–110共15筆。隔離兩入口508人、併發8/8、雙窗及刷新整鏈通過；正式原超管兩入口AI-PDM均7筆、workspace摘要45/45 HTTP200。原owner只讀工具[PR #348](https://github.com/jedchang0308-jenfu/OrgMaster/pull/348)及正常tool rotation後，正式持久讀回發布後96筆periodic completed/applied、目前open/過期lease0；至12/12 01:12:51原42501再現0。三筆相依維護503、正式跨窗修改及一般API重型SQL次數的界限沿[同一交接](specs/DEV-057-governance-read-performance.md#1212-正式自然刷新持久終態讀回)，未為紀錄重跑runtime發布。

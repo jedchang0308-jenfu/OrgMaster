@@ -1378,14 +1378,14 @@ test('DB-free owner rollback returns to holding, removes tag and proves candidat
  assert.equal(h.activated.includes(previousRevision),false)
 })
 
-for(const installed of [105,106,107])test(`login performance normal owner prepare/build/migrate carries exact mode and bounded ${installed}-row resume`,async()=>{
+for(const installed of [107,108,109])test(`login performance normal owner prepare/build/migrate carries exact mode and bounded ${installed}-row resume`,async()=>{
  const c=await projedInput('DEV057-LOGIN-PERFORMANCE-'+installed,LOGIN_PERFORMANCE_REMEDIATION,true,false,true),h=c.h
  let jobs=0
  h.transport.runMigrationJob=async({outputUri,migrationMode})=>{
   jobs++;assert.equal(migrationMode,LOGIN_PERFORMANCE_MODE)
   const core={schemaVersion:'jenfu.dev012.migration-receipt.v1',ownerApplicationId:'orgmaster',sourceRevision:H40,
     database:'jenfu_prod',ledger:'orgmaster_core.schema_migrations',manifestSha256:c.intent.migrationManifestSha256,
-    baselineCount:10,minimumLedgerCount:10,ledgerCount:107,applied:107-installed,replayed:installed,
+    baselineCount:10,minimumLedgerCount:10,ledgerCount:109,applied:109-installed,replayed:installed,
     crossDatabaseDenials:[{database:'jenfu_dev',denied:true},{database:'jenfu_stg',denied:true}],boundaryStatus:'PASS',status:'PASS'}
   await h.transport.putJson(outputUri,{...core,receiptSha256:sha256(canonicalize(core))})
  }
