@@ -6,7 +6,7 @@
 
 ## DEV-057 · 現行資料、登入與超管清單（2026-12-13）
 
-**12/14 最新結論。** [118 本機隔離完整計時](#dev057-118-final)中，直入與經 Platform 的 510 人基準及十倍歷史均達標。2,550 人組仍超標，保留完整名單及原門檻，待人工評估。草稿 #353 未合併、未發布。
+**12/14 最新結論。** [119 身分點查與 120 清單、畫面](#dev057-120-candidate)已完成本站開發自查，待乾淨 Platform 候選跨站複核。[118 本機隔離完整計時](#dev057-118-final)中，直入與經 Platform 的 510 人基準及十倍歷史均達標。2,550 人組仍超標，保留完整名單及原門檻，待人工評估。草稿 #353 未合併、未發布。
 
 **P0 · ORGMASTER/DEV-057**　來源 ID [`JENFU/DEV-015#six-app-health`](../../../Jenfu-Platform/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#six-app-health)。依[共用量測與成長測試](../../../Jenfu-Platform/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#health-measurement)回填本站版本、樣本、失敗及未驗範圍。沿[相容、回復與退役條件](../../../Jenfu-Platform/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#health-retirement)獨立交付。本節為新一輪開發契約。 DEV-020 負責工作區，DEV-070 負責管理員資格，DEV-040 承接本專案發布工具。
 
@@ -243,6 +243,63 @@ node scripts/test-dev057-health.mjs $backup journeys 0 $candidate
 | `after-journeys/result.json` | `d22b1c307ce2fe46` | 逐筆操作、身分及拒絕，操作層為 `PASS` |
 | `after-journeys/journey-summary.json` | `85bdf26a253d23b2` | 樣本完整、逐項門檻與效能結論 `OVER_LIMIT` |
 | `cleanup.json` | `584c3d118b2eebb6` | 外層拋棄式叢集、埠、暫存與路徑核對 |
+
+<a id="dev057-120-candidate"></a>
+### 12/14 119 身分點查與 120 清單、畫面候選
+
+**驗收仍未完成。** 最近一次獨立完整計時是 [118 的 OVER_LIMIT](#dev057-118-final)。以下是 1b98 的 PG 18.4 合成庫與無視窗 Edge 開發自查。沒有重新執行 6 小時、180 次完整登入或任何正式動作。115–118 及 116 的 v2 發送開關維持原樣。
+
+**原因與介面。** 118 的 144 筆計時紀錄中，每次經 Platform 有三次身分對應、三次 OrgMaster 目標查詢，直入各兩次。510 → 2,550 人，經 Platform 單次 SQL 中位數分別為 15.3 → 60.5、55.0 → 103.2 ms，兩種清單的 SQL 為 400.7 → 718.8、199.9 → 424.7 ms。舊身分檢視先展開 1,004 或 5,084 筆有效對應，再套用提供者條件。
+
+- 119 `2f697f0` 新增 `orgmaster_contract.read_active_principal_mappings_for_identity_v1(p_issuer text,p_subject text) RETURNS SETOF orgmaster_contract.v_active_principal_mappings_v1`。只將新函式執行權授予 `jenfu_platform_runtime`，當次仍檢查原檢視 SELECT 及 v2 函式 EXECUTE。既有讀者繼續使用原檢視。Platform 使用相同欄位、版本降序、最多取兩筆判歧義。新函式本身不截斷，也不接受外部指定 Principal。已安裝但不可用時拒絕，不能用舊結果授權。
+- 由 typed subject、受管帳號及現行治理連結取同一提供者組合的全部候選，逐一以原生規則核對所有別名、員工衝突、生效期限與生命週期。未命中時保留原查詢以驗證來源。原 `read_portal_orgmaster_visibility_v1` 簽名不變，同次共用候選的完整帳號。一般資格仍查配對唯一性，管理員仍查全別名、任用、目錄與撤權。身分對應、應用可見性、清單管理權各自判定。
+- 120 `033cd08` 用 115 同交易更新的員工狀態與未解決身分索引。管理員入口使用既有 `current_session_admin_v1` 的原生有效授權，限本人 OrgMaster 的 `application_system_admin`，單有 Platform 超管無法取得清單。保留原 Session、epoch、來源及權限檢查。
+- 同次已授權清單從非服務帳號產生目標，呼叫原 `read_principal_employee_relationships_v1` 一次。只用 ACTIVE 對應查姓名、組合 OrgMaster 資格和選擇 PDM 候選，仍由原 v6 判 PDM 資格。伺服器可要求同批關係供顯示，驗證格式、唯一性和範圍，移除私有欄位再回應。缺少伴隨資料時沿用原有查詢，僅 ProJED 新增的目標另查。來源缺失、衝突及無關係仍分別表達。每次切頁重查，沒有跨請求的資格快取。畫面既有的帳號綁定是管理輸入，不能據以判定有效登入資格。
+- 每 32 列一個原生 tbody，支援的瀏覽器延後不可見區塊排版。各列仍有五欄、原生控制項及完整 DOM，篩選使用同次回應的列元素，換人或重讀即依新資料重算。窄螢幕保留直式排列。沒有分頁或減少樣本。
+
+**PG 計畫。** 119 的同一交易前後各取一份含巢狀查詢的 EXPLAIN ANALYZE BUFFERS。單位 ms，僅作定位。
+
+| 人數／版本 | 身分 118 → 119 | 目標 118 → 119 |
+| --- | ---: | ---: |
+| 510／29 | 16.9 → 5.7 | 68.4 → 41.2 |
+| 510／290 | 14.6 → 4.8 | 62.7 → 39.2 |
+| 2,550／29 | 56.9 → 7.6 | 121.0 → 43.4 |
+
+120 在每組核對原完整、四個單站清單的逐欄雜湊，另比對同批員工關係、完整與精簡管理員投影、錯誤身分拒絕、撤回關係讀權不附帶結果。兩種清單各只出現一次全員對應和一次批次關係。五倍組的兩份計畫各由 702 個暫存寫入區塊降至 0。下表為 120 最後一次開發診斷，前兩欄為 119 → 120，舊值尚未加上後續獨立員工關係 SQL。後兩欄為相同資料組 118 → 120。與同機元件自查部分重疊，保留 2,550 人目標查詢變慢及本站 Session 點查 112.7 → 227.0 ms，不推算登入 p95 或宣告達標。
+
+| 人數／版本 | 完整清單 ms | AI-PDM ms | 身分 ms | 目標 ms |
+| --- | ---: | ---: | ---: | ---: |
+| 510／29 | 583 → 486 | 411 → 322 | 18.5 → 4.5 | 80.2 → 37.0 |
+| 510／290 | 660 → 499 | 483 → 283 | 19.1 → 4.3 | 73.6 → 42.8 |
+| 2,550／29 | 1,375 → 1,191 | 785 → 498 | 87.5 → 7.7 | 158.4 → 163.0 |
+
+**畫面自查。** `.codex-tmp/dev057-render.mjs` 比較 118 與修改中的 React 元件，程式內合成回應，每輪交換順序。2,550 列清空搜尋至切換 AI-PDM，初版兩輪 657 → 160、620 → 200 ms，保留列元素版 613 → 221、814 → 227 ms。最後一列可用鍵盤開啟、關閉後焦點回復、Shift+Tab 至前列，窄螢幕亦可開啟。後續只修表頭欄寬優先順序。此項不含真實 HTTP、登入或資料庫。輸出為 `output/dev057-render-1797204709202.json`、`output/dev057-render-1797205192285.json`。元件與 API 66 項、遷移及量測 12 項、量測 TypeScript、建置與 DB 邊界檢查通過，保留既有 036 及 bundle 大小警告。
+
+**證據位置。** 本工作樹 `output/dev057-login-performance/health-<編號>/`。各列為當時 HEAD 加開發檔，按輸出內實際遷移雜湊識別，均有 `cleanup.json` 確認專屬叢集停止、埠釋放與暫存移除。119、120 正規化 SQL SHA-256 前綴分別為 `d93e9d68a630`、`5da7e50d1d81`。
+
+| 編號 | 起點與範圍 | 檔案 | SHA-256 前綴 |
+| --- | --- | --- | --- |
+| 1797204448933 | 934c594 加 119 計畫 | groups.json | 259d30668088e4a7 |
+| 1797204535117 | 934c594 加 119，20 項 | identity.json | 121b9d20b0a4e40d |
+| 1797204893979 | 2f697f0 加 120 初版 560c20d66382，仍寫 702 區塊 | groups.json | e5e5a94a234f6a81 |
+| 1797205092703 | 2f697f0 加 120 最終 SQL 及計畫 | groups.json | b513c1332d852f7a |
+| 1797205277193 | 2f697f0 加 120，22 項 | identity.json | 85359d4e6b4f2c36 |
+
+身分案例用原檢視與舊目標函式做雙向 EXCEPT ALL，含同提供者歧義、跨別名衝突、無 typed owner、未生效／過期／撤回、已確認個人連結與停用、未知或空值、受管帳號控制權關閉及還原、非 Platform 角色拒絕、來源失效及權限回復。120 的 `profile` 之後僅在測具擴充 `identity`、`sparse`，不更改完整計時規則。自查不代表正式 Google 身分、正式資料或獨立驗收。
+
+**交給 Luna。** 需 OrgMaster 及 73d8 Platform 均乾淨，Platform 已提交 119 消費端，38a4 僅提供原合成備份與綁定。交接時 73d8 的 `a862d3db` 另有未提交檔，故尚未執行 120 的跨站資格對照與完整登入。沿用 1b98 已建置的 `dist/index.html`（SHA-256 前綴 `3b749ee3dab4ec6c`），如更換建置輸入才重建。使用單一拋棄式 PG18、單一無視窗 Edge，依序執行。identity 與 profile 自查已完成，可沿用。後三項依主控安排，在同機低負載且輸入固定時執行，預留約 30 分鐘，屬安排估計。
+
+```powershell
+$backup = 'C:/Users/user/.codex/worktrees/38a4/Jenfu-Platform'
+$candidate = 'C:/Users/user/.codex/worktrees/73d8/Jenfu-Platform'
+node scripts/test-dev057-health.mjs $backup identity
+node scripts/test-dev057-health.mjs $backup profile
+node scripts/test-dev057-health.mjs $backup sparse 0 $candidate
+node scripts/test-dev057-health.mjs $backup journey-check 0 $candidate
+node scripts/test-dev057-health.mjs $backup journeys 0 $candidate
+```
+
+先核對原生 v6 與關係批次、六次接線，再由主控安排每入口每組 24 次，另外 36 次暖機排除，沿用全部列、拒絕與錯誤檢查。十倍歷史 p95 增幅上限 10%、五倍人數 20%，其餘絕對門檻不變。完整登入與切頁均需重驗。共用現行讀取也須由 Platform 核對管理投影、目標資格和原檢視相容。保留原讀者、帳本及前一應用版本作相容回復，不回退 DB、不覆寫既有遷移、不啟用 v2。
 
 ## 正式失敗與優先順序
 
