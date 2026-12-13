@@ -287,6 +287,8 @@ node scripts/test-dev057-health.mjs $backup journeys 0 $candidate
 
 身分案例用原檢視與舊目標函式做雙向 EXCEPT ALL，含同提供者歧義、跨別名衝突、無 typed owner、未生效／過期／撤回、已確認個人連結與停用、未知或空值、受管帳號控制權關閉及還原、非 Platform 角色拒絕、來源失效及權限回復。120 的 `profile` 之後僅在測具擴充 `identity`、`sparse`，不更改完整計時規則。自查不代表正式 Google 身分、正式資料或獨立驗收。
 
+**CI 首敗與修正。** [d33c727 的 Source QC](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/49180634818) 由 `SESSION_CANONICAL_FIXTURE_SOURCE_UNCOVERED` 攔下 120 的管理員檢視，獨立的工具建置與 R2 QC 仍完成。原身分配對元件測試已納入實際 115 狀態表、觸發器、120 的 Session 讀取改寫與完整管理員檢視。沿用原本的帳號與對應 ABI 輸入，原生對應則由上述還原庫負責。新增在職狀態停用及回復的完整與單人結果比對。本站拋棄式 PG18 結果為 20 項通過，叢集、埠及資料目錄已清理，見 `output/dev057-pair120.log`。來源覆蓋防線及其他遷移測試 9 項通過。僅修改配對測試與本節，119、120 SQL 及網頁輸入不變。
+
 **交給 Luna。** 需 OrgMaster 及 73d8 Platform 均乾淨，Platform 已提交 119 消費端，38a4 僅提供原合成備份與綁定。交接時 73d8 的 `a862d3db` 另有未提交檔，故尚未執行 120 的跨站資格對照與完整登入。沿用 1b98 已建置的 `dist/index.html`（SHA-256 前綴 `3b749ee3dab4ec6c`），如更換建置輸入才重建。使用單一拋棄式 PG18、單一無視窗 Edge，依序執行。identity 與 profile 自查已完成，可沿用。後三項依主控安排，在同機低負載且輸入固定時執行，預留約 30 分鐘，屬安排估計。
 
 ```powershell
