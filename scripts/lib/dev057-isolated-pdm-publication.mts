@@ -10,9 +10,7 @@ type Relay = (path: string, command: PdmPublicationCommand) => Promise<Response>
 
 // Test-only injection. Never resolve a production URL or an ambient credential.
 // The caller supplies a v1 termination client and an authenticated local relay.
-export async function isolatedPublicationClient<T extends Client>(
-  handle: Handle, v1: T, relay: Relay,
-) {
+async function verifyCluster(handle: Handle) {
   assert(!process.env.K_SERVICE && !process.env.K_REVISION && process.env.ORGMASTER_DEPLOYMENT_ENV !== 'production')
   assert.equal(handle.targetClass, 'task-owned-local')
   assert.equal(handle.host, '127.0.0.1')
@@ -29,6 +27,36 @@ export async function isolatedPublicationClient<T extends Client>(
   // exact live database, host and port on every runtime writer/reconciler.
   const actual = (await handle.client.query('SHOW data_directory')).rows[0].data_directory
   assert.equal(relative(expected, await realpath(actual)), '')
+  return assertDatabase
+}
+
+// The shared synthetic backup already has an ordinary RD identity. Resolve
+// its own provider pair; never reuse the administrator's login or rebind it.
+export async function readIsolatedOrdinaryPrincipal(handle: Handle) {
+  await verifyCluster(handle)
+  const rows = (await handle.client.query(`SELECT a.principal_id, a.employee_id,
+      a.principal_issuer, a.principal_subject, a.account_type
+    FROM orgmaster_contract.v_active_principal_accounts_v1 a
+    JOIN LATERAL platform_contract.read_principal_auth_state_v3(a.principal_id) epoch
+      ON epoch.principal_id=a.principal_id AND epoch.auth_epoch IS NOT NULL
+    JOIN LATERAL orgmaster_contract.read_portal_target_visibility_v1(a.principal_id,'ai-pdm') t
+      ON t.application_id='ai-pdm' AND t.visibility_state='visible'
+    WHERE a.principal_id='principal-legacy' AND a.employee_status='active'
+      AND a.account_type='human_personal'`)).rows
+  assert.equal(rows.length, 1, 'Expected one ordinary native RD identity')
+  const a = rows[0]
+  const roles = (await handle.client.query(`SELECT DISTINCT stable_role_id
+    FROM orgmaster_contract.read_ai_pdm_principal_effective_grants_v6()
+    WHERE principal_id=$1 AND employee_id=$2`, [a.principal_id, a.employee_id])).rows
+  assert.deepEqual(roles, [{ stable_role_id: 'role-rd' }])
+  return { principalId: a.principal_id, employeeId: a.employee_id, identityIssuer: a.principal_issuer,
+    identitySubject: a.principal_subject, accountType: a.account_type, roleId: 'role-qa' }
+}
+
+export async function isolatedPublicationClient<T extends Client>(
+  handle: Handle, v1: T, relay: Relay,
+) {
+  const assertDatabase = await verifyCluster(handle)
   // Persist the protocol with the intent before the first external send.
   // This column exists only in disposable databases. An unconfigured
   // reconciler must leave v2 pending, even after losing a prepare response.

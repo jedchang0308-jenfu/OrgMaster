@@ -17,7 +17,9 @@ export const LOGIN_APPEND_START = LOGIN_RELEASED_COUNTS.at(-1)
 const manifest = JSON.parse(readFileSync(new URL('../../config/release/dev040-orgmaster-independent-production-v3.json',import.meta.url),'utf8'))
 export const LOGIN_PERFORMANCE_ENTRIES = Object.freeze(manifest.migrations.entries.slice(LOGIN_PERFORMANCE_BASELINE_COUNT).map(Object.freeze))
 export const LOGIN_PERFORMANCE_ENTRY = LOGIN_PERFORMANCE_ENTRIES.at(-1)
-const plan = reviewedAppendPlan(manifest.migrations.entries,LOGIN_APPEND_START,LOGIN_PERFORMANCE_ENTRY.order)
+// Legacy migration modules also import this module. Derive the immutable
+// range without invoking predecessor code until the caller validates a plan.
+const plan = appendRange(manifest.migrations.entries,LOGIN_APPEND_START,LOGIN_PERFORMANCE_ENTRY.order)
 export const LOGIN_PERFORMANCE_PENDING = Object.freeze(plan.pending)
 export const LOGIN_LEDGER_COUNTS = Object.freeze(plan.allowedExistingLedgerCounts)
 
@@ -33,15 +35,19 @@ if (sha256(canonicalize(LOGIN_PERFORMANCE_ENTRIES.slice(0,4))) !== 'ab691699e04e
   throw new Error('LOGIN_PERFORMANCE_MIGRATION_SET_INVALID')
 }
 
-export function reviewedAppendPlan(entries,from,to) {
+function appendRange(entries,from,to) {
   if (!Array.isArray(entries) || !Number.isSafeInteger(from) || !Number.isSafeInteger(to)
       || !LOGIN_RELEASED_COUNTS.includes(from)
       || [...LOGIN_RELEASED_COUNTS,LOGIN_PERFORMANCE_ENTRY.order][LOGIN_RELEASED_COUNTS.indexOf(from)+1]!==to
       || from>=to || to!==entries.length || entries.some((entry,i)=>entry.order!==i+1)) {
     fail('LOGIN_PERFORMANCE_APPEND_INVALID')
   }
-  verifyEntries(entries,to)
   return {pending:entries.slice(from),allowedExistingLedgerCounts:Array.from({length:to-from+1},(_,i)=>from+i)}
+}
+export function reviewedAppendPlan(entries,from,to) {
+  const range = appendRange(entries,from,to)
+  verifyEntries(entries,to)
+  return range
 }
 export const LOGIN_PERFORMANCE_REMEDIATION = Object.freeze({
   kind: 'LOGIN_READ_PERFORMANCE', migrationEntries: LOGIN_PERFORMANCE_PENDING,
@@ -66,7 +72,7 @@ function verifyEntries(entries, count) {
 
 export function assertLoginPerformanceAppend(before,after) {
   if (before?.entries?.length !== LOGIN_APPEND_START) fail('LOGIN_PERFORMANCE_APPEND_INVALID')
-  assertLoginPerformanceEntries(after?.entries)
+  reviewedAppendPlan(after?.entries,LOGIN_APPEND_START,LOGIN_PERFORMANCE_ENTRY.order)
   const inputs = ({sourceRevision,manifestSha256,entries,...rest}) => rest
   if (before.baselineCount !== 10 || !same(inputs(before),inputs(after))
     || !same(before.entries,after.entries.slice(0,LOGIN_APPEND_START))) fail('LOGIN_PERFORMANCE_APPEND_INVALID')

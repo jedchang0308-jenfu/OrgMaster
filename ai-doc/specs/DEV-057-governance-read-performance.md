@@ -63,6 +63,10 @@
 
 **三方接點。** 從 `scripts/lib/dev057-isolated-pdm-publication.mts` 呼叫 `publishIsolatedRoleChange({handle, principalId, employeeId, relay, commandKey, roleId: 'role-qa'})`。handle 提供專屬 client、dataRoot、host、port、databaseName、targetClass。relay 接受固定路徑與 command，回傳原生 Response。只允許 dev014 或精確 jenfu_local_dev014 隔離命名。此入口合成任用寫入，走原生 impact、鎖定、outbox、讀回及終態查核。普通改權須帳號時間軸不變且明確注入 v2，停用、強制終止、全域登出維持 v1。無三方確認前正式預設仍為 v1。
 
+**候選後續查核。** `c81359f` 的 SQL 在另一個新叢集按相同順序各取 40 筆（`health-1797171723737/growth.json`），基準、10 倍歷史、5 倍使用者的 p50／p95 分別為 52.82／63.81、34.13／42.14、82.85／109.76 ms。兩輪的尾端增幅並不穩定，不能宣告完整登入成長已通過。來源 CI [首輪](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/49120835247) 在兩個舊模組先載入時碰到循環引用。已將啟動時的純範圍計算與實際計畫的完整前綴驗證分開，保留前綴與雜湊檢查，兩個原敗案例及相關 16 項在本機通過。
+
+三方聯測可先呼叫 `const person = await readIsolatedOrdinaryPrincipal(handle)`，再以該人自己的身分登入 A，接著 `await publishIsolatedRoleChange({handle, ...person, relay, commandKey})`。此人只有 role-rd，實測原生身分、Platform epoch、Portal 可見及首次 v2 prepare 讀回路徑，刻意中斷時保留 pending。應核對新版 B 增加 `numbering.drawing_revision_lifecycle_review`，A 仍維持原動作集合。原超管已有全部動作，不可用其版本變更代替這項驗收。
+
 ## 正式失敗與優先順序
 
 12/11 台北時間 08:55:48 與 10:14:23，正式清單分別耗時 58.8、51.9 秒並回 503；兩筆都對到 PostgreSQL 取消清單查詢。12/10 同一正式版本有一次成功但花了 27.2 秒，請求跨過 CPU 上升時段。08:58–09:08 工作區索引收到 25 次讀取，中位數 21.0 秒；同期服務的文件讀取 SQL 共 2,516 次，包含同時段其他操作。08:33–13:08 另有 342 筆背景刷新讀取員工連結表被拒，與管理員的清單逾時分別驗收。
