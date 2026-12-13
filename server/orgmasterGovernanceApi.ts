@@ -5,7 +5,7 @@ import { readFinancialEmployeeDirectory } from './fmsEmployeeDirectory'
 import { financialWorkspaceReturnUrl } from './fmsWorkspaceNavigation'
 import { ORGMASTER_PERMISSIONS } from '../src/governance/aiPdmCatalog'
 import type { Connect, Plugin, PreviewServer, ViteDevServer } from 'vite'
-import { applyDraftCommand, publishGovernance, readGovernanceAudit, readGovernanceCommandResult, readGovernanceStore, validateAssignmentCandidate, GovernanceStoreError } from './orgmasterGovernanceStore'
+import { applyDraftCommand, publishGovernance, readGovernanceAudit, readGovernanceCommandResult, readGovernanceForDisplay, readGovernanceStore, validateAssignmentCandidate, GovernanceStoreError } from './orgmasterGovernanceStore'
 import { developmentPermissionForActor, resolveDevelopmentIdentity } from './orgmasterGovernanceIdentity'
 import { withGovernanceSessionReadDiagnostic } from './orgmasterGovernanceReadDiagnostic'
 import { evaluateVerifiedPrincipalPermission, hasEffectiveOrgmasterWorkspaceRole } from '../src/governance/evaluatePermission'
@@ -312,7 +312,9 @@ async function handle(request: IncomingMessage, response: ServerResponse, root: 
   }
   const readCurrent = path.startsWith('/applications/financial-management-system/catalog/') && catalogOptions.persistence
     ? catalogOptions.persistence.read : readGovernanceStore
-  const readStore = () => readCurrent(root)
+  const usersView = request.method === 'GET' && path === '/' && url.searchParams.get('view') === 'current'
+  const readStore = () => request.method === 'GET' && (path === '/session' || usersView) && readVerifiedRequestIdentity(request)
+    ? readGovernanceForDisplay(root) : readCurrent(root)
   const governanceRead = actor.issuer === LOCAL_IDENTITY_ISSUER
     ? withOrgmasterLocalPrincipalDiagnosticContext(readStore)
     : path === '/session' && request.method === 'GET' && readVerifiedRequestIdentity(request)
@@ -368,6 +370,23 @@ async function handle(request: IncomingMessage, response: ServerResponse, root: 
   if (path === '/' && request.method === 'GET') {
     const activeVersion = document.publishedVersions.find(version => version.id === document.activePolicyVersionId)
     if (activeVersion && !activeVersion.organizationSnapshot) throw new GovernanceStoreError('GOVERNANCE_READ_FAILED')
+    if (usersView) {
+      // The user detail dialog needs the masked link and the first current
+      // admission only. Do not leak draft fields, audit data, catalog proofs
+      // or command receipts. This is deliberately not a governance snapshot.
+      const accounts = new Map<string, string>()
+      for (const row of document.draft.principalAdmissions ?? []) {
+        if (row.identityLinkId !== null && row.status === 'active' && !accounts.has(row.identityLinkId)) {
+          accounts.set(row.identityLinkId, row.accountType)
+        }
+      }
+      const links = document.draft.identityLinks.map(link => ({
+        id: link.id, employeeId: link.employeeId, principalId: link.principalId, issuer: link.issuer,
+        status: link.status, subjectHint: sanitizeIdentity(link).subjectHint, accountType: accounts.get(link.id) ?? null,
+      }))
+      sendJson(response, 200, { contractVersion: 'orgmaster.governance-user-links.v1', links, revision: current.revision }, current.revision)
+      return
+    }
     sendJson(response, 200, { document: sanitizedDocument(document), catalogs: await displayRoleCatalogs(document, root), erpExpenseCatalogReady: await erpExpenseCatalogReady().catch(() => false), revision: current.revision, activeVersionId: document.activePolicyVersionId, versions: document.publishedVersions.map((version: any) => ({ id: version.id, kind: version.kind ?? 'legacy-policy-v1', versionNumber: version.versionNumber, publishedAt: version.publishedAt, publishedByPrincipalId: version.publishedByPrincipalId, publishReason: version.publishReason, snapshotHash: version.snapshotHash, organizationVersionId: version.organizationSnapshot?.workspaceVersionId ?? null, effectState: version.effectState ?? 'legacy' })) }, current.revision); return }
   if (path === '/applications/financial-management-system/catalog/activation' && request.method === 'GET') {
     const workspace = await readFinancialCatalogActivationWorkspace(root, actor, { ...catalogOptions, handoffSource: readFinancialCatalogHandoffSource() ?? catalogOptions.handoffSource })

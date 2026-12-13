@@ -14,7 +14,7 @@ import { createPrincipalAdmissionRepository } from '../../server/orgmasterPrinci
 import { createAuthEpochRepository } from '../../server/orgmasterAuthEpochRepository'
 import { createOrgmasterSessionRepository } from '../../server/orgmasterSessionRepository'
 import { createManagedIdentityRepository } from '../../server/orgmasterManagedIdentityRepository'
-import { concurrentPortal, closePortalDatabase, resolvePortalDatabaseConfig, issuer, type Person } from './dev057-concurrent-portal.mts'
+import { concurrentPortal, closePortalDatabase, resolvePortalDatabaseConfig, issuer, type InitializePrincipal, type Person } from './dev057-concurrent-portal.mts'
 
 type Handle = { targetClass: string; host: string; port: number; databaseName: string; client: Client; taskRoot: string; dataRoot: string }
 type Step = { name: string; status?: number; ms?: number; timeout?: boolean; unavailableRedirect?: boolean }
@@ -30,7 +30,7 @@ const current = new AsyncLocalStorage<Sample>()
 
 // This setup is called only with the fresh disposable handle from test-dev057-health.
 // No caller-provided connection URL, replacement provider binding or admin grant.
-async function preparePeople(handle: Handle, addEmployees: (handle: Handle) => Promise<void>) {
+async function preparePeople(handle: Handle, addEmployees: (handle: Handle) => Promise<void>, report: Record<string, any>) {
   const { client, host, port, databaseName } = handle
   assert.equal(handle.targetClass, 'task-owned-local')
   assert.equal(host, local)
@@ -46,6 +46,7 @@ async function preparePeople(handle: Handle, addEmployees: (handle: Handle) => P
       'SELECT (SELECT count(*)::int FROM orgmaster_core.v_current_workspace_employees_v1) AS employees, ' +
       '(SELECT count(*)::int FROM orgmaster_core.principal_owners_v2) AS principals')).rows[0]
     const before = await size()
+    report.stage = 'native-identity-fixture'
     await addEmployees(handle)
     const employees = Array.from({ length: 10 }, (_, i) => 'scaled-employee-' + (i + 500))
     const accounts = (await client.query(
@@ -61,6 +62,8 @@ async function preparePeople(handle: Handle, addEmployees: (handle: Handle) => P
         email: 'scaled-' + (index + 500) + '@example.invalid' }
     })
     for (const field of ['principalId', 'subject', 'employeeId'] as const) assert.equal(new Set(people.map(p => p[field])).size, 10)
+    report.syntheticIdentityCount = people.length
+    report.stage = 'synthetic-appointments'
 
     // Give the new synthetic employees ordinary, permissionless OrgMaster
     // appointments before any session exists. 115's normal triggers maintain the projection.
@@ -172,9 +175,12 @@ async function close(server: Server) {
   })
 }
 
-export async function runConcurrentLogin(handle: Handle, report: Record<string, any>, addEmployees: (handle: Handle) => Promise<void>) {
-  report.stage = 'synthetic-appointments'
-  const { people, population } = await preparePeople(handle, addEmployees)
+export async function runConcurrentLogin(
+  handle: Handle, report: Record<string, any>, addEmployees: (handle: Handle) => Promise<void>,
+  initializePrincipal: InitializePrincipal,
+) {
+  report.stage = 'verify-disposable'
+  const { people, population } = await preparePeople(handle, addEmployees, report)
   report.population = population
   const samples: Sample[] = people.map((_, index) => ({
     ordinal: index + 1, stage: 'pending', steps: [], passed: false, identityMatched: false,
@@ -222,7 +228,7 @@ export async function runConcurrentLogin(handle: Handle, report: Record<string, 
     const broker = await listen(brokerServer)
     report.origins = { app, broker }
     const serviceToken = randomBytes(32).toString('base64url')
-    const portal = concurrentPortal(connection('platform'), broker, app, people, serviceToken)
+    const portal = concurrentPortal(connection('platform'), broker, app, people, serviceToken, initializePrincipal)
     let active = 0
     report.peakAuthorizations = 0
     brokerServer.on('request', async (incoming, outgoing) => {
@@ -280,9 +286,10 @@ export async function runConcurrentLogin(handle: Handle, report: Record<string, 
       report.stage = 'preflight-' + (i + 1)
       const sample = samples[i]
       sample.stage = 'portal-admission'
-      const cookie = await portal.prepare(person)
+      const cookie = await portal.prepare(person, step => { report.stage = 'preflight-' + (i + 1) + '-' + step })
       portalTokens.add(cookie.value)
       sample.stage = 'orgmaster-admission'
+      report.stage = 'preflight-' + (i + 1) + '-orgmaster-admission'
       const admitted = await principals.resolveActivePrincipal(issuer, person.subject)
       assert.ok(admitted.principalId === person.principalId && admitted.employeeId === person.employeeId)
       contexts.push(await request.newContext({

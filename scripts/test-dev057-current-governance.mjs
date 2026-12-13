@@ -1,3 +1,4 @@
+import {resolve} from 'node:path'
 import {createHash} from 'node:crypto'
 import {readFileSync as read,writeFileSync as write} from 'node:fs'
 import assert from 'node:assert/strict'
@@ -125,16 +126,25 @@ export async function addConcurrentLoginEmployees(handle) {
   const authority=await handle.client.query('SELECT admission_enabled FROM orgmaster_core.managed_identity_admission_authority WHERE singleton')
   assert.equal(authority.rows[0]?.admission_enabled,true)
   await grow(handle.client,'concurrent')
+  // DEV-015 initializes the epoch only for a complete, unambiguous provider
+  // history. Use the managed reservation trigger on these ten new pairs.
+  const pairs=await handle.client.query(`INSERT INTO orgmaster_core.principal_identity_reservations(
+      principal_issuer,principal_subject,employee_id,first_seen_at,source_kind,source_revision,principal_id)
+    SELECT auth_issuer,auth_subject,employee_id,bound_at,'managed','managed:'||identity_record_id::text,principal_id
+    FROM orgmaster_core.managed_daily_identities
+    WHERE employee_id=ANY($1::text[]) AND auth_issuer='https://securetoken.google.com/isolated-native-project'`,
+    [Array.from({length:10},(_,i)=>'scaled-employee-'+(500+i))])
+  assert.equal(pairs.rowCount,10)
 }
 
-async function grow(admin,group) {
+async function grow(admin,group,publish) {
   const policyWhere="artifact_key='orgmaster-governance.v3.json' AND batch_id=(SELECT active_batch_id FROM orgmaster_core.persistence_authority WHERE singleton)"
-  const document=(await admin.query('SELECT payload FROM orgmaster_core.persistence_artifacts WHERE '+policyWhere)).rows[0].payload
-  if (group==='history') {
-    const prior=document.publishedVersions.filter(v=>v.id!==document.activePolicyVersionId)
-    for (let i=0;i<9;i++) for (const v of prior) document.publishedVersions.push({...v,id:'history-'+i+'-'+v.id})
-  } else {
-  const publication=document.publishedVersions.find(v=>v.id===document.activePolicyVersionId)
+  const authority=await admin.query('SELECT admission_enabled FROM orgmaster_core.managed_identity_admission_authority WHERE singleton')
+  assert.equal(authority.rows[0]?.admission_enabled,true,'Growth must not change admission policy')
+  let document=(await admin.query('SELECT payload FROM orgmaster_core.persistence_artifacts WHERE '+policyWhere)).rows[0].payload
+  const active=document.publishedVersions.find(v=>v.id===document.activePolicyVersionId)
+  const publication=publish?structuredClone(active):active
+  if (group==='users'||group==='concurrent') {
   const version=(await admin.query(`SELECT artifact_key,payload FROM orgmaster_core.persistence_artifacts WHERE batch_id=(SELECT active_batch_id FROM orgmaster_core.persistence_authority WHERE singleton) AND artifact_kind='workspace-version' AND artifact_key='orgmaster-versions/'||(SELECT payload->>'currentVersionId' FROM orgmaster_core.persistence_artifacts WHERE artifact_kind='workspace-manifest' AND batch_id=(SELECT active_batch_id FROM orgmaster_core.persistence_authority WHERE singleton))||'.json'`)).rows[0]
   const identity=publication.policy.identityLinks.find(v=>v.principalId==='principal-legacy')
   assert.ok(identity)
@@ -143,39 +153,65 @@ async function grow(admin,group) {
   const employees=Array.from({length:count},(_,i)=>{const n=i+500;return {...seedEmployee,id:'scaled-employee-'+n,name:'隔離員工'+n,status:'active'}})
   const principal=n=>'principal-managed:00000000-0000-4000-8000-'+String(n).padStart(12,'0')
   version.payload.state.employees.push(...employees)
-  for(let n=500;n<=last;n++)for(let alias=0;alias<1;alias++){
+  const alias=group==='concurrent'?1:0
+  for(let n=500;n<=last;n++){
     const id=`scaled-link-${n}-${alias}`
     publication.policy.identityLinks.push({...identity,id,principalId:principal(n),employeeId:'scaled-employee-'+n,
       issuer:alias===0?'https://accounts.google.com':'https://securetoken.google.com/isolated-native-project',subject:`scaled-subject-${n}-${alias}`})
     publication.policy.principalAdmissions.push({id:'scaled-admission-'+n+'-'+alias,identityLinkId:id,accountType:'human_personal',status:'active'})
   }
     await admin.query(`INSERT INTO orgmaster_core.principal_ownership_reservations SELECT 'principal-managed:00000000-0000-4000-8000-'||lpad(n::text,12,'0'),'scaled-employee-'||n,'human_personal',clock_timestamp(),'isolated-500' FROM generate_series(500,${last}) n;
-      INSERT INTO orgmaster_core.principal_subjects_v2 SELECT CASE WHEN alias=0 THEN 'https://accounts.google.com' ELSE 'https://securetoken.google.com/isolated-native-project' END,'scaled-subject-'||n||'-'||alias,'principal-managed:00000000-0000-4000-8000-'||lpad(n::text,12,'0'),'employee','scaled-employee-'||n,clock_timestamp(),'isolated-500' FROM generate_series(500,${last}) n CROSS JOIN generate_series(0,1) alias;
+      INSERT INTO orgmaster_core.principal_subjects_v2 SELECT CASE WHEN alias=0 THEN 'https://accounts.google.com' ELSE 'https://securetoken.google.com/isolated-native-project' END,'scaled-subject-'||n||'-'||alias,'principal-managed:00000000-0000-4000-8000-'||lpad(n::text,12,'0'),'employee','scaled-employee-'||n,clock_timestamp(),'isolated-500' FROM generate_series(500,${last}) n CROSS JOIN generate_series(${alias},1) alias;
       INSERT INTO orgmaster_core.managed_daily_identities(identity_record_id,employee_id,principal_id,directory_customer_id,directory_user_id,last_verified_primary_email,auth_issuer,auth_subject,bound_at,link_state,admission_revision,admission_changed_at,created_by,updated_by)
       SELECT ('00000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,'scaled-employee-'||n,'principal-managed:00000000-0000-4000-8000-'||lpad(n::text,12,'0'),'isolated-500','scaled-subject-'||n||'-0','scaled-'||n||'@example.invalid','https://securetoken.google.com/isolated-native-project','scaled-subject-'||n||'-1',CURRENT_TIMESTAMP,'active',1,CURRENT_TIMESTAMP,'isolated-500','isolated-500' FROM generate_series(500,${last}) n;
       INSERT INTO orgmaster_core.managed_identity_observations(identity_record_id,primary_email,directory_state,adapter_outcome,trusted_observed_at,last_attempt_at,freshness)
-      SELECT ('00000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,'scaled-'||n||'@example.invalid','present','success',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,'fresh' FROM generate_series(500,${last}) n;
-      ${group==='concurrent'?'':'UPDATE orgmaster_core.managed_identity_admission_authority SET admission_enabled=true WHERE singleton;'}`)
+      SELECT ('00000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,'scaled-'||n||'@example.invalid','present','success',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,'fresh' FROM generate_series(500,${last}) n;`)
     await admin.query('UPDATE orgmaster_core.persistence_artifacts SET payload=$1,canonical_sha256=orgmaster_core.administration_sha256_v1($1::jsonb) WHERE artifact_key=$2 AND batch_id=(SELECT active_batch_id FROM orgmaster_core.persistence_authority WHERE singleton)',[JSON.stringify(version.payload),version.artifact_key])
+  }
+  if(publish)document=publish(document,publication)
+  if(group==='history'){
+    const prior=document.publishedVersions.filter(v=>v.id!==document.activePolicyVersionId)
+    for(let i=0;i<9;i++)for(const v of prior)document.publishedVersions.push({...v,id:'history-'+i+'-'+v.id})
   }
   await admin.query('UPDATE orgmaster_core.persistence_artifacts SET payload=$1,canonical_sha256=orgmaster_core.administration_sha256_v1($1::jsonb) WHERE '+policyWhere,[JSON.stringify(document)])
 }
 
 // Count actual nested scans without persisting actor JSON or bind parameters.
-async function capturePlans(client,cases) {
+async function capturePlans(client,cases,detail=false) {
   const plans=[]
   let totals
   function notice(event) {
     const start=event.message.indexOf('{')
     if(start<0)return
-    let plan
-    try{plan=JSON.parse(event.message.slice(start)).Plan}catch{return}
+    let record
+    try{record=JSON.parse(event.message.slice(start))}catch{return}
+    const plan=record.Plan
     if(!plan)return
+    // Capture names and counters only. Query text, conditions, parameters and
+    // PostgreSQL's raw context can contain identity and authentication data.
+    const context=[...new Set((event.where??'').match(/\b[a-z_0-9]+_v[0-9]+(?=\()/gi)??[])]
+    const sources=[...new Set((record['Query Text']??'').match(/\borgmaster_(?:core|contract)\.[a-z_0-9]+/gi)??[])]
+    const scans=[]
     function walk(node) {
       const rows=node['Actual Loops']*(node['Actual Rows']+(node['Rows Removed by Filter']??0))
       if(node['Relation Name']){
         const key=node['Relation Name']+' / '+node['Node Type']
         totals.scans[key]=(totals.scans[key]??0)+rows
+      }
+      if(detail && node['Rows Removed by Join Filter']>0) {
+        const discarded = node['Actual Loops']*node['Rows Removed by Join Filter']
+        if(discarded>1000)scans.push({name:'join',type:node['Node Type'],discarded,rows,loops:node['Actual Loops']})
+      }
+      if(detail && (node['Relation Name'] || node['Node Type']==='Function Scan') && node['Actual Loops']>0) {
+        const scan={name:node['Relation Name']??node['Function Name'],type:node['Node Type'],rows,loops:node['Actual Loops'],
+          index:node['Index Name'],hits:node['Shared Hit Blocks'],reads:node['Shared Read Blocks']}
+        if(scan.name==='persistence_artifacts') {
+          const predicate=[node['Index Cond'],node.Filter,node['Recheck Cond']].join(' ')
+          scan.kind=/workspace-manifest|orgmaster-workspace/.test(predicate)?'manifest'
+            :/workspace-version|orgmaster-versions/.test(predicate)?'workspace-version'
+            :/governance/.test(predicate)?'governance':'unknown'
+        }
+        scans.push(scan)
       }
       if(node['Node Type']==='Function Scan') totals.functionRows+=rows
       for(const child of node.Plans??[])walk(child)
@@ -186,17 +222,28 @@ async function capturePlans(client,cases) {
     totals.tempWritten=plan['Temp Written Blocks']
     totals.tempRead=plan['Temp Read Blocks']
     totals.sharedHits=plan['Shared Hit Blocks']
-    totals.ms=parseFloat(event.message.split('duration: ')[1])
+    totals.ms=Number(event.message.slice(0,start).match(/([\d.]+) ms/)?.[1])
+    if(detail && scans.length) totals.nested.push({context,sources,scans,inclusiveMs:totals.ms})
   }
   await client.query(`SET LOCAL auto_explain.log_analyze=on; SET LOCAL auto_explain.log_timing=off;
     SET LOCAL auto_explain.log_buffers=on; SET LOCAL auto_explain.log_format='json';
     SET LOCAL auto_explain.log_nested_statements=on; SET LOCAL auto_explain.log_level='notice';
     SET LOCAL client_min_messages='notice'; SET LOCAL auto_explain.log_min_duration=0`)
+  if(detail)await client.query('SET LOCAL auto_explain.log_verbose=on; SET LOCAL auto_explain.log_parameter_max_length=0')
   client.on('notice',notice)
   try {
     for(const [label,sql,args] of cases){
-      totals={label,statements:0,scans:{},functionRows:0}
-      await client.query(sql,args)
+      totals={label,statements:0,scans:{},functionRows:0,...detail?{nested:[]}:{}}
+      if(detail) {
+        // auto_explain only reports nested statements for some drivers.
+        // Take the inclusive totals from an explicit outer EXPLAIN.
+        const result=await client.query('EXPLAIN (ANALYZE,BUFFERS,TIMING OFF,FORMAT JSON) '+sql,args)
+        const outer=result.rows[0]['QUERY PLAN'][0]
+        totals.ms=outer['Execution Time']
+        totals.tempWritten=outer.Plan['Temp Written Blocks']
+        totals.tempRead=outer.Plan['Temp Read Blocks']
+        totals.sharedHits=outer.Plan['Shared Hit Blocks']
+      }else await client.query(sql,args)
       assert.ok(totals.statements>0)
       plans.push(totals)
     }
@@ -205,4 +252,92 @@ async function capturePlans(client,cases) {
     await client.query('SET LOCAL auto_explain.log_min_duration=-1').catch(()=>{})
   }
   return plans
+}
+
+// Prepared once per database. The browser runs with the original runtime
+// roles and no auto_explain. Only the separate profile run traces nested SQL.
+export async function prepareJourneyGroup(handle,client,database,group,b,publish,profile) {
+  assert.equal(handle.targetClass,'task-owned-local')
+  assert.equal(handle.host,'127.0.0.1')
+  assert.match(database,/^dev014_[a-f0-9]{20}$/)
+  assert.ok(['base','history','users'].includes(group))
+  const [actual]=(await client.query("SELECT current_database() db,inet_server_port() port,current_setting('data_directory') root")).rows
+  assert.equal(actual.db,database)
+  assert.equal(actual.port,handle.port)
+  assert.equal(resolve(actual.root),resolve(handle.taskRoot,'cluster'))
+  assert.equal(resolve(actual.root),resolve(handle.dataRoot))
+  if(profile) await client.query("LOAD 'auto_explain'")
+  await client.query('BEGIN')
+  try {
+    await grow(client,group,publish)
+    await client.query('ANALYZE')
+    const [stats]=(await client.query(`SELECT jsonb_array_length(a.payload->'publishedVersions')-1 AS history,
+      octet_length(a.payload::text) AS "governanceBytes",octet_length(i.login_payload::text) AS "loginBytes",
+      (SELECT count(*)::int FROM orgmaster_core.current_identity_links_v1) links,
+      (SELECT count(*)::int FROM orgmaster_core.principal_owners_v2) owners,
+      (SELECT count(*)::int FROM orgmaster_core.v_current_workspace_employees_v1) employees
+      FROM orgmaster_core.persistence_artifacts a JOIN orgmaster_core.current_governance_input_v1 i
+        ON i.batch_id=a.batch_id AND i.artifact_key=a.artifact_key
+      WHERE a.artifact_kind='governance' AND a.batch_id=(SELECT active_batch_id FROM orgmaster_core.persistence_authority WHERE singleton)`)).rows
+    assert.equal(stats.history,group==='history'?290:29)
+    assert.equal(stats.owners,group==='users'?2550:510)
+    assert.equal(stats.links,group==='users'?2541:501)
+    assert.equal(stats.employees,group==='users'?2546:506)
+    const pair=[b.identityIssuer,b.identitySubject]
+    const queries=[
+      ['pair','SELECT * FROM orgmaster_contract.read_orgmaster_session_principals_for_identity_v1($1,$2)',pair],
+      ['portal-mapping',`SELECT * FROM orgmaster_contract.v_active_principal_mappings_v1
+        WHERE principal_issuer=$1 AND principal_subject=$2 ORDER BY mapping_version DESC FETCH FIRST 2 ROWS ONLY`,pair],
+      ['portal-target','SELECT * FROM orgmaster_contract.read_portal_orgmaster_visibility_v1($1,$2)',pair],
+      ['root','SELECT * FROM orgmaster_contract.v_platform_administrator_grants_v1 WHERE principal_id=$1 AND employee_id=$2',[b.principalId,b.employeeId]],
+    ]
+    const hashes={}
+    for(const [label,sql,args] of queries) {
+      const {rows}=await client.query(sql,args)
+      assert.equal(rows.length,1,label)
+      assert.ok(label==='portal-target'?rows[0].application_id==='orgmaster'
+        :rows[0].principal_id===b.principalId && rows[0].employee_id===b.employeeId,label)
+      hashes[label]=createHash('sha256').update(JSON.stringify(rows)).digest('hex')
+    }
+    let comparison
+    if(profile) {
+      const actor=await profile()
+      const directories=[null,'ai-pdm','orgmaster','financial-management-system','projed'].map(app=>['users-'+(app??'all'),
+        'SELECT orgmaster_core.read_user_directory_v2($1,$2) AS directory',[actor,app]])
+      const snapshot=async()=> {
+        const records=[]
+        for(const [label,sql,args] of directories) {
+          const start=performance.now()
+          const {directory}= (await client.query(sql,args)).rows[0]
+          assert.ok(directory.systems.every(s=>s.state==='READY'))
+          if(label==='users-all'||label==='users-ai-pdm')assert.equal(directory.users.length,stats.owners)
+          records.push({label,ms:performance.now()-start,rows:directory.users.length,
+            hash:createHash('sha256').update(JSON.stringify(directory)).digest('hex')})
+        }
+        return records
+      }
+      const before=await snapshot()
+      await client.query(unwrapMigrationTransaction(read('db/migrations/117_dev057_current_governance_read.sql','utf8')))
+      await client.query('RESET ROLE')
+      const after=await snapshot()
+      assert.deepEqual(after.map(r=>r.hash),before.map(r=>r.hash),'Directory drift')
+      comparison={before,after}
+      queries.push(...directories.slice(0,2))
+    }
+    const [projection]=(await client.query(`SELECT c.revision=trim(a.canonical_sha256) AS revision,
+      (a.payload-'publishedVersions')=(c.document-'publishedVersions') AS preserved,
+      jsonb_array_length(c.document->'publishedVersions') AS versions,octet_length(c.document::text) AS bytes,
+      (SELECT jsonb_agg(v) FROM jsonb_array_elements(a.payload->'publishedVersions') v WHERE v->>'id'=a.payload->>'activePolicyVersionId')
+      =(SELECT jsonb_agg(v) FROM jsonb_array_elements(c.document->'publishedVersions') v WHERE v->>'id'=c.document->>'activePolicyVersionId') AS active
+      FROM orgmaster_core.read_current_governance_document_v1() c
+      JOIN orgmaster_core.persistence_artifacts a ON a.artifact_key='orgmaster-governance.v3.json'
+      WHERE a.batch_id=(SELECT active_batch_id FROM orgmaster_core.persistence_authority WHERE singleton)`)).rows
+    assert.ok(projection.revision && projection.preserved && projection.active && [1,2].includes(projection.versions))
+    const plans=profile?await capturePlans(client,queries,true):undefined
+    await client.query(profile?'ROLLBACK':'COMMIT')
+    return {group,database,...stats,hashes,plans,projection,comparison}
+  }catch(error){
+    await client.query('ROLLBACK')
+    throw error
+  }
 }

@@ -18,7 +18,7 @@ import {
 import { persistenceArtifactExists, usesCloudSqlPersistence, withOrgmasterPdmPublication, withPersistenceTransaction } from './orgmasterPersistenceRepository'
 import { readVerifiedRequestIdentity, verifiedGovernanceActor } from './orgmasterRequestIdentity'
 import { DEV_ISSUER, developmentPermissionForActor } from './orgmasterGovernanceIdentity'
-import { readStoredGovernanceDocument } from './orgmasterGovernanceStore'
+import { readStoredGovernanceDocument, readWorkspaceAccessDocument } from './orgmasterGovernanceStore'
 
 const API_PATH = '/api/orgmaster/document'
 const WORKSPACE_PATH = '/api/orgmaster/workspace'
@@ -206,7 +206,8 @@ async function authorizeWorkspace(root: string, request: IncomingMessage, write:
   let canRead: boolean
   let canWrite: boolean
   try {
-    const { document } = await readStoredGovernanceDocument(root)
+    const document = write || !usesCloudSqlPersistence() ? (await readStoredGovernanceDocument(root)).document
+      : await readWorkspaceAccessDocument(root)
     const now = new Date().toISOString()
     canRead = hasEffectiveOrgmasterWorkspaceRole(document, actor, now)
     canWrite = write && canRead

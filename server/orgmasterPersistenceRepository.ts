@@ -314,6 +314,25 @@ export async function readPersistenceArtifact(input: { localPath: string; artifa
   }
 }
 
+// DEV-057. This projection is a read input, never a CAS/write document.
+// Missing deployment or an ambiguous publication requires the original reader.
+// A broken pointer, denied access or another SQL error remains a failure.
+export async function readCurrentGovernanceArtifact() {
+  if (!usesCloudSqlPersistence() || transactionDatabase.getStore() || localSandboxPersistenceTarget.getStore()) return null
+  try {
+    const result = await database().query<{ document: unknown; revision: string }>(
+      'SELECT document, revision FROM orgmaster_core.read_current_governance_document_v1()')
+    if (result.rowCount !== 1) throw new OrgmasterPersistenceError('PERSISTENCE_ARTIFACT_NOT_FOUND')
+    const row = result.rows[0]
+    if (!/^[a-f0-9]{64}$/.test(row.revision)) throw new OrgmasterPersistenceError('PERSISTENCE_READ_FAILED')
+    if (row.document === null) return null
+    return { payload: objectPayload(row.document), revision: row.revision }
+  } catch (error) {
+    if ((error as { code?: string })?.code === '42883') return null
+    throw mappedError(error, 'PERSISTENCE_READ_FAILED')
+  }
+}
+
 /** One statement/snapshot; omit document bodies whose exact revisions were validated by this process. */
 export async function readPersistenceWorkspaceSnapshot(knownRevisions: string[]) {
   try {

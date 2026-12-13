@@ -269,14 +269,23 @@ describe('DEV-060 app permission projection HTTP contract', () => {
       roleCodeSnapshot: 'orgmaster_admin', roleNameSnapshot: 'OrgMaster 管理者', catalogVersion: null, scope: { kind: 'global' }, status: 'active',
       validFrom: at, validTo: null, effectState: 'orgmaster-enforced', basis: 'manual', sources: [], subjectKind: 'employee', targetPrincipalId: null,
       metadata: { sponsorEmployeeId: null, reviewDueAt: null }, createdByPrincipalId: 'principal-a', createdReason: 'fixture' }]
+    current.policy.administration = structuredClone(administrationFixture().policy.administration)
     document.publishedVersions = [historical, current]; document.activePolicyVersionId = current.id
+    Object.assign(document.draft, { unpublishedBusinessMarker: 'DRAFT_PRIVATE_SENTINEL' })
+    Object.assign(document, { commandReceipts: [{ id: 'COMMAND_RECEIPT_SENTINEL' }] })
     const raw = JSON.stringify(document)
     await writeFile(getGovernancePaths(root).current, raw)
     const session: OrgmasterSession = { id: 'summary-session', principalId: 'principal-a', employeeId: 'employee-a', identityIssuer: 'issuer-a', identitySubject: 'subject-a',
       authEpoch: 0, sessionSchemaVersion: 2, epochKind: 'principal', principalAuthEpoch: 1, issuedAt: at, authenticatedAt: at,
       expiresAt: '2099-01-01T00:00:00Z', revokedAt: null, assuranceLevel: 'aal1' }
     const middleware = createOrgmasterGovernanceMiddleware(root, false)
-    const server = createServer((request, response) => { if (request.headers['x-test-session'] === 'a') setVerifiedRequestIdentity(request, session); middleware(request, response, () => { response.statusCode = 404; response.end() }) })
+    const server = createServer((request, response) => {
+      if (request.headers['x-test-session'] === 'a') setVerifiedRequestIdentity(request, session)
+      if (request.headers['x-test-session'] === 'outside') setVerifiedRequestIdentity(request, {
+        ...session, principalId: 'outside', employeeId: 'outside', identitySubject: 'outside',
+      })
+      middleware(request, response, () => { response.statusCode = 404; response.end() })
+    })
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
     const address = server.address()
     if (!address || typeof address === 'string') throw Error('address_missing')
@@ -288,6 +297,24 @@ describe('DEV-060 app permission projection HTTP contract', () => {
       expect(snapshot.versions.map((version: any) => ({ id: version.id, organizationVersionId: version.organizationVersionId }))).toEqual([
         { id: historical.id, organizationVersionId: null }, { id: current.id, organizationVersionId: 'workspace-a' },
       ])
+      expect(await readFile(getGovernancePaths(root).current, 'utf8')).toBe(raw)
+      const usersResponse = await fetch(url + '?view=current', { headers: { 'x-test-session': 'a' } })
+      expect(usersResponse.status).toBe(200)
+      const users = await usersResponse.json()
+      expect(users).toEqual({ contractVersion: 'orgmaster.governance-user-links.v1',
+        revision: snapshot.revision, links: expect.any(Array) })
+      expect(JSON.stringify(snapshot)).toContain('DRAFT_PRIVATE_SENTINEL')
+      expect(JSON.stringify(snapshot)).toContain('COMMAND_RECEIPT_SENTINEL')
+      expect(JSON.stringify(users)).not.toMatch(/historic-without-snapshot|DRAFT_PRIVATE_SENTINEL|COMMAND_RECEIPT_SENTINEL|auditEvents/)
+      for (const path of [url, url + '?view=current']) {
+        const anonymous = await fetch(path)
+        expect(anonymous.status).toBe(503)
+        expect(await anonymous.json()).toEqual({ error: 'IDENTITY_PROVIDER_NOT_CONFIGURED' })
+        const denied = await fetch(path, { headers: { 'x-test-session': 'outside' } })
+        expect(denied.status).toBe(403)
+        expect(await denied.text()).not.toMatch(/historic-without-snapshot|DRAFT_PRIVATE_SENTINEL|COMMAND_RECEIPT_SENTINEL|subjectHint/)
+      }
+      expect(usersResponse.headers.get('cache-control')).toBe('no-store')
       expect(await readFile(getGovernancePaths(root).current, 'utf8')).toBe(raw)
       const currentSnapshot = current.organizationSnapshot
       delete current.organizationSnapshot

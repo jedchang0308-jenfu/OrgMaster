@@ -13,6 +13,7 @@ import { createSsoTokenRoute } from '@/app/api/sso/token/token-handler'
 import { createOpaqueSessionToken, hashSessionToken, sessionCookie } from '@/lib/auth/session-cookie'
 
 export const issuer = 'https://securetoken.google.com/isolated-native-project'
+export type InitializePrincipal = (database: ReturnType<typeof createPortalDatabase>, principalId: string) => Promise<{ authEpoch: number }>
 export type Person = { principalId: string; employeeId: string; subject: string; email: string }
 export { closePortalDatabase, resolvePortalDatabaseConfig }
 
@@ -20,6 +21,7 @@ export { closePortalDatabase, resolvePortalDatabaseConfig }
 // same handlers here with Platform's own multi-connection pool and transactions.
 export function concurrentPortal(
   postgresUrl: string, origin: string, targetOrigin: string, people: Person[], serviceToken: string,
+  initializePrincipal: InitializePrincipal,
 ) {
   const database = createPortalDatabase(postgresUrl, {})
   const pepper = randomBytes(32).toString('hex')
@@ -73,16 +75,21 @@ export function concurrentPortal(
     authorize, exchange,
     // Start from a different authenticated Portal session for each person.
     // Neither the OrgMaster session nor the authorization code is seeded.
-    async prepare(person: Person) {
+    async prepare(person: Person, onStage: (stage: string) => void = () => {}) {
       const { principalId, employeeId, subject, email } = person
+      onStage('portal-mapping')
       const mapping = await principals.resolveActivePrincipal(issuer, subject)
       assert.ok(mapping.principalId === principalId && mapping.employeeId === employeeId)
+      onStage('portal-visibility')
       assert.equal((await visibility.findVisibleOrgmaster(issuer, subject))?.applicationId, 'orgmaster')
-      await epochs.initializePrincipal(principalId)
+      onStage('platform-epoch')
+      const initialized = await initializePrincipal(database, principalId)
       const state = await epochs.readPrincipalState(principalId)
+      assert.equal(state.authEpoch, initialized.authEpoch)
       const now = new Date().toISOString()
       assert.ok(!state.revokedBefore || Date.parse(now) > Date.parse(state.revokedBefore))
       const token = createOpaqueSessionToken()
+      onStage('portal-session-create')
       await sessions.create({
         sessionIdHash: hashSessionToken(pepper, token), identityIssuer: issuer, identitySubject: subject,
         principalId, employeeId, authEpoch: 0, sessionSchemaVersion: 2, epochKind: 'principal',

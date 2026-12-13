@@ -119,6 +119,18 @@ async function request<T>(path: string, init: RequestInit = {}) {
   return { payload: payload as T, revision: response.headers.get('X-OrgMaster-Governance-Revision') ?? '' }
 }
 export async function loadGovernance() { return request<GovernanceApiSnapshot>('/') }
+export type GovernanceUserLinks = {
+  contractVersion: 'orgmaster.governance-user-links.v1'
+  revision: string
+  links: (Pick<GovernanceDocumentViewV2['draft']['identityLinks'][number], 'id' | 'principalId' | 'employeeId' | 'issuer' | 'subjectHint' | 'status'>
+    & { accountType: string | null })[]
+}
+export async function loadGovernanceUserLinks() {
+  const result = await request<GovernanceUserLinks>('/?view=current')
+  if (result.payload.contractVersion !== 'orgmaster.governance-user-links.v1' || !Array.isArray(result.payload.links)
+    || !result.revision || result.payload.revision !== result.revision) throw new GovernanceApiError('GOVERNANCE_READ_FAILED', 500)
+  return result
+}
 export async function loadGovernanceSession(principalId: string, signal?: AbortSignal) {
   const response = await fetch(`${GOVERNANCE_API_PATH}/session`, { signal, credentials: 'same-origin', cache: 'no-store' })
   const payload: unknown = await response.json().catch(() => null)

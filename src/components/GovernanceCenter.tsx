@@ -6,7 +6,7 @@ import { GovernanceGreaseTrap } from './GovernanceGreaseTrap'
 import { GovernanceProjedExternal } from './GovernanceProjedExternal'
 import { GovernanceUsers, type UserIdentityLink } from './GovernanceUsers'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { loadGovernance, loadGovernanceCommandResult, patchGovernanceDraft, publishGovernanceChange, validateGovernanceAssignment, type GovernanceApiSnapshot } from '../governance/apiClient'
+import { loadGovernance, loadGovernanceUserLinks, type GovernanceUserLinks, loadGovernanceCommandResult, patchGovernanceDraft, publishGovernanceChange, validateGovernanceAssignment, type GovernanceApiSnapshot } from '../governance/apiClient'
 import { describeGovernanceFailure, formatGovernanceDateTime, type GovernanceFailureView } from '../governance/governancePresentation'
 import { aiPdmRoleSelectable, isRetiredAssignmentRole, isSystemAdminRoleIdentity } from '../governance/assignmentSurface'
 import { historicalAiPdmRoleSnapshotMatches, ORGMASTER_WORKSPACE_VIEWER_ROLE, GOVERNANCE_APPLICATIONS } from '../governance/aiPdmCatalog'
@@ -48,7 +48,7 @@ function assignmentLifecycleEditable(assignment: GovernanceRoleAssignmentV2) { r
 function applicationName(applicationId: GovernanceRoleAssignmentV2['applicationId'], applications: Array<{ id: string; name: string }>) { return applicationId === 'erp-hcm' ? 'ERP / HCM' : applicationId === 'financial-management-system' ? 'JF-FMS' : applications.find((application) => application.id === applicationId)?.name ?? (applicationId === 'ai-pdm' ? 'AI-PDM' : 'OrgMaster') }
 
 export function GovernanceCenter({ employees, departments, roles: _roles, currentOrganizationVersionId, currentOrganizationRevision = null, visibility = 'active', initialSection = 'users', onSectionChange, workspaceMutationAllowed = true, refreshToken = 0, onChanged, onOpenEmployee }: Props) {
-  const [snapshot, setSnapshot] = useState<GovernanceApiSnapshot | null>(null)
+  const [loadedSnapshot, setSnapshot] = useState<GovernanceApiSnapshot | null>(null)
   const { allows, state: permissionState } = useOrgMasterPermissions()
   const management = permissionState?.kind === 'ready' ? permissionState.projection.management : undefined
   const auth = useAuthSession()
@@ -85,8 +85,42 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
 
   const clearFeedback = useCallback(() => { setFailure(null); setNotice('') }, [])
   const recordFailure = useCallback((error: unknown) => { setNotice(''); setFailure(describeGovernanceFailure(error)) }, [])
-  const refresh = useCallback(async (reset = true) => { if (reset) clearFeedback(); try { const loaded = await loadGovernance(); setSnapshot(loaded.payload); setRevision(loaded.revision || loaded.payload.revision); return true } catch (error) { recordFailure(error); return false } }, [clearFeedback, recordFailure])
-  useEffect(() => { if (visibility === 'hidden') return; void refresh() }, [refresh, refreshToken, visibility])
+  const view = section === 'users' ? 'current' : 'full'
+  const requestId = useRef(0)
+  const [snapshotOwner, setSnapshotOwner] = useState<{ principalId: string; view: 'full' | 'current' }>()
+  const [links, setLinks] = useState<GovernanceUserLinks | null>(null)
+  const sameView = snapshotOwner?.principalId === actor.principalId && snapshotOwner.view === view
+  const snapshot = view === 'full' && sameView ? loadedSnapshot : null
+  const directory = view === 'current' && sameView ? links : null
+  const refresh = useCallback(async (reset = true) => {
+    const id = ++requestId.current
+    if (reset) clearFeedback()
+    try {
+      if (view === 'current') {
+        const loaded = await loadGovernanceUserLinks()
+        if (id !== requestId.current) return false
+        setSnapshot(null)
+        setLinks(loaded.payload)
+        setRevision('') // A directory response carries no authoring state.
+      } else {
+        const loaded = await loadGovernance()
+        if (id !== requestId.current) return false
+        setLinks(null)
+        setSnapshot(loaded.payload)
+        setRevision(loaded.revision || loaded.payload.revision)
+      }
+      setSnapshotOwner({ principalId: actor.principalId, view })
+      return true
+    } catch (error) {
+      if (id === requestId.current) recordFailure(error)
+      return false
+    }
+  }, [clearFeedback, recordFailure, view, actor.principalId])
+  useEffect(() => {
+    if (visibility === 'hidden') return
+    void refresh()
+    return () => { requestId.current++ }
+  }, [refresh, refreshToken, visibility])
   useEffect(() => { const media = window.matchMedia('(max-width: 767px)'); const update = () => setMobileReadOnly(media.matches); update(); media.addEventListener('change', update); return () => media.removeEventListener('change', update) }, [])
   useEffect(() => { if (!notice) return; const timer = window.setTimeout(() => setNotice(''), 3200); return () => window.clearTimeout(timer) }, [notice])
   useEffect(() => { setSection(entrySection); setAssignmentTab(initialSection === 'versions' || initialSection === 'audit' ? 'changes' : 'assignments') }, [entrySection, initialSection])
@@ -94,6 +128,7 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   useEffect(() => { const dialog = assignmentDialogRef.current; if (assignmentDialog && dialog && !dialog.open) dialog.showModal(); else if (!assignmentDialog && dialog?.open) dialog.close() }, [assignmentDialog])
 
   const document = snapshot?.document ?? { activePolicyVersionId: null }
+  // A user-list response cannot stand in for the complete history/editor.
   const draft = snapshot?.document?.draft ?? null
   const catalogs = snapshot?.catalogs ?? []
   const catalog = catalogs.find((entry) => entry.applicationId === 'ai-pdm')
@@ -115,32 +150,52 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   const effectivePolicy = publishedPolicy?.policy ?? draft
   const identityMutationAllowed = workspaceMutationAllowed && allows('orgmaster.governance.manage') && !mobileReadOnly && !unconfirmedCommand
   const userIdentityLinks = useMemo<UserIdentityLink[]>(() => {
-    if (!draft?.identityLinks?.length) return []
+    if (!directory?.links.length) return []
     // Preserve first-match display semantics, including repeated draft IDs.
     const names = new Map<string, string>(), activeEmployees = new Set<string>()
     for (const employee of employees) {
       if (!names.has(employee.id)) names.set(employee.id, employee.name)
       if (employee.status === 'active') activeEmployees.add(employee.id)
     }
-    const admissions = new Map<string, string>()
-    for (const row of draft.principalAdmissions ?? []) {
-      if (row.identityLinkId !== null && row.status === 'active' && !admissions.has(row.identityLinkId)) {
-        admissions.set(row.identityLinkId, accountTypeLabel(row.accountType))
-      }
-    }
-    return draft.identityLinks.map(link => ({
+    return directory.links.map(link => ({
       ...link, employeeName: names.get(link.employeeId) ?? link.employeeId,
       employeeActive: activeEmployees.has(link.employeeId),
-      accountType: admissions.get(link.id) ?? accountTypeLabel(undefined),
-      canChangeStatus: identityMutationAllowed && !admissions.has(link.id) && link.principalId !== actorPrincipalId,
+      accountType: accountTypeLabel(link.accountType ?? undefined),
+      canChangeStatus: identityMutationAllowed && link.accountType === null && link.principalId !== actorPrincipalId,
     }))
-  }, [draft, employees, identityMutationAllowed, actorPrincipalId])
-  function setIdentityStatus(link: UserIdentityLink) {
-    if (!link.canChangeStatus || !identityMutationAllowed) return
-    void runCommand({ type: 'SET_IDENTITY_LINK_STATUS', commandId: crypto.randomUUID(),
-      reason: link.status === 'active' ? '停用身分連結' : '重新啟用身分連結', id: link.id,
-      status: link.status === 'active' ? 'inactive' : 'active' },
-    link.status === 'active' ? '身分連結已停用' : '身分連結已重新啟用')
+  }, [directory, employees, identityMutationAllowed, actorPrincipalId])
+  const checkingIdentity = useRef(false)
+  async function setIdentityStatus(link: UserIdentityLink) {
+    if (!link.canChangeStatus || !identityMutationAllowed || checkingIdentity.current || !directory) return
+    const id = requestId.current
+    checkingIdentity.current = true
+    setBusy(true)
+    try {
+      // Fetch the complete authoring input on demand. Never construct an
+      // editable document or a new CAS revision from the directory response.
+      const full = await loadGovernance()
+      if (id !== requestId.current || currentActorRef.current !== actorPrincipalId) return
+      const draft = full.payload.document.draft
+      const matches = draft.identityLinks.filter(row => row.id === link.id)
+      const current = matches[0]
+      if (full.revision !== directory.revision || full.payload.revision !== full.revision
+        || matches.length !== 1 || current.employeeId !== link.employeeId || current.principalId !== link.principalId
+        || current.status !== link.status || current.issuer !== link.issuer
+        || draft.principalAdmissions?.some(row => row.identityLinkId === link.id && row.status === 'active')) {
+        recordFailure({ code: 'REVISION_CONFLICT' })
+        return
+      }
+      const catalog = full.payload.catalogs.find(row => row.applicationId === 'ai-pdm')
+      const binding = catalog?.validationState === 'valid' && ['dynamic-policy-v1','dynamic-policy-v2'].includes(catalog.publicationFormat ?? '')
+        ? { catalogVersion: catalog.catalogVersion, catalogSha256: catalog.catalogSha256 ?? catalog.payloadHash } : undefined
+      const applied = await runCommand({ type: 'SET_IDENTITY_LINK_STATUS', commandId: crypto.randomUUID(),
+        reason: link.status === 'active' ? '停用身分連結' : '重新啟用身分連結', id: link.id,
+        status: link.status === 'active' ? 'inactive' : 'active' },
+      link.status === 'active' ? '身分連結已停用' : '身分連結已重新啟用', binding, full.revision)
+      if (applied && id === requestId.current) await refresh(false)
+    } catch (error) {
+      if (id === requestId.current) recordFailure(error)
+    } finally { checkingIdentity.current = false; setBusy(false) }
   }
   const mutationAllowed = identityMutationAllowed && allows('orgmaster.governance.publish') && catalogReady
   const canCreateWorkspaceViewer = identityMutationAllowed && allows('orgmaster.governance.publish') && effectivePolicy
@@ -281,14 +336,14 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
       }
     } finally { commandPendingRef.current = false; setBusy(false) }
   }
-  async function runCommand(command: ImmediateGovernanceCommand, success: string) {
-    if (commandPendingRef.current || unconfirmedRef.current) return false
+  async function runCommand(command: ImmediateGovernanceCommand, success: string, catalogBinding = expectedCatalog, authoringRevision = revision) {
+    if (!authoringRevision || commandPendingRef.current || unconfirmedRef.current) return false
     const boundCommand = structuredClone(command)
-    const selectedCatalog = command.type === 'ADOPT_ROLE_CATALOG' ? publicationCatalog : expectedCatalog
+    const selectedCatalog = command.type === 'ADOPT_ROLE_CATALOG' ? publicationCatalog : catalogBinding
     const boundCatalog = selectedCatalog ? { ...selectedCatalog } : undefined
     const immediate = isImmediateGovernanceCommand(command)
-    const send = () => immediate ? publishGovernanceChange(revision, boundCommand, currentOrganizationRevision ?? undefined, boundCatalog)
-      : patchGovernanceDraft(revision, boundCommand as GovernanceCommandV2, currentOrganizationRevision ?? undefined, boundCatalog)
+    const send = () => immediate ? publishGovernanceChange(authoringRevision, boundCommand, currentOrganizationRevision ?? undefined, boundCatalog)
+      : patchGovernanceDraft(authoringRevision, boundCommand as GovernanceCommandV2, currentOrganizationRevision ?? undefined, boundCatalog)
     const pending = { commandId: command.commandId, actorPrincipalId, operation: command.type, retrySend: send }
     commandPendingRef.current = true; setBusy(true); clearFeedback()
     try {
@@ -450,7 +505,7 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
     </tr>
   }
 
-  const content = <section className="governance-center governance-center--workspace" role="region" aria-labelledby="governance-title"><h1 className="governance-visually-hidden" id="governance-title">角色指派治理</h1><div className="governance-center__body"><nav className="governance-nav" aria-label="治理區段">{NAV.map((item) => <button type="button" key={item.id} className={section === item.id ? 'is-active' : ''} onClick={() => changeSection(item.id)}>{item.label}</button>)}</nav><main className="governance-main">{mobileReadOnly && <div className="governance-readonly" role="status">手機僅供閱讀</div>}{failure && <div className="governance-error" role="alert"><span>{failure.message}</span>{failure.canReload && <button type="button" className="button" onClick={() => void refresh()}>重新載入</button>}</div>}{busy && draft && <p role="status"><InlineSpinner />處理中…</p>}{notice && <div className="governance-notice" role="status">{notice}</div>}{unconfirmedCommand && <div className="governance-readonly" role="status"><span>上一筆操作結果尚未確認，暫停新的變更。</span><button type="button" className="button" disabled={busy} onClick={() => { const pending = unconfirmedRef.current; if (!pending) return; setBusy(true); void confirmCommandResult(pending).finally(() => setBusy(false)) }}>查詢操作結果</button>{unconfirmedCommand.canRetry && <button type="button" className="button" disabled={busy} onClick={() => void retryUnconfirmedCommand()}>重送原操作</button>}</div>}{!draft && !failure && <div className="governance-loading" role="status"><InlineSpinner />載入治理資料…</div>}
+  const content = <section className="governance-center governance-center--workspace" role="region" aria-labelledby="governance-title"><h1 className="governance-visually-hidden" id="governance-title">角色指派治理</h1><div className="governance-center__body"><nav className="governance-nav" aria-label="治理區段">{NAV.map((item) => <button type="button" key={item.id} className={section === item.id ? 'is-active' : ''} onClick={() => changeSection(item.id)}>{item.label}</button>)}</nav><main className="governance-main">{mobileReadOnly && <div className="governance-readonly" role="status">手機僅供閱讀</div>}{failure && <div className="governance-error" role="alert"><span>{failure.message}</span>{failure.canReload && <button type="button" className="button" onClick={() => void refresh()}>重新載入</button>}</div>}{busy && draft && <p role="status"><InlineSpinner />處理中…</p>}{notice && <div className="governance-notice" role="status">{notice}</div>}{unconfirmedCommand && <div className="governance-readonly" role="status"><span>上一筆操作結果尚未確認，暫停新的變更。</span><button type="button" className="button" disabled={busy} onClick={() => { const pending = unconfirmedRef.current; if (!pending) return; setBusy(true); void confirmCommandResult(pending).finally(() => setBusy(false)) }}>查詢操作結果</button>{unconfirmedCommand.canRetry && <button type="button" className="button" disabled={busy} onClick={() => void retryUnconfirmedCommand()}>重送原操作</button>}</div>}{!draft && !directory && !failure && <div className="governance-loading" role="status"><InlineSpinner />載入治理資料…</div>}
 {administratorTarget && <GovernanceAdministratorDialog key={administratorTarget.applicationId + ':' + administratorTarget.employeeId} target={administratorTarget} employees={employees} canManage={canAppointAdministrators} onChanged={() => void refresh(false)} onClose={() => setAdministratorTarget(null)} />}
 {section === 'external' && <><button className="users-link" onClick={() => { setSection('users'); onSectionChange?.('users') }}>← 使用者管理</button><GovernanceProjedExternal canManage={workspaceMutationAllowed && !mobileReadOnly && !unconfirmedCommand} principalId={actorPrincipalId} /></>}
 {section === 'users' && <GovernanceUsers projection={permissionState?.kind === 'ready' ? permissionState.projection : undefined} canManage={allows('orgmaster.governance.manage') && !mobileReadOnly && !unconfirmedCommand} principalId={actorPrincipalId} initialSystem={initialSection === 'projed-users' ? 'projed' : 'all'} identityLinks={userIdentityLinks} identityBusy={busy} onOpenEmployee={onOpenEmployee} onIdentityStatus={setIdentityStatus} onExternal={() => { setSection('external'); onSectionChange?.('external') }} onRoles={() => { setSection('assignments'); onSectionChange?.('assignments') }} />}

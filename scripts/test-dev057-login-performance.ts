@@ -6,8 +6,9 @@ import { appendFile, access, mkdir, readFile, statfs, writeFile } from 'node:fs/
 import { resolve, dirname, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import net from 'node:net'
+import { journeyPlan, summarizeJourneys } from './lib/dev057-journey-plan.mts'
 
-type Options = { soakMinutes: number; phase: string; sourceRoot: string; sourceRef: string | null; frontendRoot: string; platformRoot: string;
+type Options = { matrix: boolean; soakMinutes: number; phase: string; sourceRoot: string; sourceRef: string | null; frontendRoot: string; platformRoot: string;
   binding: string; output: string; rounds: number; entry: 'direct' | 'platform'; tabs: boolean; sequence: string[]; warmup: number; runHttp: boolean; check: boolean; label: string; compare: string | null }
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const hash = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')
@@ -20,7 +21,7 @@ function optionsFromArgs(): Options {
   const valued = new Set(['--soak-minutes', '--entry', '--phase', '--source-root', '--source-ref', '--frontend-root', '--platform-root', '--binding', '--output', '--rounds', '--sequence', '--warmup-me-count', '--label', '--compare'])
   for (let index = 2; index < process.argv.length; index++) {
     const name = process.argv[index]
-    if (['--tabs', '--check', '--run-http', '--help'].includes(name)) { flags.add(name); continue }
+    if (['--matrix', '--tabs', '--check', '--run-http', '--help'].includes(name)) { flags.add(name); continue }
     assert.ok(valued.has(name) && process.argv[index + 1] && !process.argv[index + 1].startsWith('--'), 'Invalid option: ' + name)
     values[name] = process.argv[++index]
   }
@@ -31,7 +32,7 @@ function optionsFromArgs(): Options {
   const entry = values['--entry'] ?? 'direct'
   assert.ok(entry === 'direct' || entry === 'platform')
   const result: Options = {
-    entry, tabs: flags.has('--tabs'), soakMinutes: Number(values['--soak-minutes'] ?? 0),
+    entry, matrix: flags.has('--matrix'), tabs: flags.has('--tabs'), soakMinutes: Number(values['--soak-minutes'] ?? 0),
     phase: values['--phase'] ?? '', sourceRoot: resolve(values['--source-root'] ?? root), sourceRef: values['--source-ref'] ?? null,
     frontendRoot: resolve(values['--frontend-root'] ?? root),
     platformRoot: resolve(values['--platform-root'] ?? 'C:/Users/user/.codex/worktrees/38a4/Jenfu-Platform'),
@@ -43,6 +44,8 @@ function optionsFromArgs(): Options {
   }
   assert.ok(['before', 'after'].includes(result.phase)); assert.ok(result.runHttp !== result.check, 'Choose exactly --check or --run-http')
   assert.ok(Number.isInteger(result.soakMinutes) && result.soakMinutes >= 0 && result.soakMinutes <= 4320)
+  if (result.matrix) assert.ok(result.runHttp && result.phase === 'after' && result.tabs && !result.soakMinutes
+    && !result.compare && result.rounds === 1 && ['journey-check', 'journeys'].includes(result.label))
   if (result.soakMinutes) assert.ok(result.rounds === 1 && result.tabs && result.phase === 'after' && result.sequence.join(',') === 'cold')
   assert.match(result.label, /^[a-zA-Z0-9_-]{0,80}$/)
   assert.ok(Number.isInteger(result.rounds) && result.rounds >= 1 && result.rounds <= 30)
@@ -60,7 +63,9 @@ async function inspect(options: Options) {
   assert.ok(Number.isInteger(binding.database.port) && binding.database.port >= 1024)
   assert.match(binding.database.databaseName, /^dev014_[a-f0-9]{20}$/)
   for (const key of ['principalId', 'employeeId', 'identityIssuer', 'identitySubject']) assert.ok(binding[key])
-  const files = ['server/orgmasterServer.ts', 'server/orgmasterSsoHandoff.ts', 'db/migrations/115_dev057_current_governance_inputs.sql', 'server/orgmasterAuthApi.ts', 'server/orgmasterPrincipalAdmissionRepository.ts',
+  const files = [...options.matrix ? ['server/orgmasterGovernanceStore.ts', 'server/orgmasterGovernanceApi.ts',
+    'server/orgmasterApi.ts', 'server/orgmasterPersistenceRepository.ts', 'db/migrations/117_dev057_current_governance_read.sql',
+    'src/components/GovernanceCenter.tsx', 'src/governance/apiClient.ts'] : [], 'server/orgmasterServer.ts', 'server/orgmasterSsoHandoff.ts', 'db/migrations/115_dev057_current_governance_inputs.sql', 'server/orgmasterAuthApi.ts', 'server/orgmasterPrincipalAdmissionRepository.ts',
     'server/orgmasterManagedIdentityRepository.ts', 'server/orgmasterSessionRepository.ts', 'server/orgmasterUsers.ts']
   const products: Record<string, string> = {}
   for (const file of files.filter(file => options.phase === 'after' || !file.startsWith('db/'))) products[file] = hash(await readFile(resolve(options.sourceRoot, file)))
@@ -88,6 +93,22 @@ async function closedPort(port: number) {
 async function benchmark(options: Options) {
   assert.ok(options.runHttp && !options.check)
   const { binding, provenance } = await inspect(options)
+  const check = options.label === 'journey-check'
+  const plan = options.matrix ? journeyPlan(check) : null
+  if (plan) {
+    assert.equal(binding.mode, options.label)
+    assert.equal(binding.sourceRevision, options.sourceRef)
+    assert.deepEqual(binding.groups.map((g: any) => g.group), ['base', 'history', 'users'])
+    assert.equal(binding.groups[0].database, binding.database.databaseName)
+    assert.equal(new Set(binding.groups.map((g: any) => g.database)).size, 3)
+    for (const group of binding.groups) {
+      assert.match(group.database, /^dev014_[a-f0-9]{20}$/)
+      assert.deepEqual(group.hashes, binding.groups[0].hashes)
+    }
+  }
+  const rounds = plan?.length ?? options.rounds
+  const expectedRows = new Map<string, string>()
+  const seenSessions = new Set<string>()
   const comparison = options.compare ? JSON.parse(await readFile(options.compare, 'utf8')) : null
   if (comparison) {
     assert.equal(comparison.status, 'PASS', 'Comparison must be a completed successful baseline')
@@ -113,6 +134,9 @@ async function benchmark(options: Options) {
   const [serverModule, authModule, dbModule, principalModule, epochModule, sessionModule, usersModule, projedModule,
     greaseModule, managedModule, managedServiceModule] = imported
   const { serveTargetLoginBroker } = brokerModule
+  const sessionCookie = plan ? (await sourceImport(options, 'server/orgmasterAuthConfig.ts')).ORGMASTER_SESSION_COOKIE : ''
+  if (plan) assert.ok(typeof sessionCookie === 'string' && sessionCookie.length)
+  const exchanges: any[] = []
   const states: any[] = [], sql: any[] = [], http: any[] = [], email: any[] = [], backendEvents: any[] = []
   const pathContext = new AsyncLocalStorage<string>()
   let stage = 'setup', firstFailure: any = null, browser: any
@@ -121,21 +145,38 @@ async function benchmark(options: Options) {
     runtimeRoot: options.frontendRoot, transport: 'HTTP loopback; native SSO/PKCE/state/session; test-only service identity token',
     coldDefinition: 'New runtime pool and broker backend, not a PostgreSQL shared-buffer/cache reset',
     warmDefinition: 'Same pool/context; explicit point /me warmups outside journey timing; repeat native SSO', states, sql, http, email, backendEvents }
+  if (plan) {
+    report.entry = 'direct+platform'; report.sequence = plan; report.rounds = rounds; report.warmupMeCount = 0
+    report.warmDefinition = 'Two full SSO warmups (one per entry) per block. Same Portal session and runtime, remove only OrgMaster cookie before each SSO.'
+    report.clock = 'Browser navigation to confirmed search and through AI-PDM filter. SQL work spans both pages. Overlapping intervals must not be added to browser time.'
+    report.exchanges = exchanges
+    await save('plan.json', plan)
+  }
   await save('source.json', provenance)
   try {
     browser = await chromium.launch({ channel: 'msedge', headless: true })
-    for (let round = 1; round <= options.rounds; round++) {
+    for (let round = 1; round <= rounds; round++) {
+      const visits = plan?.[round - 1] ?? options.sequence.map(temperature => ({
+        temperature, entry: options.entry, group: 'base', warmup: false,
+      }))
+      const group = binding.groups?.find((g: any) => g.group === visits[0].group)
+      if (plan) assert.ok(group)
       const roundDir = resolve(phaseDir, 'round-' + round); await mkdir(roundDir)
       let server: any, platform: any, admin: any, brokerPromise: Promise<void> | undefined, brokerBinding: any, pool: any
       let origin = '', context: any, roundError: any, brokerError: any
       const cleanup: any = { round, pgStopped: false, browserContextClosed: false }
       try {
         stage = 'r' + round + '-setup'
-        const target = { host: binding.database.host, port: binding.database.port, database: binding.database.databaseName }
+        const target = { host: binding.database.host, port: binding.database.port, database: plan ? group.database : binding.database.databaseName }
         admin = new pg.Client({ ...target, user: 'postgres', application_name: 'dev057-login-performance-target-check', statement_timeout: 30000, lock_timeout: 5000 })
         await admin.connect()
         const actual = (await admin.query('SELECT current_database() database,inet_server_port() port')).rows[0]
         assert.equal(actual.database, target.database); assert.equal(actual.port, target.port)
+        if (plan) {
+          const dir = (await admin.query("SELECT current_setting('data_directory') AS dir")).rows[0].dir
+          assert.equal(resolve(dir), resolve(binding.taskRoot, 'cluster')); assert.equal(resolve(dir), resolve(binding.dataRoot))
+          cleanup.group = group.group; cleanup.database = target.database
+        }
         await admin.end(); admin = undefined // Target verification must not consume a runtime connection slot.
         const url = new URL('postgresql://127.0.0.1:' + target.port + '/' + target.database)
         url.username = 'orgmaster-prod-runtime@jenfu-platform-prod.iam'
@@ -151,6 +192,14 @@ async function benchmark(options: Options) {
         const observe = (query: any) => async (...args: any[]) => {
           const start = performance.now(), statement = String(args[0]), event: any = { stage, path: pathContext.getStore() ?? 'outside-http',
             kind: /read_employee_managed_identity_v1/.test(statement) ? 'session-email-readmodel' : /read_user_directory_v2/.test(statement) ? 'directory' : /read_session_admission_snapshot/.test(statement) ? 'admission' : /app_sessions/.test(statement) ? 'session' : 'other' }
+          if (plan) {
+            if (statement.includes('read_current_governance_document_v1')) event.kind = 'current-governance'
+            else if (statement.includes('read_principal_employee_relationships_v1')) event.kind = 'relationships'
+            else if (statement.includes('read_active_persistence_artifact_v1')) {
+              event.kind = args[1]?.[0] === 'orgmaster-governance.v3.json' ? 'governance-artifact' : 'other-artifact'
+            } else if (statement.includes('read_orgmaster_session_principals_for_identity_v1')) event.kind = 'pair'
+            else if (event.kind === 'directory') event.kind = args[1]?.includes('ai-pdm') ? 'ai-pdm-directory' : 'all-directory'
+          }
           try { const result = await query(...args); event.rows = result.rowCount; return result }
           catch (error: any) { event.error = cleanError(error); throw error }
           finally { event.milliseconds = performance.now() - start; sql.push(event) }
@@ -200,13 +249,15 @@ async function benchmark(options: Options) {
         const platformQuery = platform.query.bind(platform)
         platform.query = async (...args: any[]) => {
           const start = performance.now(), event: any = { stage, path: 'portal-broker', kind: 'platform-native-query' }
+          if (plan) event.kind = /v_active_principal_mappings_v1/.test(String(args[0])) ? 'portal-mapping'
+            : /read_portal_orgmaster_visibility_v1/.test(String(args[0])) ? 'portal-target' : 'platform-native-query'
           try { const result = await platformQuery(...args); event.rows = result.rowCount; return result }
           catch (error: any) { event.error = cleanError(error); throw error }
           finally { event.milliseconds = performance.now() - start; sql.push(event) }
         }
         const brokerOutput = resolve(roundDir, 'broker')
         const runningBroker: Promise<void> = serveTargetLoginBroker({ output: brokerOutput, port: 0, callbacks: { orgmaster: origin + '/api/auth/jenfu-sso/callback' } },
-          { platform, handle: { ...binding.database, targetClass: 'task-owned-local' }, account: { principal_issuer: binding.identityIssuer, principal_subject: binding.identitySubject }, principalId: binding.principalId, employeeId: binding.employeeId })
+          { platform, handle: { ...binding.database, databaseName: target.database, targetClass: 'task-owned-local' }, account: { principal_issuer: binding.identityIssuer, principal_subject: binding.identitySubject }, principalId: binding.principalId, employeeId: binding.employeeId })
         brokerPromise = runningBroker
         void runningBroker.catch((error: any) => { brokerError = error })
         const readyDeadline = performance.now() + 10000
@@ -218,7 +269,14 @@ async function benchmark(options: Options) {
         assert.ok(brokerBinding, 'Owned broker readiness timeout')
         cleanup.brokerPort = new URL(brokerBinding.loopbackOrigin).port
         const environment = { ...process.env, ORGMASTER_JENFU_SSO_HANDOFF_MODE: 'on', ORGMASTER_JENFU_SSO_BROKER_ORIGIN: brokerBinding.origin }
-        sso = authModule.createOrgmasterAuthMiddleware(() => runtime, false, { environment, serviceToken: async () => 'fixture-orgmaster' })
+        const timedExchange = async (input: string, init: RequestInit) => {
+          assert.equal(input, brokerBinding.loopbackOrigin + '/api/sso/token')
+          const start = performance.now(), event: any = { stage }
+          try { const response = await fetch(input, init); event.status = response.status; return response }
+          finally { event.headersMs = performance.now() - start; exchanges.push(event) }
+        }
+        sso = authModule.createOrgmasterAuthMiddleware(() => runtime, false, { environment,
+          serviceToken: async () => 'fixture-orgmaster', ...(plan && { fetch: timedExchange }) })
         console.log(JSON.stringify({ event: 'LOGIN_BENCH_RUNTIME_READY', processId: process.pid, round, orgOrigin: origin, brokerOrigin: brokerBinding.loopbackOrigin, output: phaseDir, databasePort: target.port }))
         context = await browser.newContext({ viewport: { width: 1440, height: 960 }, serviceWorkers: 'block' })
         const page = await context.newPage(); page.setDefaultTimeout(30000)
@@ -226,7 +284,12 @@ async function benchmark(options: Options) {
           /^\/(?:__fixture|api)\//.test(new URL(route.request().url()).pathname) ? route.continue() : route.abort())
         await page.goto(brokerBinding.loopbackOrigin + '/__fixture/login?returnTo=' + encodeURIComponent('/__fixture/metrics'), { waitUntil: 'domcontentloaded' })
         const returnTo = '/?panels=governance&focus=governance'
-        for (const temperature of options.sequence) {
+        for (const { temperature, entry, warmup } of visits) {
+          if (plan) {
+            await page.goto('about:blank')
+            await context.clearCookies({ name: sessionCookie })
+            assert.ok(!(await context.cookies()).some((c: any) => c.name === sessionCookie))
+          }
           stage = 'r' + round + '-' + temperature
           if (temperature === 'warm') for (let index = 0; index < options.warmup; index++) {
             stage = 'r' + round + '-warmup'; const response = await context.request.get(origin + '/api/auth/me', { timeout: 40000 }); assert.equal(response.status(), 200)
@@ -234,7 +297,7 @@ async function benchmark(options: Options) {
           stage = 'r' + round + '-' + temperature
           const trace: any[] = [], bodies = new Map<string, any>(), pending: Promise<any>[] = [], requestTimes = new WeakMap<object, number>()
           let t0: number | undefined
-          const onRequest = (request: any) => { const at = performance.now(); requestTimes.set(request, at); const pathname = new URL(request.url()).pathname; if (pathname === (options.entry === 'platform' ? '/api/apps/orgmaster/launch' : '/api/auth/jenfu-sso/start') && t0 === undefined) t0 = at }
+          const onRequest = (request: any) => { const at = performance.now(); requestTimes.set(request, at); const pathname = new URL(request.url()).pathname; if (pathname === (entry === 'platform' ? '/api/apps/orgmaster/launch' : '/api/auth/jenfu-sso/start') && t0 === undefined) t0 = at }
           const onResponse = (response: any) => {
             const url = new URL(response.url()); if (![origin, brokerBinding.loopbackOrigin].includes(url.origin) || !url.pathname.startsWith('/api/')) return
             const entry: any = { path: url.pathname, applicationId: url.searchParams.get('applicationId'), status: response.status(), requestAt: requestTimes.get(response.request()), headersAt: performance.now() }
@@ -250,7 +313,12 @@ async function benchmark(options: Options) {
           page.on('request', onRequest); page.on('response', onResponse)
           const journey: any = { round, temperature, backendPolicy: temperature === 'cold' ? 'fresh runtime/broker backend' : 'same pool after explicit /me warmup', warmupMeCount: temperature === 'warm' ? options.warmup : 0 }
           try {
-            if (options.entry === 'platform') {
+            if (plan) {
+              Object.assign(journey, { entry, group: group.group, warmup, at: new Date().toISOString(),
+                backendPolicy: warmup ? 'block warmup' : 'same pool after two full logins' })
+              t0 = performance.now()
+            }
+            if (entry === 'platform') {
               await page.goto(brokerBinding.loopbackOrigin + '/api/apps/orgmaster/launch', { waitUntil: 'domcontentloaded' })
               const launcher = page.locator('#workspace-launcher').getByRole('button', { name: /角色治理/ })
               await launcher.waitFor()
@@ -280,7 +348,7 @@ async function benchmark(options: Options) {
             journey.rows = rows.length; journey.fullRowHash = hash(JSON.stringify(rows)); journey.identityMatched = true
             journey.nativeMeCount = trace.filter(row => row.path === '/api/auth/me').length
             assert.equal(journey.nativeMeCount, 1, 'Observe exactly the native page /me; no extra measured probe')
-            if (states.length) assert.equal(journey.fullRowHash, states[0].fullRowHash, 'Cold/warm full rows must match')
+            if (!plan && states.length) assert.equal(journey.fullRowHash, states[0].fullRowHash, 'Cold/warm full rows must match')
             if (comparison) {
               const before = comparison.states.find((entry: any) => entry.round === round && entry.temperature === temperature)
               assert.ok(before, 'Matching before round/temperature is required')
@@ -290,17 +358,17 @@ async function benchmark(options: Options) {
             }
             journey.usersRequests = trace.filter(row => row.path === '/api/orgmaster/users/v1').map(({ applicationId, status }: any) => ({ applicationId, status }))
             assert.ok(journey.usersRequests.length >= 1 && journey.usersRequests.every((row: any) => row.applicationId === null && row.status === 200))
-            await writeFile(resolve(roundDir, temperature + '-users.json'), JSON.stringify({ excluded: 'employeeRelationship.observedAt only', rows }, null, 2), { flag: 'wx' })
-            await page.screenshot({ path: resolve(roundDir, temperature + '-ready.png'), fullPage: false })
+            if (!plan) await writeFile(resolve(roundDir, temperature + '-users.json'), JSON.stringify({ excluded: 'employeeRelationship.observedAt only', rows }, null, 2), { flag: 'wx' })
+            if (!plan) await page.screenshot({ path: resolve(roundDir, temperature + '-ready.png'), fullPage: false })
             if (options.tabs) {
               const directory = page.locator('.governance-users')
               const tab = (name: string) => directory.getByRole('tab', { name, exact: true })
               const measure = async (action: () => Promise<void>) => {
-                const response = page.waitForResponse((r: any) => new URL(r.url()).searchParams.get('applicationId') === 'ai-pdm'
-                  && new URL(r.url()).pathname === '/api/orgmaster/users/v1')
                 const start = performance.now()
-                await action()
-                const result = await response
+                const [result] = await Promise.all([
+                  page.waitForResponse((r: any) => new URL(r.url()).searchParams.get('applicationId') === 'ai-pdm'
+                    && new URL(r.url()).pathname === '/api/orgmaster/users/v1'), action(),
+                ])
                 assert.equal(result.status(), 200)
                 const data = await result.json()
                 assert.deepEqual(data.systems, [{ applicationId: 'ai-pdm', state: 'READY' }])
@@ -311,33 +379,93 @@ async function benchmark(options: Options) {
                 const filter = directory.getByLabel('登入資格')
                 await filter.selectOption('ELIGIBLE')
                 assert.equal(await directory.locator('tbody tr').count(), eligible)
-                const elapsed = performance.now() - start
+                const end = performance.now(), elapsed = end - start
+                if (plan) journey.throughFilterMs = end - t0!
                 await filter.selectOption('all')
                 const normalized = data.users.map((user: any) => ({ ...user, employeeRelationship: { ...user.employeeRelationship, observedAt: null } }))
                 return { elapsed, rows: data.users.length, eligible, hash: hash(JSON.stringify(normalized)) }
               }
               journey.aiPdm = await measure(() => tab('AI-PDM').click())
-              journey.reload = await measure(() => directory.getByRole('button', { name: '重新載入', exact: true }).click())
-              await tab('ProJED').click()
-              journey.returnTab = await measure(() => tab('AI-PDM').click())
-              assert.equal(journey.reload.hash, journey.aiPdm.hash)
-              assert.equal(journey.returnTab.hash, journey.aiPdm.hash)
-              if (comparison) assert.equal(journey.aiPdm.hash, comparison.states[states.length].aiPdm.hash)
+              if (plan) {
+                assert.equal(journey.rows, group.owners)
+                assert.equal(journey.aiPdm.rows, group.owners)
+                assert.equal(journey.aiPdm.eligible, 2)
+                const key = group.group === 'users' ? 'users' : 'base'
+                const combined = journey.fullRowHash + ':' + journey.aiPdm.hash
+                if (!expectedRows.has(key)) expectedRows.set(key, combined)
+                assert.equal(combined, expectedRows.get(key), 'All rows and AI-PDM must match across logins and unchanged populations')
+                const cookies = (await context.cookies()).filter((c: any) => c.name === sessionCookie)
+                assert.ok(cookies.length === 1 && cookies[0].httpOnly && cookies[0].value)
+                const fingerprint = hash(cookies[0].value)
+                assert.ok(!seenSessions.has(fingerprint), 'Each login requires a new native session')
+                seenSessions.add(fingerprint)
+                const actions = (path: string, status: number) => {
+                  const matches = trace.filter(row => row.path === path && row.applicationId === null)
+                  assert.equal(matches.length, 1, path)
+                  assert.equal(matches[0].status, status, path)
+                  return matches[0]
+                }
+                if (entry === 'platform') actions('/api/apps/orgmaster/launch', 307)
+                actions('/api/auth/jenfu-sso/start', 303)
+                const authorize = actions('/api/sso/authorize', 303)
+                const callback = actions('/api/auth/jenfu-sso/callback', 303)
+                assert.equal(callback.authError, null)
+                const token = exchanges.filter(e => e.stage === stage)
+                assert.equal(token.length, 1); assert.equal(token[0].status, 200)
+                const api = (path: string) => actions(path, 200)
+                const duration = (row: any) => row.headersAt - row.requestAt
+                journey.metrics = { handoff: callback.headersAt - t0, authorize: duration(authorize),
+                  callback: duration(callback), tokenHeaders: token[0].headersMs, meReady: api('/api/auth/me').finishedAt - t0,
+                  governanceSession: duration(api('/api/orgmaster/governance/session')), usersHttp: duration(api('/api/orgmaster/users/v1')),
+                  domReady: journey.domReadyMs, allSearch: journey.interactionConfirmedMs,
+                  aiPdmFilter: journey.aiPdm.elapsed, throughFilter: journey.throughFilterMs }
+                const calls = sql.filter(s => s.stage === stage)
+                const platformSql = calls.filter(s => s.path === 'portal-broker')
+                const orgSql = calls.filter(s => s.path !== 'portal-broker')
+                const work = (list: any[], kind?: string) => list.reduce((ms, q) => ms + (!kind || q.kind === kind ? q.milliseconds : 0), 0)
+                journey.sql = { platformCalls: platformSql.length, platformMs: work(platformSql),
+                  orgCalls: orgSql.length, orgMs: work(orgSql), pairMs: work(orgSql, 'pair'),
+                  pairQueries: orgSql.filter(q => q.kind === 'pair').length, relationshipsMs: work(orgSql, 'relationships'),
+                  currentGovernanceMs: work(orgSql, 'current-governance'),
+                  governanceArtifactMs: work(orgSql, 'governance-artifact'), allDirectoryMs: work(orgSql, 'all-directory'),
+                  aiPdmDirectoryMs: work(orgSql, 'ai-pdm-directory') }
+                assert.ok(calls.every(s => !s.error) && platformSql.length && orgSql.length, 'SQL observation')
+                assert.ok(journey.sql.currentGovernanceMs > 0 && journey.sql.allDirectoryMs > 0 && journey.sql.aiPdmDirectoryMs > 0,
+                  'Verify active SQL inputs and both complete directory reads')
+                assert.ok(trace.every(s => s.status < 400), 'Browser API failure')
+              } else {
+                journey.reload = await measure(() => directory.getByRole('button', { name: '重新載入', exact: true }).click())
+                await tab('ProJED').click()
+                journey.returnTab = await measure(() => tab('AI-PDM').click())
+                assert.equal(journey.reload.hash, journey.aiPdm.hash)
+                assert.equal(journey.returnTab.hash, journey.aiPdm.hash)
+                if (comparison) assert.equal(journey.aiPdm.hash, comparison.states[states.length].aiPdm.hash)
+              }
             }
             journey.status = 'PASS'
           } catch (error: any) {
             journey.status = 'FAILED'; journey.error = cleanError(error); firstFailure ??= { round, temperature, ...cleanError(error) }
             await page.screenshot({ path: resolve(roundDir, temperature + '-failure.png'), fullPage: false, timeout: 5000 }).catch(() => {})
-            await writeFile(resolve(roundDir, temperature + '-failure.txt'), await page.locator('body').innerText({ timeout: 2000 }).catch(() => ''), { flag: 'wx' })
+            if (!plan) await writeFile(resolve(roundDir, temperature + '-failure.txt'), await page.locator('body').innerText({ timeout: 2000 }).catch(() => ''), { flag: 'wx' })
           } finally {
             await Promise.allSettled(pending); page.off('request', onRequest); page.off('response', onResponse)
             journey.trace = trace.map(({ requestAt, headersAt, finishedAt, ...entry }: any) => ({ ...entry, requestMs: t0 === undefined || requestAt === undefined ? null : requestAt - t0, headersMs: t0 === undefined ? null : headersAt - t0, finishedMs: finishedAt === undefined || t0 === undefined ? null : finishedAt - t0 }))
+            if (plan) {
+              const service = exchanges.filter(e => e.stage === stage)
+              journey.responses503 = [...trace, ...service].filter(r => r.status === 503).length
+              journey.unavailableRedirect = trace.some(r => !!r.authError)
+              journey.timeout = /timeout|timed out/i.test(JSON.stringify([journey.error, ...trace.map(r => r.error),
+                ...sql.filter(s => s.stage === stage).map(s => s.error)]))
+              if (journey.responses503 || journey.unavailableRedirect || journey.timeout) {
+                journey.status = 'FAILED'; firstFailure ??= { round, temperature, reason: 'request-failure' }
+              }
+            }
             states.push(journey); await writeFile(resolve(roundDir, temperature + '.json'), JSON.stringify(journey, null, 2), { flag: 'wx' })
             console.log(JSON.stringify({ event: 'LOGIN_BENCH_JOURNEY', round, temperature, status: journey.status, domReadyMs: journey.domReadyMs, rows: journey.rows, fullRowHash: journey.fullRowHash, error: journey.error }))
           }
-          if (journey.status !== 'PASS') break // Failed prerequisites cannot define a valid warm sequence.
+          if (journey.status !== 'PASS' && (!plan || warmup)) break // A failed warmup blocks measurements on this pool.
         }
-        if (!firstFailure && options.phase === 'after' && options.tabs) {
+        if (!plan && !firstFailure && options.phase === 'after' && options.tabs) {
           const duration = options.soakMinutes * 60000, startTime = Date.now()
           const cutoff = performance.now() + duration
           const storage = async () => {
@@ -426,19 +554,31 @@ async function benchmark(options: Options) {
         cleanup.pgLifecycleOwner = 'parent retained; no stop/controlOrigin/stopNonce invoked'
         await writeFile(resolve(roundDir, 'cleanup.json'), JSON.stringify(cleanup, null, 2), { flag: 'wx' })
       }
-      if (roundError || firstFailure) break
+      if (plan) {
+        if (!cleanup.orgPortClosed || !cleanup.brokerPortClosed || cleanup.brokerStopError || cleanup.brokerError) {
+          firstFailure ??= { round, reason: 'cleanup' }; break
+        }
+      } else if (roundError || firstFailure) break
     }
-    report.plannedJourneys = options.rounds * options.sequence.length; report.completedJourneys = states.length
+    report.plannedJourneys = plan?.flat().length ?? options.rounds * options.sequence.length; report.completedJourneys = states.length
     report.status = firstFailure || states.length !== report.plannedJourneys ? 'FAILED' : 'PASS'; report.firstFailure = firstFailure
   } catch (error: any) { firstFailure ??= cleanError(error); report.status = 'FAILED'; report.firstFailure = firstFailure }
-  finally { await browser?.close(); report.browserClosed = true; await save('result.json', report) }
+  finally {
+    await browser?.close(); report.browserClosed = true
+    await save('result.json', report)
+    if (plan) {
+      const summary = summarizeJourneys(plan, states, check)
+      await save('journey-summary.json', { ...summary, runStatus: report.status, firstFailure })
+      assert.ok(summary.complete && summary.verdict !== 'OVER_LIMIT', 'Inspect journey-summary.json')
+    }
+  }
   assert.equal(report.status, 'PASS', 'Benchmark failure preserved at ' + phaseDir)
 }
 
 if (process.env.DEV057_LOGIN_WORKER === '1') {
   const options: Options = JSON.parse(process.env.DEV057_LOGIN_OPTIONS!)
   const { it } = await import('vitest')
-  it('records native SSO to first default all directory and operable DOM', () => benchmark(options), 600000 + options.soakMinutes * 60000)
+  it('records native SSO to first default all directory and operable DOM', () => benchmark(options), options.matrix ? 5400000 : 600000 + options.soakMinutes * 60000)
 } else {
   const options = optionsFromArgs()
   if (options.check) {

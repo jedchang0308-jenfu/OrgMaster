@@ -77,27 +77,77 @@
 
 **116 查核。** 原有 PG 測試先遇 409 目錄版本衝突，再發現測試庫欠缺 099 的刷新讀取與 065 擁有者資料。補回完整管理資格前置與原生必要讀取後，`output/qc116d.log` 通過未決 v1 接續、欄位權限、管理 HTTP、Directory 停用、維護與排空。另用 57bd 原庫加 116，`output/role116.log` 的回傳由真實 PDM 接收函式產生，經產品用戶端注入本機 fetch 適配器，遺失終態後讀回且無重派，角色由研發變更為研發加品保。此處未驗實際網路或憑證。發送端等 40 項、遷移與本機 32 項、型別及 DB boundary 通過。三方 34 的完整登入證據仍限原始輸入。
 
-**6 小時進行中。** 12/13 22:54 已改為六站各 6 小時，沿原程序累計。 固定 286fe7f、SQL 111–115，並未包括後加的發送端與 116。保留當時的啟動命令 `node scripts/test-dev057-health.mjs <Platform-38a4-root> platform 4320` 與原始 deadline，依更新後的 360 分鐘驗收。短測 `health-1797172790592` 及長跑 `health-1797172945494` 均為同 510 筆資料。兩次冷登入可操作／搜尋完成分別為 3,898／4,153、4,958／5,012 ms。AI-PDM 切入／重載／返回分別為 655／631／662、783／930／1,354 ms，每次 510 筆、2 筆有資格且內容雜湊相等。樣本不足以推估 p95。長跑自台北時間 12/13 22:43:44.930 起算，12/14 04:43:44.930 後的首筆完整週期為末筆。輸出位於 `health-1797172945494/after-platform/round-1/`，低頻查看 `soak.json` 和 `cycles.jsonl`。最後核對 `after-platform/result.json`、`round-1/cleanup.json` 及外層 `cleanup.json`。首輪重開及恢復 3,352／1,365 ms，等待、閒置請求、HTTP 錯誤均 0。未到期且尚無最終資源趨勢結論。
+**6 小時耐久的原始啟動。** 12/13 22:54 已改為六站各 6 小時，沿原程序累計。 固定 286fe7f、SQL 111–115，並未包括後加的發送端與 116。保留當時的啟動命令 `node scripts/test-dev057-health.mjs <Platform-38a4-root> platform 4320` 與原始 deadline，依更新後的 360 分鐘驗收。短測 `health-1797172790592` 及長跑 `health-1797172945494` 均為同 510 筆資料。兩次冷登入可操作／搜尋完成分別為 3,898／4,153、4,958／5,012 ms。AI-PDM 切入／重載／返回分別為 655／631／662、783／930／1,354 ms，每次 510 筆、2 筆有資格且內容雜湊相等。樣本不足以推估 p95。長跑自台北時間 12/13 22:43:44.930 起算，12/14 04:43:44.930 後的首筆完整週期為末筆。輸出位於 `health-1797172945494/after-platform/round-1/`，原始設定保留於 `soak.json`。首輪重開及恢復為 3,352／1,365 ms。
 
-原量測器在開始時固定截止時間。自有背景收尾程序 PID 33340 依 `soak-72h-286fe7f/six-hour-status.json` 監看，核對啟動時間、程序樹、專屬設定檔、PG 路徑及連接埠。屆時只關閉本次測試用無視窗 Edge，讓原程序自行收尾。提前關閉的原測試器可能非零退出，保留原碼與每筆樣本，另驗有效時長及清理。應用與 broker PID 41772、埠 62353／55937，PG PID 15760、埠 64769，父程序 PID 40440。耐久不含 116。不得以此宣稱已達原先較長的時程。
+**實際收尾。** 台北時間 2026-12-14 04:44:16.718 完成第 663 輪，實際 6 小時 31.788 秒。`cycles.jsonl` 的完整週期操作失敗 0、閒置請求 0、連線池等待最大 0。收尾程序 PID 33340 依 `soak-72h-286fe7f/six-hour-status.json` 核對所有權後，只關閉這次無視窗 Edge。原測試器仍按 4,320 分鐘截止，在下一次導覽收到瀏覽器已關閉，`after-platform/result.json` 留下 FAILED，工作程序與原包裝均退出 1。不可把有效的 663 輪改判成包裝退出 0。原應用與 broker PID 41772、埠 62353／55937，PG PID 15760、埠 64769，父程序 PID 40440。`round-1/cleanup.json` 與外層 `cleanup.json` 均已確認釋放。僅代表 286fe7f 的六小時樣本，不延伸為無洩漏結論或後續 116／117 的耐久驗收。
 
-**產品接線重測。** [240cde4 的來源 CI](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/49124175435) 已通過。在 57bd 另加 116 後，`publishIsolatedRoleChange({handle, ...person, relay, productionClient})` 會核對隔離叢集及 116 的已驗證約束，再採用帶 v2 的產品端，該次不執行測試 DDL。原前置仍可沿用。重測 `output/role116prod.log` 在真實 PDM 接收函式讀回研發 → 研發加品保，未使用備援 relay。完整 HTTP 三方接線由主控協調。
+**產品接線重測。** [240cde4 的來源 CI](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/49124175435) 已通過。在 57bd 另加 116 後，`publishIsolatedRoleChange({handle, ...person, relay, productionClient})` 會核對隔離叢集及 116 的已驗證約束，再採用帶 v2 的產品端，該次不執行測試 DDL。原前置仍可沿用。重測 `output/role116prod.log` 在真實 PDM 接收函式讀回研發 → 研發加品保，未使用備援 relay。主控後續三方紀錄見下節。
 
-**開發交接。** 治理讀取若以稽核綁定的原目錄驗證成功，直接採用該次驗證結果，移除重複驗證同份草稿的成本。無法證明來源或有參照錯誤時仍沿原始目錄與歷史核對。既有治理、API 及發送端 42 項通過，改善幅度待獨立量測。主控安排驗證時請用另一乾淨候選副本，先 `npm ci`、`npm run build`，再依上方 `growth`、`direct`、`platform` 各自啟動拋棄 PG。需 PG18、無視窗 Edge、38a4 合成備份與原生 broker。發送端回歸設 `DEV070_PLATFORM_FIXTURE_ROOT` 為 38a4 的 Platform 根目錄後執行 `node scripts/qc-dev057-pdm-session-publication-postgres.mjs`。不重啟本輪耐久，末輪和清理結果由主控於屆期後統一核對。
+**開發交接。** 治理讀取若以稽核綁定的原目錄驗證成功，直接採用該次驗證結果，移除重複驗證同份草稿的成本。無法證明來源或有參照錯誤時仍沿原始目錄與歷史核對。既有治理、API 及發送端 42 項通過，改善幅度待獨立量測。主控安排驗證時請用另一乾淨候選副本，先 `npm ci`、`npm run build`，再依上方 `growth`、`direct`、`platform` 各自啟動拋棄 PG。需 PG18、無視窗 Edge、38a4 合成備份與原生 broker。發送端回歸設 `DEV070_PLATFORM_FIXTURE_ROOT` 為 38a4 的 Platform 根目錄後執行 `node scripts/qc-dev057-pdm-session-publication-postgres.mjs`。本輪耐久已收尾，不重啟。
 
-### 10 位不同使用者同時登入（交 Luna 執行，尚無實測結論）
+### 10 位不同使用者同時登入
 
-於乾淨候選工作樹使用 Node 24、PG18 及已安裝的專案依賴。唯讀引用 Platform 38a4 的原生模組、依賴與固定雜湊備份。執行一輪即可，無需啟動瀏覽器、既有服務或耐久測試。
+於乾淨候選工作樹使用 Node 24、PG18 及已安裝的專案依賴。唯讀引用 Platform 38a4 的固定雜湊備份和 73d8 候選的原生模組、依賴。執行一輪即可，無需啟動瀏覽器、既有服務或耐久測試。
 
 ```powershell
-node scripts/test-dev057-health.mjs C:/Users/user/.codex/worktrees/38a4/Jenfu-Platform concurrent
+node scripts/test-dev057-health.mjs C:/Users/user/.codex/worktrees/38a4/Jenfu-Platform concurrent 0 C:/Users/user/.codex/worktrees/73d8/Jenfu-Platform
 ```
 
-[驗證入口](../../scripts/lib/dev057-concurrent-login.mts)獨立還原拋棄 PG，套用 111–116。原 510 筆是治理清單筆數，現行工作區有 506 筆員工紀錄。備份中 500 個容量帳號使用專用 issuer，符合隔離 Firebase issuer 的 managed identity 只有 3 個。沿[成長樣本](../../scripts/test-dev057-current-governance.mjs)另建 10 組員工、Principal 與 provider pair，保留原有綁定。測試前置加一般 OrgMaster 任用，沒有管理權。以版本化帳號、Portal 身分和可見性、授權世代與 OrgMaster 登入資格逐一核對。前置不符時標記 `BLOCKED`，不縮小分母。
+[驗證入口](../../scripts/lib/dev057-concurrent-login.mts)獨立還原拋棄 PG，套用 111–117。原 510 筆是治理清單筆數，現行工作區有 506 筆員工紀錄。備份中 500 個容量帳號使用專用 issuer，符合隔離 Firebase issuer 的 managed identity 只有 3 個。沿[成長樣本](../../scripts/test-dev057-current-governance.mjs)另建 10 組員工、Principal 與 provider pair，保留原有綁定。測試前置加一般 OrgMaster 任用，沒有管理權。以版本化帳號、Portal 身分和可見性、授權世代與 OrgMaster 登入資格逐一核對。前置不符時標記 `BLOCKED`，不縮小分母。
 
 10 組 Playwright HTTP Cookie 各自從既有 Portal Session 出發，同時走 OrgMaster start → [Platform authorize](../../scripts/lib/dev057-concurrent-portal.mts) → callback（含服務間 token 交換）→ 首次 `/api/auth/me`。共用一個 OrgMaster 服務、一個 Platform broker、同一個 PG，分別用原生連線池上限 6 和 4，SQL 期限 30 秒。每步 HTTP 用戶端期限 40 秒，無重送。合成範圍包括初始 Portal Session、Firebase 帳號回應與服務身分，未涵蓋真人 Google、前端可操作時間或 10 位超管同時開清單。
 
 查看命令印出的 `output/dev057-login-performance/health-*/concurrent.json` 及同目錄 `cleanup.json`。前者保存候選、實際載入的 Platform 模組與 SQL 雜湊、加人前後的人數、逐人分段 HTTP 狀態與耗時、身分核對、失敗步驟、503、服務不可用轉址和 HTTP 逾時，不寫 Cookie 或授權碼。p50／p95 僅統計成功者，以最近秩計算並列樣本數，10 筆時 p95 即最慢值。要求 10／10 身分正確、兩站各 10 個不同 Session Cookie、伺服器最後收到的 start 早於最早完成的 me、authorize 有重疊，且 503、不可用轉址、逾時皆為 0。須同時確認 HTTP 與連線池已關、PG 已停、埠已釋放、暫存已移除及程序退出碼 0。
+
+### 12/14 Luna 隔離複核與三方交接
+
+**併發。** 首次沙箱攔下回環連線，`health-1797196343591` 原始 97581c5 在第 1 人前置失敗。`health-1797196510796`、`health-1797196641843` 追到 Platform 初始化世代時的 SQLSTATE 55000。原測具漏了 `v_principal_alias_history_v1` 依賴的 managed 保留紀錄。只為十組新增的 provider pair 建立原生保留資料，再由 Platform runtime 配合 DEV-022 的 `initializePrincipalForAdministrationFixture` 初始化並讀回。沒有調低准入、替換身分或寫死世代。
+
+`health-1797196863032/concurrent.json` 與同目錄的 `luna-test-only.patch` 綁定 97581c5 加當時四檔測具。PG 18.4、111–116，員工 506 → 516、Principal 510 → 520，10／10 身分正確，Portal 與 OrgMaster 各 10 個不同 Cookie，最高同時授權 10、重疊 462.45 ms。start 至首次 me 的 p50／p95 為 652.37／755.96 ms，503、逾時、不可用轉址及登入失敗均 0，清理完成。這是 HTTP 併發，不包含瀏覽器首屏。收斂版移除了診斷期間允許髒工作樹的例外，原生初始化後再次核對世代。
+
+**原版兩入口。** 97581c5、38a4 舊 broker、PG 至 115，23 種讀取前後相等。前端 JS SHA-256 前綴 `e6f36bdeab43`。各一筆冷、暖，全部和 AI-PDM 各 510 列，其中 2 人符合 AI-PDM。每次原生 me 一次，搜尋、切換、重新載入及由 ProJED 返回均成功，完整列雜湊相等，匿名 401，503、逾時 0。數字單位為 ms，不能推算 p95。
+
+| 原始結果 | 冷／暖可操作 | 冷／暖確認搜尋 | AI-PDM 冷切入／重載／返回 | 暖切入／重載／返回 |
+| --- | ---: | ---: | ---: | ---: |
+| `health-1797197121643/after-direct` | 2258／1549 | 2294／1577 | 523／577／578 | 496／509／496 |
+| `health-1797197196207/after-platform` | 2402／1800 | 2430／1828 | 430／469／650 | 473／450／425 |
+
+**原始成長超標。** `health-1797197011439/growth.json` 先保留每組首次，再固定順序各測 20 筆身分點查，p50／p95 基準 33.48／36.99、歷史 28 → 280 版 46.02／65.87（+78.07%）、使用者 510 → 2,550 人 44.96／55.46（+49.93%）。結果相同，兩種增幅都超標。這裡計時的是 owner 連線的 SQL，不是登入全程。
+
+**產品 v2 的隔離聯測。** 主控 Platform `output/dev-015/six-health/pdm-owner-116-43/result.json`（SHA-256 前綴 `756fc6d39cb2`），Platform b7316a92／OrgMaster 97581c5／AI-PDM 96b257f6，14 項通過、退出 0、清理完成。116 配合本機明確開啟的產品 sender，普通權限寫入用合成測具。意圖和交易走產品，fetch 適配器在同一程序送達 Platform handler，再用回環 HTTP 送至 AI-PDM。準備、終態遺失回應時讀回，取消、版本不符與 v1 相容通過。既有 A 保留研發快照，新登入 B 取得品保報表與審核權。另 `pdm-reauth-42/result.json`（`b927d25c72d4`）15 項來源雜湊相符，58 ms 同秒重驗為 `HANDOFF_REAUTH_REQUIRED`，無 HTTP 409，1,392 ms 後新交接成功。未使用真人、正式憑證、正式網路或瀏覽器。v2 預設仍關閉，尚需真實治理命令與端到端身分驗收。
+
+<a id="dev057-journeys"></a>
+### 12/14 先核對歷史依賴，再量兩個入口
+
+**首敗與歸因。** 下列目錄均相對 `output/dev057-login-performance/`。PG18.4 的 `health-1797197889643/groups.json` 保留 116 的巢狀計畫。身分點查未掃治理歷史，三組的登入輸入同為 24,147 bytes，查詢仍需現行工作區、身分對應與 owner 資料。固定順序的點查尖峰不能直接歸因於歷史量。首屏則確實多次讀完整治理檔。38a4 舊來源的 `health-1797198146628` 中，十倍歷史的直入／Platform 至搜尋為 8,481／8,950 ms，交接只占約 0.36／0.59 秒。2,550 人為 3,981／5,600 ms。這是定位用單次樣本。
+
+**117 讀取邊界。** [新增遷移](../../db/migrations/117_dev057_current_governance_read.sql)在 DEV-040 清單順序 112，來源與交易內容 SHA-256 前綴為 `75b493a1895c`、`24e68c548cbd`。保留原 115、116。沿 115 同交易重建，只取當前發布與至多一個可供驗證的歷史目錄來源。稽核鏈、草稿及目錄驗證仍在伺服器執行。讀取核對生效批次與原檔修訂，無足夠證明時回讀完整檔。原有 Session、即時資格、撤權與寫入檢查不變。工作區 GET 和治理 Session 用現行資料，`GET /api/orgmaster/governance/?view=current` 只送版本、契約及遮罩後的綁定必要欄位。歷史與編輯仍讀完整文件，清單不能成為編輯狀態。變更綁定前另取完整文件，核對身分、唯一連結、狀態、准入與修訂，再用完整文件的版本送原命令。兩視圖的草稿／歷史／命令哨兵、未授權拒讀、重讀不改檔與切換編輯納入原測試。單獨中介層缺身分提供者回 503，已驗證但無權者回 403，正常應用匿名清單回 401。
+
+**等價與缺來源。** 僅改 OrgMaster 自有清單，沒改 Platform、AI-PDM、ProJED 或 FMS 消費的公開契約。原生 PDM v6 仍負責判權。候選包括任用、代理接收人和管理授權，按現行對應去重。1–4 組使用逐人 v6，其餘沿全量 v6。首版以固定員工前綴取樣找不到五人（`health-1797200031258`），改按現行真人帳號類型與唯一對應取自同一合成庫。[`sparse` 對照](../../scripts/lib/dev057-directory-pdm-comparison.mjs)在單一可回滾交易保留管理員授權，以工作區狀態隔離既有 PDM 管理員。比較完整 Principal 集合及預期接收人，任一差異即失敗。`health-1797200062342/sparse.json` 12 項通過，含 0、1、4、5 位候選、有效代理、代理與來源任用各自到期／撤回、來源任用消失，以及移走無參數 v6 後兩路都拒絕（42883）。原生資料、角色目錄和 v6 均未替換成假回應。
+
+**配對。** 早期 `health-1797198857532` 五倍人數測具原地修改已發布內容，破壞稽核雜湊而觸發完整回讀。現於三組同樣追加一份有稽核雜湊的合成發布，歷史 29 → 290，Principal 510 → 2,550，員工 506 → 2,546，綁定 501 → 2,541。另一次不採用的清單聯結在 `health-1797199236323` 五倍組寫入 203,064 個暫存區塊，兩查詢為 3,124／2,794 ms。改為單次建立員工欄位索引。`health-1797199345925/groups.json` 對 116／117 的全部、AI-PDM、OrgMaster、FMS、ProJED 共 3 × 5 組完整結果雜湊一致，含順序與各列資格。歷史組完整治理檔由 8,073,124 增至 74,012,020 bytes，現行讀取均為 1,015,207 bytes。五倍組現行讀取 1,842,987 bytes，全部與 AI-PDM 各仍寫入 702 個暫存區塊，需保留在驗收結果。
+
+| 組別 | 全部 SQL 前→後 ms | AI-PDM SQL 前→後 ms | 直入搜尋／分頁／合計 ms | Platform 搜尋／分頁／合計 ms |
+| --- | ---: | ---: | ---: | ---: |
+| 基準 | 447 → 437 | 271 → 261 | 1,085／409／1,541 | 1,832／483／2,388 |
+| 歷史十倍 | 466 → 376 | 272 → 230 | 1,033／419／1,509 | 1,766／432／2,260 |
+| 人數五倍 | 1,696 → 774 | 1,446 → 430 | 2,327／1,230／3,748 | 3,057／1,111／4,400 |
+
+SQL 是單次配對。瀏覽器為 `health-1797199905777/after-journey-check/result.json`，97581c5 加開發中 117 及首屏精簡版，之後另收緊編輯版本來源。備份端 95f7828b、候選 a971e782、broker SHA-256 前綴 `060c3aeec715`。六次均完整 510 或 2,550 列且 AI-PDM 符合者 2 位，完整治理檔 SQL 0 次、503／逾時／不可用轉址 0，清理完成。合計包含實際切換與驗證，不能加總重疊階段。僅開發自查，無 p50／p95。五倍人數的清單 SQL、關係查詢及全列畫面仍有放大，特別是 Platform 和 AI-PDM，尚未達成長驗收。
+
+**供獨立驗證的入口。** 兩工作樹須乾淨且前後版本不變。Node 24、已裝專案依賴、PG18、無視窗 Edge。38a4 僅提供原備份及 binding，73d8 提供實際載入的候選與相依。使用相同建置時沿用，前端來源有變更才在本站執行 `npm run build`。依序單獨執行，各自清理。已有上述相同輸入的 `profile` 和 `sparse` 可重用，最終完整計時只跑一次 `journeys`。舊版 `growth/direct/platform` 只用於追溯早期 115。
+
+```powershell
+$backup = 'C:/Users/user/.codex/worktrees/38a4/Jenfu-Platform'
+$candidate = 'C:/Users/user/.codex/worktrees/73d8/Jenfu-Platform'
+node scripts/test-dev057-health.mjs $backup sparse
+node scripts/test-dev057-health.mjs $backup profile
+node scripts/test-dev057-health.mjs $backup journeys 0 $candidate
+```
+
+[`journeys` 固定分組](../../scripts/lib/dev057-journey-plan.mts)用單一 PG18 叢集、三個獨立還原庫及單一瀏覽器 worker。建議保留 3 GiB 可用記憶體與 3 GiB 磁碟，估計 9–20 分鐘。每組身分、員工、管理權、對應與入口資格須相符。六種對稱次序輪流先走 Platform 和直入，各區塊先保留兩次暖機，再交錯八次。共 180 次，暖機 36 次單列，每組每入口 24 次正式計時。每次從既有 Portal 登入態重新交接，清除本站 Cookie 並核對新 Session，測到全部可搜尋，再切 AI-PDM 並驗證兩名可篩選者。未計真人 Google、正式網路或跨站身分提供者。不中途補樣、重跑選佳或縮小分母。
+
+查看 `groups.json`、`after-journeys/result.json`、`after-journeys/journey-summary.json`、各輪及外層 `cleanup.json`。逐筆列瀏覽器、交接、回呼、首次 me、治理 Session、完整名單、分頁、SQL、失敗和阻塞。至少 20 筆成功才列最近秩 p50／p95，合格仍須每組足 24 筆且無失敗。全部搜尋 2／4 秒，Platform 跨站 1.5／3 秒，分頁 500／1,000 ms。搜尋與至篩選完成的 p95 各按同入口基準比較，歷史增幅 ≤10%、人數增幅 ≤20%。超標仍保留結果並退出失敗。117 只需重驗本站上述路徑及同庫的相容性，未變的 116 sender、公開授權契約與既有六小時原始紀錄分開保留。
 
 ## 正式失敗與優先順序
 

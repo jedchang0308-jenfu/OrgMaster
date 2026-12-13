@@ -1035,6 +1035,13 @@
         "path": "db/migrations/116_dev057_pdm_publication_protocol.sql",
         "sourceSha256": "98e4105ae923d553f891a7b99933b88419427d7659b2f4728211c51531d680cb",
         "appliedSha256": "58475f74b338aeab881e791fef726140f80e79c383519a875a53f52a961b49ab"
+      },
+      {
+        "order": 112,
+        "version": "dev057-orgmaster-117",
+        "path": "db/migrations/117_dev057_current_governance_read.sql",
+        "sourceSha256": "75b493a1895c351c7740e2e1b53845a0a59857aaadf3dc9031fcb5e4fbf2a7f6",
+        "appliedSha256": "24e68c548cbd7fafa98137feba71765f7c6419d9bdfd9d64932565649295e958"
       }
     ]
   },
