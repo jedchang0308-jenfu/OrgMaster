@@ -27,7 +27,7 @@ console.log('DEV057_HEALTH',revision,output)
 await mkdir(output,{recursive:true})
 const platform=resolve(platformPath)
 const sourceRoot=candidatePath?resolve(candidatePath):platform
-if(mode==='concurrent'||(matrix && mode!=='profile'))assert.ok(candidatePath && sourceRoot!==platform,'Specify an independent Platform candidate checkout')
+if(mode==='concurrent'||mode==='sparse'||(matrix && mode!=='profile'))assert.ok(candidatePath && sourceRoot!==platform,'Specify an independent Platform candidate checkout')
 const gitAt=(cwd,...args)=>execFileSync('git',['--no-optional-locks',...args],{cwd,encoding:'utf8'}).trim()
 const broker='src/lib/auth/dev015-target-login-broker.ts'
 const manifest=JSON.parse(await readFile(platform+'/output/dev-015/target-login/final-pg-backup.json','utf8'))
@@ -51,7 +51,8 @@ const runtimeRecord={taskRoot:handle.taskRoot,dataRoot:handle.dataRoot,process:h
 const loginMigrations=['111_dev057_scoped_session_principal','112_dev057_directory_orgmaster_qualification','113_dev057_login_statement_reuse','114_dev057_directory_login_inputs']
 const through116=[...loginMigrations,'115_dev057_current_governance_inputs','116_dev057_pdm_publication_protocol']
 const currentRead='117_dev057_current_governance_read'
-const currentMigrations=[...through116,currentRead]
+const assembly='118_dev057_directory_batch_assembly'
+const currentMigrations=[...through116,currentRead,assembly]
 async function migrate(names,client=handle.client) {
   const hashes={}
   for (const name of names) {
@@ -80,7 +81,15 @@ try {
     try {
       assert.match(handle.serverVersion,/^18\./)
       report.migrations=await migrate(currentMigrations)
-      await comparePdmDirectory(handle,await publicationFixture(),report.cases)
+      const adapter=resolve(sourceRoot,'scripts/lib/dev022-administration-lifecycle-fixture.mjs')
+      assert.equal(gitAt(sourceRoot,'status','--porcelain'),'')
+      report.platformRevision=gitAt(sourceRoot,'rev-parse','HEAD')
+      report.platformHelper=digest(await readFile(adapter))
+      report.testSource=digest(await readFile('scripts/lib/dev057-directory-pdm-comparison.mjs'))
+      const {createAdministrationLifecycleFixtureDispatch}=await import(pathToFileURL(adapter).href)
+      await comparePdmDirectory(handle,await publicationFixture(),report.cases,connect,createAdministrationLifecycleFixtureDispatch)
+      assert.equal(gitAt(sourceRoot,'rev-parse','HEAD'),report.platformRevision)
+      assert.equal(digest(await readFile(adapter)),report.platformHelper)
       report.status='PASS'
     } finally {
       await writeFile(resolve(output,'sparse.json'),JSON.stringify(report,null,2)+'\n',{flag:'wx'})
@@ -239,7 +248,7 @@ async function runMatrix(restore) {
       }
       try{
         const installed=await migrate(mode==='profile'?through116:currentMigrations,client)
-        if(mode==='profile')installed[currentRead]=digest((await readFile('db/migrations/'+currentRead+'.sql','utf8')).replaceAll('\r\n','\n'))
+        if(mode==='profile')for(const name of [currentRead,assembly])installed[name]=digest((await readFile('db/migrations/'+name+'.sql','utf8')).replaceAll('\r\n','\n'))
         report.migrations??=installed
         assert.deepEqual(installed,report.migrations)
         const row=await prepareJourneyGroup(handle,client,database,group,old,publish,mode==='profile'?async()=>{

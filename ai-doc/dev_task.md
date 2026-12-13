@@ -1,6 +1,6 @@
 # OrgMaster 開發任務
 
-- **2026-12-14 · P0**　[DEV-057 現行資料、登入與超管清單](specs/DEV-057-governance-read-performance.md#current-data-and-login)。115 六小時 663 輪操作失敗 0，依新期限收尾時原包裝退出 1。116 三方 14 項通過，v2 預設關閉。117 併發 10／10、15 組清單與 12 項資格對照通過。[雙入口完整計時與缺口](specs/DEV-057-governance-read-performance.md#dev057-journeys)共 180 次，基準及歷史十倍通過，2,550 人搜尋 p95 增幅 124% 至 127%，分頁亦超標。草稿 #353 未合併、未發布。
+- **2026-12-14 · P0**　[DEV-057 現行資料、登入與超管清單](specs/DEV-057-governance-read-performance.md#current-data-and-login)。115 六小時 663 輪操作失敗 0，依新期限收尾時原包裝退出 1。116 三方 14 項通過，v2 預設關閉。117 併發 10／10、15 組清單與 12 項資格對照通過。[雙入口完整計時與缺口](specs/DEV-057-governance-read-performance.md#dev057-journeys)共 180 次，基準及歷史十倍通過，2,550 人搜尋 p95 增幅 124% 至 127%，分頁亦超標。118 降低批次關係與清單重組成本，16 項資格對照通過，六次開發自查仍不足以判定達標。草稿 #353 未合併、未發布。
 
 - **2026-12-13 / DEV-057 [第二輪完整清單與登入](specs/DEV-057-governance-read-performance.md#1213-第二輪完整清單與登入)**：PR #352 追加 114，保留 113。510 筆清單從 SSO 至操作確認中位 9.11 → 5.04 秒，兩輪冷暖各一筆，內容一致。發布前綴 107 → 109。待正式發布與各站後測。
 - **2026-12-12 / DEV-057 登入與完整清單後續改善已正式發布**：[PR #350](https://github.com/jedchang0308-jenfu/OrgMaster/pull/350)來源`1f2f322`／workflow`48925771697` RELEASED，現役`orgmaster-prod-f038356ad5ba`／100%，帳本107筆、本次111／112共2筆且原105逐筆不變。同資料510筆逐欄相等，最終隔離冷／暖可操作27.029／36.133→10.914／14.636秒（先前after19.193／21.186亦保留變異），OrgMaster資格分支同交易約減36.9%。正式canonical SSO／me／資料讀取與登出拒絕PASS；新revision正式全清單時間與筆數尚無樣本，不以煙測代替。詳[原DEV正式讀回及界限](specs/DEV-057-governance-read-performance.md#1212-登入效能正式發布與後測界限)。

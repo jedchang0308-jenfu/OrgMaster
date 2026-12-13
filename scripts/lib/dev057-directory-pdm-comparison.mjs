@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
+import { createAdministrativeHumanFixture, drainAdministrationFixtureEvents } from './dev070-administration-postgres-fixture.mjs'
+import { publishAfterOrgmasterPdmRevocation } from './orgmaster-pdm-publication.mts'
 
 // Only the restored synthetic DEV-015 database is accepted. Never replace the
 // V6 evaluator, its role catalog, or administration grants to fabricate a case.
-export async function comparePdmDirectory(handle, publish, cases) {
+export async function comparePdmDirectory(handle, publish, cases, connect, createDispatch) {
   const { client } = handle
   assert.equal(handle.targetClass, 'task-owned-local')
   assert.equal(handle.host, '127.0.0.1')
@@ -24,6 +26,19 @@ export async function comparePdmDirectory(handle, publish, cases) {
   }
   const v6 = 'orgmaster_contract.read_ai_pdm_principal_effective_grants_v6()'
   const directory = 'orgmaster_core.read_directory_pdm_principals_v1()'
+  const hash = list => createHash('sha256').update(JSON.stringify(list)).digest('hex')
+  const compareNative = async label => {
+    const full = (await client.query(`SELECT DISTINCT principal_id,role_code FROM ${v6}`)).rows
+    const ids = [...new Set(full.map(g => g.principal_id))].sort()
+    const selected = ((await client.query(`SELECT ${directory} AS ids`)).rows[0].ids ?? []).sort()
+    const record = { label, full: ids.length, selected: selected.length, hash: hash(ids), selectedHash: hash(selected),
+      administrators: full.filter(r => r.role_code === 'application_system_admin').length }
+    assert.equal(record.hash, record.selectedHash, label)
+    return { full, ids, record }
+  }
+  const initial = await compareNative('native-pdm-app-administrator')
+  assert.ok(initial.record.administrators > 0)
+  cases.push({ ...initial.record, status: 'PASS' })
   await client.query('BEGIN')
   try {
     const [doc] = (await client.query(`SELECT payload,artifact_key FROM orgmaster_core.persistence_artifacts
@@ -76,7 +91,6 @@ export async function comparePdmDirectory(handle, publish, cases) {
       const full = (await client.query(`SELECT DISTINCT principal_id,grant_kind FROM ${v6}`)).rows
       const ids = [...new Set(full.map(g => g.principal_id))].sort()
       const selected = ((await client.query(`SELECT ${directory} AS ids`)).rows[0].ids ?? []).sort()
-      const hash = list => createHash('sha256').update(JSON.stringify(list)).digest('hex')
       Object.assign(record, {full: ids.length, selected: selected.length, hash: hash(ids), selectedHash: hash(selected),
         delegated: full.filter(g => g.grant_kind === 'delegated').length})
       assert.equal(record.delegated, viaDelegate, label)
@@ -85,6 +99,10 @@ export async function comparePdmDirectory(handle, publish, cases) {
       record.status = 'PASS'
     }
     for (const n of [0, 1, 4, 5]) await check('direct-' + n, grants.slice(0, n), [], n, grants.slice(0, n).map((_, i) => i))
+    // Keep a live mapped employee without an appointment, and an appointment
+    // with no matching employee. Neither may enter the eligible Principal set.
+    await check('unappointed-mapped-person', [grants[1]], [], 1, [1])
+    await check('unmapped-appointment', [{...grants[0], employeeId: 'dev057-no-such-employee'}], [], 0, [])
     await check('delegate', [grants[0]], [delegated], 2, [0, 1], 1)
     await check('expired-delegate', [grants[0]], [{...delegated, validTo: expired}], 2, [0])
     await check('revoked-delegate', [grants[0]], [{...delegated, status: 'revoked'}], 2, [0])
@@ -103,4 +121,56 @@ export async function comparePdmDirectory(handle, publish, cases) {
   } finally {
     await client.query('ROLLBACK')
   }
+  // On the pristine disposable database grant only the Platform role via the
+  // actual verified owner command and deliver its lifecycle event. Never
+  // remove a native app grant or simulate a receipt to create a negative.
+  const fixture = {handle, admin: client, connect}
+  const database = await connect('platform-prod-runtime@jenfu-platform-prod.iam')
+  const dispatch = createDispatch({database, handle})
+  await drainAdministrationFixtureEvents(fixture, dispatch)
+  const [root] = (await client.query(`SELECT DISTINCT principal_id FROM orgmaster_contract.v_platform_administrator_grants_v1
+    ORDER BY principal_id LIMIT 1`)).rows
+  const [other] = (await client.query(`SELECT account.principal_id AS "principalId",min(account.employee_id) AS "employeeId"
+    FROM orgmaster_contract.v_active_principal_accounts_v1 account
+    WHERE account.account_type='human_personal' AND account.employee_status='active'
+      AND NOT (account.principal_id=ANY($1::text[]))
+      AND NOT EXISTS (SELECT FROM orgmaster_contract.v_platform_administrator_grants_v1 g
+        WHERE g.principal_id=account.principal_id)
+      AND NOT EXISTS (SELECT FROM orgmaster_contract.v_application_administrator_grants_v1 g
+        WHERE g.principal_id=account.principal_id)
+    GROUP BY account.principal_id HAVING count(DISTINCT account.employee_id)=1 ORDER BY account.principal_id LIMIT 1`,
+    [initial.ids])).rows
+  assert.ok(root && other)
+  const actor = await createAdministrativeHumanFixture(fixture, {principalId: root.principal_id})
+  const command = await actor.command('grant_platform_administrator', {target: {...other,
+    applicationId: null, validFrom: '2026-01-01T00:00:00.000Z', validTo: null}})
+  // The restored snapshot enforces coordinated FMS/PDM writes. Use the
+  // production coordinator's complete impact comparison. This Platform-only
+  // case may proceed only when neither owner requires a delivery.
+  const noDelivery = async () => { throw new Error('Unexpected cross-application impact') }
+  const db = actor.runtime
+  const receipt = await publishAfterOrgmasterPdmRevocation({
+    actor: actor.principalId, commandKey: command.commandId, request: command,
+    enabled: async tx => (await tx.query('SELECT orgmaster_core.pdm_session_publication_enabled_v1() enabled')).rows[0].enabled,
+    client: {dispatch: noDelivery, readback: noDelivery},
+    fms: {enabled: async tx => (await tx.query('SELECT orgmaster_core.fms_session_publication_enabled_v1() enabled')).rows[0].enabled},
+    database: () => db, deliveryDatabase: () => db,
+    transaction: async run => {
+      await db.query('BEGIN')
+      try { const value = await run(); await db.query('COMMIT'); return value }
+      catch (error) { await db.query('ROLLBACK'); throw error }
+    },
+    write: () => actor.commit(command), replay: () => actor.status(command.commandId),
+  })
+  assert.equal(receipt.result, 'applied')
+  await drainAdministrationFixtureEvents(fixture, dispatch)
+  const after = await compareNative('platform-root-only')
+  const result = await client.query(`SELECT FROM orgmaster_contract.v_platform_administrator_grants_v1 r
+    WHERE principal_id=$1 AND employee_id=$2 AND NOT EXISTS
+      (SELECT FROM orgmaster_contract.v_application_administrator_grants_v1 a WHERE a.principal_id=r.principal_id)`,
+    [other.principalId, other.employeeId])
+  assert.equal(result.rowCount, 1)
+  assert.equal(after.ids.includes(other.principalId), false)
+  assert.equal(after.record.hash, initial.record.hash)
+  cases.push({ ...after.record, status: 'PASS', platformOwnerOnly: true, pdmEligible: false })
 }

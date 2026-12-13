@@ -1,5 +1,5 @@
 import { InlineSpinner } from './InlineSpinner'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { USERS_VERSION, USER_SYSTEMS, directoryUserLabel, userStatusLabel, userSystemName, type DirectoryUser, type UsersSnapshot, type UserSystemId } from '../governance/users'
 import type { ProjedUserCommand, ProjedUsersSnapshot } from '../governance/projedUsers'
 import { requestProjedUsers, ProjedUsersRequestFailure } from './GovernanceProjedUsers'
@@ -54,7 +54,13 @@ type Props = {
   identityLinks?: UserIdentityLink[]; identityBusy?: boolean; onOpenEmployee?: (id: string) => void
   onIdentityStatus?: (link: UserIdentityLink) => void
 }
-export function GovernanceUsers({ projection, canManage, principalId, initialSystem = 'all', onExternal, onRoles, identityLinks = [], identityBusy = false, onOpenEmployee, onIdentityStatus }: Props) {
+const emptyLinks: UserIdentityLink[] = []
+function employeeRelationshipLabel(row: DirectoryUser) {
+  return row.employeeRelationship?.status === 'ACTIVE' ? '員工關係有效'
+    : row.employeeRelationship?.status === 'NONE' ? '無有效員工關係'
+    : row.employeeRelationship?.status === 'CONFLICT' ? '關係衝突' : '無法確認'
+}
+export function GovernanceUsers({ projection, canManage, principalId, initialSystem = 'all', onExternal, onRoles, identityLinks = emptyLinks, identityBusy = false, onOpenEmployee, onIdentityStatus }: Props) {
   const [snapshot, setSnapshot] = useState<UsersSnapshot | null>(null)
   const [system, setSystem] = useState<'all' | UserSystemId>(initialSystem)
   const [search, setSearch] = useState(''), [kind, setKind] = useState('all'), [status, setStatus] = useState('all')
@@ -66,7 +72,7 @@ export function GovernanceUsers({ projection, canManage, principalId, initialSys
   if (actor.current.principalId !== principalId) actor.current = { principalId }
   allowed.current = canManage
   const pendingRead = useRef<{ system: typeof system; controller: AbortController } | null>(null)
-  async function load(requestedSystem = system, initial = false) {
+  const load = useCallback(async (requestedSystem = system, initial = false) => {
     if (pendingRead.current?.system === requestedSystem) return
     pendingRead.current?.controller.abort()
     const controller = new AbortController()
@@ -83,7 +89,7 @@ export function GovernanceUsers({ projection, canManage, principalId, initialSys
     } finally {
       if (pendingRead.current?.controller === controller) pendingRead.current = null
     }
-  }
+  }, [system, projection])
   useEffect(() => {
     setSnapshot(null); setSelected(null); setPending(null); setConfirm(null); setNotice(''); setBusy(false); inFlight.current = false
     return () => {
@@ -111,16 +117,20 @@ export function GovernanceUsers({ projection, canManage, principalId, initialSys
     }
     return groups
   }, [identityLinks])
-  const users: DirectoryUser[] = [...(snapshot?.users ?? [])]
-  const present = new Set(users.map(user => user.principalId))
-  for (const link of identityLinks) {
-    if (present.has(link.principalId)) continue
-    present.add(link.principalId)
-    users.push({ id: 'principal:' + link.principalId, principalId: link.principalId,
-      displayName: link.employeeName, email: null, kind: 'nonemployee', systems: [] })
-  }
-  const current = users.find(row => row.id === selected)
-  const currentLinks = current ? identityLinks.filter(link => link.principalId === current.principalId) : []
+  const users = useMemo(() => {
+    // Independently authorized bindings remain inspectable if the system
+    // directory is unavailable. They do not imply any login eligibility.
+    const native = snapshot?.users ?? []
+    const present = new Set(native.map(user => user.principalId))
+    const additional: DirectoryUser[] = []
+    for (const [id, links] of byPrincipal) {
+      if (!present.has(id)) additional.push({ id: 'principal:' + id, principalId: id,
+        displayName: links[0].employeeName, email: null, kind: 'nonemployee', systems: [] })
+    }
+    return additional.length ? native.concat(additional) : native
+  }, [snapshot, byPrincipal])
+  const current = selected ? users.find(row => row.id === selected) : undefined
+  const currentLinks = current?.principalId ? byPrincipal.get(current.principalId) ?? emptyLinks : emptyLinks
   useEffect(() => {
     const node = dialog.current
     if (current && node && !node.open) node.showModal()
@@ -167,29 +177,48 @@ export function GovernanceUsers({ projection, canManage, principalId, initialSys
       setError(failure instanceof ProjedUsersRequestFailure ? failure.message : '連線中斷，目前無法確認操作結果。')
     } finally { if (actor.current === expected) { inFlight.current = false; setBusy(false) } }
   }
-  const unavailable = USER_SYSTEMS.filter(app => !snapshot?.systems.some(source => source.applicationId === app.id && source.state === 'READY'))
-  const ready = (id: UserSystemId) => !unavailable.some(app => app.id === id)
-  function employeeRelationshipLabel(row: DirectoryUser) {
-    return row.employeeRelationship?.status === 'ACTIVE' ? '員工關係有效'
-      : row.employeeRelationship?.status === 'NONE' ? '無有效員工關係'
-      : row.employeeRelationship?.status === 'CONFLICT' ? '關係衝突' : '無法確認'
-  }
-  function changeSystem(next: 'all' | UserSystemId) {
+  const unavailable = useMemo(() => USER_SYSTEMS.filter(app => !snapshot?.systems.some(source =>
+    source.applicationId === app.id && source.state === 'READY')), [snapshot])
+  const ready = useCallback((id: UserSystemId) => !unavailable.some(app => app.id === id), [unavailable])
+  const changeSystem = useCallback((next: 'all' | UserSystemId) => {
     if (next === system) return
     setSystem(next)
     setSnapshot(null); setSelected(null); setConfirm(null)
     void load(next)
-  }
+  }, [system, load])
   const query = search.trim().toLocaleLowerCase()
-  const relevant = (row: DirectoryUser) => row.systems.filter(app => ready(app.applicationId) && (system === 'all' || system === app.applicationId))
-  const rows = users.filter(row => (kind === 'all' || employeeIdentityKind(row.employeeRelationship) === kind)
-    && (system === 'all' || relevant(row).length > 0)
-    && (status === 'all' || relevant(row).some(app => app.status === status))
-    && (!query || [row.displayName, row.email, row.principalId, row.id,
-      ...(byPrincipal.get(row.principalId ?? '') ?? []).flatMap(link => [link.subjectHint, link.employeeName])
-    ].some(value => value?.toLocaleLowerCase().includes(query))))
+  // Keep the complete HTML table. Dialog state, busy messages and clocks do
+  // not change the rows. A new response or filter always recomputes them.
+  const rows = useMemo(() => {
+    const visible = []
+    for (const row of users) {
+      if (kind !== 'all' && employeeIdentityKind(row.employeeRelationship) !== kind) continue
+      if (query && ![row.displayName, row.email, row.principalId, row.id,
+        ...(byPrincipal.get(row.principalId ?? '') ?? []).flatMap(link => [link.subjectHint, link.employeeName])
+      ].some(value => value?.toLocaleLowerCase().includes(query))) continue
+      const apps = row.systems.filter(app => ready(app.applicationId) && (system === 'all' || system === app.applicationId))
+      if (system !== 'all' && !apps.length) continue
+      if (status !== 'all' && !apps.some(app => app.status === status)) continue
+      const label = directoryUserLabel(row)
+      const listed = system === 'all' ? apps.filter(app => app.status === 'ELIGIBLE' || app.applicationId === 'projed') : apps
+      visible.push(<tr key={row.id}>
+        <td><strong>{label}</strong>{row.email && row.email !== label && <small>{row.email}</small>}{!row.email && row.principalId && row.principalId !== label && <small>{row.principalId}</small>}</td>
+        <td>{employeeIdentityLabel(row.employeeRelationship)}</td>
+        <td>{employeeRelationshipLabel(row)}</td>
+        <td>{system === 'all' ? <div className="users-apps">{listed.length ? listed.map(app =>
+          <button className="users-link" key={app.applicationId} onClick={() => { changeSystem(app.applicationId); setStatus('all') }}>
+            {userSystemName(app.applicationId)}{app.status === 'DISABLED' ? '（已停用）' : app.status === 'INELIGIBLE' ? '（不具資格）' : ''}
+          </button>) : '無已確認資格'}</div>
+          : listed.map(app => <span key={app.applicationId}>{userStatusLabel(app.status)}</span>)}</td>
+        <td><button className="users-link" aria-label={`查看 ${label}`} onClick={() => {
+          focusBefore.current = document.activeElement as HTMLElement
+          setSelected(row.id); setConfirm(null)
+        }}>查看</button></td>
+      </tr>)
+    }
+    return visible
+  }, [users, byPrincipal, kind, status, system, query, ready, changeSystem])
   const tabs = [{ id: 'all' as const, name: '全部' }, ...USER_SYSTEMS]
-  function open(row: DirectoryUser) { focusBefore.current = document.activeElement as HTMLElement; setSelected(row.id); setConfirm(null) }
   function close() { setSelected(null); setConfirm(null) }
   const feedback = <>{error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     {pending && !busy && <p role="status">ProJED 操作結果尚未確認。{canManage && <button className="button" onClick={() => void decide(pending, true)}>查詢並重送原操作</button>}</p>}</>
@@ -213,13 +242,7 @@ export function GovernanceUsers({ projection, canManage, principalId, initialSys
     {users.some(row => row.employeeRelationship?.status === 'CONFLICT') && <p role="status">中央員工關係有衝突，請確認綁定。</p>}
     {!snapshot && !error && <p role="status"><InlineSpinner />載入中…</p>}
     {snapshot && !rows.length && <p>{users.length ? '沒有符合條件的使用者。' : '尚無使用者。'}</p>}
-    {!!rows.length && <div className="users-table"><table><thead><tr><th scope="col">使用者</th><th scope="col">身分類型</th><th scope="col">員工關係</th><th scope="col">{system === 'all' ? '子系統資格' : '登入資格'}</th><th scope="col"><span className="users-sr-only">操作</span></th></tr></thead><tbody>{rows.map(row => <tr key={row.id}>
-      <td><strong>{directoryUserLabel(row)}</strong>{row.email && row.email !== directoryUserLabel(row) && <small>{row.email}</small>}{!row.email && row.principalId && row.principalId !== directoryUserLabel(row) && <small>{row.principalId}</small>}</td>
-      <td>{employeeIdentityLabel(row.employeeRelationship)}</td>
-      <td>{employeeRelationshipLabel(row)}</td>
-      <td>{system === 'all' ? <div className="users-apps">{relevant(row).filter(app => app.status === 'ELIGIBLE' || app.applicationId === 'projed').map(app => <button className="users-link" key={app.applicationId} onClick={() => { changeSystem(app.applicationId); setStatus('all') }}>{userSystemName(app.applicationId)}{app.status === 'DISABLED' ? '（已停用）' : app.status === 'INELIGIBLE' ? '（不具資格）' : ''}</button>)}{!relevant(row).some(app => app.status === 'ELIGIBLE' || app.applicationId === 'projed') && '無已確認資格'}</div> : relevant(row).map(app => <span key={app.applicationId}>{userStatusLabel(app.status)}</span>)}</td>
-      <td><button className="users-link" aria-label={`查看 ${directoryUserLabel(row)}`} onClick={() => open(row)}>查看</button></td>
-    </tr>)}</tbody></table></div>}
+    {!!rows.length && <div className="users-table"><table><thead><tr><th scope="col">使用者</th><th scope="col">身分類型</th><th scope="col">員工關係</th><th scope="col">{system === 'all' ? '子系統資格' : '登入資格'}</th><th scope="col"><span className="users-sr-only">操作</span></th></tr></thead><tbody>{rows}</tbody></table></div>}
     <dialog ref={dialog} className="users-dialog" aria-labelledby="users-detail-title" onCancel={event => { event.preventDefault(); close() }}>
       {current && <><div className="users-detail-heading"><div><h2 id="users-detail-title">{directoryUserLabel(current)}</h2><small>{current.email}</small></div><button className="users-link" aria-label="關閉使用者明細" onClick={close}>關閉</button></div>
         <p>中央員工身分：{employeeIdentityLabel(current.employeeRelationship)}</p>

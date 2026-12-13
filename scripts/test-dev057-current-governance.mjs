@@ -321,8 +321,30 @@ export async function prepareJourneyGroup(handle,client,database,group,b,publish
       await client.query('RESET ROLE')
       const after=await snapshot()
       assert.deepEqual(after.map(r=>r.hash),before.map(r=>r.hash),'Directory drift')
-      comparison={before,after}
-      queries.push(...directories.slice(0,2))
+      const targetIds=(await client.query(`SELECT principal_id FROM orgmaster_core.principal_owners_v2 WHERE account_type<>'service' ORDER BY principal_id`)).rows.map(row=>row.principal_id)
+      const batch='SELECT * FROM orgmaster_contract.read_principal_employee_relationships_v1($1::text[]) ORDER BY principal_id'
+      const mixed=[targetIds[0],targetIds.at(-1),null,targetIds[0],'','dev057-absent']
+      const scope=async()=>{
+        const data=[]
+        for (const ids of [targetIds,mixed,[],null]) {
+          const {rows}=await client.query(batch,[ids])
+          assert.deepEqual(rows.map(r=>r.principal_id).sort(),[...new Set((ids??[]).filter(Boolean))].sort())
+          data.push({rows:rows.length,hash:createHash('sha256').update(JSON.stringify(rows)).digest('hex')})
+        }
+        return data
+      }
+      const relationships=await scope()
+      const tests=[['relationships',batch,[targetIds]],['scoped-maps',
+        'SELECT * FROM orgmaster_core.read_employee_mapping_candidates_batch_v1($1::text[],CURRENT_TIMESTAMP,false)',[targetIds]]]
+      const priorPlans=await capturePlans(client,tests,true)
+      await client.query(unwrapMigrationTransaction(read('db/migrations/118_dev057_directory_batch_assembly.sql','utf8')))
+      await client.query('RESET ROLE')
+      const assembled=await snapshot()
+      assert.deepEqual(assembled.map(r=>r.hash),after.map(r=>r.hash),'Directory assembly drift')
+      const finalRelationships=await scope()
+      assert.deepEqual(finalRelationships,relationships,'Employee relationship drift')
+      comparison={before,after,assembled,relationships,finalRelationships,priorPlans}
+      queries.push(...directories.slice(0,2),...tests)
     }
     const [projection]=(await client.query(`SELECT c.revision=trim(a.canonical_sha256) AS revision,
       (a.payload-'publishedVersions')=(c.document-'publishedVersions') AS preserved,
