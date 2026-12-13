@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { realpath } from 'node:fs/promises'
 import { basename, isAbsolute, relative } from 'node:path'
+import pg from 'pg'
+import { createAdministrativeHumanFixture, drainAdministrationFixtureEvents } from './dev070-administration-postgres-fixture.mjs'
 import { randomUUID } from 'node:crypto'
-import { parsePdmPublicationReceipt, type PdmPublicationCommand } from './orgmaster-pdm-revocation-wire.mts'
-import { publishAfterOrgmasterPdmRevocation, type Client, type Database } from './orgmaster-pdm-publication.mts'
+import { parsePdmRevocationReceipt, parsePdmPublicationReceipt, type PdmPublicationCommand } from './orgmaster-pdm-revocation-wire.mts'
+import { reconcileOrgmasterPdmPublications, publishAfterOrgmasterPdmRevocation, type Client, type Database } from './orgmaster-pdm-publication.mts'
 
 type Handle = { targetClass: string; host: string; port: number; databaseName: string; client: Database; dataRoot: string }
 type Relay = (path: string, command: PdmPublicationCommand) => Promise<Response>
@@ -28,29 +30,6 @@ async function verifyCluster(handle: Handle) {
   const actual = (await handle.client.query('SHOW data_directory')).rows[0].data_directory
   assert.equal(relative(expected, await realpath(actual)), '')
   return assertDatabase
-}
-
-// The shared synthetic backup already has an ordinary RD identity. Resolve
-// its own provider pair; never reuse the administrator's login or rebind it.
-export async function readIsolatedOrdinaryPrincipal(handle: Handle) {
-  await verifyCluster(handle)
-  const rows = (await handle.client.query(`SELECT a.principal_id, a.employee_id,
-      a.principal_issuer, a.principal_subject, a.account_type
-    FROM orgmaster_contract.v_active_principal_accounts_v1 a
-    JOIN LATERAL platform_contract.read_principal_auth_state_v3(a.principal_id) epoch
-      ON epoch.principal_id=a.principal_id AND epoch.auth_epoch IS NOT NULL
-    JOIN LATERAL orgmaster_contract.read_portal_target_visibility_v1(a.principal_id,'ai-pdm') t
-      ON t.application_id='ai-pdm' AND t.visibility_state='visible'
-    WHERE a.principal_id='principal-legacy' AND a.employee_status='active'
-      AND a.account_type='human_personal'`)).rows
-  assert.equal(rows.length, 1, 'Expected one ordinary native RD identity')
-  const a = rows[0]
-  const roles = (await handle.client.query(`SELECT DISTINCT stable_role_id
-    FROM orgmaster_contract.read_ai_pdm_principal_effective_grants_v6()
-    WHERE principal_id=$1 AND employee_id=$2`, [a.principal_id, a.employee_id])).rows
-  assert.deepEqual(roles, [{ stable_role_id: 'role-rd' }])
-  return { principalId: a.principal_id, employeeId: a.employee_id, identityIssuer: a.principal_issuer,
-    identitySubject: a.principal_subject, accountType: a.account_type, roleId: 'role-qa' }
 }
 
 export async function isolatedPublicationClient<T extends Client>(
@@ -149,4 +128,105 @@ export async function publishIsolatedRoleChange({ handle, principalId, employeeI
   assert.equal(result.prepare_receipt?.sessionsPreserved, true)
   assert.equal(result.terminal_receipt?.sessionsPreserved, true)
   return { operationId: result.operation_id, commandKey, before, after: await readRoles() }
+}
+
+// Before measuring A, use the original Firebase identity and the real owner
+// command to remove only its PDM administrative grant. Keep platform roots,
+// provider pairs, PDM records and all other principals intact.
+export async function prepareIsolatedOrdinaryPrincipal({ handle, principalId, employeeId, relay, consumePlatformEvent }: {
+  handle: Handle; principalId: string; employeeId: string
+  relay: (path: string, value: PdmPublicationCommand | Parameters<Client['dispatch']>[0]) => Promise<Response>
+  consumePlatformEvent: (event: { eventId: string; snapshotHash: string; deliveryPrincipalId: string }) => Promise<{ receiptId: string }>
+}) {
+  const verify = await verifyCluster(handle)
+  const admin = handle.client
+  const issuer = 'https://securetoken.google.com/isolated-native-project'
+  const account = async () => (await admin.query(`SELECT principal_issuer, principal_subject, employee_id
+    FROM orgmaster_contract.v_active_principal_accounts_v1 WHERE principal_id=$1 AND employee_id=$2
+    AND principal_issuer=$3 AND employee_status='active'`, [principalId, employeeId, issuer])).rows
+  const original = await account()
+  assert.equal(original.length, 1)
+  const roles = async () => (await admin.query(`SELECT DISTINCT stable_role_id
+    FROM orgmaster_contract.read_ai_pdm_principal_effective_grants_v6()
+    WHERE principal_id=$1 AND employee_id=$2 ORDER BY stable_role_id`, [principalId, employeeId])).rows.map(r => r.stable_role_id)
+  const roots = async () => (await admin.query('SELECT DISTINCT principal_id FROM orgmaster_contract.v_platform_administrator_grants_v1 ORDER BY principal_id')).rows
+  const previousRoots = await roots()
+  // The 57bd snapshot has a single platform root. Revoke only its application
+  // grant, and compare the entire effective platform root set after delivery.
+  assert.ok(previousRoots.some(row => row.principal_id === principalId))
+  const clients = new Set<pg.Client>()
+  async function connect(user: string) {
+    const c = new pg.Client({ host: handle.host, port: handle.port, database: handle.databaseName, user, ssl: false })
+    await c.connect()
+    clients.add(c)
+    c.once('end', () => clients.delete(c))
+    await verify(c)
+    return c
+  }
+  const fixture = { handle, admin, connect }
+  const path = '/api/internal/pdm-session-revocation/v1'
+  const readback: Client['readback'] = async command => {
+    const response = await relay(path + '/readback', command)
+    if (response.status === 404) return null
+    assert.equal(response.status, 200)
+    return parsePdmRevocationReceipt(await response.json(), command)
+  }
+  const v1: Client = {
+    readback,
+    async dispatch(command) {
+      const prior = await readback(command)
+      if (prior) return prior
+      try {
+        const response = await relay(path, command)
+        assert.equal(response.status, 200)
+        return parsePdmRevocationReceipt(await response.json(), command)
+      } catch (error) {
+        const saved = await readback(command)
+        if (!saved) throw error
+        return saved
+      }
+    },
+  }
+  try {
+    assert.equal(typeof consumePlatformEvent, 'function')
+    await drainAdministrationFixtureEvents(fixture, consumePlatformEvent)
+    if (!(await roles()).includes('role-rd')) {
+      await publishIsolatedRoleChange({ handle, principalId, employeeId, relay, roleId: 'role-rd' })
+    }
+    const actor = await createAdministrativeHumanFixture(fixture, { principalId })
+    Object.assign(actor.actor, { principalId })
+    const policy = (await admin.query('SELECT orgmaster_core.read_administration_publication_v1() AS doc')).rows[0].doc.policy
+    const grants = policy.administration.grants.filter((g: any) => g.principalId === principalId && g.employeeId === employeeId
+      && g.applicationId === 'ai-pdm' && g.roleCode === 'application_system_admin' && g.status === 'active'
+      && Date.parse(g.validFrom) <= Date.now() && (!g.validTo || Date.parse(g.validTo) > Date.now()))
+    assert.equal(grants.length, 1)
+    const command = await actor.command('revoke_application_administrator', {
+      grantId: grants[0].id, catalogBindings: { 'ai-pdm': grants[0].catalogBinding },
+    })
+    const delivery = await connect('orgmaster-prod-runtime@jenfu-platform-prod.iam')
+    await publishAfterOrgmasterPdmRevocation({
+      actor: principalId, commandKey: command.commandId, request: command, enabled: true, client: v1,
+      fms: { enabled: async db => (await db.query('SELECT orgmaster_core.fms_session_publication_enabled_v1() enabled')).rows[0].enabled },
+      database: () => actor.runtime, deliveryDatabase: () => delivery,
+      transaction: async run => {
+        await actor.runtime.query('BEGIN')
+        try { const result = await run(); await actor.runtime.query('COMMIT'); return result }
+        catch (error) { await actor.runtime.query('ROLLBACK'); throw error }
+      },
+      impactPrincipals: async () => [principalId],
+      write: () => actor.commit(command), replay: () => actor.status(command.commandId),
+    })
+    await drainAdministrationFixtureEvents(fixture, consumePlatformEvent)
+    await reconcileOrgmasterPdmPublications(delivery, v1)
+    const receipt = (await admin.query(`SELECT decision,terminal_receipt FROM orgmaster_core.pdm_session_publication_v1
+      WHERE actor_principal_id=$1 AND command_key=$2`, [principalId, command.commandId])).rows[0]
+    assert.equal(receipt?.decision, 'published')
+    assert.equal(receipt.terminal_receipt?.contractVersion, 'ai-pdm.session-revocation-receipt.v1')
+    assert.deepEqual(await roots(), previousRoots)
+    assert.deepEqual(await account(), original)
+    assert.deepEqual(await roles(), ['role-rd'])
+    const visible = await admin.query("SELECT 1 FROM orgmaster_contract.read_portal_target_visibility_v1($1,'ai-pdm') WHERE visibility_state='visible'", [principalId])
+    assert.equal(visible.rows.length, 1)
+    return { principalId, employeeId, identityIssuer: issuer, identitySubject: original[0].principal_subject, roleId: 'role-qa' }
+  } finally { await Promise.allSettled([...clients].map(c => c.end())) }
 }

@@ -113,15 +113,28 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   }, [actorPrincipalId])
   const publishedPolicy = snapshot?.document.publishedVersions.find((version) => version.id === document.activePolicyVersionId)
   const effectivePolicy = publishedPolicy?.policy ?? draft
-  const identityLinks = draft?.identityLinks ?? []
   const identityMutationAllowed = workspaceMutationAllowed && allows('orgmaster.governance.manage') && !mobileReadOnly && !unconfirmedCommand
-  const userIdentityLinks: UserIdentityLink[] = identityLinks.map(link => {
-    const admission = draft?.principalAdmissions?.find(row => row.identityLinkId === link.id && row.status === 'active')
-    return { ...link, employeeName: employeeName(employees, link.employeeId),
-      employeeActive: employees.some(employee => employee.id === link.employeeId && employee.status === 'active'),
-      accountType: accountTypeLabel(admission?.accountType),
-      canChangeStatus: identityMutationAllowed && !admission && link.principalId !== actorPrincipalId }
-  })
+  const userIdentityLinks = useMemo<UserIdentityLink[]>(() => {
+    if (!draft?.identityLinks?.length) return []
+    // Preserve first-match display semantics, including repeated draft IDs.
+    const names = new Map<string, string>(), activeEmployees = new Set<string>()
+    for (const employee of employees) {
+      if (!names.has(employee.id)) names.set(employee.id, employee.name)
+      if (employee.status === 'active') activeEmployees.add(employee.id)
+    }
+    const admissions = new Map<string, string>()
+    for (const row of draft.principalAdmissions ?? []) {
+      if (row.identityLinkId !== null && row.status === 'active' && !admissions.has(row.identityLinkId)) {
+        admissions.set(row.identityLinkId, accountTypeLabel(row.accountType))
+      }
+    }
+    return draft.identityLinks.map(link => ({
+      ...link, employeeName: names.get(link.employeeId) ?? link.employeeId,
+      employeeActive: activeEmployees.has(link.employeeId),
+      accountType: admissions.get(link.id) ?? accountTypeLabel(undefined),
+      canChangeStatus: identityMutationAllowed && !admissions.has(link.id) && link.principalId !== actorPrincipalId,
+    }))
+  }, [draft, employees, identityMutationAllowed, actorPrincipalId])
   function setIdentityStatus(link: UserIdentityLink) {
     if (!link.canChangeStatus || !identityMutationAllowed) return
     void runCommand({ type: 'SET_IDENTITY_LINK_STATUS', commandId: crypto.randomUUID(),

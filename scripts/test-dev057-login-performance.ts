@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash, randomBytes } from 'node:crypto'
 import { spawn } from 'node:child_process'
-import { appendFile, access, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { appendFile, access, mkdir, readFile, statfs, writeFile } from 'node:fs/promises'
 import { resolve, dirname, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import net from 'node:net'
@@ -338,14 +338,29 @@ async function benchmark(options: Options) {
           if (journey.status !== 'PASS') break // Failed prerequisites cannot define a valid warm sequence.
         }
         if (!firstFailure && options.phase === 'after' && options.tabs) {
-          const cutoff = performance.now() + options.soakMinutes * 60000
+          const duration = options.soakMinutes * 60000, startTime = Date.now()
+          const cutoff = performance.now() + duration
+          const storage = async () => {
+            const fs = await statfs(roundDir)
+            const availableBytes = fs.bavail * fs.bsize
+            const databaseBytes = Number((await platform.query('SELECT pg_database_size(current_database()) AS bytes')).rows[0].bytes)
+            assert.ok(availableBytes > 2 ** 30 && databaseBytes < 2 ** 30, 'Isolated soak storage limit')
+            return { availableBytes, databaseBytes }
+          }
+          if (duration) await writeFile(resolve(roundDir, 'soak.json'), JSON.stringify({
+            started: new Date(startTime), deadline: new Date(startTime + duration), source: options.sourceRef,
+            appPid: process.pid, appPort: cleanup.orgPort, brokerPort: cleanup.brokerPort,
+            postgresPort: target.port, storage: await storage(),
+          }, null, 2), { flag: 'wx' })
           const counters = [sql, http, email, backendEvents]
           const initial = counters.map(list => list.length)
           let cycle = 0, loginAt = performance.now()
           do {
             const started = performance.now(), cpu = process.cpuUsage()
+            const disk = duration && cycle % 30 === 0 ? await storage() : undefined
             stage = 'reopen'
-            const renew = started - loginAt > 10 * 60000
+            // The second cycle exercises renewal even in the short preflight.
+            const renew = cycle === 1 || started - loginAt > 10 * 60000
             if (renew) {
               await page.goto(brokerBinding.loopbackOrigin + '/__fixture/login?returnTo=' + encodeURIComponent('/__fixture/metrics'))
               loginAt = started
@@ -368,21 +383,26 @@ async function benchmark(options: Options) {
               await directory.getByRole('alert').waitFor()
             } finally { await context.setOffline(false) }
             stage = 'recover'
+            const recoveryStarted = performance.now()
             const recovered = page.waitForResponse((r: any) => new URL(r.url()).pathname === '/api/orgmaster/users/v1')
             await reload.click()
             assert.equal((await recovered).status(), 200)
             await ready.waitFor()
             assert.equal(await directory.locator('tbody tr').count(), states[0].rows)
+            const recoveryMs = performance.now() - recoveryStarted
             const active = { memory: process.memoryUsage(), clients: pool.totalCount, waiting: pool.waitingCount }
             stage = 'idle'
             await page.evaluate(() => window.dispatchEvent(new Event('blur')))
             const idleStart = http.length
             await page.waitForTimeout(options.soakMinutes ? 30000 : 3200)
             const idlePaths = http.slice(idleStart).map(event => event.path)
-            const sample = { cycle: ++cycle, at: new Date().toISOString(), renew, reopenMs, active, idlePaths,
+            const sample = { cycle: ++cycle, at: new Date().toISOString(), renew, reopenMs, active, idlePaths, disk,
+              appPid: process.pid, newBackends: backendEvents.length - initial[3],
+              recoveryMs,
+              requests: http.length - initial[1], sqlCalls: sql.length - initial[0],
               memory: process.memoryUsage(), clients: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount,
               cpu: process.cpuUsage(cpu), cycleMs: performance.now() - started,
-              failures: http.slice(initial[1]).filter(item => item.status >= 500).length }
+              failures: http.slice(initial[1]).filter(item => item.status >= 400).length }
             await appendFile(resolve(roundDir, 'cycles.jsonl'), JSON.stringify(sample) + '\n')
             assert.equal(sample.failures, 0)
             if (options.soakMinutes) counters.forEach((list, index) => { list.length = initial[index] })

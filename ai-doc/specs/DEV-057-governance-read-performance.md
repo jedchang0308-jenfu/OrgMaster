@@ -65,7 +65,11 @@
 
 **候選後續查核。** `c81359f` 的 SQL 在另一個新叢集按相同順序各取 40 筆（`health-1797171723737/growth.json`），基準、10 倍歷史、5 倍使用者的 p50／p95 分別為 52.82／63.81、34.13／42.14、82.85／109.76 ms。兩輪的尾端增幅並不穩定，不能宣告完整登入成長已通過。來源 CI [首輪](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/49120835247) 在兩個舊模組先載入時碰到循環引用。已將啟動時的純範圍計算與實際計畫的完整前綴驗證分開，保留前綴與雜湊檢查，兩個原敗案例及相關 16 項在本機通過。
 
-三方聯測可先呼叫 `const person = await readIsolatedOrdinaryPrincipal(handle)`，再以該人自己的身分登入 A，接著 `await publishIsolatedRoleChange({handle, ...person, relay, commandKey})`。此人只有 role-rd，實測原生身分、Platform epoch、Portal 可見及首次 v2 prepare 讀回路徑，刻意中斷時保留 pending。應核對新版 B 增加 `numbering.drawing_revision_lifecycle_review`，A 仍維持原動作集合。原超管已有全部動作，不可用其版本變更代替這項驗收。
+三方聯測限 57bd 合成備份（SHA-256 前綴 `5bd98447afa7`）。用原 Firebase 主角呼叫 `const person = await prepareIsolatedOrdinaryPrincipal({handle, principalId, employeeId, relay, consumePlatformEvent})`。relay 需處理 v1 與 v2 以及各自 readback，consumePlatformEvent 由 Platform owner 注入原生 lifecycle 消費器。完成後登入 A，再執行 `await publishIsolatedRoleChange({handle, ...person, relay, commandKey})` 並登入 B。準備時用 v2 增加研發，經原生管理命令及 v1 撤掉該人 PDM 應用管理權，等待 Platform 消費並讀回終態。保留原 Firebase 身分與全體 Platform 超管。未更綁 legacy，也不建立第二位超管。
+
+`output/role57b.log` 在獨立 PG18 還原 57bd 並補 OrgMaster 097–115，直接呼叫原生 PDM 3c17 接收函式及 Platform 38a4 lifecycle 適配器，三次 prepare／published 均有實際回執。Portal 入口仍可見，有效角色由僅 role-rd 變為 role-rd 加 role-qa。PG 已清理。此層不含 HTTP relay、A／B 的實際可見動作或強制終止，交主控驗新版 B 增加 `numbering.drawing_revision_lifecycle_review`、A 仍維持原動作集合。另一份 38a4 備份的 lifecycle 需要 FMS 撤銷前置，曾回 `FMS_REVOCATION_PREPARE_REQUIRED`，保留拒絕且不挪作三方證據。
+
+**後續效能查核。** [ebfc297 的來源 CI](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/49121276485) 通過。短測 `health-1797171917615` 的 Platform 冷登入可操作為 3,734 ms，兩次重開並實際搜尋 1,818／1,797 ms，兩次斷線恢復，閒置請求與等候均為 0。額外改用員工狀態索引的實驗 `output/measure2.log` 同資料各 6 次，AI-PDM 分頁由 223–285 ms 變成 288–355 ms，未納入 SQL 115。前端另將逐身分搜尋全員及准入的迴圈改為一次索引，保留第一筆同 ID 的顯示與有效條件。耐久測試用 `soak.json` 記錄程序、開始與屆期，每 30 週期檢查磁碟和隔離庫大小，`cycles.jsonl` 逐筆記錄重開、恢復、HTTP 錯誤與資源。初始登入與耐久分開計時，未完成前不算通過。
 
 ## 正式失敗與優先順序
 
