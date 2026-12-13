@@ -343,7 +343,17 @@ export async function prepareJourneyGroup(handle,client,database,group,b,publish
       assert.deepEqual(assembled.map(r=>r.hash),after.map(r=>r.hash),'Directory assembly drift')
       const finalRelationships=await scope()
       assert.deepEqual(finalRelationships,relationships,'Employee relationship drift')
-      comparison={before,after,assembled,relationships,finalRelationships,priorPlans}
+      const priorIdentityPlans=await capturePlans(client,queries,true)
+      await client.query(unwrapMigrationTransaction(read('db/migrations/119_dev057_identity_scoped_mappings.sql','utf8')))
+      await client.query('RESET ROLE')
+      queries[1][1]=`SELECT * FROM orgmaster_contract.read_active_principal_mappings_for_identity_v1($1,$2)
+        WHERE NOT EXISTS (SELECT 1 FROM orgmaster_contract.v_active_principal_mappings_v1 LIMIT 0)
+        ORDER BY mapping_version DESC FETCH FIRST 2 ROWS ONLY`
+      for(const [label,sql,args] of queries) {
+        const {rows}=await client.query(sql,args)
+        assert.equal(createHash('sha256').update(JSON.stringify(rows)).digest('hex'),hashes[label],label+' identity drift')
+      }
+      comparison={before,after,assembled,relationships,finalRelationships,priorPlans,priorIdentityPlans}
       queries.push(...directories.slice(0,2),...tests)
     }
     const [projection]=(await client.query(`SELECT c.revision=trim(a.canonical_sha256) AS revision,

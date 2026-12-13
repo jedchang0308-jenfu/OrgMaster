@@ -65,7 +65,7 @@ async function inspect(options: Options) {
   for (const key of ['principalId', 'employeeId', 'identityIssuer', 'identitySubject']) assert.ok(binding[key])
   const files = [...options.matrix ? ['server/orgmasterGovernanceStore.ts', 'server/orgmasterGovernanceApi.ts',
     'server/orgmasterApi.ts', 'server/orgmasterPersistenceRepository.ts', 'db/migrations/117_dev057_current_governance_read.sql',
-    'db/migrations/118_dev057_directory_batch_assembly.sql', 'src/components/GovernanceUsers.tsx',
+    'db/migrations/118_dev057_directory_batch_assembly.sql', 'db/migrations/119_dev057_identity_scoped_mappings.sql', 'src/components/GovernanceUsers.tsx',
     'src/components/GovernanceCenter.tsx', 'src/governance/apiClient.ts'] : [], 'server/orgmasterServer.ts', 'server/orgmasterSsoHandoff.ts', 'db/migrations/115_dev057_current_governance_inputs.sql', 'server/orgmasterAuthApi.ts', 'server/orgmasterPrincipalAdmissionRepository.ts',
     'server/orgmasterManagedIdentityRepository.ts', 'server/orgmasterSessionRepository.ts', 'server/orgmasterUsers.ts']
   const products: Record<string, string> = {}
@@ -250,7 +250,7 @@ async function benchmark(options: Options) {
         const platformQuery = platform.query.bind(platform)
         platform.query = async (...args: any[]) => {
           const start = performance.now(), event: any = { stage, path: 'portal-broker', kind: 'platform-native-query' }
-          if (plan) event.kind = /v_active_principal_mappings_v1/.test(String(args[0])) ? 'portal-mapping'
+          if (plan) event.kind = /v_active_principal_mappings_v1|read_active_principal_mappings_for_identity_v1/.test(String(args[0])) ? 'portal-mapping'
             : /read_portal_orgmaster_visibility_v1/.test(String(args[0])) ? 'portal-target' : 'platform-native-query'
           try { const result = await platformQuery(...args); event.rows = result.rowCount; return result }
           catch (error: any) { event.error = cleanError(error); throw error }

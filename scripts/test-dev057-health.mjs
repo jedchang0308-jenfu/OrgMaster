@@ -13,10 +13,10 @@ import {createAdministrativeHumanFixture} from './lib/dev070-administration-post
 import pg from 'pg'
 const [platformPath,mode='compare',minutes='0',candidatePath]=process.argv.slice(2)
 const matrix=['profile','journey-check','journeys'].includes(mode)
-assert.ok(platformPath && (matrix||['compare','growth','direct','platform','concurrent','sparse'].includes(mode)))
+assert.ok(platformPath && (matrix||['compare','growth','direct','platform','concurrent','sparse','identity'].includes(mode)))
 assert.ok(/^\d+$/.test(minutes) && Number(minutes)<=4320)
 assert.ok(!process.env.K_SERVICE && !process.env.K_REVISION)
-if(mode==='concurrent'||mode==='sparse'||matrix) {
+if(mode==='concurrent'||mode==='sparse'||mode==='identity'||matrix) {
   assert.equal(minutes,'0','Duration is not supported in this mode')
   assert.ok(!process.env.JENFU_LOCAL_HOST_MODE && process.env.ORGMASTER_DEPLOYMENT_ENV!=='production')
 }
@@ -52,7 +52,8 @@ const loginMigrations=['111_dev057_scoped_session_principal','112_dev057_directo
 const through116=[...loginMigrations,'115_dev057_current_governance_inputs','116_dev057_pdm_publication_protocol']
 const currentRead='117_dev057_current_governance_read'
 const assembly='118_dev057_directory_batch_assembly'
-const currentMigrations=[...through116,currentRead,assembly]
+const identity='119_dev057_identity_scoped_mappings'
+const currentMigrations=[...through116,currentRead,assembly,identity]
 async function migrate(names,client=handle.client) {
   const hashes={}
   for (const name of names) {
@@ -75,6 +76,22 @@ try {
   const restore=database=>execFileSync(resolve(bin,'pg_restore.exe'),[...args.slice(0,-1),database,'--exit-on-error',dump],{windowsHide:true,stdio:'pipe'})
   restore(handle.databaseName)
   if(mode==='concurrent') await concurrentLogin()
+  else if(mode==='identity') {
+    const file='scripts/lib/dev057-identity-comparison.mjs'
+    const report={mode,sourceRevision:revision,postgres:handle.serverVersion,dumpSha256:manifest.dumpSha256,
+      testSource:digest(await readFile(file)),cases:[],status:'FAILED'}
+    try {
+      assert.match(handle.serverVersion,/^18\./)
+      report.migrations=await migrate([...through116,currentRead,assembly])
+      const {compareIdentity}=await import('./lib/dev057-identity-comparison.mjs')
+      await compareIdentity(handle,old,await publicationFixture(),report.cases,connect,async()=>{
+        Object.assign(report.migrations,await migrate([identity]))
+      })
+      report.status='PASS'
+    } finally {
+      await writeFile(resolve(output,'identity.json'),JSON.stringify(report,null,2)+'\n',{flag:'wx'})
+    }
+  }
   else if(mode==='sparse') {
     const report={mode,sourceRevision:revision,postgres:handle.serverVersion,dumpSha256:manifest.dumpSha256,
       backupRevision:gitAt(platform,'rev-parse','HEAD'),cases:[],status:'FAILED'}
@@ -102,7 +119,7 @@ try {
   const cleanup=await handle.cleanup()
   await writeFile(resolve(output,'cleanup.json'),JSON.stringify(cleanup,null,2)+'\n')
   console.log('DEV057_RESTORED_FIXTURE_CLEANED '+JSON.stringify(cleanup))
-  if(mode==='concurrent'||mode==='sparse'||matrix) assert.ok(cleanup.clusterStopped && cleanup.portReleased && cleanup.tempRemoved)
+  if(mode==='concurrent'||mode==='sparse'||mode==='identity'||matrix) assert.ok(cleanup.clusterStopped && cleanup.portReleased && cleanup.tempRemoved)
 }
 
 async function concurrentLogin() {
@@ -248,7 +265,7 @@ async function runMatrix(restore) {
       }
       try{
         const installed=await migrate(mode==='profile'?through116:currentMigrations,client)
-        if(mode==='profile')for(const name of [currentRead,assembly])installed[name]=digest((await readFile('db/migrations/'+name+'.sql','utf8')).replaceAll('\r\n','\n'))
+        if(mode==='profile')for(const name of [currentRead,assembly,identity])installed[name]=digest((await readFile('db/migrations/'+name+'.sql','utf8')).replaceAll('\r\n','\n'))
         report.migrations??=installed
         assert.deepEqual(installed,report.migrations)
         const row=await prepareJourneyGroup(handle,client,database,group,old,publish,mode==='profile'?async()=>{
