@@ -8,6 +8,7 @@ import { isolatedPublicationClient } from '../scripts/lib/dev057-isolated-pdm-pu
 import { ordinaryPdmImpact, pdmPublicationCommand, pdmRevocationCommand, parsePdmPublicationReceipt,
   parsePdmRevocationReceipt } from '../scripts/lib/orgmaster-pdm-revocation-wire.mts'
 import { publishAfterOrgmasterPdmRevocation } from '../scripts/lib/orgmaster-pdm-publication.mts'
+import { createOrgmasterPdmRevocationClient } from './orgmasterPdmRevocationClient'
 
 const operation = { operationId: randomUUID(), baselineVersion: '5', publicationVersion: '6', principalIds: ['recipient'] }
 const event = randomUUID()
@@ -57,7 +58,24 @@ it('separates v1 and v2 digests, receipts and preservation proof', () => {
   }
 })
 
-it.each([true, false])('routes only explicitly opted-in assignment publication and recovers a lost prepare, opted in %s', async enabled => {
+it('leaves the runtime on v1 by default and denies a missing protocol column before sending', async () => {
+  const send = vi.fn()
+  const dependencies = { fetch: send, local: true, tokenProvider: async () => 'fixture' }
+  for (const flag of [undefined, 'false', '1']) {
+    expect(createOrgmasterPdmRevocationClient({ ...dependencies,
+      environment: { ORGMASTER_PDM_SESSION_PUBLICATION_V2_ENABLED: flag },
+    }).isolatedPublication).toBeUndefined()
+  }
+  const client = createOrgmasterPdmRevocationClient({ ...dependencies,
+    environment: { ORGMASTER_PDM_SESSION_PUBLICATION_V2_ENABLED: 'true' },
+  })
+  await expect(client.isolatedPublication!.assertDatabase({ query: vi.fn().mockResolvedValue({ rows: [{ writable: false }] }) }))
+    .rejects.toThrow('PDM_PUBLICATION_PROTOCOL_UNAVAILABLE')
+  expect(send).not.toHaveBeenCalled()
+})
+
+it.each([[true, true], [true, false], [false, true], [false, false]])(
+  'routes ordinary assignments and reads back a lost prepare, assignment %s, runtime transport %s', async (enabled, runtime) => {
   const receipts = new Map<string, unknown>(), sent: string[] = []
   const receive = (message: any, preserve: boolean) => {
     const receipt = { eventId: message.eventId, operationId: message.operationId, phase: message.phase,
@@ -69,17 +87,28 @@ it.each([true, false])('routes only explicitly opted-in assignment publication a
     return receipt
   }
   const v1 = { readback: vi.fn(), dispatch: vi.fn(async command => receive(command, false)) } as any
-  const client = await isolatedPublicationClient(handle, v1, async (path, command) => {
+  const relay = async (path: string, command: ReturnType<typeof pdmPublicationCommand> | ReturnType<typeof pdmRevocationCommand>) => {
+    if (path === '/api/internal/pdm-session-revocation/v1/readback') return new Response(null, { status: 404 })
+    if (path === '/api/internal/pdm-session-revocation/v1') return Response.json(receive(command, false))
     if (path === '/api/internal/pdm-session-publication/v2/readback')
       return receipts.has(command.eventId) ? Response.json(receipts.get(command.eventId)) : new Response(null, { status: 404 })
     expect(path).toBe('/api/internal/pdm-session-publication/v2')
     const receipt = receive(command, true)
     if (command.phase === 'prepare') throw new TypeError('lost reply')
     return Response.json(receipt)
-  })
+  }
+  const client = runtime ? createOrgmasterPdmRevocationClient({
+    local: true, tokenProvider: async () => 'fixture', environment: { ORGMASTER_PDM_SESSION_PUBLICATION_V2_ENABLED: 'true' },
+    fetch: async (url, init) => {
+      expect(new URL(String(url)).origin).toBe('http://localhost:1000')
+      expect(init?.redirect).toBe('error')
+      return relay(new URL(String(url)).pathname, JSON.parse(String(init?.body)))
+    },
+  }) : await isolatedPublicationClient(handle, v1, relay)
   let applied = false, row: any
   const database = { query: vi.fn(async (sql: string, values: any[]) => {
     if (sql.includes('current_database()')) return { rows: [binding] }
+    if (sql.includes('has_column_privilege')) return { rows: [{ writable: true }] }
     if (sql.includes('lock_pdm_session_publication')) return { rows: [{ version: applied ? '6' : '5' }] }
     if (sql.includes('read_pdm_session_impact')) return { rows: [{ principal_id: 'recipient', effect: applied ? next : prior }] }
     if (sql.includes('ROLLBACK TO')) applied = false

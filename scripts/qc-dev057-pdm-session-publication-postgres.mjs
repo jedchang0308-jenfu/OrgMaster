@@ -30,9 +30,16 @@ const platformRoot = process.env.DEV070_PLATFORM_FIXTURE_ROOT ?? 'C:/VIBE CODING
 const platformFixture = await import(pathToFileURL(resolve(platformRoot, 'scripts/lib/dev022-administration-lifecycle-fixture.mjs')).href)
 await withAdministrationPostgresFixture(async fixture => {
   const { admin, connect, handle } = fixture
-  for (const file of ['056_dev057_ai_pdm_session_authority.sql', '057_dev057_pdm_session_publication.sql']) {
-    await admin.query(await readFile(new URL('../db/migrations/' + file, import.meta.url), 'utf8'))
-  }
+  // This component has no ProJED database. Install only the native table
+  // and policy selector consumed by the complete managed-refresh reader.
+  const migration = file => readFile(new URL('../db/migrations/' + file, import.meta.url), 'utf8')
+  await admin.query(await migration('065_dev057_projed_principal_publication.sql'))
+  const links = await migration('082_dev057_projed_employee_links.sql')
+  const policyReader = await migration('092_dev057_projet_scoped_principal_admission.sql')
+  await admin.query('BEGIN; SET LOCAL ROLE jenfu_orgmaster_migrator; ' +
+    links.slice(links.indexOf('CREATE TABLE orgmaster_core.projed_employee_links_v1'), links.indexOf('CREATE TABLE orgmaster_core.projed_employee_link_commands_v1')) +
+    policyReader.slice(policyReader.indexOf('CREATE FUNCTION orgmaster_core.governance_versions_for_id_v1'), policyReader.indexOf('-- Reuse the same native source')) + 'COMMIT;')
+  await admin.query(await migration('099_dev057_managed_refresh_impact.sql'))
   const version = async () => (await admin.query(
     'SELECT authority_version::text AS version FROM orgmaster_core.persistence_authority',
   )).rows[0].version
@@ -103,6 +110,13 @@ await withAdministrationPostgresFixture(async fixture => {
   await assert.rejects(publishAfterOrgmasterPdmRevocation(options), /PDM_PUBLICATION_PENDING/)
   assert.equal(await version(), base, 'Failed dispatch leaves existing publication in effect')
   assert.equal((await org.query('SELECT * FROM orgmaster_core.pdm_session_publication_v1')).rowCount, 1)
+  // Install while a v1 intent is unresolved. Its original prepare and
+  // completion must stay v1, including after retrying the owner command.
+  await admin.query(await readFile(new URL('../db/migrations/116_dev057_pdm_publication_protocol.sql', import.meta.url), 'utf8'))
+  assert.deepEqual((await org.query(`SELECT preserve_sessions,
+    has_column_privilege(current_user,'orgmaster_core.pdm_session_publication_v1','preserve_sessions','INSERT') AS can_insert,
+    has_column_privilege(current_user,'orgmaster_core.pdm_session_publication_v1','preserve_sessions','UPDATE') AS can_update
+    FROM orgmaster_core.pdm_session_publication_v1`)).rows, [{ preserve_sessions: false, can_insert: true, can_update: false }])
   assert.deepEqual(calls[0].principalIds, ['principal-legacy'])
   assert.equal((await reviewerPublication(calls[0])).rowCount, 0, 'Prepared operation has no published reviewer data')
   await assert.rejects(publishAfterOrgmasterPdmRevocation({ ...options, commandKey:'overlap' }), /PDM_PUBLICATION_PENDING/)
@@ -301,9 +315,10 @@ await withAdministrationPostgresFixture(async fixture => {
       (employee_id,employee_number,revision,assigned_at,assigned_by,updated_at,updated_by)
       VALUES($1,'JFS9014',1,clock_timestamp(),'isolated-scope-fixture',clock_timestamp(),'isolated-scope-fixture')`,[target.employeeId])
     assert.deepEqual(await readManagedRefreshImpactPrincipals(org, claim), [target.principalId])
-    await admin.query('BEGIN')
+    const original = (await admin.query(`SELECT payload,canonical_sha256 FROM orgmaster_core.persistence_artifacts
+      WHERE artifact_key='orgmaster-governance.v3.json' AND batch_id=(SELECT active_batch_id FROM orgmaster_core.persistence_authority WHERE singleton)`)).rows[0]
     try {
-      const document = structuredClone((await admin.query(`SELECT payload FROM orgmaster_core.read_active_persistence_artifact_v1('orgmaster-governance.v3.json')`)).rows[0].payload)
+      const document = structuredClone(original.payload)
       const publication = document.publishedVersions.find(row => row.id === document.activePolicyVersionId)
       publication.policy.identityLinks = publication.policy.identityLinks.filter(row => row.principalId !== 'principal-legacy')
       publication.policy.roleDelegations.push(...[
@@ -314,10 +329,15 @@ await withAdministrationPostgresFixture(async fixture => {
         canonical_sha256=orgmaster_core.administration_sha256_v1($1::jsonb)
         WHERE artifact_key='orgmaster-governance.v3.json' AND batch_id=(SELECT active_batch_id FROM orgmaster_core.persistence_authority WHERE singleton)`,[JSON.stringify(document)])
       assert.equal((await admin.query(`SELECT active FROM orgmaster_contract.v_principal_alias_history_v1 WHERE principal_id='principal-legacy'`)).rows[0].active, false)
-      assert.deepEqual(await readManagedRefreshImpactPrincipals(admin, claim),
+      await assert.rejects(readManagedRefreshImpactPrincipals(admin, claim), /MANAGED_LIFECYCLE_EXECUTOR_INVALID/)
+      assert.deepEqual(await readManagedRefreshImpactPrincipals(org, claim),
         [...new Set([target.principalId, 'principal-legacy', human.principalId])].sort(),
         'Future transitive delegation, cycles, inactive aliases and native managed Principals remain in scope')
-    } finally { await admin.query('ROLLBACK') }
+    } finally {
+      await admin.query(`UPDATE orgmaster_core.persistence_artifacts SET payload=$1::jsonb,canonical_sha256=$2
+        WHERE artifact_key='orgmaster-governance.v3.json' AND batch_id=(SELECT active_batch_id FROM orgmaster_core.persistence_authority WHERE singleton)`,
+      [JSON.stringify(original.payload),original.canonical_sha256])
+    }
     const state = () => admin.query(`SELECT link_state FROM orgmaster_core.managed_daily_identities
       WHERE identity_record_id=$1`, [target.identityId]).then(result => result.rows[0].link_state)
     const complete = () => withOrgmasterPdmRevocationClient(client, () => repository.completeRefresh(
@@ -433,5 +453,5 @@ await withAdministrationPostgresFixture(async fixture => {
   assert.equal(deactivated.enabled, false)
   await assert.rejects(changeControl(0, true, enableHash), /PDM_PUBLICATION_CONTROL_CONFLICT/)
   console.log('DEV-057 PDM publication: administrative HTTP, Directory suspension, owner maintenance and activation/drain/recovery PASS')
-})
+}, { platformRoot, includeFullAccess: true })
 } finally { await vite.close() }

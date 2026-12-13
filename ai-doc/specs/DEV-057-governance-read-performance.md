@@ -31,7 +31,7 @@
 
 - 115 在同交易依 active batch、現行工作區及 active policy 重建員工狀態、身分連結、准入與期限。保留同一身分的競爭資料，現行任用與管理權逐次驗證。草稿／歷史仍在原資料。沿 101 的全域失效，外部 AI-only 不快取。沒有證據證明各原生來源能逐人失效，未縮小失效範圍。
 - 回呼用一條連線在交易內建立 Session、核對完整 provider pair、Epoch 及准入快照。首次 me 保留即時撤銷查核。管理權成立時直接治理入口並行載入清單，切換分頁忽略舊回覆。編輯仍依原工作區版本與 CAS。Portal 原地保留 `read_portal_principal_visibility_v1`、`read_administration_state_v1`、`read_portal_target_visibility_v1` 與 `read_portal_orgmaster_visibility_v1`。ProJED 及其餘消費者不需改契約版本。
-- DEV-040 以同一份 profile 驗證來源、前綴及追加差異，保留舊已發布 107／109 與歷史 108 續接案例。新執行器只接受 109 或已驗 110。原 106、內容漂移及額外列仍拒絕。原始版本與 115 保持相容，可退回原應用程式、不做 down migration。退役待消費者與復原版本均確認無使用。此處未執行正式工具輪替或發布。
+- DEV-040 以同一份 profile 驗證來源、前綴及追加差異，保留舊已發布 107／109 與歷史 108 續接案例。原 115 候選接受 109 或已驗 110。加入 116 後，以 109 為已發布前綴，110 僅准續接，111 為完整清單。原 106、內容漂移及額外列仍拒絕。原始版本與 115 保持相容，可退回原應用程式、不做 down migration。退役待消費者與復原版本均確認無使用。此處未執行正式工具輪替或發布。
 
 **原生 SQL。** `health-1797171058364/comparison.json` 同一 REPEATABLE READ 交易內 23 組全部相等，保留清單陣列順序，集合比較去除 observed_at。下表為各一次查詢毫秒，另用 nested auto_explain 記錄實際掃描列估計（各關聯節點回傳與過濾列乘迴圈數之和），與最外層暫存區塊。時間與診斷分開量測。
 
@@ -70,6 +70,14 @@
 `output/role57b.log` 在獨立 PG18 還原 57bd 並補 OrgMaster 097–115，直接呼叫原生 PDM 3c17 接收函式及 Platform 38a4 lifecycle 適配器，三次 prepare／published 均有實際回執。Portal 入口仍可見，有效角色由僅 role-rd 變為 role-rd 加 role-qa。PG 已清理。此層不含 HTTP relay、A／B 的實際可見動作或強制終止，交主控驗新版 B 增加 `numbering.drawing_revision_lifecycle_review`、A 仍維持原動作集合。另一份 38a4 備份的 lifecycle 需要 FMS 撤銷前置，曾回 `FMS_REVOCATION_PREPARE_REQUIRED`，保留拒絕且不挪作三方證據。
 
 **後續效能查核。** [ebfc297 的來源 CI](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/49121276485) 通過。短測 `health-1797171917615` 的 Platform 冷登入可操作為 3,734 ms，兩次重開並實際搜尋 1,818／1,797 ms，兩次斷線恢復，閒置請求與等候均為 0。額外改用員工狀態索引的實驗 `output/measure2.log` 同資料各 6 次，AI-PDM 分頁由 223–285 ms 變成 288–355 ms，未納入 SQL 115。前端另將逐身分搜尋全員及准入的迴圈改為一次索引，保留第一筆同 ID 的顯示與有效條件。耐久測試用 `soak.json` 記錄程序、開始與屆期，每 30 週期檢查磁碟和隔離庫大小，`cycles.jsonl` 逐筆記錄重開、恢復、HTTP 錯誤與資源。初始登入與耐久分開計時，未完成前不算通過。
+
+**三方隔離讀回與候選的界線。** [草稿 #353](https://github.com/jedchang0308-jenfu/OrgMaster/pull/353) 的 `286fe7f` 經[來源 CI](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/49122831928)通過。主控 PG18 `pdm-trio-34/result.json`（Platform 203e9346、OrgMaster ebfc297 加當時的測試前置、AI-PDM e13bbb12d）SHA-256 為 `f7bbf3de601b37f228038c4dd669c044b42e5395da7e808ffa2f07362f93f9be`。已比對其中三個發送端檔案與 286fe7f 的工作樹位元，全部相同。準備程式 `dev057-isolated-pdm-publication.mts` 的 SHA-256 為 `96b265e0f4c387921aa4f144477b6c318ffbd9442c27aaa90ab7f580461954c5`。前輪 33 誤把後端判權代碼當成前端開關，34 改查實際報表、後端判權與工作。共 13 項通過，資料庫及程序清理完成。任用寫入為合成，意圖、轉送、回執與 Session 為原生。準備期間拒絕新登入、保留 A，遺失回應由讀回確認且無重送，取消後可再登入。A 未獲報表與審核權、工作 403，B 可看報表並通過判權和工作。單獨終止 A 後 A 的帳號與權限 401、工作 403，B 仍為 200。終止 B 後也拒絕。保留 v1 及拒絕混用收據。
+
+**預設關閉的發送端。** 另加 116（清單 111，來源 SHA-256 前綴 `98e4105ae923`）使舊意圖含未完成操作均保持 v1，runtime 可隨新意圖寫入協定，不可事後改協定。產品端 [PDM 用戶端](../../server/orgmasterPdmRevocationClient.ts) 沿用原生固定 Platform 端點、身分驗證、逾時、限長及未知回應讀回。只有明確配置 `ORGMASTER_PDM_SESSION_PUBLICATION_V2_ENABLED=true` 才提供 v2。既有協調器的選配介面名為 `isolatedPublication`，執行時不載入測試前置，也不執行 DDL。僅普通任用、角色及委派在帳號有效時間軸相同時走 v2。管理員撤權、停用、明確終止、來源不明與 owner 維護仍走 v1。沒有修改環境或啟用。正式切換前需先完成 116 與全體 reconciler 更新，排清舊 worker，確認三站版本，使用真正治理命令重驗準備與終態後再由 Platform 協調。關閉前先凍結新發布並清空 v2 未決操作。禁止以舊程式改派 v1 或下修 schema。
+
+**116 查核。** 原有 PG 測試先遇 409 目錄版本衝突，再發現測試庫欠缺 099 的刷新讀取與 065 擁有者資料。補回完整管理資格前置與原生必要讀取後，`output/qc116d.log` 通過未決 v1 接續、欄位權限、管理 HTTP、Directory 停用、維護與排空。另用 57bd 原庫加 116，`output/role116.log` 的回傳由真實 PDM 接收函式產生，經產品用戶端注入本機 fetch 適配器，遺失終態後讀回且無重派，角色由研發變更為研發加品保。此處未驗實際網路或憑證。發送端等 40 項、遷移與本機 32 項、型別及 DB boundary 通過。三方 34 的完整登入證據仍限原始輸入。
+
+**72 小時進行中。** 固定 286fe7f、SQL 111–115，並未包括後加的發送端與 116。啟動命令 `node scripts/test-dev057-health.mjs <Platform-38a4-root> platform 4320`。短測 `health-1797172790592` 及長跑 `health-1797172945494` 均為同 510 筆資料。兩次冷登入可操作／搜尋完成分別為 3,898／4,153、4,958／5,012 ms。AI-PDM 切入／重載／返回分別為 655／631／662、783／930／1,354 ms，每次 510 筆、2 筆有資格且內容雜湊相等。樣本不足以推估 p95。長跑實際起訖為台北時間 12/13 22:43:44 起，預計 12/16 22:43:44 後完成。輸出位於 `health-1797172945494/after-platform/round-1/`，低頻查看 `soak.json` 和 `cycles.jsonl`。最後核對 `after-platform/result.json`、`round-1/cleanup.json` 及外層 `cleanup.json`。首輪重開及恢復 3,352／1,365 ms，等待、閒置請求、HTTP 錯誤均 0。未到期且尚無最終資源趨勢結論。
 
 ## 正式失敗與優先順序
 

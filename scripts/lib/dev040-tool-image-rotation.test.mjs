@@ -2142,12 +2142,12 @@ test('login performance tool rotation permits only the sealed prefix plus review
  const before=commitProfileVariant(sourceFixture.rotationSourceRevision,p=>{p.migrations.entries=baseline},'login performance predecessor')
  const after=commitProfileVariant(before,p=>{p.migrations.entries=[...baseline,...LOGIN_PERFORMANCE_PENDING]},'login performance exact successor')
  assert.equal(assertToolInfrastructureTransition(sourceFixture.root,before,after).disposition,LOGIN_PERFORMANCE_MODE)
- for(const index of [0,104,105,106,107,108,109]) {
+ for(const index of [0,104,...LOGIN_PERFORMANCE_ENTRIES.map(entry=>entry.order-1)]) {
   const drift=commitProfileVariant(after,p=>{p.migrations.entries[index].appliedSha256='0'.repeat(64)},'login performance hash drift '+index)
   assertRotationCode(()=>assertToolInfrastructureTransition(sourceFixture.root,before,drift),'SOURCE_INPUT_DRIFT')
  }
  const runtime=commitProfileVariant(after,p=>{p.runtime.timeoutSeconds+=1},'login performance runtime drift')
  assertRotationCode(()=>assertToolInfrastructureTransition(sourceFixture.root,before,runtime),'SOURCE_INPUT_DRIFT')
- const extra=commitProfileVariant(after,p=>{p.migrations.entries.push({...LOGIN_PERFORMANCE_ENTRIES.at(-1),order:111})},'unreviewed login suffix')
+ const extra=commitProfileVariant(after,p=>{p.migrations.entries.push({...LOGIN_PERFORMANCE_ENTRIES.at(-1),order:p.migrations.entries.length+1})},'unreviewed login suffix')
  assertRotationCode(()=>assertToolInfrastructureTransition(sourceFixture.root,before,extra),'SOURCE_INPUT_DRIFT')
 })

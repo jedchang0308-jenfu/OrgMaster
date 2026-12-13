@@ -480,6 +480,12 @@ export async function applyDraftCommand(root: string, expectedRevision: string, 
 export async function publishGovernanceChange(root: string, expectedRevision: string, command: ImmediateGovernanceCommand,
   actor: GovernanceActorContext, context: GovernanceWriteContext = {}) {
   if (!isImmediateGovernanceCommand(command)) throw new GovernanceStoreError('INVALID_COMMAND')
+  // An unknown future immediate command must retain the revocation path.
+  // The coordinator also verifies the complete account timeline on both sides.
+  const assignmentPublication = [
+    'UPSERT_ROLE_ASSIGNMENT', 'REVOKE_ROLE_ASSIGNMENT', 'RESTORE_ROLE_ASSIGNMENT', 'REMOVE_ROLE_ASSIGNMENT',
+    'UPSERT_ROLE_DELEGATION', 'REVOKE_ROLE_DELEGATION', 'UPSERT_APPLICATION_ROLE',
+  ].includes(command.type)
   return withGovernancePdmPublication(root, actor.principalId, command.commandId, { expectedRevision, command, context }, () =>
     withActorWrite(root, actor, async authorizeBeforeCommit => {
       const current = await readV3Raw(root)
@@ -538,7 +544,7 @@ export async function publishGovernanceChange(root: string, expectedRevision: st
           entityId: applied?.entityId ?? 'ai-pdm', versionId: version.id, versionSnapshotHash: version.snapshotHash,
           ...(changedAssignment ? { change: {applicationId:changedAssignment.applicationId,employeeId:changedAssignment.employeeId,roleName:changedAssignment.roleNameSnapshot} } : {}) } }, time)
       return { ...await persistV3(root, current, audited, source, undefined, catalogs), status: 'applied' as const }
-    }))
+    }), undefined, assignmentPublication)
 }
 export function validateAssignmentCandidateWithCatalogs(
   document: GovernanceDocumentV3,
