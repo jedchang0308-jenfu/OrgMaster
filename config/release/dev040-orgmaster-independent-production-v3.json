@@ -1021,6 +1021,13 @@
         "path": "db/migrations/114_dev057_directory_login_inputs.sql",
         "sourceSha256": "bf8736956413115e9c033a832330d8ba3d89606fce25e71a2f2a2685de9ba148",
         "appliedSha256": "906a3e4571bf508423fe917bb38fd18a11523c3a75309dd689a9f8dab3d62abf"
+      },
+      {
+        "order": 110,
+        "version": "dev057-orgmaster-115",
+        "path": "db/migrations/115_dev057_current_governance_inputs.sql",
+        "sourceSha256": "e37bd313bffd45546ff303ccbe3d4c5748f80e5590a9a61f50b19485cb4667bb",
+        "appliedSha256": "841d96365de9ef4c8c8a81c80f2f17d375aaa2f3c558e7ddf7517c81a7afceac"
       }
     ]
   },

@@ -21,7 +21,7 @@ const fn = (source, name, tag = 'fn') => {
 // fixture's actual-source composition. Calls/ordinary private clones do not
 // require a new entry. This lives with the fixture, not a parallel registry.
 export function assertSessionCanonicalSourceCoverageEntries(entries) {
-  const covered = new Set(['022','026','044','073','075','077','082','083','092','095','104','114'])
+  const covered = new Set(['022','026','044','073','075','077','082','083','092','095','104','114','115'])
   const canonical = String.raw`orgmaster_(?:core|contract)\.(?:v_orgmaster_session_principals_v2|read_orgmaster_session_principals_administration_v1|read_application_administrator_grants_v1|read_platform_administrator_grants_v1|v_effective_administrative_grants_v1)\b`
   const definition = new RegExp(String.raw`(?:CREATE(?: OR REPLACE)?|ALTER)\s+(?:VIEW|FUNCTION)\s+${canonical}`, 'iu')
   const deparse = new RegExp(String.raw`pg_get_(?:functiondef|viewdef)\s*\(\s*'${canonical}`, 'iu')
@@ -181,6 +181,10 @@ export async function verifySessionPrincipalPairContract({ admin, root }) {
     await admin.query(block(source['114'],'grant_accounts'))
     await admin.query(block(source['114'],'selected_version'))
   } finally { await admin.query('RESET ROLE') }
+  // The component owns only the identity ABI. Full native mapping, admission,
+  // directory and Portal definitions are tested against the restored cluster.
+  const current = await readFile(path.join(root,'db/migrations/115_dev057_current_governance_inputs.sql'),'utf8')
+  await admin.query(current.slice(0,current.indexOf('-- Native account and mapping inputs.'))+'COMMIT;')
   const after = await captureSessionPrincipalBaseline(admin)
   assert.deepEqual(after.tuples.map(row=>JSON.stringify(row)).sort(),baseline.tuples.map(row=>JSON.stringify(row)).sort())
   const cases = []
@@ -201,6 +205,18 @@ export async function verifySessionPrincipalPairContract({ admin, root }) {
   const openSession = async principal => (await admin.query(`INSERT INTO orgmaster_core.app_sessions
     (principal_id,employee_id,identity_issuer,identity_subject) VALUES($1,$2,$3,$1) RETURNING id`,[principal,'employee-'+principal,issuer])).rows[0].id
   const admission = async id => (await admin.query('SELECT * FROM orgmaster_core.read_session_admission_snapshot_v1($1)',[id])).rows[0].admission_valid
+  await admin.query('BEGIN')
+  try {
+    const history = structuredClone(publication)
+    history.id='ignored-history'
+    history.policy.roleAssignments=[]
+    await admin.query("UPDATE orgmaster_core.persistence_artifacts SET payload=jsonb_set(payload,'{publishedVersions}',payload->'publishedVersions'||$1::jsonb)",[JSON.stringify([history])])
+    assert.deepEqual((await admin.query('SELECT orgmaster_core.read_administration_publication_v1() active')).rows[0].active,publication)
+    await admin.query("UPDATE orgmaster_core.persistence_artifacts SET payload=jsonb_set(payload,'{activePolicyVersionId}',to_jsonb('ignored-history'::text))")
+    assert.equal((await admin.query("SELECT orgmaster_core.read_administration_publication_v1()->>'id' id")).rows[0].id,'ignored-history')
+  } finally { await admin.query('ROLLBACK') }
+  assert.deepEqual((await admin.query('SELECT orgmaster_core.read_administration_publication_v1() active')).rows[0].active,publication)
+  assert.equal((await admin.query("SELECT has_table_privilege('jenfu_orgmaster_runtime','orgmaster_core.current_governance_input_v1','UPDATE') writable")).rows[0].writable,false)
   const localSession = await openSession('pair-local')
   assert.equal(await admission(localSession),true)
   assert.equal(await admission(localSession),true)

@@ -2,6 +2,67 @@
 
 2026-12-11 開發交接。工作區沿 ORGMASTER/DEV-020，治理、身分及發布沿 ORGMASTER/DEV-057。原始操作是從 Platform 或 OrgMaster 登入，再由超級管理員開啟「角色治理 → 使用者管理 → AI-PDM」。目標是登入後能操作、分頁能讀出正確清單，頁面閒置時只產生必要的版本查詢。
 
+<a id="current-data-and-login"></a>
+
+## DEV-057 · 現行資料、登入與超管清單（2026-12-13）
+
+**P0 · ORGMASTER/DEV-057**　來源 ID [`JENFU/DEV-015#six-app-health`](../../../Jenfu-Platform/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#six-app-health)。依[共用量測與成長測試](../../../Jenfu-Platform/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#health-measurement)回填本站版本、樣本、失敗及未驗範圍。沿[相容、回復與退役條件](../../../Jenfu-Platform/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#health-retirement)獨立交付。本節為新一輪開發契約。 DEV-020 負責工作區，DEV-070 負責管理員資格，DEV-040 承接本專案發布工具。
+
+**接手基線。** [#352](https://github.com/jedchang0308-jenfu/OrgMaster/pull/352) 已合併至 `e83b0c4`，[發布流程](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/49110529086) 完成。先核對含 113、114 的版本。沿用[兩輪 510 筆結果與測試入口](https://github.com/jedchang0308-jenfu/OrgMaster/blob/e83b0c4f37c7e8c9859d9bacb99a9d43ee4ecae0/ai-doc/specs/DEV-057-governance-read-performance.md#1213-第二輪完整清單與登入)。既有 Platform 身分的四組隔離測試，完整操作中位數 9.11 → 5.04 秒。清單請求開始前已經過 2.13–2.63 秒，清單 HTTP 另佔 2.48–2.67 秒。只改清單無法達成 2 秒目標。正式 AI-PDM 分頁 503 仍按[原始案例](#governance-503)獨立回歸。
+
+### 實作順序與停止條件
+
+1. **把現行讀取從歷史拆開。** 先對照 `persistence_authority` 的 active batch、現行工作區版本、已發布治理版本與現有員工／Principal 對應、任用、管理資格。按實際計畫重用可按鍵取得的現行資料。對仍需解析整份歷史的部分，才在自有 schema 增加可由指定發布版本重建的現行資料。發表、現行資料、版本指標及稽核同交易提交。跨站撤銷先按既有事件確認，再切換現行版本。失敗保留前一完整版本，禁止新舊混讀。草稿與歷史仍可回看，不能改變正式登入。
+2. **驗證後替換 SQL。** 從既有 092、097、101、110–114 追到實際生效定義，分開單人單 App、單人多 App、多人單 App、完整清單四種讀取。新核心函式直接寫明 SQL、範圍與回傳欄位，避免在 migration 解析舊函式文字再拼裝授權判斷。沿用版本化契約、來源權限及資料隔離。新 migration 在隔離庫由相同版本建立現行結果，逐欄比對名單、順序、資格、來源版本及有效區間，只排除觀測時間等非業務差異。測缺來源、重複身分、外部協作者、撤回、將生效及到期邊界。差異未釐清不得換讀。
+3. **建立登入與快照。** [回呼](../../server/orgmasterSsoHandoff.ts)核對身分與授權世代。由同一交易建立 Session 及可證明有效的准入快照，避免[首次 me](../../server/orgmasterAuthApi.ts)再次完整解析。保留即時停用、撤銷世代、身分歧義、實際資格及期限。外部來源欠缺可靠失效訊號時沿原查核，不擴大快取。先量測全域 generation 變動，再依能證明的 Principal、App 和相依來源限縮失效。範圍不明保守重驗，不讓無關帳號登出。驗改權和登入交錯、發表失敗、臨界到期、同裝置切人。
+4. **縮短到畫面可用的路徑。** 在 [App](../../src/App.tsx) 與 [使用者管理](../../src/components/GovernanceUsers.tsx) 確認身分與管理權後，讓獨立的清單讀取和工作區初始化並行。編輯仍等待正確版本與衝突檢查。切分頁取消或忽略舊回應，避免同條件重查。分頁所需欄位不全、版本或身分有變時重新取數。DEV-020 [工作區同步](../../src/workspace/serverSynchronization.ts)維持修訂摘要，背景停止非必要輪詢，回前景只在版本改變時重取。雙窗未存草稿不被覆蓋。
+5. **保留清單語意。** [後端清單](../../server/orgmasterUsers.ts)先驗管理權，依 `applicationId` 限縮資格來源，沿既有員工對應共用本次批次結果。保留已確認關係、無關係、衝突、不可確認，以及單一來源不可用的差別。只有顯示資料缺失時不可捏造資格或清空其餘名單。保留 ProJED 專有欄位、外部帳號與單獨入口。完整清單不裁切，AI-PDM 分頁查其他 App 資格 0 次。
+6. **DEV-040 先在本站收斂遷移驗證。** 以既有發布清單推導前綴及待執行差異，正常變更無新增專用判斷。以 113／114 的 107 → 109、合法 108 續接、109 重播及錯誤 106、雜湊漂移作新舊計畫對照。特殊批次另保留原限制。確認來源、工具及回復版本相容後才移除重複分支，歷史檔案不動。
+
+### 驗收順序
+
+- 從 `server/orgmasterSsoHandoff.test.ts`、`server/orgmasterAuthApi.test.ts`、`server/orgmasterUsers.test.ts`、`src/components/GovernanceUsers.test.tsx`、`src/workspace/serverSynchronization.test.ts` 定位。隔離 PostgreSQL 保留原 19 組等價比對及拒絕案例，逐類記錄實際執行計畫、掃描列、暫存量與耗時。歷史放大時現行讀取不得展開所有版本，單人登入不得展開全員資格。
+- 用已發布來源的 `scripts/test-dev057-login-performance.ts` 重測「全部」。補 Platform 與 OrgMaster 兩入口的超管實際點選 AI-PDM、重新載入、快速切到 ProJED 再返回、搜尋與篩選。分開記冷暖、重開、首次登入及使用者操作。全部可搜尋 p50／p95 ≤2／4 秒，單一分頁 ≤500／1,000 ms。核對完整筆數與原資料一致，正常讀取 200、503 與逾時 0，無登入 401，無管理權 403。空結果、來源失敗與暫時斷線須可區分，恢復後可重試。
+- 交 Platform 各 reader 版本與實測結果，交 ProJED 本人管理員查詢的等價證據。普通 PDM 發布按既有三方切換，未確認前不將 v1 回執當成保留 Session。各消費者及恢復版本完成切換、舊讀取無使用後，移除舊查詢及過渡開關。
+
+### 12/13 隔離候選與未完成驗收
+
+基底 `e83b0c4`、分支 `codex/six-health-1213-org`。在 PG18 從 Platform 38a4 的 510 筆合成備份（SHA-256 前綴 `129005d41608`）還原，依序安裝 LF 來源 111–114，再驗 115（`e37bd313bffd`，清單順序 110）。第一輪用 CRLF 套用 113 會因舊函式文字比對失敗，重播工具改讀 LF，無改寫既有 migration。所有證據相對於本次工作樹的 `output/dev057-login-performance/`，輸出不入版控。
+
+- 115 在同交易依 active batch、現行工作區及 active policy 重建員工狀態、身分連結、准入與期限。保留同一身分的競爭資料，現行任用與管理權逐次驗證。草稿／歷史仍在原資料。沿 101 的全域失效，外部 AI-only 不快取。沒有證據證明各原生來源能逐人失效，未縮小失效範圍。
+- 回呼用一條連線在交易內建立 Session、核對完整 provider pair、Epoch 及准入快照。首次 me 保留即時撤銷查核。管理權成立時直接治理入口並行載入清單，切換分頁忽略舊回覆。編輯仍依原工作區版本與 CAS。Portal 原地保留 `read_portal_principal_visibility_v1`、`read_administration_state_v1`、`read_portal_target_visibility_v1` 與 `read_portal_orgmaster_visibility_v1`。ProJED 及其餘消費者不需改契約版本。
+- DEV-040 以同一份 profile 驗證來源、前綴及追加差異，保留舊已發布 107／109 與歷史 108 續接案例。新執行器只接受 109 或已驗 110。原 106、內容漂移及額外列仍拒絕。原始版本與 115 保持相容，可退回原應用程式、不做 down migration。退役待消費者與復原版本均確認無使用。此處未執行正式工具輪替或發布。
+
+**原生 SQL。** `health-1797171058364/comparison.json` 同一 REPEATABLE READ 交易內 23 組全部相等，保留清單陣列順序，集合比較去除 observed_at。下表為各一次查詢毫秒，另用 nested auto_explain 記錄實際掃描列估計（各關聯節點回傳與過濾列乘迴圈數之和），與最外層暫存區塊。時間與診斷分開量測。
+
+| 查詢 | 改前 → 改後 ms | 掃描列改前 → 改後 | 暫存寫入頁改前 → 改後 |
+| --- | ---: | ---: | ---: |
+| 身分對 | 689 → 172 | 3,339 → 2,388 | 0 → 0 |
+| Portal 地圖 | 1,678 → 735 | 16,606 → 14,700 | 2,805 → 0 |
+| 管理員狀態與本人 root | 670 → 462 | 13,434 → 12,894 | 707 → 0 |
+| AI-PDM 點查 | 354 → 200 | 6,924 → 6,654 | 0 → 0 |
+| FMS 點查 | 177 → 97 | 2,676 → 2,585 | 0 → 0 |
+| 油脂站點查 | 124 → 53 | 2,524 → 2,433 | 0 → 0 |
+| 全部 | 3,359 → 1,235 | 74,615 → 40,423 | 0 → 0 |
+| AI-PDM 清單 | 1,589 → 651 | 20,246 → 22,690 | 0 → 0 |
+
+**瀏覽器。** `benchmark/{before-direct,before-platform2,after-direct2,after-platform2}/result.json` 使用無視窗 Edge、原生 SSO broker、既有合成 Platform 登入及超管身分，分開新後端與同池暖機。各組各 1 次，列出逐筆，無 p95。起點為 launch 或 SSO start，終點為全部列可見、搜尋可用，另記實際輸入完成。AI-PDM 三欄依序為切入、重新載入、快速切往 ProJED 再返回，含資格篩選。單位均為 ms。
+
+| 入口 | 全部改前 → 改後 | 改後搜尋成功 | AI-PDM 改前 → 改後 |
+| --- | ---: | ---: | --- |
+| 直接冷 | 18,809 → 5,013 | 5,092 | 4,234／4,768／4,757 → 1,449／1,900／1,359 |
+| 直接暖 | 15,026 → 3,719 | 3,771 | 3,598／4,713／4,256 → 1,067／1,264／1,073 |
+| Platform 冷 | 23,187 → 5,275 | 5,314 | 4,208／3,972／4,827 → 1,300／944／1,317 |
+| Platform 暖 | 17,572 → 4,761 | 4,812 | 8,240／3,718／3,615 → 1,485／964／1,178 |
+
+改後 4/4 正常旅程成功，510 筆逐欄雜湊一致，AI-PDM 510 筆、2 筆有資格。匿名 401，無權 403 由伺服器測試覆蓋。第一組 Platform 暖機腳本誤點已開啟面板，定位逾時保留於 `before-platform`，依 aria-pressed 修正後重新配對。兩入口重開至搜尋 2,422／2,298 ms，兩次斷線後重試成功，模擬失焦 3.2 秒各 0 個背景請求。共機建置與測試負載會變動。完整畫面、分頁、跨站及重開時間尚未達標。
+
+**成長與回歸。** `health-1797171058364/growth.json` 各組先留首次、再取 20 筆身分點查，nearest-rank p50／p95 為基準 72.64／89.94 ms、歷史 28 → 280 版 80.71／124.32 ms、使用者 510 → 2,550 人 74.48／92.93 ms。歷史 p95 增加 38%，超過目標。5 倍使用者增加 3.3%。均核對同人資格及完整筆數。這是 SQL 點查，未證明完整登入 p95。原生 ABI 拒絕、撤銷、競爭、未生效、到期、外部來源及復原 18 組通過。相關 Vitest 161 項、發布與傳送 37 項通過。DEV-040 等 358 項首跑 46 項因測試中更動來源與 115 雜湊失敗，固定後由 `output/release4.log` 至 `release6.log` 重驗所有失敗。建置與 DB boundary 通過。尚缺十人同步登入、實際 72 小時、真人 Google、正式 503 後測、雲端 CPU、完整三方 A/B 及撤銷讀回，不能據此切換或發布。
+
+**重跑。** 在乾淨候選建置後，執行 `node scripts/test-dev057-health.mjs <Platform-38a4-root> growth`。最後一參數改為 `direct` 或 `platform` 可測各入口。主控協調後用 `platform 4320` 進行 72 小時，記錄週期操作、斷線恢復、失焦、重開、程序 CPU、記憶體及連線池至 `round-1/cycles.jsonl`。引數 4320 是分鐘。PG 與合成資料只在自有拋棄環境運作。
+
+**三方接點。** 從 `scripts/lib/dev057-isolated-pdm-publication.mts` 呼叫 `publishIsolatedRoleChange({handle, principalId, employeeId, relay, commandKey, roleId: 'role-qa'})`。handle 提供專屬 client、dataRoot、host、port、databaseName、targetClass。relay 接受固定路徑與 command，回傳原生 Response。只允許 dev014 或精確 jenfu_local_dev014 隔離命名。此入口合成任用寫入，走原生 impact、鎖定、outbox、讀回及終態查核。普通改權須帳號時間軸不變且明確注入 v2，停用、強制終止、全域登出維持 v1。無三方確認前正式預設仍為 v1。
+
 ## 正式失敗與優先順序
 
 12/11 台北時間 08:55:48 與 10:14:23，正式清單分別耗時 58.8、51.9 秒並回 503；兩筆都對到 PostgreSQL 取消清單查詢。12/10 同一正式版本有一次成功但花了 27.2 秒，請求跨過 CPU 上升時段。08:58–09:08 工作區索引收到 25 次讀取，中位數 21.0 秒；同期服務的文件讀取 SQL 共 2,516 次，包含同時段其他操作。08:33–13:08 另有 342 筆背景刷新讀取員工連結表被拒，與管理員的清單逾時分別驗收。

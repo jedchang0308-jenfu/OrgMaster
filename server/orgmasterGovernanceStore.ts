@@ -46,10 +46,10 @@ export async function readStoredGovernanceDocument(root: string, projectStandalo
 const locks = new Map<string, Promise<void>>()
 const heldPublicationLock = new AsyncLocalStorage<string>()
 async function withLock<T>(root: string, fn: () => Promise<T>) { const key = resolve(root); if (heldPublicationLock.getStore() === key) return fn(); const previous = locks.get(key) ?? Promise.resolve(); let release!: () => void; const current = new Promise<void>((resolveRelease) => { release = resolveRelease }); const queued = previous.then(() => current); locks.set(key, queued); await previous; try { return await fn() } finally { release(); if (locks.get(key) === queued) locks.delete(key) } }
-export function withGovernancePdmPublication<T>(root: string, actor: string, commandId: string, request: unknown, run: () => Promise<T>, replay?: () => Promise<T>) {
+export function withGovernancePdmPublication<T>(root: string, actor: string, commandId: string, request: unknown, run: () => Promise<T>, replay?: () => Promise<T>, assignmentPublication = false) {
   if (!orgmasterPdmPublicationEnabled() && !(usesCloudSqlPersistence() && orgmasterFmsPublicationConfigured())) return run()
   return withLock(root, () => heldPublicationLock.run(resolve(root),
-    () => withOrgmasterPdmPublication(actor, commandId, request, run, replay)))
+    () => withOrgmasterPdmPublication(actor, commandId, request, run, replay, { assignmentPublication })))
 }
 
 export async function withGovernanceLock<T>(root: string, fn: () => Promise<T>) { return withLock(root, fn) }
@@ -649,7 +649,7 @@ export async function publishGovernance(root: string, expectedRevision: string, 
       entityType: 'assignmentVersion', entityId: version.id, beforeHash: null, afterHash: version.snapshotHash, commandHashFormat: GOVERNANCE_COMMAND_HASH_FORMAT,
       commandResult: { operation: 'PUBLISH_ASSIGNMENTS', outcome: 'published', entityType: 'assignmentVersion', entityId: version.id, versionId: version.id } }, now)
     return { ...await persistV3(root, current, audited, source, undefined, catalogs), versionId: version.id }
-  }))
+  }), undefined, true)
 }
 export async function setActivePolicy(root: string, expectedRevision: string, commandId: string, reason: string, versionId: string | null, actor: GovernanceActorContext, context: GovernanceWriteContext = {}) {
   return withGovernancePdmPublication(root, actor.principalId, commandId, { expectedRevision, commandId, reason, versionId, context }, () =>

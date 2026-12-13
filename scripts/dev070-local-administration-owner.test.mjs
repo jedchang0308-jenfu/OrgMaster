@@ -225,9 +225,8 @@ test('local current ledger accepts exact installed rows and the known forward ap
  const historical=entries.slice(0,EMPLOYEE_DEADLINE_ENTRY.order+1)
  assert.equal(validateLocalLedger(historical,historical.map(row),database).count,91)
  assert.deepEqual(localOwnerMigrationEntries(historical.slice(0,-1)),historical.slice(0,-1))
- assert.deepEqual(localOwnerMigrationEntries(entries.slice(0,-2)),entries.slice(0,-2))
- assert.throws(()=>localOwnerMigrationEntries(entries.slice(0,-1)))
- assert.throws(()=>localOwnerMigrationEntries(entries.slice(0,-3)))
+ for (const count of [107,109]) assert.deepEqual(localOwnerMigrationEntries(entries.slice(0,count+1)),entries.slice(0,count+1))
+ for (const count of [106,108]) assert.throws(()=>localOwnerMigrationEntries(entries.slice(0,count+1)))
  const installedThrough058=entries.findIndex(e=>e.version==='dev059-orgmaster-058')+1
  assert.deepEqual(validateLocalLedger(entries,current.slice(0,installedThrough058),database).pending.map(e=>e.version),[
   'dev059-orgmaster-059','dev059-orgmaster-060','dev059-orgmaster-061','dev059-orgmaster-062','dev059-orgmaster-063','dev059-orgmaster-064',
@@ -237,7 +236,7 @@ test('local current ledger accepts exact installed rows and the known forward ap
  assert.deepEqual(validateLocalLedger(entries,historical.map(row),database).pending.map(e=>e.version),[...GOVERNANCE_READ_ENTRIES,...LOGIN_PERFORMANCE_ENTRIES].map(e=>e.version))
  assert.deepEqual(validateLocalLedger(entries,current.slice(0,-1),database).pending.map(e=>e.version),[LOGIN_PERFORMANCE_ENTRY.version])
  assert.deepEqual(validateLocalLedger(historical,historical.map(row).slice(0,-2),database).pending.map(e=>e.version),[PROJET_SIGNIN_ENTRY.version,EMPLOYEE_DEADLINE_ENTRY.version])
- assert.deepEqual(validateLocalLedger(entries,current.slice(0,-4),database).pending.map(e=>e.version),LOGIN_PERFORMANCE_ENTRIES.map(e=>e.version))
+ assert.deepEqual(validateLocalLedger(entries,current.slice(0,-LOGIN_PERFORMANCE_ENTRIES.length),database).pending.map(e=>e.version),LOGIN_PERFORMANCE_ENTRIES.map(e=>e.version))
  assert.throws(()=>validateLocalLedger(entries,[...current,{...current.at(-1),version:'unknown-049'}],database),/LEDGER_UNKNOWN/)
 })
 

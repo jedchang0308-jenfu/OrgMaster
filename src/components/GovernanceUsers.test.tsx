@@ -2,7 +2,7 @@
 import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
-import {GovernanceUsers, type UserIdentityLink} from './GovernanceUsers'
+import {GovernanceUsers, startOpeningDirectory, type UserIdentityLink} from './GovernanceUsers'
 import {USER_SYSTEMS,type UsersSnapshot} from '../governance/users'
 import type {ProjedUserRecord} from '../governance/projedUsers'
 ;(globalThis as Record<string,unknown>).IS_REACT_ACT_ENVIRONMENT=true
@@ -114,7 +114,7 @@ it('uses only the existing ProJED reader for a direct ProJED entry and fails clo
  expect(host.querySelectorAll('tbody tr')).toHaveLength(0)
  expect(host.querySelector('[role=alert]')!.textContent).toContain('管理員權限')
 })
-it('shows all systems and central classification filters without merging equal emails',async()=>{const fetch=vi.fn().mockImplementation(response);vi.stubGlobal('fetch',fetch);await render();expect(fetch).toHaveBeenCalledWith('/api/orgmaster/users/v1',{credentials:'same-origin',cache:'no-store'});expect(host.querySelectorAll('tbody tr')).toHaveLength(2);expect([...host.querySelectorAll('[role=tab]')].map(node=>node.textContent)).toEqual(['全部','OrgMaster','AI-PDM','JF-FMS','ProJED']);expect([...host.querySelectorAll('select')[0].options].map(node=>node.textContent)).toEqual(['全部類型','員工','非員工','待確認']);await select(0,'nonemployee');expect(host.querySelectorAll('tbody tr')).toHaveLength(1);expect(host.querySelector('tbody')!.textContent).toContain('獨立非員工')})
+it('shows all systems and central classification filters without merging equal emails',async()=>{const fetch=vi.fn().mockImplementation(response);vi.stubGlobal('fetch',fetch);await render();expect(fetch).toHaveBeenCalledWith('/api/orgmaster/users/v1',{credentials:'same-origin',cache:'no-store',signal:expect.any(AbortSignal)});expect(host.querySelectorAll('tbody tr')).toHaveLength(2);expect([...host.querySelectorAll('[role=tab]')].map(node=>node.textContent)).toEqual(['全部','OrgMaster','AI-PDM','JF-FMS','ProJED']);expect([...host.querySelectorAll('select')[0].options].map(node=>node.textContent)).toEqual(['全部類型','員工','非員工','待確認']);await select(0,'nonemployee');expect(host.querySelectorAll('tbody tr')).toHaveLength(1);expect(host.querySelector('tbody')!.textContent).toContain('獨立非員工')})
 
 it('keeps Jed, Dani, Peter and Han classified by the same central relationship after tab changes and ProJED reload',async()=>{
  const accounts=['Jed','Dani','Peter','Han'].map((name,index)=>({...account,displayName:name,googleSubject:'google-'+name,
@@ -228,4 +228,19 @@ it('retains independently loaded account bindings when subsystem directory fails
  expect(host.querySelectorAll('tbody tr')).toHaveLength(1)
  await click('查看',host.querySelector('tbody tr')!);expect(host.querySelector('dialog')?.textContent).toContain('無法取得')
  expect([...host.querySelectorAll('dialog button')].some(button=>button.textContent==='查看角色')).toBe(false)
+})
+
+it('consumes the opening request once and refetches after permission invalidation',async()=>{
+ const fetcher=vi.fn().mockImplementation(response)
+ vi.stubGlobal('fetch',fetcher)
+ const projection={}
+ const dispose=startOpeningDirectory(projection)
+ await act(async()=>root.render(<GovernanceUsers canManage principalId="admin" projection={projection} {...callbacks}/>))
+ dispose()
+ expect(fetcher).toHaveBeenCalledTimes(1)
+ expect(host.querySelectorAll('tbody tr')).toHaveLength(2)
+ await act(async()=>root.render(<GovernanceUsers canManage principalId="admin" projection={{}} {...callbacks}/>))
+ expect(fetcher).toHaveBeenCalledTimes(2)
+ await click('重新載入')
+ expect(fetcher).toHaveBeenCalledTimes(3)
 })

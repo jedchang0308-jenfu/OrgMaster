@@ -1,16 +1,22 @@
 import { createHash } from 'node:crypto'
 import type { Pool } from 'pg'
-import { pdmRevocationCommand, parsePdmRevocationReceipt, type PdmRevocationReceipt } from './orgmaster-pdm-revocation-wire.mts'
+import { ordinaryPdmImpact, pdmPublicationCommand, parsePdmPublicationReceipt, type PdmPublicationCommand, type PdmPublicationReceipt, pdmRevocationCommand, parsePdmRevocationReceipt, type PdmRevocationReceipt } from './orgmaster-pdm-revocation-wire.mts'
 import { finishFmsPublication, fmsPublicationColumns, fmsPublicationCommand, fmsPublicationEffect, fmsPublicationPendingReceipt,
   prepareFmsPublication, readFmsPublicationImpact, type FmsPublicationClient, type FmsPublicationFields,
   type FmsPublicationOptions } from './orgmaster-fms-publication.mts'
 
 export type Database = Pick<Pool, 'query'>
 export type Client = {
+  isolatedPublication?: {
+    assertDatabase(database: Database): Promise<void>
+    dispatch(command: PdmPublicationCommand): Promise<PdmPublicationReceipt>
+    readback(command: PdmPublicationCommand): Promise<PdmPublicationReceipt | null>
+  }
   readback(command: ReturnType<typeof pdmRevocationCommand>): Promise<PdmRevocationReceipt | null>
   dispatch(command: ReturnType<typeof pdmRevocationCommand>): Promise<PdmRevocationReceipt>
 }
 type Operation = Partial<FmsPublicationFields> & {
+  preserve_sessions?: boolean
   operation_id: string
   request_hash: string
   baseline_version: string
@@ -21,15 +27,16 @@ type Operation = Partial<FmsPublicationFields> & {
   prepare_event_id: string
   terminal_event_id: string
   expired: boolean
-  prepare_receipt: PdmRevocationReceipt | null
+  prepare_receipt: PdmRevocationReceipt | PdmPublicationReceipt | null
   owner_delivery: boolean
   decision: 'published' | 'cancelled' | null
-  terminal_receipt: PdmRevocationReceipt | null
+  terminal_receipt: PdmRevocationReceipt | PdmPublicationReceipt | null
 }
 
 const columns = `operation_id, request_hash, baseline_version::text, publication_version::text,
   principal_ids, impact_hash, impact_at::text, prepare_event_id, terminal_event_id, (expires_at <= clock_timestamp()) AS expired,
-  prepare_receipt, owner_delivery, decision, terminal_receipt`
+  prepare_receipt, owner_delivery, decision, terminal_receipt,
+  (to_jsonb(pdm_session_publication_v1)->>'preserve_sessions')::boolean AS preserve_sessions`
 function publicationHash(value: unknown) {
   const sorted = (item: unknown): unknown => Array.isArray(item) ? item.map(sorted) : item && typeof item === 'object'
     ? Object.fromEntries(Object.keys(item).sort().map(key => [key, sorted((item as Record<string, unknown>)[key])])) : item
@@ -67,10 +74,20 @@ function fmsImpactHash(impact: ReturnType<typeof changesBetween>) {
 }
 
 function command(row: Operation, phase: 'prepare' | 'published' | 'cancelled') {
-  return pdmRevocationCommand({
+  return (row.preserve_sessions ? pdmPublicationCommand : pdmRevocationCommand)({
     operationId: row.operation_id, baselineVersion: row.baseline_version,
     publicationVersion: row.publication_version, principalIds: row.principal_ids,
   }, phase === 'prepare' ? row.prepare_event_id : row.terminal_event_id, phase)
+}
+
+async function deliver(row: Operation, phase: 'prepare' | 'published' | 'cancelled', client?: Client) {
+  const message = command(row, phase)
+  const stored = phase === 'prepare' ? row.prepare_receipt : row.terminal_receipt
+  if (message.contractVersion === 'jenfu.pdm-session-publication.v2') {
+    if (!client?.isolatedPublication) throw pending()
+    return parsePdmPublicationReceipt(stored ?? await client.isolatedPublication.dispatch(message), message)
+  }
+  return parsePdmRevocationReceipt(stored ?? await client?.dispatch(message), message)
 }
 
 async function finish(database: Database, client: Client, row: Operation) {
@@ -83,15 +100,18 @@ async function finish(database: Database, client: Client, row: Operation) {
   }
   // Terminal commands require a prepare receipt in PDM. Ensure the exact
   // prepare can be reconciled even if the owner cancelled during a lost reply.
-  if (!row.prepare_receipt) {
-    const prepare = await client.readback(command(row, 'prepare'))
-    if (!prepare) {
-      // Another sender may already be in flight. Use the same event ID and
-      // let the consumer serialize it with the terminal command.
-      await client.dispatch(command(row, 'prepare'))
-    }
-  }
-  const terminal = await client.dispatch(command(row, row.decision))
+  if (row.preserve_sessions) {
+    if (!client.isolatedPublication) throw pending()
+    await client.isolatedPublication.assertDatabase(database)
+    await deliver(row, 'prepare', client)
+  } else if (!row.prepare_receipt) {
+    const prepare = pdmRevocationCommand({ operationId: row.operation_id, baselineVersion: row.baseline_version,
+      publicationVersion: row.publication_version, principalIds: row.principal_ids }, row.prepare_event_id, 'prepare')
+    const prior = await client.readback(prepare)
+    if (prior) parsePdmRevocationReceipt(prior, prepare)
+    else await deliver(row, 'prepare', client)
+  } else await deliver(row, 'prepare', client)
+  const terminal = await deliver(row, row.decision, client)
   await database.query(`UPDATE ${table} SET terminal_receipt=$2
     WHERE operation_id=$1 AND decision=$3 AND terminal_receipt IS NULL`,
   [row.operation_id, JSON.stringify(terminal), row.decision])
@@ -103,8 +123,7 @@ async function finishPublication(database: Database, row: Operation, pdm?: Clien
 
 async function preparePdmPublication(row: Operation, client?: Client) {
   if (!row.principal_ids.length) return null
-  const prepare = command(row, 'prepare')
-  return parsePdmRevocationReceipt(row.prepare_receipt ?? await client?.dispatch(prepare), prepare)
+  return deliver(row, 'prepare', client)
 }
 
 export async function reconcileOrgmasterPdmPublications(database: Database, client: Client, fms?: FmsPublicationClient) {
@@ -147,6 +166,7 @@ export type PdmPublicationOptions<T> = {
   deliveryDatabase: () => Database
   write: () => Promise<T>
   replay?: () => Promise<T>
+  assignmentPublication?: boolean
   advanceLifecycleVersion?: boolean
   ownerDelivery?: boolean
   // Resolve only from owner data under the publication locks. Null preserves
@@ -189,6 +209,7 @@ export async function publishAfterOrgmasterPdmRevocation<T>(options: PdmPublicat
       return { result: await options.write() }
     }
     if (active.pdm && !client && !options.ownerDelivery) throw pending()
+    if (client?.isolatedPublication) await client.isolatedPublication.assertDatabase(database)
     const existing = await load(database)
     if (existing) {
       if (existing.expired && existing.decision === null) {
@@ -222,12 +243,14 @@ export async function publishAfterOrgmasterPdmRevocation<T>(options: PdmPublicat
         WHERE (${pdmPendingReceipt} AND principal_ids && $1::text[])
         ${fms ? `OR (${fmsPublicationPendingReceipt} AND fms_principal_ids && $2::text[])` : ''} LIMIT 1`,
       [principalIds, ...(fms ? [fmsPrincipalIds] : [])])).rowCount) throw pending()
+    const preserve = Boolean(client?.isolatedPublication && options.assignmentPublication && !options.advanceLifecycleVersion
+      && !options.ownerDelivery && ordinaryPdmImpact(impact))
     const inserted = await database.query<Operation>(`INSERT INTO ${table}
       (operation_id, actor_principal_id, command_key, request_hash, baseline_version,
-       publication_version, principal_ids, impact_hash, expires_at, owner_delivery
+       publication_version, principal_ids, impact_hash, expires_at, owner_delivery ${preserve ? ', preserve_sessions' : ''}
        ${fms ? ', fms_principal_ids, fms_impact_hash, fms_prepare_event_id, fms_terminal_event_id' : ''})
       VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6::text[], $7,
-        clock_timestamp()+CASE WHEN $8 THEN interval '5 minutes' ELSE interval '60 seconds' END, $8
+        clock_timestamp()+CASE WHEN $8 THEN interval '5 minutes' ELSE interval '60 seconds' END, $8 ${preserve ? ', true' : ''}
         ${fms ? `, $9::text[], $10, CASE WHEN cardinality($9::text[])>0 THEN gen_random_uuid() END,
           CASE WHEN cardinality($9::text[])>0 THEN gen_random_uuid() END` : ''})
       RETURNING ${appColumns}`, [options.actor, options.commandKey, requestHash, baseline, publicationVersion,
@@ -254,7 +277,7 @@ export async function publishAfterOrgmasterPdmRevocation<T>(options: PdmPublicat
       const baseline = await lockVersion(database)
       const active = await activeAt(database)
       const current = await load(database)
-      if (!current || current.operation_id !== row.operation_id || current.decision === 'cancelled') throw conflict()
+      if (!current || current.preserve_sessions !== row.preserve_sessions || current.operation_id !== row.operation_id || current.decision === 'cancelled') throw conflict()
       if (current.decision === 'published') return { replay: true }
       if (baseline !== row.baseline_version || current.expired) {
         await cancel(database, row.operation_id)

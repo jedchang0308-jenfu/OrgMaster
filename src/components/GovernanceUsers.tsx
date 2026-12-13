@@ -1,12 +1,12 @@
 import { InlineSpinner } from './InlineSpinner'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { USERS_VERSION, USER_SYSTEMS, directoryUserLabel, userStatusLabel, userSystemName, type DirectoryUser, type UsersSnapshot, type UserSystemId } from '../governance/users'
 import type { ProjedUserCommand, ProjedUsersSnapshot } from '../governance/projedUsers'
 import { requestProjedUsers, ProjedUsersRequestFailure } from './GovernanceProjedUsers'
 import './GovernanceUsers.css'
 import { employeeIdentityKind, employeeIdentityLabel } from '../governance/employeeRelationship'
 
-async function requestDirectory(system: 'all' | UserSystemId): Promise<UsersSnapshot> {
+async function requestDirectory(system: 'all' | UserSystemId, signal?: AbortSignal): Promise<UsersSnapshot> {
   if (system === 'projed') {
     const value = await requestProjedUsers()
     return { contractVersion: USERS_VERSION, systems: [{ applicationId: 'projed', state: 'READY' }],
@@ -18,13 +18,30 @@ async function requestDirectory(system: 'all' | UserSystemId): Promise<UsersSnap
         systems: [{ applicationId: 'projed', status: !account.enabled ? 'DISABLED' : account.loginEligible ? 'ELIGIBLE' : 'INELIGIBLE', projed: account }],
       })) }
   }
-  const response = await fetch('/api/orgmaster/users/v1' + (system === 'all' ? '' : '?applicationId=' + encodeURIComponent(system)), { credentials: 'same-origin', cache: 'no-store' })
+  const response = await fetch('/api/orgmaster/users/v1' + (system === 'all' ? '' : '?applicationId=' + encodeURIComponent(system)), { credentials: 'same-origin', cache: 'no-store', signal })
   if (!response.ok) throw new Error(response.status === 401 ? '登入已失效，請重新登入。' : response.status === 403 ? '需要 OrgMaster 管理員權限。' : '目前無法讀取清單，請重新載入。')
   const value = await response.json() as UsersSnapshot
   if (value.contractVersion !== USERS_VERSION || !Array.isArray(value.users) || !Array.isArray(value.systems)
     || value.users.some(row => typeof row.id !== 'string' || !['employee', 'nonemployee'].includes(row.kind) || !Array.isArray(row.systems))) throw new Error('目前無法確認資料，請重新載入。')
   return value
 }
+// A one-use handoff between workspace hydration and the initial directory.
+// Permission projections are per authenticated session and revision. No
+// completed list survives a consumed handoff, invalidation or navigation.
+const opening = new WeakMap<object, Promise<UsersSnapshot>>()
+export function startOpeningDirectory(projection: object) {
+  const controller = new AbortController()
+  const request = requestDirectory('all', controller.signal)
+  opening.set(projection, request)
+  void request.catch(() => { if (opening.get(projection) === request) opening.delete(projection) })
+  return () => {
+    if (opening.get(projection) === request) {
+      opening.delete(projection)
+      controller.abort()
+    }
+  }
+}
+
 const externalLabels = { NONE: '無', PENDING: '待核准', ACTIVE: '有效', INACTIVE: '已停用', REJECTED: '已拒絕', WITHDRAWN: '已撤回' }
 const identityLabels = { UNREGISTERED: '尚未首次登入', ACTIVE: '有效', INACTIVE: '已停用' }
 const commandLabels = { disable: '停用 ProJED', restore: '恢復 ProJED', 'link-employee': '連結員工關係', 'unlink-employee': '停用員工關係' }
@@ -33,11 +50,11 @@ export type UserIdentityLink = {
   subjectHint: string; issuer: string; status: 'active' | 'inactive'; accountType: string; canChangeStatus: boolean
 }
 type Props = {
-  canManage: boolean; principalId: string; initialSystem?: 'all' | UserSystemId; onExternal: () => void; onRoles: () => void
+  projection?: object; canManage: boolean; principalId: string; initialSystem?: 'all' | UserSystemId; onExternal: () => void; onRoles: () => void
   identityLinks?: UserIdentityLink[]; identityBusy?: boolean; onOpenEmployee?: (id: string) => void
   onIdentityStatus?: (link: UserIdentityLink) => void
 }
-export function GovernanceUsers({ canManage, principalId, initialSystem = 'all', onExternal, onRoles, identityLinks = [], identityBusy = false, onOpenEmployee, onIdentityStatus }: Props) {
+export function GovernanceUsers({ projection, canManage, principalId, initialSystem = 'all', onExternal, onRoles, identityLinks = [], identityBusy = false, onOpenEmployee, onIdentityStatus }: Props) {
   const [snapshot, setSnapshot] = useState<UsersSnapshot | null>(null)
   const [system, setSystem] = useState<'all' | UserSystemId>(initialSystem)
   const [search, setSearch] = useState(''), [kind, setKind] = useState('all'), [status, setStatus] = useState('all')
@@ -48,27 +65,57 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
   const actor = useRef({ principalId }), allowed = useRef(canManage), inFlight = useRef(false), loadGeneration = useRef(0)
   if (actor.current.principalId !== principalId) actor.current = { principalId }
   allowed.current = canManage
-  async function load(requestedSystem = system) {
+  const pendingRead = useRef<{ system: typeof system; controller: AbortController } | null>(null)
+  async function load(requestedSystem = system, initial = false) {
+    if (pendingRead.current?.system === requestedSystem) return
+    pendingRead.current?.controller.abort()
+    const controller = new AbortController()
+    pendingRead.current = { system: requestedSystem, controller }
+    const prefetched = initial && requestedSystem === 'all' && projection ? opening.get(projection) : undefined
+    if (prefetched && projection) opening.delete(projection)
     const expected = actor.current, generation = ++loadGeneration.current
     setError('')
     try {
-      const value = await requestDirectory(requestedSystem)
+      const value = await (prefetched ?? requestDirectory(requestedSystem, controller.signal))
       if (actor.current === expected && generation === loadGeneration.current) setSnapshot(value)
     } catch (failure) {
       if (actor.current === expected && generation === loadGeneration.current) { setSnapshot(null); setError((failure as Error).message) }
+    } finally {
+      if (pendingRead.current?.controller === controller) pendingRead.current = null
     }
   }
   useEffect(() => {
     setSnapshot(null); setSelected(null); setPending(null); setConfirm(null); setNotice(''); setBusy(false); inFlight.current = false
-    void load()
-    return () => { actor.current = { ...actor.current }; ++loadGeneration.current }
+    return () => {
+      actor.current = { ...actor.current }
+    }
   }, [principalId])
+  useEffect(() => {
+    setSnapshot(null)
+    void load(system, true)
+    return () => {
+      pendingRead.current?.controller.abort()
+      pendingRead.current = null
+      ++loadGeneration.current
+    }
+  }, [principalId, projection])
   useEffect(() => { if (!canManage) setConfirm(null) }, [canManage])
   useEffect(() => { if (notice) { const timer = window.setTimeout(() => setNotice(''), 4000); return () => window.clearTimeout(timer) } }, [notice])
   // Match only exact Principals; an equal email never joins two accounts.
+  const byPrincipal = useMemo(() => {
+    const groups = new Map<string, UserIdentityLink[]>()
+    for (const link of identityLinks) {
+      const group = groups.get(link.principalId)
+      if (group) group.push(link)
+      else groups.set(link.principalId, [link])
+    }
+    return groups
+  }, [identityLinks])
   const users: DirectoryUser[] = [...(snapshot?.users ?? [])]
+  const present = new Set(users.map(user => user.principalId))
   for (const link of identityLinks) {
-    if (users.some(row => row.principalId === link.principalId)) continue
+    if (present.has(link.principalId)) continue
+    present.add(link.principalId)
     users.push({ id: 'principal:' + link.principalId, principalId: link.principalId,
       displayName: link.employeeName, email: null, kind: 'nonemployee', systems: [] })
   }
@@ -139,7 +186,7 @@ export function GovernanceUsers({ canManage, principalId, initialSystem = 'all',
     && (system === 'all' || relevant(row).length > 0)
     && (status === 'all' || relevant(row).some(app => app.status === status))
     && (!query || [row.displayName, row.email, row.principalId, row.id,
-      ...identityLinks.filter(link => link.principalId === row.principalId).flatMap(link => [link.subjectHint, link.employeeName])
+      ...(byPrincipal.get(row.principalId ?? '') ?? []).flatMap(link => [link.subjectHint, link.employeeName])
     ].some(value => value?.toLocaleLowerCase().includes(query))))
   const tabs = [{ id: 'all' as const, name: '全部' }, ...USER_SYSTEMS]
   function open(row: DirectoryUser) { focusBefore.current = document.activeElement as HTMLElement; setSelected(row.id); setConfirm(null) }

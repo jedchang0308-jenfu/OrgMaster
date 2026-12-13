@@ -2,13 +2,13 @@ import assert from 'node:assert/strict'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash, randomBytes } from 'node:crypto'
 import { spawn } from 'node:child_process'
-import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { appendFile, access, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { resolve, dirname, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import net from 'node:net'
 
-type Options = { phase: string; sourceRoot: string; sourceRef: string | null; frontendRoot: string; platformRoot: string;
-  binding: string; output: string; rounds: number; sequence: string[]; warmup: number; runHttp: boolean; check: boolean; label: string; compare: string | null }
+type Options = { soakMinutes: number; phase: string; sourceRoot: string; sourceRef: string | null; frontendRoot: string; platformRoot: string;
+  binding: string; output: string; rounds: number; entry: 'direct' | 'platform'; tabs: boolean; sequence: string[]; warmup: number; runHttp: boolean; check: boolean; label: string; compare: string | null }
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const hash = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')
 const cleanError = (error: any) => ({ name: String(error?.name ?? 'Error'), code: /^[A-Z0-9_]+$/.test(String(error?.code)) ? error.code : undefined,
@@ -17,10 +17,10 @@ const sourceImport = (options: Options, file: string) => import(pathToFileURL(re
 
 function optionsFromArgs(): Options {
   const values: Record<string, string> = {}, flags = new Set<string>()
-  const valued = new Set(['--phase', '--source-root', '--source-ref', '--frontend-root', '--platform-root', '--binding', '--output', '--rounds', '--sequence', '--warmup-me-count', '--label', '--compare'])
+  const valued = new Set(['--soak-minutes', '--entry', '--phase', '--source-root', '--source-ref', '--frontend-root', '--platform-root', '--binding', '--output', '--rounds', '--sequence', '--warmup-me-count', '--label', '--compare'])
   for (let index = 2; index < process.argv.length; index++) {
     const name = process.argv[index]
-    if (['--check', '--run-http', '--help'].includes(name)) { flags.add(name); continue }
+    if (['--tabs', '--check', '--run-http', '--help'].includes(name)) { flags.add(name); continue }
     assert.ok(valued.has(name) && process.argv[index + 1] && !process.argv[index + 1].startsWith('--'), 'Invalid option: ' + name)
     values[name] = process.argv[++index]
   }
@@ -28,7 +28,10 @@ function optionsFromArgs(): Options {
     console.log('node scripts/test-dev057-login-performance.ts --phase before|after --source-root PATH --source-ref REF --binding PATH --rounds 1 --sequence cold,warm --check|--run-http [--label UNIQUE] [--compare BEFORE_RESULT_JSON]')
     process.exit(0)
   }
+  const entry = values['--entry'] ?? 'direct'
+  assert.ok(entry === 'direct' || entry === 'platform')
   const result: Options = {
+    entry, tabs: flags.has('--tabs'), soakMinutes: Number(values['--soak-minutes'] ?? 0),
     phase: values['--phase'] ?? '', sourceRoot: resolve(values['--source-root'] ?? root), sourceRef: values['--source-ref'] ?? null,
     frontendRoot: resolve(values['--frontend-root'] ?? root),
     platformRoot: resolve(values['--platform-root'] ?? 'C:/Users/user/.codex/worktrees/38a4/Jenfu-Platform'),
@@ -39,7 +42,10 @@ function optionsFromArgs(): Options {
     compare: values['--compare'] ? resolve(values['--compare']) : null,
   }
   assert.ok(['before', 'after'].includes(result.phase)); assert.ok(result.runHttp !== result.check, 'Choose exactly --check or --run-http')
-  assert.ok(Number.isInteger(result.rounds) && result.rounds >= 1 && result.rounds <= 3)
+  assert.ok(Number.isInteger(result.soakMinutes) && result.soakMinutes >= 0 && result.soakMinutes <= 4320)
+  if (result.soakMinutes) assert.ok(result.rounds === 1 && result.tabs && result.phase === 'after' && result.sequence.join(',') === 'cold')
+  assert.match(result.label, /^[a-zA-Z0-9_-]{0,80}$/)
+  assert.ok(Number.isInteger(result.rounds) && result.rounds >= 1 && result.rounds <= 30)
   assert.ok(['cold', 'cold,warm'].includes(result.sequence.join(',')))
   assert.ok(Number.isInteger(result.warmup) && result.warmup >= 0 && result.warmup <= 8)
   assert.match(result.label, /^[a-zA-Z0-9_-]{0,40}$/)
@@ -54,10 +60,10 @@ async function inspect(options: Options) {
   assert.ok(Number.isInteger(binding.database.port) && binding.database.port >= 1024)
   assert.match(binding.database.databaseName, /^dev014_[a-f0-9]{20}$/)
   for (const key of ['principalId', 'employeeId', 'identityIssuer', 'identitySubject']) assert.ok(binding[key])
-  const files = ['server/orgmasterServer.ts', 'server/orgmasterAuthApi.ts', 'server/orgmasterPrincipalAdmissionRepository.ts',
+  const files = ['server/orgmasterServer.ts', 'server/orgmasterSsoHandoff.ts', 'db/migrations/115_dev057_current_governance_inputs.sql', 'server/orgmasterAuthApi.ts', 'server/orgmasterPrincipalAdmissionRepository.ts',
     'server/orgmasterManagedIdentityRepository.ts', 'server/orgmasterSessionRepository.ts', 'server/orgmasterUsers.ts']
   const products: Record<string, string> = {}
-  for (const file of files) products[file] = hash(await readFile(resolve(options.sourceRoot, file)))
+  for (const file of files.filter(file => options.phase === 'after' || !file.startsWith('db/'))) products[file] = hash(await readFile(resolve(options.sourceRoot, file)))
   const frontend = await readFile(resolve(options.frontendRoot, 'dist/index.html'))
   const assets: Record<string, string> = {}
   for (const match of frontend.toString().matchAll(/(?:src|href)="(\/assets\/[^"?]+)"/g)) assets[match[1]] = hash(await readFile(resolve(options.frontendRoot, 'dist', '.' + match[1])))
@@ -85,7 +91,8 @@ async function benchmark(options: Options) {
   const comparison = options.compare ? JSON.parse(await readFile(options.compare, 'utf8')) : null
   if (comparison) {
     assert.equal(comparison.status, 'PASS', 'Comparison must be a completed successful baseline')
-    assert.deepEqual(provenance.frontend, comparison.frontend, 'Before/after must use the exact same frontend')
+    assert.equal(options.entry, comparison.entry ?? 'direct')
+    assert.equal(options.tabs, comparison.tabs ?? false)
     assert.deepEqual(provenance.backup, comparison.backup, 'Before/after restored dataset must have the same backup hashes')
     assert.deepEqual(provenance.database, comparison.database, 'Before/after must use the same owned database')
   }
@@ -109,7 +116,7 @@ async function benchmark(options: Options) {
   const states: any[] = [], sql: any[] = [], http: any[] = [], email: any[] = [], backendEvents: any[] = []
   const pathContext = new AsyncLocalStorage<string>()
   let stage = 'setup', firstFailure: any = null, browser: any
-  const report: any = { ...provenance, phase: options.phase, phaseDir, processId: process.pid,
+  const report: any = { ...provenance, entry: options.entry, tabs: options.tabs, phase: options.phase, phaseDir, processId: process.pid,
     sequence: options.sequence, rounds: options.rounds, warmupMeCount: options.warmup,
     runtimeRoot: options.frontendRoot, transport: 'HTTP loopback; native SSO/PKCE/state/session; test-only service identity token',
     coldDefinition: 'New runtime pool and broker backend, not a PostgreSQL shared-buffer/cache reset',
@@ -139,14 +146,21 @@ async function benchmark(options: Options) {
         const runtimeConfig = dbModule.resolveOrgmasterDatabaseConfig(process.env)
         assert.equal(runtimeConfig.statementTimeoutMillis, 30000, 'SQL deadline must remain 30 seconds')
         pool.on('connect', (client: any) => backendEvents.push({ stage, kind: 'new-runtime-backend', pid: client.processID, at: performance.now() }))
-        const query = pool.query.bind(pool)
-        pool.query = async (...args: any[]) => {
+        // Pool.query delegates via callbacks. Instrument promise-based client
+        // queries separately so the callback transaction is visible exactly once.
+        const observe = (query: any) => async (...args: any[]) => {
           const start = performance.now(), statement = String(args[0]), event: any = { stage, path: pathContext.getStore() ?? 'outside-http',
             kind: /read_employee_managed_identity_v1/.test(statement) ? 'session-email-readmodel' : /read_user_directory_v2/.test(statement) ? 'directory' : /read_session_admission_snapshot/.test(statement) ? 'admission' : /app_sessions/.test(statement) ? 'session' : 'other' }
           try { const result = await query(...args); event.rows = result.rowCount; return result }
           catch (error: any) { event.error = cleanError(error); throw error }
           finally { event.milliseconds = performance.now() - start; sql.push(event) }
         }
+        pool.query = observe(pool.query.bind(pool))
+        pool.on('connect', (client: any) => {
+          const native = client.query.bind(client)
+          const timed = observe(native)
+          client.query = (...args: any[]) => typeof args.at(-1) === 'function' ? native(...args) : timed(...args)
+        })
         const managed = managedModule.createManagedIdentityRepository({ root: options.frontendRoot, devEnabled: false, database: pool })
         const managedIdentity = managedServiceModule.createManagedIdentityService({ root: options.frontendRoot, devEnabled: false, repository: managed })
         const config: any = { publicBaseUrl: new URL('http://127.0.0.1:1'), postgresUrl: url.toString(), sessionHashPepper: randomBytes(32).toString('hex'),
@@ -207,7 +221,9 @@ async function benchmark(options: Options) {
         sso = authModule.createOrgmasterAuthMiddleware(() => runtime, false, { environment, serviceToken: async () => 'fixture-orgmaster' })
         console.log(JSON.stringify({ event: 'LOGIN_BENCH_RUNTIME_READY', processId: process.pid, round, orgOrigin: origin, brokerOrigin: brokerBinding.loopbackOrigin, output: phaseDir, databasePort: target.port }))
         context = await browser.newContext({ viewport: { width: 1440, height: 960 }, serviceWorkers: 'block' })
-        const page = await context.newPage(); page.setDefaultTimeout(60000)
+        const page = await context.newPage(); page.setDefaultTimeout(30000)
+        await page.route(brokerBinding.loopbackOrigin + '/**', (route: any) =>
+          /^\/(?:__fixture|api)\//.test(new URL(route.request().url()).pathname) ? route.continue() : route.abort())
         await page.goto(brokerBinding.loopbackOrigin + '/__fixture/login?returnTo=' + encodeURIComponent('/__fixture/metrics'), { waitUntil: 'domcontentloaded' })
         const returnTo = '/?panels=governance&focus=governance'
         for (const temperature of options.sequence) {
@@ -218,9 +234,9 @@ async function benchmark(options: Options) {
           stage = 'r' + round + '-' + temperature
           const trace: any[] = [], bodies = new Map<string, any>(), pending: Promise<any>[] = [], requestTimes = new WeakMap<object, number>()
           let t0: number | undefined
-          const onRequest = (request: any) => { const at = performance.now(); requestTimes.set(request, at); const pathname = new URL(request.url()).pathname; if (pathname === '/api/auth/jenfu-sso/start' && t0 === undefined) t0 = at }
+          const onRequest = (request: any) => { const at = performance.now(); requestTimes.set(request, at); const pathname = new URL(request.url()).pathname; if (pathname === (options.entry === 'platform' ? '/api/apps/orgmaster/launch' : '/api/auth/jenfu-sso/start') && t0 === undefined) t0 = at }
           const onResponse = (response: any) => {
-            const url = new URL(response.url()); if (url.origin !== origin || !url.pathname.startsWith('/api/')) return
+            const url = new URL(response.url()); if (![origin, brokerBinding.loopbackOrigin].includes(url.origin) || !url.pathname.startsWith('/api/')) return
             const entry: any = { path: url.pathname, applicationId: url.searchParams.get('applicationId'), status: response.status(), requestAt: requestTimes.get(response.request()), headersAt: performance.now() }
             if (url.pathname === '/api/auth/jenfu-sso/callback') {
               const location = response.headers().location
@@ -234,7 +250,14 @@ async function benchmark(options: Options) {
           page.on('request', onRequest); page.on('response', onResponse)
           const journey: any = { round, temperature, backendPolicy: temperature === 'cold' ? 'fresh runtime/broker backend' : 'same pool after explicit /me warmup', warmupMeCount: temperature === 'warm' ? options.warmup : 0 }
           try {
-            await page.goto(origin + '/api/auth/jenfu-sso/start?returnTo=' + encodeURIComponent(returnTo), { waitUntil: 'domcontentloaded' })
+            if (options.entry === 'platform') {
+              await page.goto(brokerBinding.loopbackOrigin + '/api/apps/orgmaster/launch', { waitUntil: 'domcontentloaded' })
+              const launcher = page.locator('#workspace-launcher').getByRole('button', { name: /角色治理/ })
+              await launcher.waitFor()
+              if (await launcher.getAttribute('aria-pressed') !== 'true') await launcher.click()
+            } else {
+              await page.goto(origin + '/api/auth/jenfu-sso/start?returnTo=' + encodeURIComponent(returnTo), { waitUntil: 'domcontentloaded' })
+            }
             await page.locator('.governance-users').waitFor({ state: 'visible' })
             await page.waitForFunction(() => document.querySelector('.governance-users')?.getAttribute('aria-busy') === 'false'
               && !document.querySelector('.governance-loading') && !document.querySelector('.governance-center [role="alert"]'))
@@ -269,6 +292,38 @@ async function benchmark(options: Options) {
             assert.ok(journey.usersRequests.length >= 1 && journey.usersRequests.every((row: any) => row.applicationId === null && row.status === 200))
             await writeFile(resolve(roundDir, temperature + '-users.json'), JSON.stringify({ excluded: 'employeeRelationship.observedAt only', rows }, null, 2), { flag: 'wx' })
             await page.screenshot({ path: resolve(roundDir, temperature + '-ready.png'), fullPage: false })
+            if (options.tabs) {
+              const directory = page.locator('.governance-users')
+              const tab = (name: string) => directory.getByRole('tab', { name, exact: true })
+              const measure = async (action: () => Promise<void>) => {
+                const response = page.waitForResponse((r: any) => new URL(r.url()).searchParams.get('applicationId') === 'ai-pdm'
+                  && new URL(r.url()).pathname === '/api/orgmaster/users/v1')
+                const start = performance.now()
+                await action()
+                const result = await response
+                assert.equal(result.status(), 200)
+                const data = await result.json()
+                assert.deepEqual(data.systems, [{ applicationId: 'ai-pdm', state: 'READY' }])
+                await page.locator('.governance-users[aria-busy="false"]').waitFor()
+                assert.equal(await tab('AI-PDM').getAttribute('aria-selected'), 'true')
+                assert.equal(await directory.locator('tbody tr').count(), data.users.length)
+                const eligible = data.users.filter((row: any) => row.systems.some((app: any) => app.applicationId === 'ai-pdm' && app.status === 'ELIGIBLE')).length
+                const filter = directory.getByLabel('登入資格')
+                await filter.selectOption('ELIGIBLE')
+                assert.equal(await directory.locator('tbody tr').count(), eligible)
+                const elapsed = performance.now() - start
+                await filter.selectOption('all')
+                const normalized = data.users.map((user: any) => ({ ...user, employeeRelationship: { ...user.employeeRelationship, observedAt: null } }))
+                return { elapsed, rows: data.users.length, eligible, hash: hash(JSON.stringify(normalized)) }
+              }
+              journey.aiPdm = await measure(() => tab('AI-PDM').click())
+              journey.reload = await measure(() => directory.getByRole('button', { name: '重新載入', exact: true }).click())
+              await tab('ProJED').click()
+              journey.returnTab = await measure(() => tab('AI-PDM').click())
+              assert.equal(journey.reload.hash, journey.aiPdm.hash)
+              assert.equal(journey.returnTab.hash, journey.aiPdm.hash)
+              if (comparison) assert.equal(journey.aiPdm.hash, comparison.states[states.length].aiPdm.hash)
+            }
             journey.status = 'PASS'
           } catch (error: any) {
             journey.status = 'FAILED'; journey.error = cleanError(error); firstFailure ??= { round, temperature, ...cleanError(error) }
@@ -281,6 +336,59 @@ async function benchmark(options: Options) {
             console.log(JSON.stringify({ event: 'LOGIN_BENCH_JOURNEY', round, temperature, status: journey.status, domReadyMs: journey.domReadyMs, rows: journey.rows, fullRowHash: journey.fullRowHash, error: journey.error }))
           }
           if (journey.status !== 'PASS') break // Failed prerequisites cannot define a valid warm sequence.
+        }
+        if (!firstFailure && options.phase === 'after' && options.tabs) {
+          const cutoff = performance.now() + options.soakMinutes * 60000
+          const counters = [sql, http, email, backendEvents]
+          const initial = counters.map(list => list.length)
+          let cycle = 0, loginAt = performance.now()
+          do {
+            const started = performance.now(), cpu = process.cpuUsage()
+            stage = 'reopen'
+            const renew = started - loginAt > 10 * 60000
+            if (renew) {
+              await page.goto(brokerBinding.loopbackOrigin + '/__fixture/login?returnTo=' + encodeURIComponent('/__fixture/metrics'))
+              loginAt = started
+            }
+            await page.goto(origin + (renew ? '/api/auth/jenfu-sso/start?returnTo=' + encodeURIComponent(returnTo) : returnTo))
+            const directory = page.locator('.governance-users')
+            const ready = page.locator('.governance-users[aria-busy="false"]')
+            await ready.waitFor()
+            assert.equal(await directory.locator('tbody tr').count(), states[0].rows)
+            const search = page.getByPlaceholder('姓名、Email 或 Principal')
+            await search.fill('DEV057-BENCH-NO-SUCH-USER')
+            await page.getByText('沒有符合條件的使用者。', { exact: true }).waitFor()
+            const reopenMs = performance.now() - started
+            await search.fill('')
+            const reload = directory.getByRole('button', { name: '重新載入', exact: true })
+            stage = 'disconnect'
+            await context.setOffline(true)
+            try {
+              await reload.click()
+              await directory.getByRole('alert').waitFor()
+            } finally { await context.setOffline(false) }
+            stage = 'recover'
+            const recovered = page.waitForResponse((r: any) => new URL(r.url()).pathname === '/api/orgmaster/users/v1')
+            await reload.click()
+            assert.equal((await recovered).status(), 200)
+            await ready.waitFor()
+            assert.equal(await directory.locator('tbody tr').count(), states[0].rows)
+            const active = { memory: process.memoryUsage(), clients: pool.totalCount, waiting: pool.waitingCount }
+            stage = 'idle'
+            await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+            const idleStart = http.length
+            await page.waitForTimeout(options.soakMinutes ? 30000 : 3200)
+            const idlePaths = http.slice(idleStart).map(event => event.path)
+            const sample = { cycle: ++cycle, at: new Date().toISOString(), renew, reopenMs, active, idlePaths,
+              memory: process.memoryUsage(), clients: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount,
+              cpu: process.cpuUsage(cpu), cycleMs: performance.now() - started,
+              failures: http.slice(initial[1]).filter(item => item.status >= 500).length }
+            await appendFile(resolve(roundDir, 'cycles.jsonl'), JSON.stringify(sample) + '\n')
+            assert.equal(sample.failures, 0)
+            if (options.soakMinutes) counters.forEach((list, index) => { list.length = initial[index] })
+            await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+          } while (performance.now() < cutoff)
+          report.cycles = cycle
         }
         stage = 'r' + round + '-unauthenticated'
         const anonymous = await browser.newContext()
@@ -310,7 +418,7 @@ async function benchmark(options: Options) {
 if (process.env.DEV057_LOGIN_WORKER === '1') {
   const options: Options = JSON.parse(process.env.DEV057_LOGIN_OPTIONS!)
   const { it } = await import('vitest')
-  it('records native SSO to first default all directory and operable DOM', () => benchmark(options), 600000)
+  it('records native SSO to first default all directory and operable DOM', () => benchmark(options), 600000 + options.soakMinutes * 60000)
 } else {
   const options = optionsFromArgs()
   if (options.check) {

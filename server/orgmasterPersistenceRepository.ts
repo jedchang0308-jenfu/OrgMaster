@@ -229,7 +229,7 @@ export function orgmasterPdmPublicationEnabled() {
 
 export async function withOrgmasterPdmPublication<T>(actor: string, commandKey: string, request: unknown,
   run: (database?: Queryable) => Promise<T>, replay?: (database?: Queryable) => Promise<T>,
-  options: { advanceLifecycleVersion?: boolean } = {}) {
+  options: { advanceLifecycleVersion?: boolean; assignmentPublication?: boolean } = {}) {
   const pdm = orgmasterPdmPublicationEnabled()
   if (!(pdm || usesCloudSqlPersistence() && orgmasterFmsPublicationConfigured())) return run()
   if (transactionDatabase.getStore()) throw new OrgmasterPersistenceError('PERSISTENCE_WRITE_FAILED')
@@ -237,7 +237,7 @@ export async function withOrgmasterPdmPublication<T>(actor: string, commandKey: 
   return publishAfterOrgmasterPdmRevocation({
     actor, commandKey, request, enabled, transaction: withPersistenceTransaction,
     database: currentPersistenceTransactionDatabase, deliveryDatabase: poolForRuntime,
-    advanceLifecycleVersion: options.advanceLifecycleVersion,
+    advanceLifecycleVersion: options.advanceLifecycleVersion, assignmentPublication: options.assignmentPublication,
     write: () => run(transactionDatabase.getStore() ?? poolForRuntime()),
     replay: replay ? () => replay(transactionDatabase.getStore() ?? poolForRuntime()) : undefined,
   })

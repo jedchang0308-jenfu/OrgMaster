@@ -1,4 +1,4 @@
-import {LOGIN_PERFORMANCE_MODE,LOGIN_PERFORMANCE_SLICE,LOGIN_PERFORMANCE_REMEDIATION} from './lib/dev057-login-performance-migration.mjs'
+import {LOGIN_PERFORMANCE_ENTRY,LOGIN_APPEND_START,LOGIN_PERFORMANCE_MODE,LOGIN_PERFORMANCE_SLICE,LOGIN_PERFORMANCE_REMEDIATION} from './lib/dev057-login-performance-migration.mjs'
 import { captureMaintenanceBaseline, buildHoldingTemplate } from './lib/dev038-db-free-maintenance.mjs'
 import { dbFreeDescriptor } from './lib/dev038-db-free-release.mjs'
 import { DEV057_EXTERNAL_RELEASE_MODE, DEV057_EXTERNAL_REMEDIATION } from './lib/dev057-projed-external-migration.mjs'
@@ -1141,7 +1141,7 @@ async function projedInput(releaseId, remediation = DEV057_PROJED_REMEDIATION, a
     input.verifyRoutineRelease = async ({ intent: currentIntent }) => ({
       baselineIntentRef: currentIntent.baselineIntentRef,
       baselineMigrationRef: { uri: `gs://${bucket}/receipts/baseline-migrate.json`, sha256: 'e'.repeat(64) },
-      migrationDisposition: 'FORWARD_APPLY', pendingMigrationCount: login ? 2 : external ? 1 : 4,
+      migrationDisposition: 'FORWARD_APPLY', pendingMigrationCount: login ? LOGIN_PERFORMANCE_REMEDIATION.migrationEntries.length : external ? 1 : 4,
       releaseMode: login ? LOGIN_PERFORMANCE_MODE : external ? DEV057_EXTERNAL_RELEASE_MODE : DEV057_PROJED_RELEASE_MODE,
       controlledTransition: { releaseMode: login ? LOGIN_PERFORMANCE_MODE : external ? DEV057_EXTERNAL_RELEASE_MODE : DEV057_PROJED_RELEASE_MODE },
       toolImageRotation: {
@@ -1378,14 +1378,14 @@ test('DB-free owner rollback returns to holding, removes tag and proves candidat
  assert.equal(h.activated.includes(previousRevision),false)
 })
 
-for(const installed of [107,108,109])test(`login performance normal owner prepare/build/migrate carries exact mode and bounded ${installed}-row resume`,async()=>{
+for(const installed of [LOGIN_APPEND_START,LOGIN_PERFORMANCE_ENTRY.order])test(`login performance normal owner prepare/build/migrate carries exact mode and bounded ${installed}-row resume`,async()=>{
  const c=await projedInput('DEV057-LOGIN-PERFORMANCE-'+installed,LOGIN_PERFORMANCE_REMEDIATION,true,false,true),h=c.h
  let jobs=0
  h.transport.runMigrationJob=async({outputUri,migrationMode})=>{
   jobs++;assert.equal(migrationMode,LOGIN_PERFORMANCE_MODE)
   const core={schemaVersion:'jenfu.dev012.migration-receipt.v1',ownerApplicationId:'orgmaster',sourceRevision:H40,
     database:'jenfu_prod',ledger:'orgmaster_core.schema_migrations',manifestSha256:c.intent.migrationManifestSha256,
-    baselineCount:10,minimumLedgerCount:10,ledgerCount:109,applied:109-installed,replayed:installed,
+    baselineCount:10,minimumLedgerCount:10,ledgerCount:LOGIN_PERFORMANCE_ENTRY.order,applied:LOGIN_PERFORMANCE_ENTRY.order-installed,replayed:installed,
     crossDatabaseDenials:[{database:'jenfu_dev',denied:true},{database:'jenfu_stg',denied:true}],boundaryStatus:'PASS',status:'PASS'}
   await h.transport.putJson(outputUri,{...core,receiptSha256:sha256(canonicalize(core))})
  }
