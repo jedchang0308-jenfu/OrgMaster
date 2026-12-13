@@ -85,6 +85,20 @@
 
 **開發交接。** 治理讀取若以稽核綁定的原目錄驗證成功，直接採用該次驗證結果，移除重複驗證同份草稿的成本。無法證明來源或有參照錯誤時仍沿原始目錄與歷史核對。既有治理、API 及發送端 42 項通過，改善幅度待獨立量測。主控安排驗證時請用另一乾淨候選副本，先 `npm ci`、`npm run build`，再依上方 `growth`、`direct`、`platform` 各自啟動拋棄 PG。需 PG18、無視窗 Edge、38a4 合成備份與原生 broker。發送端回歸設 `DEV070_PLATFORM_FIXTURE_ROOT` 為 38a4 的 Platform 根目錄後執行 `node scripts/qc-dev057-pdm-session-publication-postgres.mjs`。不重啟本輪耐久，末輪和清理結果由主控於屆期後統一核對。
 
+### 10 位不同使用者同時登入（交 Luna 執行，尚無實測結論）
+
+於乾淨候選工作樹使用 Node 24、PG18 及已安裝的專案依賴。唯讀引用 Platform 38a4 的原生模組、依賴與固定雜湊備份。執行一輪即可，無需啟動瀏覽器、既有服務或耐久測試。
+
+```powershell
+node scripts/test-dev057-health.mjs C:/Users/user/.codex/worktrees/38a4/Jenfu-Platform concurrent
+```
+
+[驗證入口](../../scripts/lib/dev057-concurrent-login.mts)獨立還原拋棄 PG，套用 111–116。原 510 筆是治理清單筆數，現行工作區有 506 筆員工紀錄。備份中 500 個容量帳號使用專用 issuer，符合隔離 Firebase issuer 的 managed identity 只有 3 個。沿[成長樣本](../../scripts/test-dev057-current-governance.mjs)另建 10 組員工、Principal 與 provider pair，保留原有綁定。測試前置加一般 OrgMaster 任用，沒有管理權。以版本化帳號、Portal 身分和可見性、授權世代與 OrgMaster 登入資格逐一核對。前置不符時標記 `BLOCKED`，不縮小分母。
+
+10 組 Playwright HTTP Cookie 各自從既有 Portal Session 出發，同時走 OrgMaster start → [Platform authorize](../../scripts/lib/dev057-concurrent-portal.mts) → callback（含服務間 token 交換）→ 首次 `/api/auth/me`。共用一個 OrgMaster 服務、一個 Platform broker、同一個 PG，分別用原生連線池上限 6 和 4，SQL 期限 30 秒。每步 HTTP 用戶端期限 40 秒，無重送。合成範圍包括初始 Portal Session、Firebase 帳號回應與服務身分，未涵蓋真人 Google、前端可操作時間或 10 位超管同時開清單。
+
+查看命令印出的 `output/dev057-login-performance/health-*/concurrent.json` 及同目錄 `cleanup.json`。前者保存候選、實際載入的 Platform 模組與 SQL 雜湊、加人前後的人數、逐人分段 HTTP 狀態與耗時、身分核對、失敗步驟、503、服務不可用轉址和 HTTP 逾時，不寫 Cookie 或授權碼。p50／p95 僅統計成功者，以最近秩計算並列樣本數，10 筆時 p95 即最慢值。要求 10／10 身分正確、兩站各 10 個不同 Session Cookie、伺服器最後收到的 start 早於最早完成的 me、authorize 有重疊，且 503、不可用轉址、逾時皆為 0。須同時確認 HTTP 與連線池已關、PG 已停、埠已釋放、暫存已移除及程序退出碼 0。
+
 ## 正式失敗與優先順序
 
 12/11 台北時間 08:55:48 與 10:14:23，正式清單分別耗時 58.8、51.9 秒並回 503；兩筆都對到 PostgreSQL 取消清單查詢。12/10 同一正式版本有一次成功但花了 27.2 秒，請求跨過 CPU 上升時段。08:58–09:08 工作區索引收到 25 次讀取，中位數 21.0 秒；同期服務的文件讀取 SQL 共 2,516 次，包含同時段其他操作。08:33–13:08 另有 342 筆背景刷新讀取員工連結表被拒，與管理員的清單逾時分別驗收。

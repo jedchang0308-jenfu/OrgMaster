@@ -113,6 +113,20 @@ export async function measureGrowth(handle,b,output,rounds=2) {
   assert.ok(runs.every(r=>r.pass))
 }
 
+// Reuse the growth population without enabling admission or replacing a
+// provider pair. The caller owns the transaction on this disposable cluster.
+export async function addConcurrentLoginEmployees(handle) {
+  assert.equal(handle.targetClass,'task-owned-local')
+  assert.equal(handle.host,'127.0.0.1')
+  assert.match(handle.databaseName,/^dev014_[a-f0-9]{20}$/)
+  const [target]=(await handle.client.query('select current_database() db,inet_server_port() port')).rows
+  assert.equal(target.db,handle.databaseName)
+  assert.equal(target.port,handle.port)
+  const authority=await handle.client.query('SELECT admission_enabled FROM orgmaster_core.managed_identity_admission_authority WHERE singleton')
+  assert.equal(authority.rows[0]?.admission_enabled,true)
+  await grow(handle.client,'concurrent')
+}
+
 async function grow(admin,group) {
   const policyWhere="artifact_key='orgmaster-governance.v3.json' AND batch_id=(SELECT active_batch_id FROM orgmaster_core.persistence_authority WHERE singleton)"
   const document=(await admin.query('SELECT payload FROM orgmaster_core.persistence_artifacts WHERE '+policyWhere)).rows[0].payload
@@ -125,22 +139,23 @@ async function grow(admin,group) {
   const identity=publication.policy.identityLinks.find(v=>v.principalId==='principal-legacy')
   assert.ok(identity)
   const seedEmployee=version.payload.state.employees.find(v=>v.id==='employee-legacy')
-  const employees=Array.from({length:2040},(_,i)=>{const n=i+500;return {...seedEmployee,id:'scaled-employee-'+n,name:'隔離員工'+n,status:'active'}})
+  const count=group==='concurrent'?10:2040, last=499+count
+  const employees=Array.from({length:count},(_,i)=>{const n=i+500;return {...seedEmployee,id:'scaled-employee-'+n,name:'隔離員工'+n,status:'active'}})
   const principal=n=>'principal-managed:00000000-0000-4000-8000-'+String(n).padStart(12,'0')
   version.payload.state.employees.push(...employees)
-  for(let n=500;n<2540;n++)for(let alias=0;alias<1;alias++){
+  for(let n=500;n<=last;n++)for(let alias=0;alias<1;alias++){
     const id=`scaled-link-${n}-${alias}`
     publication.policy.identityLinks.push({...identity,id,principalId:principal(n),employeeId:'scaled-employee-'+n,
       issuer:alias===0?'https://accounts.google.com':'https://securetoken.google.com/isolated-native-project',subject:`scaled-subject-${n}-${alias}`})
     publication.policy.principalAdmissions.push({id:'scaled-admission-'+n+'-'+alias,identityLinkId:id,accountType:'human_personal',status:'active'})
   }
-    await admin.query(`INSERT INTO orgmaster_core.principal_ownership_reservations SELECT 'principal-managed:00000000-0000-4000-8000-'||lpad(n::text,12,'0'),'scaled-employee-'||n,'human_personal',clock_timestamp(),'isolated-500' FROM generate_series(500,2539) n;
-      INSERT INTO orgmaster_core.principal_subjects_v2 SELECT CASE WHEN alias=0 THEN 'https://accounts.google.com' ELSE 'https://securetoken.google.com/isolated-native-project' END,'scaled-subject-'||n||'-'||alias,'principal-managed:00000000-0000-4000-8000-'||lpad(n::text,12,'0'),'employee','scaled-employee-'||n,clock_timestamp(),'isolated-500' FROM generate_series(500,2539) n CROSS JOIN generate_series(0,1) alias;
+    await admin.query(`INSERT INTO orgmaster_core.principal_ownership_reservations SELECT 'principal-managed:00000000-0000-4000-8000-'||lpad(n::text,12,'0'),'scaled-employee-'||n,'human_personal',clock_timestamp(),'isolated-500' FROM generate_series(500,${last}) n;
+      INSERT INTO orgmaster_core.principal_subjects_v2 SELECT CASE WHEN alias=0 THEN 'https://accounts.google.com' ELSE 'https://securetoken.google.com/isolated-native-project' END,'scaled-subject-'||n||'-'||alias,'principal-managed:00000000-0000-4000-8000-'||lpad(n::text,12,'0'),'employee','scaled-employee-'||n,clock_timestamp(),'isolated-500' FROM generate_series(500,${last}) n CROSS JOIN generate_series(0,1) alias;
       INSERT INTO orgmaster_core.managed_daily_identities(identity_record_id,employee_id,principal_id,directory_customer_id,directory_user_id,last_verified_primary_email,auth_issuer,auth_subject,bound_at,link_state,admission_revision,admission_changed_at,created_by,updated_by)
-      SELECT ('00000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,'scaled-employee-'||n,'principal-managed:00000000-0000-4000-8000-'||lpad(n::text,12,'0'),'isolated-500','scaled-subject-'||n||'-0','scaled-'||n||'@example.invalid','https://securetoken.google.com/isolated-native-project','scaled-subject-'||n||'-1',CURRENT_TIMESTAMP,'active',1,CURRENT_TIMESTAMP,'isolated-500','isolated-500' FROM generate_series(500,2539) n;
+      SELECT ('00000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,'scaled-employee-'||n,'principal-managed:00000000-0000-4000-8000-'||lpad(n::text,12,'0'),'isolated-500','scaled-subject-'||n||'-0','scaled-'||n||'@example.invalid','https://securetoken.google.com/isolated-native-project','scaled-subject-'||n||'-1',CURRENT_TIMESTAMP,'active',1,CURRENT_TIMESTAMP,'isolated-500','isolated-500' FROM generate_series(500,${last}) n;
       INSERT INTO orgmaster_core.managed_identity_observations(identity_record_id,primary_email,directory_state,adapter_outcome,trusted_observed_at,last_attempt_at,freshness)
-      SELECT ('00000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,'scaled-'||n||'@example.invalid','present','success',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,'fresh' FROM generate_series(500,2539) n;
-      UPDATE orgmaster_core.managed_identity_admission_authority SET admission_enabled=true WHERE singleton;`)
+      SELECT ('00000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,'scaled-'||n||'@example.invalid','present','success',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,'fresh' FROM generate_series(500,${last}) n;
+      ${group==='concurrent'?'':'UPDATE orgmaster_core.managed_identity_admission_authority SET admission_enabled=true WHERE singleton;'}`)
     await admin.query('UPDATE orgmaster_core.persistence_artifacts SET payload=$1,canonical_sha256=orgmaster_core.administration_sha256_v1($1::jsonb) WHERE artifact_key=$2 AND batch_id=(SELECT active_batch_id FROM orgmaster_core.persistence_authority WHERE singleton)',[JSON.stringify(version.payload),version.artifact_key])
   }
   await admin.query('UPDATE orgmaster_core.persistence_artifacts SET payload=$1,canonical_sha256=orgmaster_core.administration_sha256_v1($1::jsonb) WHERE '+policyWhere,[JSON.stringify(document)])
