@@ -266,7 +266,7 @@ export async function verifyLoginReuse({admin,handle,check,human}) {
   assert.equal(handle.targetClass,'task-owned-local')
   assert.equal(handle.host,'127.0.0.1')
   const sql = async file => (await readFile(new URL('../../db/migrations/'+file,import.meta.url),'utf8')).replaceAll('\r\n','\n')
-  for (const file of ['108_dev057_bulk_pdm_mapping_cardinality.sql','109_dev057_accounts_function_plan_cache.sql']) {
+  for (const file of ['097_dev057_scoped_user_directory.sql','108_dev057_bulk_pdm_mapping_cardinality.sql','109_dev057_accounts_function_plan_cache.sql','112_dev057_directory_orgmaster_qualification.sql']) {
     await admin.query(await sql(file))
   }
   const {rows} = await admin.query('SELECT * FROM orgmaster_contract.v_orgmaster_session_principals_v2 WHERE principal_id=$1',[human.principalId])
@@ -287,9 +287,14 @@ export async function verifyLoginReuse({admin,handle,check,human}) {
       }
       await collect('read_ai_pdm_session_authority_v1',[id,row.employee_id])
     }
+    for (const view of ['v_active_principal_mappings_v1','v_active_principal_accounts_v1',
+        'v_application_administrator_grants_v1','v_platform_administrator_grants_v1']) {
+      out.push((await admin.query('SELECT to_jsonb(t) AS tuple FROM orgmaster_contract.'+view+' t ORDER BY 1')).rows)
+    }
+    out.push((await admin.query('SELECT to_jsonb(t) AS tuple FROM orgmaster_core.read_user_directory_orgmaster_principals_v1() t ORDER BY 1')).rows)
     return out
   }
-  await check('113 preserves login rows, versions, empty and denied targets and private ACL',async()=>{
+  await check('113/114 preserve login rows, versions, empty and denied targets and private ACL',async()=>{
     await admin.query('BEGIN')
     try {
       const before = await sample()
@@ -298,6 +303,9 @@ export async function verifyLoginReuse({admin,handle,check,human}) {
       assert.deepEqual(before[5],[])
       for(const denied of before.slice(7,13)) assert.deepEqual(denied,[])
       await admin.query((await sql('113_dev057_login_statement_reuse.sql')).replace('BEGIN;','').replace('COMMIT;',''))
+      await admin.query('RESET ROLE')
+      assert.deepEqual(await sample(),before)
+      await admin.query((await sql('114_dev057_directory_login_inputs.sql')).replace('BEGIN;','').replace('COMMIT;',''))
       await admin.query('RESET ROLE')
       assert.deepEqual(await sample(),before)
       const acl = await admin.query(`SELECT has_function_privilege(role_name,

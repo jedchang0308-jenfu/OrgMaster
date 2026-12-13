@@ -62,7 +62,7 @@ export const DEV057_PROJED_TARGET = Object.freeze({
 })
 
 export const FULL_ACCESS_TARGET = Object.freeze({...TARGET,entryCount:74,allowedExistingLedgerCounts:Object.freeze([73,74])})
-export const LOGIN_PERFORMANCE_TARGET = Object.freeze({...TARGET,entryCount:LOGIN_PERFORMANCE_ENTRY.order,allowedExistingLedgerCounts:Object.freeze([107,108])})
+export const LOGIN_PERFORMANCE_TARGET = Object.freeze({...TARGET,entryCount:LOGIN_PERFORMANCE_ENTRY.order,allowedExistingLedgerCounts:Object.freeze([107,108,109])})
 export const GOVERNANCE_READ_TARGET = Object.freeze({...TARGET,entryCount:GOVERNANCE_READ_ENTRY.order,allowedExistingLedgerCounts:Object.freeze(Array.from({length:GOVERNANCE_READ_ENTRY.order-90+1},(_,index)=>90+index))})
 export const ERP_EXPENSE_TARGET = Object.freeze({ ...TARGET, entryCount: ERP_EXPENSE_ENTRY.order, allowedExistingLedgerCounts: Object.freeze([88, 89, 90, 91, 92]) })
 export const EMPLOYEE_DEADLINE_TARGET = Object.freeze({...TARGET,entryCount:EMPLOYEE_DEADLINE_ENTRY.order,allowedExistingLedgerCounts:Object.freeze([89,90])})

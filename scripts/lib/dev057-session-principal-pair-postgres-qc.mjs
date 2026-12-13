@@ -21,7 +21,7 @@ const fn = (source, name, tag = 'fn') => {
 // fixture's actual-source composition. Calls/ordinary private clones do not
 // require a new entry. This lives with the fixture, not a parallel registry.
 export function assertSessionCanonicalSourceCoverageEntries(entries) {
-  const covered = new Set(['022','026','044','073','075','077','082','083','092','095','104'])
+  const covered = new Set(['022','026','044','073','075','077','082','083','092','095','104','114'])
   const canonical = String.raw`orgmaster_(?:core|contract)\.(?:v_orgmaster_session_principals_v2|read_orgmaster_session_principals_administration_v1|read_application_administrator_grants_v1|read_platform_administrator_grants_v1|v_effective_administrative_grants_v1)\b`
   const definition = new RegExp(String.raw`(?:CREATE(?: OR REPLACE)?|ALTER)\s+(?:VIEW|FUNCTION)\s+${canonical}`, 'iu')
   const deparse = new RegExp(String.raw`pg_get_(?:functiondef|viewdef)\s*\(\s*'${canonical}`, 'iu')
@@ -54,6 +54,7 @@ export async function verifySessionPrincipalPairContract({ admin, root }) {
     '083':'083_dev070_scoped_administration_admission.sql', '092':'092_dev057_projet_scoped_principal_admission.sql',
     '095':'095_dev057_erp_administration_catalog.sql', '101':'101_dev057_session_admission_snapshot.sql',
     '104':'104_dev057_principal_portal_visibility.sql', '111':'111_dev057_scoped_session_principal.sql',
+    '114':'114_dev057_directory_login_inputs.sql',
   })) source[version] = (await readFile(path.join(root, 'db/migrations', file), 'utf8')).replaceAll('\r\n','\n')
   await admin.query(`CREATE SCHEMA orgmaster_core AUTHORIZATION jenfu_orgmaster_migrator;
     CREATE SCHEMA orgmaster_contract AUTHORIZATION jenfu_orgmaster_migrator;
@@ -172,6 +173,16 @@ export async function verifySessionPrincipalPairContract({ admin, root }) {
   const result = await verifySessionPrincipalPairState(admin,{deniedPairs:[{issuer,subject:'pair-denied'},{issuer,subject:'unknown'}]})
   const { prepareDirectoryQualificationContract } = await import('./dev057-directory-qualification-postgres-qc.mjs')
   const directory = await prepareDirectoryQualificationContract({admin,root})
+  // This isolated ABI fixture supplies mapping/account rows. Apply the real
+  // admin and version-selection blocks to the 111/112 session and directory
+  // readers before running the ambiguity, revocation and denial scenarios.
+  await admin.query('SET ROLE jenfu_orgmaster_migrator')
+  try {
+    await admin.query(block(source['114'],'grant_accounts'))
+    await admin.query(block(source['114'],'selected_version'))
+  } finally { await admin.query('RESET ROLE') }
+  const after = await captureSessionPrincipalBaseline(admin)
+  assert.deepEqual(after.tuples.map(row=>JSON.stringify(row)).sort(),baseline.tuples.map(row=>JSON.stringify(row)).sort())
   const cases = []
   const outcomePairs = [{issuer,subject:'pair-local'},{issuer,subject:'pair-legacy'},{issuer,subject:'unknown'},
     {issuer:'',subject:''},{issuer:null,subject:null}]

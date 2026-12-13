@@ -15,9 +15,12 @@ export const LOGIN_PERFORMANCE_ENTRIES = Object.freeze([
   { order: 108, version: 'dev057-orgmaster-113', path: 'db/migrations/113_dev057_login_statement_reuse.sql',
     sourceSha256: '4fb1b621cb4bcae1dfd185895ba5c6d3dcb9f38e19590e85675f554339d5ee4e',
     appliedSha256: 'aebc90f977051469910162f7b9d4509331638dd9a069066d176d9434fb082ab6' },
+  { order: 109, version: 'dev057-orgmaster-114', path: 'db/migrations/114_dev057_directory_login_inputs.sql',
+    sourceSha256: 'bf8736956413115e9c033a832330d8ba3d89606fce25e71a2f2a2685de9ba148',
+    appliedSha256: '906a3e4571bf508423fe917bb38fd18a11523c3a75309dd689a9f8dab3d62abf' },
 ].map(Object.freeze))
 export const LOGIN_PERFORMANCE_ENTRY = LOGIN_PERFORMANCE_ENTRIES.at(-1)
-export const LOGIN_PERFORMANCE_PENDING = Object.freeze([LOGIN_PERFORMANCE_ENTRY])
+export const LOGIN_PERFORMANCE_PENDING = Object.freeze(LOGIN_PERFORMANCE_ENTRIES.filter(entry=>entry.order>107))
 export const LOGIN_PERFORMANCE_REMEDIATION = Object.freeze({
   kind: 'LOGIN_READ_PERFORMANCE', migrationEntries: LOGIN_PERFORMANCE_PENDING,
   contractVersion: 'orgmaster.login-read.v1',

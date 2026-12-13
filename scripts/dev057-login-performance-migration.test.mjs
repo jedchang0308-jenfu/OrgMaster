@@ -16,14 +16,14 @@ const files=new Map([...profile.migrations.entries,...LOGIN_PERFORMANCE_ENTRIES]
 const build=(revision='a'.repeat(40),executionMode='full_release')=>buildDev040OwnerMigrationBundle(profile,n1c,files,revision,{releaseMode:LOGIN_PERFORMANCE_MODE,executionMode})
 const complete=build().bundle
 const entryCount=LOGIN_PERFORMANCE_ENTRY.order
-const pendingCount=1
+const pendingCount=2
 const previous={...complete,sourceRevision:'b'.repeat(40),entries:complete.entries.slice(0,107)}
 
 test('login performance release appends only the exact reviewed readers to the protected 107-entry baseline',()=>{
  assert.equal(complete.entries.length,entryCount)
  assert.equal(assertLoginPerformanceEntries(complete.entries),complete.entries)
  assert.equal(assertReviewedOrgmasterMigrationEntries(complete.entries),complete.entries)
- assert.deepEqual(complete.entries.slice(105).map(e=>e.path.match(/\/(\d{3})_/u)[1]),['111','112','113'])
+ assert.deepEqual(complete.entries.slice(105).map(e=>e.path.match(/\/(\d{3})_/u)[1]),['111','112','113','114'])
  assert.equal(assertLoginPerformanceAppend(previous,complete).pendingMigrationCount,pendingCount)
  for(const entry of LOGIN_PERFORMANCE_ENTRIES){
    assert.equal(sourceSha256(files.get(entry.path)),entry.sourceSha256)
@@ -74,7 +74,7 @@ test('login performance receipt requires the complete ledger and exact planned a
  const check=(core,pendingMigrationCount=pendingCount)=>assertMigrationReceipt({...core,receiptSha256:sha256(canonicalize(core))},{application:{id:'orgmaster'}},intent,{allowForward:true,forwardPlan:{releaseMode:LOGIN_PERFORMANCE_MODE,pendingMigrationCount}})
  for(const applied of Array.from({length:pendingCount+1},(_,index)=>index))assert.doesNotThrow(()=>check({...base,applied,replayed:entryCount-applied}))
  for(const change of [{ledgerCount:entryCount-1},{applied:pendingCount+1,replayed:104},{crossDatabaseDenials:[]},{database:'jenfu_dev'},{replayed:91}])assert.throws(()=>check({...base,...change}),/MIGRATION_RECEIPT_INVALID/)
- for(const count of [0,2,3])assert.throws(()=>check(base,count),/MIGRATION_RECEIPT_INVALID/)
+ for(const count of [0,1,3])assert.throws(()=>check(base,count),/MIGRATION_RECEIPT_INVALID/)
 })
 
 test('reconstruct the exact 107 predecessor by intent, never authorize a truncated or changed baseline',()=>{
@@ -90,19 +90,19 @@ test('reconstruct the exact 107 predecessor by intent, never authorize a truncat
    if(executionMode==='migration_only')assert.throws(ordinary,/MIGRATION_MANIFEST_MISMATCH/)
    else assert.deepEqual(ordinary().bundle,old)
  }
- assert.equal(assertLoginPerformanceAppend(old,complete).pendingMigrationCount,1)
+ assert.equal(assertLoginPerformanceAppend(old,complete).pendingMigrationCount,2)
  prior.migrations.entries[106].sourceSha256='0'.repeat(64)
  assert.throws(()=>buildDev040MigrationBundle(prior,n1c,files,sourceRevision),/LOGIN_PERFORMANCE_MIGRATION_SET_INVALID/)
 })
 
-test('new source reconstructs the sealed 105-entry intent and continues ordinary 108 without append authority',()=>{
+test('new source reconstructs the sealed 105-entry intent and continues ordinary 109 without append authority',()=>{
  const old=buildDev040OwnerMigrationBundle(profile,n1c,files,'a'.repeat(40),{releaseMode:'DEV057_GOVERNANCE_READ_APPEND',executionMode:'full_release'})
  assert.equal(old.bundle.entries.length,105)
  for(const mode of ['full_release','migration_only']) {
   assert.equal(buildDev040MigrationBundleForIntent(profile,n1c,files,{sourceRevision:'a'.repeat(40),migrationManifestSha256:old.bundle.manifestSha256},mode).bundle.manifestSha256,old.bundle.manifestSha256)
  }
  assert.equal(buildDev040OwnerMigrationBundle(profile,n1c,files,'a'.repeat(40),{expectedManifestSha256:old.bundle.manifestSha256,executionMode:'full_release'}).bundle.manifestSha256,old.bundle.manifestSha256)
- assert.equal(buildDev040OwnerMigrationBundle(profile,n1c,files,'a'.repeat(40)).bundle.entries.length,108)
+ assert.equal(buildDev040OwnerMigrationBundle(profile,n1c,files,'a'.repeat(40)).bundle.entries.length,109)
 })
 
 import {assertSessionCanonicalSourceCoverageEntries} from './lib/dev057-session-principal-pair-postgres-qc.mjs'
@@ -121,11 +121,11 @@ test('canonical fixture rejects uncomposed direct or conventional dynamic produc
  ]) assert.doesNotThrow(()=>assertSessionCanonicalSourceCoverageEntries(source(body)))
 })
 
-test('CLI never hides a new 108-entry source behind the adopted 105-entry generation without append authority',()=>{
+test('CLI never hides a new 109-entry source behind the adopted 105-entry generation without append authority',()=>{
  const options=parseDeployProductionArgs([])
  const old={entries:profile.migrations.entries.slice(0,105)},current={entries:profile.migrations.entries}
  assert.equal(selectDeployMigrationMode(options,profile,old),null)
- assert.equal(buildDev040OwnerMigrationBundle(profile,n1c,files,'a'.repeat(40),{releaseMode:selectDeployMigrationMode(options,profile,old)}).bundle.entries.length,108)
+ assert.equal(buildDev040OwnerMigrationBundle(profile,n1c,files,'a'.repeat(40),{releaseMode:selectDeployMigrationMode(options,profile,old)}).bundle.entries.length,109)
  assert.equal(selectDeployMigrationMode(options,profile,current),LOGIN_PERFORMANCE_MODE)
  const oldProfile={...profile,migrations:{...profile.migrations,entries:old.entries}}
  assert.equal(selectDeployMigrationMode(options,oldProfile,old),'DEV057_GOVERNANCE_READ_APPEND')
