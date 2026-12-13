@@ -6,6 +6,8 @@
 
 ## DEV-057 · 現行資料、登入與超管清單（2026-12-13）
 
+**12/14 最新結論。** [118 本機隔離完整計時](#dev057-118-final)中，直入與經 Platform 的 510 人基準及十倍歷史均達標。2,550 人組仍超標，保留完整名單及原門檻，待人工評估。草稿 #353 未合併、未發布。
+
 **P0 · ORGMASTER/DEV-057**　來源 ID [`JENFU/DEV-015#six-app-health`](../../../Jenfu-Platform/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#six-app-health)。依[共用量測與成長測試](../../../Jenfu-Platform/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#health-measurement)回填本站版本、樣本、失敗及未驗範圍。沿[相容、回復與退役條件](../../../Jenfu-Platform/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#health-retirement)獨立交付。本節為新一輪開發契約。 DEV-020 負責工作區，DEV-070 負責管理員資格，DEV-040 承接本專案發布工具。
 
 **接手基線。** [#352](https://github.com/jedchang0308-jenfu/OrgMaster/pull/352) 已合併至 `e83b0c4`，[發布流程](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/49110529086) 完成。先核對含 113、114 的版本。沿用[兩輪 510 筆結果與測試入口](https://github.com/jedchang0308-jenfu/OrgMaster/blob/e83b0c4f37c7e8c9859d9bacb99a9d43ee4ecae0/ai-doc/specs/DEV-057-governance-read-performance.md#1213-第二輪完整清單與登入)。既有 Platform 身分的四組隔離測試，完整操作中位數 9.11 → 5.04 秒。清單請求開始前已經過 2.13–2.63 秒，清單 HTTP 另佔 2.48–2.67 秒。只改清單無法達成 2 秒目標。正式 AI-PDM 分頁 503 仍按[原始案例](#governance-503)獨立回歸。
@@ -137,7 +139,7 @@ node scripts/test-dev057-health.mjs C:/Users/user/.codex/worktrees/38a4/Jenfu-Pl
 
 SQL 是單次配對。瀏覽器為 `health-1797199905777/after-journey-check/result.json`，97581c5 加開發中 117 及首屏精簡版，之後另收緊編輯版本來源。備份端 95f7828b、候選 a971e782、broker SHA-256 前綴 `060c3aeec715`。六次均完整 510 或 2,550 列且 AI-PDM 符合者 2 位，完整治理檔 SQL 0 次、503／逾時／不可用轉址 0，清理完成。合計包含實際切換與驗證，不能加總重疊階段。僅開發自查，無 p50／p95。五倍人數的清單 SQL、關係查詢及全列畫面仍有放大，特別是 Platform 和 AI-PDM，尚未達成長驗收。
 
-**供獨立驗證的入口。** 兩工作樹須乾淨且前後版本不變。Node 24、已裝專案依賴、PG18、無視窗 Edge。38a4 僅提供原備份及 binding，73d8 提供實際載入的候選與相依。使用相同建置時沿用，前端來源有變更才在本站執行 `npm run build`。依序單獨執行，各自清理。下列為 118 指令。117 的完整計時已執行，保留原結果。118 的完整計時由主控另行協調，開發自查限 `journey-check`。舊版 `growth/direct/platform` 只用於追溯早期 115。
+**供獨立驗證的入口。** 兩工作樹須乾淨且前後版本不變。Node 24、已裝專案依賴、PG18、無視窗 Edge。38a4 僅提供原備份及 binding，73d8 提供實際載入的候選與相依。使用相同建置時沿用，前端來源有變更才在本站執行 `npm run build`。依序單獨執行，各自清理。下列為 118 指令。117 與 118 的完整計時均已執行，開發自查的 `journey-check` 單獨記錄。舊版 `growth/direct/platform` 只用於追溯早期 115。
 
 ```powershell
 $backup = 'C:/Users/user/.codex/worktrees/38a4/Jenfu-Platform'
@@ -179,6 +181,7 @@ node scripts/test-dev057-health.mjs $backup journeys 0 $candidate
 | 1797200779297 | e788742，117 獨立完整計時 | 3f3832c4cad6 | 9fde5a8c08c2 | 8ff429ec0a19 |
 | 1797201818241 | 5d6a9d6 加開發檔，118 SQL 配對 | cc6006088820 | c36969e2312a | 3bee4b34e7ac |
 | 1797202185240 | 5d6a9d6 加開發檔，118 六次自查 | cc6006088820 | 2022391af909 | 8648de72aa7c |
+| 1797202546759 | e5cb81bc，118 獨立完整計時 | cc6006088820 | 2022391af909 | 8648de72aa7c |
 
 **定位與實作。** 5d6a9d6 的[來源 CI](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/49173519920)通過。`health-1797201658140` 在拋棄庫的回滾交易觀察 117。2,550 人批次關係花 190.5 ms，嵌套候選查詢 165.5 ms，原生對應僅 45.5 ms。強制逐次重排使大組降至 98.0 ms，但基準由 48.1 增至 57.2 ms，故不採用。
 
@@ -204,7 +207,42 @@ node scripts/test-dev057-health.mjs $backup journeys 0 $candidate
 | 歷史十倍 | 1,012／377／1,434 | 1,746／462／2,276 |
 | 人數五倍 | 2,188／1,018／3,474 | 3,113／1,240／4,612 |
 
-**尚未達標。** 118 無新版暖樣本 p95，未重跑 180 次或耐久。人數五倍的 Platform 單次交接、全部 HTTP 及關係 SQL 累計為 952、1,070、241 ms，部分互相重疊。全部和 AI-PDM 各仍寫入 702 個暫存區塊。單人 Portal 對應與目標查詢在舊巢狀計畫仍會展開 5,084 筆來源，跨站入口需由 Platform 與 OrgMaster 配對縮小，不能忽略多重對應或生命週期失效。若再合併清單與關係查詢，需讓原關係契約在同一請求提供完整來源、衝突、有效期限及獨立讀取失敗語意。前端換頁仍要處理所有 HTML 列，不能用截斷或顯示前次資格換速度。118 未改 115–117、公開身分契約或 PDM sender。消費端針對本站全部與單 App、ProJED 清單的批次員工關係重驗，保留原拒絕案例及五倍成長門檻。
+**開發自查的限制。** 上述六次自查無法估計 p95，也未重跑耐久。人數五倍的 Platform 單次交接、全部 HTTP 及關係 SQL 累計為 952、1,070、241 ms，部分互相重疊。全部和 AI-PDM 各仍寫入 702 個暫存區塊。單人 Portal 對應與目標查詢在舊巢狀計畫仍會展開 5,084 筆來源，跨站入口需由 Platform 與 OrgMaster 配對縮小，不能忽略多重對應或生命週期失效。若再合併清單與關係查詢，需讓原關係契約在同一請求提供完整來源、衝突、有效期限及獨立讀取失敗語意。前端換頁仍要處理所有 HTML 列，不能用截斷或顯示前次資格換速度。118 未改 115–117、公開身分契約或 PDM sender。消費端針對本站全部與單 App、ProJED 清單的批次員工關係重驗，保留原拒絕案例及五倍成長門檻。
+
+<a id="dev057-118-final"></a>
+### 12/14 118 雙入口本機隔離完整計時
+
+**驗收結論為 `OVER_LIMIT`。** 直入及經 Platform 的 510 人基準、510 人十倍歷史，完整清單搜尋與 AI-PDM 切頁篩選皆通過。2,550 人組兩入口皆未通過，38 項效能檢查中的 10 項未過均在此組。操作 180／180 成功，效能超標使子程序退出 1。草稿 [#353](https://github.com/jedchang0308-jenfu/OrgMaster/pull/353) 保留供人工評估，未縮減名單、放寬門檻、合併或發布。
+
+主控安排 Luna 使用 OrgMaster [e5cb81bc](https://github.com/jedchang0308-jenfu/OrgMaster/commit/e5cb81bce977355c8e29f2c83f98d15ef2b0b2a7)（[來源 CI 通過](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/49175194632)）、Platform `a971e782`、Node 24.12.0、PG 18.4、遷移 111–118 及無視窗 Edge。38a4 的 `95f7828b` 只提供原合成備份與綁定，broker 由 73d8 載入。從既有合成 Platform 登入態開始，計入 SSO 交接與新建本站 Session。此批不含真人 Google、正式流量或生產效能。
+
+六種組合各有 6 筆暖機及 **24 筆計時樣本**。由原始逐筆資料排除全部 36 筆暖機後，按最近秩重算 144 筆的分組 p50／p95，與摘要相符。前輪六次開發自查未混入。下表各欄為 p50／p95，單位 ms。搜尋與起點至篩選完成均已包含交接，各階段不可再加總。
+
+| 名單人數／歷史版本 | 入口 | SSO 交接 | 全部可搜尋 | AI-PDM 切頁與篩選 | 起點至篩選完成 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 510／29 | 經 Platform | 311／341 | 1,074／1,134 | 366／420 | 1,514／1,587 |
+| 510／29 | 直入 | 227／268 | 909／983 | 389／415 | 1,345／1,430 |
+| 510／290 | 經 Platform | 319／356 | 1,060／1,163 | 367／439 | 1,465／1,593 |
+| 510／290 | 直入 | 229／266 | 940／1,011 | 404／453 | 1,392／1,484 |
+| 2,550／29 | 經 Platform | 622／659 | 2,230／2,398 | 984／1,092 | 3,453／3,632 |
+| 2,550／29 | 直入 | 439／503 | 1,968／2,091 | 1,002／1,091 | 3,130／3,385 |
+
+**相對增幅。** 使用未四捨五入的同入口基準 p95 比較搜尋及起點至篩選完成。歷史十倍經 Platform 為 +2.56%／+0.37%，直入為 +2.88%／+3.77%，均在 10% 以內。人數五倍經 Platform 為 +111.40%／+128.82%，直入為 +112.84%／+136.63%。單看搜尋即超出 20% 上限 91.40 及 92.84 個百分點。
+
+**絕對時限。** 人數五倍直入搜尋仍符合 2,000／4,000 ms。經 Platform 搜尋的 p95 符合 3,000 ms，p50 分別超出一般搜尋與跨站門檻約 230 及 730 ms。AI-PDM 分頁上限為 500／1,000 ms，經 Platform 超出約 484／92 ms，直入超出約 502／91 ms。
+
+**相同資料與拒絕。** 每次均完整呈現 510 或 2,550 列，篩選後均為 2 位有資格者。兩份名單的逐列雜湊與 117 同組同入口一致，排除觀測時間。沿用上述 16 項原生資格、12 組關係、15 組清單的獨立對照。每次首次 me 一次且身分相符，匿名清單 401。503、逾時、不可用轉址、操作失敗皆 0。
+
+**剩餘成本。** 經 Platform 的基準到人數五倍，交接 p95 341 → 659 ms、全部 HTTP 492 → 922 ms、全部 SQL 432 → 789 ms、AI-PDM SQL 225 → 467 ms、關係 SQL 累計 81 → 185 ms，完整治理檔 SQL 均為 0 ms。若續作，先核對單人交接中全員對應的讀取，再配對同請求共享關係結果及完整 HTML 列的更新成本。保留即時撤權、關係衝突、來源失敗與全部可搜尋列，人工評估前不變更驗收範圍。
+
+**本機證據。** 目錄 `output/dev057-login-performance/health-1797202546759/`。下列為 SHA-256 前綴。18 輪的瀏覽器情境與應用、broker 埠已關閉，外層瀏覽器、PG、連線和暫存均已清理。
+
+| 檔案 | SHA-256 前綴 | 內容 |
+| --- | --- | --- |
+| `groups.json` | `ad817553c1fcb77c` | 實際來源、備份、三組規模與雜湊，`FAILED`、`childExit=1` |
+| `after-journeys/result.json` | `d22b1c307ce2fe46` | 逐筆操作、身分及拒絕，操作層為 `PASS` |
+| `after-journeys/journey-summary.json` | `85bdf26a253d23b2` | 樣本完整、逐項門檻與效能結論 `OVER_LIMIT` |
+| `cleanup.json` | `584c3d118b2eebb6` | 外層拋棄式叢集、埠、暫存與路徑核對 |
 
 ## 正式失敗與優先順序
 
