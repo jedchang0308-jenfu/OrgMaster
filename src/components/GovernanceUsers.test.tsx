@@ -32,6 +32,8 @@ it('keeps every row and every column across layout blocks and searches the last 
  expect(host.querySelectorAll('tbody').length).toBeGreaterThan(1)
  expect(rows()).toHaveLength(101)
  expect([...rows()].every(row=>row.children.length===5)).toBe(true)
+ expect(rows()[0].children[3].textContent).toBe('無已確認資格')
+ expect(rows()[100].children[3].querySelector('button')?.textContent).toBe('AI-PDM')
  const last=rows()[100].querySelector<HTMLButtonElement>('button[aria-label="查看 員工 100"]')!
  expect(last.tabIndex).toBe(0)
  await act(async()=>{last.focus();last.click()})
@@ -70,6 +72,7 @@ it('keeps the latest scoped tab after an older App read or failure finishes',asy
  await act(async()=>oldApp(new Response('{}',{status:503})))
  expect(fetcher.mock.calls.map(call=>call[0])).toEqual(['/api/orgmaster/users/v1','/api/orgmaster/users/v1?applicationId=orgmaster','/api/orgmaster/users/v1?applicationId=ai-pdm'])
  expect(host.querySelector('tbody')?.textContent).toContain('PDM目前資料')
+ expect(host.querySelector('tbody tr')?.children[3].textContent).toBe('具登入資格')
  expect(host.querySelector('[role=alert]')).toBeNull()
  await select(1,'ELIGIBLE');expect(host.querySelectorAll('tbody tr')).toHaveLength(1)
  await select(0,'nonemployee');expect(host.textContent).toContain('沒有符合條件的使用者')

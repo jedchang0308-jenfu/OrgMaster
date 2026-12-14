@@ -202,11 +202,11 @@ export function GovernanceUsers({ projection, canManage, principalId, initialSys
         <td><strong>{label}</strong>{row.email && row.email !== label && <small>{row.email}</small>}{!row.email && row.principalId && row.principalId !== label && <small>{row.principalId}</small>}</td>
         <td>{employeeIdentityLabel(row.employeeRelationship)}</td>
         <td>{employeeRelationshipLabel(row)}</td>
-        <td>{system === 'all' ? <div className="users-apps">{listed.length ? listed.map(app =>
+        <td>{system !== 'all' ? listed.map(app => userStatusLabel(app.status)).join('')
+          : !listed.length ? '無已確認資格' : <div className="users-apps">{listed.map(app =>
           <button className="users-link" key={app.applicationId} onClick={() => { changeSystem(app.applicationId); setStatus('all') }}>
             {userSystemName(app.applicationId)}{app.status === 'DISABLED' ? '（已停用）' : app.status === 'INELIGIBLE' ? '（不具資格）' : ''}
-          </button>) : '無已確認資格'}</div>
-          : listed.map(app => <span key={app.applicationId}>{userStatusLabel(app.status)}</span>)}</td>
+          </button>)}</div>}</td>
         <td><button className="users-link" aria-label={`查看 ${label}`} onClick={() => {
           focusBefore.current = document.activeElement as HTMLElement
           setSelected(row.id); setConfirm(null)
