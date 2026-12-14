@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { realpath } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import { relative, resolve } from 'node:path'
-import type { Client } from 'pg'
+import type { Client, Pool } from 'pg'
 import { request, type APIRequestContext } from 'playwright'
 import { createOrgmasterServer } from '../../server/orgmasterServer'
 import { createOrgmasterAuthMiddleware, type OrgmasterAuthRuntime } from '../../server/orgmasterAuthApi'
@@ -188,6 +188,7 @@ export async function runConcurrentLogin(
   report.samples = samples
   const contexts: APIRequestContext[] = []
   const servers: Server[] = []
+  let runtimePool: Pool | undefined
   try {
     report.stage = 'runtime'
     const connection = (name: 'orgmaster' | 'platform') => {
@@ -200,7 +201,13 @@ export async function runConcurrentLogin(
     process.env.ORGMASTER_POSTGRES_URL = orgUrl
     process.env.ORGMASTER_ROOT = process.cwd()
     report.pools = { orgmaster: resolveOrgmasterDatabaseConfig({}), platform: resolvePortalDatabaseConfig({}) }
-    const pool = createOrgmasterDatabase(orgUrl, {})
+    const pool = createOrgmasterDatabase(orgUrl, {}) as Pool
+    runtimePool = pool
+    const capacity = { peak: 0, beforeBurst: 0, total: 0, idle: 0, waiting: 0, afterClose: -1 }
+    report.orgmasterPool = capacity
+    const samplePool = () => { capacity.peak = Math.max(capacity.peak, pool.totalCount) }
+    pool.on('connect', samplePool)
+    pool.on('acquire', samplePool)
     const managed = createManagedIdentityRepository({ root: process.cwd(), devEnabled: false, database: pool })
     const principals = createPrincipalAdmissionRepository(pool)
     const sessions = createOrgmasterSessionRepository(pool)
@@ -303,11 +310,19 @@ export async function runConcurrentLogin(
     report.stage = 'burst'
     report.status = 'FAILED'
     report.httpDeadlineMs = deadlineMs
+    capacity.beforeBurst = pool.totalCount
+    const cpu = process.cpuUsage()
     report.startedAt = new Date().toISOString()
     t0 = performance.now()
     const outcomes = await Promise.allSettled(people.map((person, i) => login(person, contexts[i], samples[i], app, broker, t0)))
     report.durationMs = performance.now() - t0
     report.finishedAt = new Date().toISOString()
+    // This process also hosts the synthetic Platform broker and HTTP clients.
+    const used = process.cpuUsage(cpu)
+    report.combinedNodeCpuMs = (used.user + used.system) / 1000
+    capacity.total = pool.totalCount
+    capacity.idle = pool.idleCount
+    capacity.waiting = pool.waitingCount
     const tokens = outcomes.map(outcome => outcome.status === 'fulfilled' ? outcome.value : undefined)
     report.distinctOrgmasterCookies = new Set(tokens.filter(Boolean)).size
     for (const [i, token] of tokens.entries()) {
@@ -326,7 +341,9 @@ export async function runConcurrentLogin(
     report.successes = latencies.length
     report.failures = report.planned - report.successes
     report.successLatencyMs = { n: latencies.length, p50: latencies[Math.ceil(latencies.length * .5) - 1] ?? null,
-      p95: latencies[Math.ceil(latencies.length * .95) - 1] ?? null }
+      p95: latencies[Math.ceil(latencies.length * .95) - 1] ?? null,
+      p99: latencies[Math.ceil(latencies.length * .99) - 1] ?? null }
+    assert.ok(capacity.peak > 0 && capacity.peak <= 6 && capacity.total === capacity.idle && capacity.waiting === 0)
     if (report.successes === 10 && report.distinctOrgmasterCookies === 10 && report.commonOverlapMs > 0
       && report.peakAuthorizations > 1 && !report.http503 && !report.unavailableRedirects && !report.timeouts) {
       report.status = 'PASS'
@@ -334,6 +351,10 @@ export async function runConcurrentLogin(
   } finally {
     const results = await Promise.allSettled([...contexts.map(context => context.dispose()), ...servers.map(close)])
     results.push(...await Promise.allSettled([closeOrgmasterDatabase(), closePortalDatabase()]))
+    if (runtimePool) {
+      report.orgmasterPool.afterClose = runtimePool.totalCount
+      assert.equal(runtimePool.totalCount, 0)
+    }
     report.httpAndPoolsClosed = results.every(result => result.status === 'fulfilled')
     assert.ok(report.httpAndPoolsClosed)
   }

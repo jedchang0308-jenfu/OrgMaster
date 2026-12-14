@@ -6,7 +6,7 @@
 
 ## DEV-057 · 現行資料、登入與超管清單（2026-12-13）
 
-**12/14 最新結論。** [121 新入口完整驗收](#dev057-121-final)身分與兩份名單 180／180 相符，38 項時間判定中有 7 項成長率超標。僅 Platform 超管的原生命令另行補驗通過，前次逾時保留。[120 舊入口](#dev057-120-compat)分時測量，不能據此單獨歸因。[資格欄簡化](#dev057-121-ui)已通過元件自查，尚待新建置完整驗收。草稿 #353 未合併、未發布。
+**12/14 前批結果。** [121 新入口完整驗收](#dev057-121-final)身分與兩份名單 180／180 相符，38 項時間判定中有 7 項成長率超標。僅 Platform 超管的原生命令另行補驗通過，前次逾時保留。[120 舊入口](#dev057-120-compat)分時測量，不能據此單獨歸因。[資格欄簡化](#dev057-121-ui)通過元件自查後，完整驗收為 32／38，見[七站連線上限及原批次](#dev057-seven-capacity)。草稿 #353 未合併、未發布。
 
 **P0 · ORGMASTER/DEV-057**　來源 ID [`JENFU/DEV-015#six-app-health`](../../../Jenfu-Platform/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#six-app-health)。依[共用量測與成長測試](../../../Jenfu-Platform/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#health-measurement)回填本站版本、樣本、失敗及未驗範圍。沿[相容、回復與退役條件](../../../Jenfu-Platform/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#health-retirement)獨立交付。本節為新一輪開發契約。 DEV-020 負責工作區，DEV-070 負責管理員資格，DEV-040 承接本專案發布工具。
 
@@ -431,6 +431,46 @@ node scripts/test-dev057-health.mjs $backup journeys 0 $candidate
 8 組配對總時間都縮短，2,550 人仍有 235.5 ms 花在單一按鈕檢查。兩版每輪皆核對完整列數、2 筆資格篩選、還原全列、最後一列 Enter 開啟、Escape 回復焦點、Shift+Tab 到前列和窄螢幕開啟。元件 Vitest 27／27，建置通過，保留原有 bundle 大小警告。這些結果只能說明簡化對這份合成畫面的影響，原雙站效能仍未通過。
 
 本機初查 `output/dev057-ui121-1797214530875.json` 與配對 `output/dev057-ui121-1797214591650.json`，SHA-256 前 16 碼分別為 `b0fa319958907954`、`295d036c75066dc7`。開發工具 `.codex-tmp/dev057-ui121.mjs` 的候選檔與提交元件的 Git blob 同為 `89e7c5e75e52`。交主控安排獨立驗收，沿用上方 PG18、38a4 備份、73d8 `a4d47758` 和原 `journeys` 命令，換用新建置的 `dist/index.html`（SHA-256 前 16 碼 `91bd856ee4fd8b74`）、`index-DN848QeI.js`（`d1351969a0167932`）。兩入口各三組、每組 24 計時及 6 暖機，沿用全部 38 項判定與逐筆名單比對。這次未重跑原生命令或耐久。
+
+<a id="dev057-seven-capacity"></a>
+## 七站共用資料庫的 OrgMaster 連線上限（2026-12-14）
+
+**本站上限為 6。** [Platform DEV-012](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/a5faa93146859700c51a3db2a32470277ca9e3f1/ai-doc/specs/DEV-012-three-system-continuous-release-and-boundary-closure.md) 與[七站准入程式](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/a5faa93146859700c51a3db2a32470277ca9e3f1/scripts/lib/dev038-six-system-capacity-admission.mjs)以一個可連資料庫的修訂、最大一個實例計算。本站不借用其他站額度。七站合計由主控維護。
+
+**正式唯讀證據。** 台北時間 11:01:08 讀取 `orgmaster-prod` 服務，generation 和 observedGeneration 均為 659，服務及範本最大實例皆為 1。唯一流量項目為 `orgmaster-prod-01e3bbf5939b`，100%，無標籤，與最新建立及就緒修訂相同。11:01:36 直接讀回該修訂，最大實例 1、最小 0、並行 20，正式 cloud-sql 模式，池上限 6。連線等待、閒置、SQL、用戶端查詢的期限依序為 5、30、30、35 秒。修訂實際解析的應用映像 digest 為 `sha256:cd7547799ccf1429f505afbefe3f313a07123512d1a0b1cfc6b085404a9b9a25`，代理為 `sha256:b239a84edd20cfcf1fef20a8d297ac578a73e5cb0ba0eaaf5498782de4f9f861`。代理 `--max-connections=24` 限制轉送，沒有額外的預建應用池。以上只證明讀取時的配置和流量，未量正式連線、負載或在途請求。
+
+**候選。** [正式設定](../../config/release/dev040-orgmaster-independent-production-v3.json)已固定 `poolMax=6`、`ORGMASTER_POSTGRES_POOL_MAX=6` 和 `maxInstances=1`。Docker 啟動一個 Node 程序。[共用池](../../server/orgmasterDatabase.ts)供登入、Session、持久層交易、管理生命週期、員工權威切換及傳送使用。初始化沿用同一個池。獨立登入、本機 Principal 及本機持久層的三處各 4 條只屬本機模式。移轉工具的主連線及逐一拒絕探測另屬移轉額度。此次增加正式程序的防護，缺值沿用 6，明示值只接受 1 至 6 的單一整數。正式池啟用後拒絕異動目標或參數，關閉完成前拒絕重建。避免先前僅靠部署設定限制、程序本身可接受到 32 及舊池未歸還就建立新池的情形。此候選尚未部署。
+
+**本機開發自查。** Node 24.12.0、隔離 PG18.4、合成普通角色。每筆執行一次 10 ms 短查詢，包含取得連線及排隊。表列最近秩，毫秒。資料在 `output/dev057-login-performance/pool-1797217612031/result.json`（SHA-256 前 16 碼 `324ff5647050134d`），開發工作樹基底 `c5f7d5c4` 加當時未提交的池與測具，實際檔案雜湊見 `inputs`。
+
+| 操作 | 請求數 | 應用連線峰值 | p95 | p99 |
+| --- | ---: | ---: | ---: | ---: |
+| 冷啟動 | 1 | 1 | 147.21 | 147.21 |
+| 並行 | 10 | 6 | 77.17 | 77.17 |
+| 尖峰 | 20 | 6 | 69.25 | 69.31 |
+| 回滾後重用 | 6 | 6 | 26.16 | 26.16 |
+
+原生 `pg_stat_activity` 在同時借滿時看到 6 條，排除唯一觀測連線。刻意引發 `22012`，回滾後確認暫存表不存在，6 條全數可重用。末端 6 條閒置、0 等候、0 未完交易，關池後 0 條。四階段非預期查詢錯誤、逾時、死鎖增量均為 0，兩次叢集及埠均已回收。短測各階段 Node CPU 計數差均為 0 ms，粒度不足以估算利用率。沒有量 DB CPU、HTTP 503 或長期洩漏。首敗 `pool-1797217568754/result.json`（`2e74a07392d480fb`）並行時 2 筆 `53300`，原拋棄庫 8 個位置扣 3 個保留與 1 個觀測僅餘 4。複測將拋棄庫設為 12 並核對保留數，應用仍為 6。單元測試 5 項、既有六站容量及維護回復 27 項、測具型別、建置與 DB 邊界檢查通過。保留 036 及前端套件大小警告。
+
+**獨立驗證入口。** 使用乾淨候選及主控指定的乾淨 Platform 工作樹。第一條 Node 命令驗池，第二條以 10 組獨立身分及 Cookie 實際執行登入至首次 me，沿用原始資格及逾時。讀取 `pool-*/result.json` 和 `health-*/concurrent.json` 的峰值、歸還、關閉、p95／p99、503、逾時、`combinedNodeCpuMs`（含同程序 broker 和測試用戶端），並核對 `cleanup.json`。10 筆時 p95 和 p99 都取最慢一筆。
+
+```powershell
+$env:Path = "C:\Program Files\PostgreSQL\18\bin;$env:Path"
+node scripts/test-dev057-pool-capacity.mjs
+node scripts/test-dev057-health.mjs C:/Users/user/.codex/worktrees/38a4/Jenfu-Platform concurrent 0 C:/Users/user/.codex/worktrees/73d8/Jenfu-Platform
+```
+
+**跨站與回復限制。** Platform #304 的 `verifyReleasedOwnerPoolBinding` 仍綁定較早的工廠。即使使用本次變更前的 `c5f7d5c4`，其本機 Principal 與 standalone 兩檔也與 `bdb5f5a5` 不同。主控須依實際生效修訂和候選各自審查來源、映像及下列 Git 原始位元 SHA-256。本站的舊 DEV-038 owner 工具只接受六站收據，無法證明七站。七站正式容量與無重疊切換仍待主控和 owner 驗證。禁止以舊收據、僅有最大實例 1 或 0% 流量標籤作為無重疊證明。
+
+| 來源 | 候選 SHA-256 |
+| --- | --- |
+| `server/orgmasterDatabase.ts` | `a28cace78d72257ea611470198d5bfadf584ecb724b953c73224df9a88deafc8` |
+| `server/orgmasterLocalPrincipalSandbox.ts` | `6a20b7447d5ac87f72845c8d725cd61d9a8bfe1770e081e5f4b6c974ef0bb51e` |
+| `server/orgmasterStandaloneAuth.ts` | `0fa1f1a2cb952f46d7755744e40278a7e56deb073ccf984ac6eba802afdd86a7` |
+
+切流前失敗維持原流量。需要替換或回復可連線修訂時，須以經查驗的無 DB 維護修訂承接流量，依 owner 流程移除候選標籤、確認舊連線退場，才可恢復唯一可連線的核定版本並核對入口基線。這次沒有執行雲端演練、切流或回復。
+
+**沿用 CPU 驗收。** `c5f7d5c4` 與 Platform `5593931d` 的 `health-1797215171791` 是資格欄修改後的原批次。180／180 操作相符，判定 32／38，五倍人數 6 項超標，`OVER_LIMIT` 退出 1。原始 `after-journeys/result.json` 和 `journey-summary.json` 雜湊前 16 碼為 `517563a7a36ebb80` 和 `dfbbd9b9026888a0`。保留前批 7 項超標。此次容量自查不替代或重算上述成績。
 
 ## 正式失敗與優先順序
 

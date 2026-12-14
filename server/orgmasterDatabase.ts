@@ -33,8 +33,14 @@ export type OrgmasterProductionTarget = {
 
 let runtimePool: pg.Pool | null = null
 let runtimeSignature = ''
+let productionPool = false
+let runtimeClosing: Promise<void> | null = null
 let localSandboxPool: pg.Pool | null = null
 let localSandboxPoolUrl = ''
+
+function isProductionRuntime(environment: NodeJS.ProcessEnv) {
+  return environment.ORGMASTER_DEPLOYMENT_ENV === 'production' || environment.K_SERVICE === 'orgmaster-prod'
+}
 
 function positiveInteger(value: string | undefined, fallback: number, name: string) {
   const normalized = value?.trim()
@@ -94,12 +100,17 @@ export function assertOrgmasterProductionTarget(environment: NodeJS.ProcessEnv =
 }
 
 export function resolveOrgmasterDatabaseConfig(environment: NodeJS.ProcessEnv = process.env): OrgmasterDatabaseConfig {
+  const poolMax = environment.ORGMASTER_POSTGRES_POOL_MAX
+  // The owner profile allocates six connections to the entire production process.
+  if (isProductionRuntime(environment) && poolMax !== undefined && !/^[1-6]$/u.test(poolMax)) {
+    throw new Error('DEV010_N2_ORGMASTER_POOL_MAX_INVALID')
+  }
   const runId = environment.DEV010_N2_RUN_ID?.trim().replace(/[^A-Za-z0-9_-]/gu, '-').slice(0, 80)
   const config = {
     applicationName: runId ? `dev010-n2-orgmaster-${runId}` : 'jenfu-orgmaster-runtime',
     connectionTimeoutMillis: positiveInteger(environment.ORGMASTER_POSTGRES_CONNECTION_TIMEOUT_MS, 5_000, 'ORGMASTER_CONNECTION_TIMEOUT'),
     idleTimeoutMillis: positiveInteger(environment.ORGMASTER_POSTGRES_IDLE_TIMEOUT_MS, 30_000, 'ORGMASTER_IDLE_TIMEOUT'),
-    max: positiveInteger(environment.ORGMASTER_POSTGRES_POOL_MAX, 6, 'ORGMASTER_POOL_MAX'),
+    max: positiveInteger(poolMax, 6, 'ORGMASTER_POOL_MAX'),
     queryTimeoutMillis: positiveInteger(environment.ORGMASTER_POSTGRES_QUERY_TIMEOUT_MS, 35_000, 'ORGMASTER_QUERY_TIMEOUT'),
     statementTimeoutMillis: positiveInteger(environment.ORGMASTER_POSTGRES_STATEMENT_TIMEOUT_MS, 30_000, 'ORGMASTER_STATEMENT_TIMEOUT'),
   }
@@ -112,7 +123,12 @@ export function createOrgmasterDatabase(connectionString: string, environment: N
   if (environment.DEV040_R2_TARGET_GUARD === 'required') assertOrgmasterProductionTarget(environment, 'runtime')
   const config = resolveOrgmasterDatabaseConfig(environment)
   const signature = `${connectionString}|${JSON.stringify(config)}`
+  const production = isProductionRuntime(environment)
+  if (runtimeClosing) throw new Error('ORGMASTER_POOL_DRAINING')
   if (runtimePool && runtimeSignature !== signature) {
+    // A production pool may still have checked-out clients. Never start a
+    // second pool while the first one can serve requests.
+    if (productionPool || production) throw new Error('ORGMASTER_POOL_CONFIG_CHANGED')
     void runtimePool.end().catch(() => undefined)
     runtimePool = null
   }
@@ -126,6 +142,7 @@ export function createOrgmasterDatabase(connectionString: string, environment: N
     statement_timeout: config.statementTimeoutMillis,
   })
   runtimeSignature = signature
+  productionPool ||= production
   return runtimePool
 }
 
@@ -179,8 +196,13 @@ export async function closeOrgmasterLocalSandboxDatabase() {
 }
 
 export async function closeOrgmasterDatabase() {
+  if (runtimeClosing) return runtimeClosing
   const pool = runtimePool
+  if (!pool) return
+  runtimeClosing = pool.end()
+  await runtimeClosing
   runtimePool = null
   runtimeSignature = ''
-  await pool?.end()
+  productionPool = false
+  runtimeClosing = null
 }
