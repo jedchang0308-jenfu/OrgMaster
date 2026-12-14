@@ -6,6 +6,9 @@ import { execFileSync } from "node:child_process";
 import { createOwnerTransport } from "./lib/dev012-owner-release-runtime.mjs";
 import { produceOwnerCapacityAdmission } from "./lib/dev038-capacity-qualification.mjs";
 import { verifyOrgmasterOfficialSource } from "./dev038-orgmaster-maintenance.mjs";
+import { splitQualificationUri } from "./lib/dev038-six-baseline.mjs";
+import { assertFirstReleaseAdmission, verifyOfficialAdmissionSource } from "./lib/dev038-six-system-capacity-admission.mjs";
+import { canonicalize, sha256 } from "./lib/dev012-production-capacity-runner.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BUCKET = "jenfu-platform-prod-orgmaster-release";
 const fail = (code) => {
@@ -35,6 +38,7 @@ export async function executeOrgmasterCapacityAdmission({
   root = ROOT,
   verifySource = verifyOrgmasterOfficialSource,
   produceAdmission = produceOwnerCapacityAdmission,
+  now = () => new Date(),
   readProfile = async (file) => JSON.parse(await fs.readFile(file, "utf8")),
 }) {
   if (
@@ -68,7 +72,7 @@ export async function executeOrgmasterCapacityAdmission({
     source.releaseId !== input.releaseId
   )
     fail("DEV038_ORG_CAPACITY_SOURCE_INVALID");
-  await verifySource({ root, source, githubToken });
+  const verified = await verifySource({ root, source, githubToken });
   const ownerBindings = [];
   for (const row of input.ownerBindings) {
     if (!exact(row, ["profilePath", "baselineIntentRef", "root"]))
@@ -98,8 +102,23 @@ export async function executeOrgmasterCapacityAdmission({
       !["fms", "projed", "grease-trap"].includes(row.applicationId)
     )
       fail("DEV038_ORG_CAPACITY_INPUT_INVALID");
-  return produceAdmission({
-    transport,
+  const split = input.qualificationRef.uri === splitQualificationUri;
+  const intent = { ownerApplicationId: "orgmaster", releaseId: input.releaseId, sourceRevision: source.sourceRevision };
+  const receipt = { baselineIntentRef: ownerBindings.find(row => row.sourceRevision)?.baselineIntentRef };
+  const uri = `gs://${BUCKET}/receipts/releases/${input.releaseId}/six-system-capacity-admission.json`;
+  // The operator supplies Platform's reviewed producer as code, never a
+  // module path in the input. Check its sole write before sealing and on readback.
+  async function putAdmission(target, value, options) {
+    if (target !== uri || receipt.capacityAdmissionRef ||
+        canonicalize(options) !== canonicalize({bucket: BUCKET, prefix: "receipts"}) ||
+        canonicalize(value.servingQualificationRef) !== canonicalize(input.qualificationRef))
+      fail("DEV038_ORG_CAPACITY_INPUT_INVALID");
+    assertFirstReleaseAdmission({value, intent, receipt, profile: verified.profile, now: now()});
+    receipt.capacityAdmissionRef = {uri, sha256: sha256(canonicalize(value)+"\n")};
+    return transport.putJson(target, value, options);
+  }
+  const result = await produceAdmission({
+    transport: split ? {...transport, putJson: putAdmission} : transport,
     qualificationRef: input.qualificationRef,
     ownerApplicationId: "orgmaster",
     releaseId: input.releaseId,
@@ -107,6 +126,12 @@ export async function executeOrgmasterCapacityAdmission({
     ownerBindings,
     pinnedBindings: input.pinnedBindings,
   });
+  if (split) {
+    if (!receipt.capacityAdmissionRef || canonicalize(result.ref) !== canonicalize(receipt.capacityAdmissionRef))
+      fail("DEV038_ORG_CAPACITY_INPUT_INVALID");
+    await verifyOfficialAdmissionSource({transport, intent, receipt, profile: verified.profile, now: now()});
+  }
+  return result;
 }
 async function main() {
   if (

@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import ts from 'typescript-compiler-api'
 import { canonicalize, sha256, assertCapacityReceipt } from './dev012-production-capacity-runner.mjs'
 import { SIX_SYSTEM_CAPACITY, assertSixSystemAdmission } from './dev038-six-system-capacity-admission.mjs'
+import { readOfficialSixQualification, requiresServingProof, splitQualificationUri } from './dev038-six-baseline.mjs'
 const config = JSON.parse(fs.readFileSync(new URL('../../config/dev-038/six-system-capacity-rehearsal.json', import.meta.url), 'utf8'))
 const hash = value => sha256(canonicalize(value))
 const fail = code => { throw Object.assign(new Error(code), { code }) }
@@ -72,11 +73,20 @@ export async function publishScopedQualification({transport,qualification}) {
 }
 export async function readPublishedScopedQualification({transport,qualificationRef}) {
  if(!qualificationRef?.uri?.startsWith(`gs://${BUCKET}/receipts/dev-038/capacity-qualified/`))fail('DEV038_CAPACITY_QUALIFICATION_REF_INVALID')
+ // Inspection only. The old issuer cannot perform Platform's native Job and
+ // peer-source checks, so never brand this split-source proof for local issuance.
+ if(qualificationRef.uri===splitQualificationUri){
+  const q=await readOfficialSixQualification(transport,qualificationRef,SIX_SYSTEM_CAPACITY,config)
+  return {benchmarkRef:q.benchmarkRef,benchmark:q.benchmark,verification:q.verification,sourceLockRef:q.sourceLockRef,runnerProvenanceRef:q.runnerProvenanceRef,toolProofSha256:q.toolProofSha256}
+ }
  const value=(await transport.readJson(qualificationRef,BUCKET,['receipts'])).value
  const {receiptSha256,...core}=value
  assertCapacityReceipt(value.benchmark,config)
  if(hash(core)!==receiptSha256||value.schemaVersion!=='jenfu.dev038.verified-scoped-qualification.v1'||value.status!=='QUALIFIED'||value.releaseAuthority!==false
   ||value.verification?.status!=='PASS'||value.verification.benchmarkReceiptSha256!==value.benchmark.receiptSha256
+  ||requiresServingProof(value.benchmark,value.benchmarkRef)||value.verification.runnerSourceRevision!==value.benchmark.sourceRevisions.platform
+  ||Object.hasOwn(value.verification,'servingBaseline')||Object.hasOwn(value.verification,'validatorSourceRevision')
+  ||qualificationRef.uri!==`gs://${BUCKET}/receipts/dev-038/capacity-qualified/${value.verification.runnerSourceRevision}/${value.verification.nativeJobName}.json`
   ||!/^dev012-capacity-[a-f0-9]{12}$/u.test(value.verification.nativeJobName??'')||!/[a-f0-9]{64}/u.test(value.toolProofSha256??''))fail('DEV038_CAPACITY_QUALIFICATION_REF_INVALID')
  const result={benchmarkRef:value.benchmarkRef,benchmark:value.benchmark,verification:value.verification,sourceLockRef:value.sourceLockRef,runnerProvenanceRef:value.runnerProvenanceRef,toolProofSha256:value.toolProofSha256}
  qualifications.add(result);return result
@@ -177,6 +187,7 @@ export async function produceOwnerCapacityAdmission({transport,qualificationRef,
  const source=(await transport.readJson(sourceLockRef,bucket,['receipts'])).value
  if(source.ownerApplicationId!==ownerApplicationId||source.releaseId!==releaseId||source.status!=='SOURCE_FROZEN'||source.releaseAuthority!==true||source.clean!==true)fail('DEV038_CAPACITY_OWNER_INPUT_INVALID')
  const qualification=await readPublishedScopedQualification({transport,qualificationRef})
+ if(qualification.verification.servingBaseline)fail('DEV038_CAPACITY_PLATFORM_ISSUER_REQUIRED')
  if(!Array.isArray(ownerBindings)||ownerBindings.length!==3||!Array.isArray(pinnedBindings)||pinnedBindings.length!==3)fail('DEV038_CAPACITY_OWNER_INPUT_INVALID')
  const bindings=[]
  for(const row of ownerBindings){

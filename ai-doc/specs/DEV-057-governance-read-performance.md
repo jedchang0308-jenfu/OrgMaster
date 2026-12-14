@@ -432,6 +432,16 @@ node scripts/test-dev057-health.mjs $backup journeys 0 $candidate
 
 本機初查 `output/dev057-ui121-1797214530875.json` 與配對 `output/dev057-ui121-1797214591650.json`，SHA-256 前 16 碼分別為 `b0fa319958907954`、`295d036c75066dc7`。開發工具 `.codex-tmp/dev057-ui121.mjs` 的候選檔與提交元件的 Git blob 同為 `89e7c5e75e52`。交主控安排獨立驗收，沿用上方 PG18、38a4 備份、73d8 `a4d47758` 和原 `journeys` 命令，換用新建置的 `dist/index.html`（SHA-256 前 16 碼 `91bd856ee4fd8b74`）、`index-DN848QeI.js`（`d1351969a0167932`）。兩入口各三組、每組 24 計時及 6 暖機，沿用全部 38 項判定與逐筆名單比對。這次未重跑原生命令或耐久。
 
+<a id="dev057-first-owner-proof"></a>
+### 12/14 六站過渡期，OrgMaster 首站容量准入
+
+限 [#355](https://github.com/jedchang0308-jenfu/OrgMaster/pull/355) 後的 DEV-057 115–121 發布。六站維持 4／6／8／8／5／2，合計 33，加維運 5、保留 30 為 68，仍須小於 70。七站移轉與 ERP 另案，原 32／38 速度結果不變。現役、建置及核驗來源分開記錄，三者都須核實。
+
+- [本批固定資料](../../config/dev-038/six-serving-1214.json)綁定 12/14 隔離合成量測原件、generation、內容雜湊、六站實際來源／修訂／映像與建置證明。Platform 現役為 `4ecfd0ff`，runner 建置為 `0d400935`。驗證主線須沿 [Platform #306](https://github.com/jedchang0308-jenfu/Jenfu-Platform/pull/306) 的正式來源鎖、祖先關係與相同工具輸入證明。期限從原量測完成起 168 小時，至 2026-12-21 16:26:05.746 台北時間失效，重新簽發不展延。
+- 操作員以已核准來源的 [OrgMaster 入口](../../scripts/dev038-orgmaster-capacity-admission.mjs) `executeOrgmasterCapacityAdmission` 執行，`produceAdmission` 使用 Platform 已合併、已核實的 `scripts/lib/dev038-capacity-qualification.mjs` 匯出 `produceOwnerCapacityAdmission`。主控在程式接線時固定來源，不接受輸入指定模組、來源覆寫或手造資格。由 Platform 原生核發器核對官方 `verified-scoped-qualification.v1`、原件、現役及 ProJED Job 暫停證據。本站舊核發器缺此能力，拒絕本批分離來源。寫入只限本次 OrgMaster releaseId 的 `six-system-capacity-admission.json`，核發前核對綁定，讀回與維護準備再查官方資格。
+- [受保護階段](../../scripts/lib/dev038-six-system-capacity-admission.mjs)只讀本站收據，驗證雜湊與前版 intent，依 [原資格欄位](../../scripts/lib/dev038-six-baseline.mjs)重算 Platform 物件位元雜湊。逐站比對來源、映像、實際修訂與原生證明，保留無 DB 維護、排空、零流量候選、回復及既有實例與作業檢查。首站不接受任一站先行變更、補填來源、移除基線或沿用舊同版資格。Workflow 不讀 Platform 桶或 ProJED Job，無新增 IAM。
+- [隔離回歸](../../scripts/dev038-six-system-capacity.test.mjs)使用原合成量測與模擬核發、物件與服務清冊。首輪誤傳修訂對照表，改由原生分頁介面取得陣列。維護 HTTP 測試另遇沙箱回環 EACCES，允許本機回環後相關七檔 49 項通過。待合併後重綁來源鎖、工具等價證明、官方資格、本站 admission 與維護收據。尚未執行正式核發、維護、遷移或切流。
+
 <a id="dev057-seven-capacity"></a>
 ## 七站共用資料庫的 OrgMaster 連線上限（2026-12-14）
 

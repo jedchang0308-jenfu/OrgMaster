@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { verifySixSystemCapacityAdmission } from "./lib/dev038-six-system-capacity-admission.mjs";
+import { verifyOfficialAdmissionSource, verifySixSystemCapacityAdmission } from "./lib/dev038-six-system-capacity-admission.mjs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -146,16 +146,10 @@ export async function verifyOrgmasterHoldingSource({
     await transport.readJson(input.runnerProvenanceRef, BUCKET, ["receipts"])
   ).value;
   const runnerSource=await verifyOrgmasterHoldingRunnerBuild({root,profile,build,sourceRevision:git.sourceRevision,imageDigest:input.holdingImageDigest,transport,githubToken,fetchImpl});
-  const ref = input.capacityAdmissionRef;
-  if (
-    !ref ||
-    Object.keys(ref).sort().join(",") !== "sha256,uri" ||
-    !ref.uri.startsWith(`gs://${BUCKET}/receipts/`) ||
-    ref.uri.includes("..") ||
-    !/^[a-f0-9]{64}$/u.test(ref.sha256 ?? "")
-  )
-    fail("DEV038_CAPACITY_ADMISSION_REF_INVALID");
-  await transport.readJson(ref, BUCKET, ["receipts"]);
+  await verifyOfficialAdmissionSource({
+    transport, profile, receipt: input,
+    intent: { ownerApplicationId: "orgmaster", releaseId: input.releaseId, sourceRevision: git.sourceRevision },
+  });
   return {
     status: "OFFICIAL_MERGED_SOURCE_AND_RUNNER_VERIFIED",
     sourceRevision: git.sourceRevision,
@@ -478,6 +472,7 @@ export async function executeOrgmasterMaintenance({
     receipt,
     service: current,
     allowOriginal: true,
+    restoring: input.action === "restore",
   });
 
   if (input.action === "hold") {

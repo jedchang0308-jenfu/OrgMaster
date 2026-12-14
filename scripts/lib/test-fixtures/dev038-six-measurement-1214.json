@@ -1,0 +1,105 @@
+{
+  "schemaVersion": "jenfu.dev038.six-system-capacity-receipt.v1",
+  "contractSha256": "ba8dca8346acf55f54f35256c0590db917d224c8fc0db51e9a50884ae3ba7a41",
+  "sourceRevisions": {
+    "platform": "4ecfd0ff56a499a502f699d9ad56576d4d88003d",
+    "aiPdm": "8f08126791e1997ca729373fa8186478121aa35b",
+    "orgMaster": "e83b0c4f37c7e8c9859d9bacb99a9d43ee4ecae0",
+    "fms": "9b042516c3a86094b71beb4118625026015c06b4",
+    "projed": "ac8b4129733843b7901702d36a0679cc9f75feb0",
+    "greaseTrap": "1d33d085efc63f406899bb524c1c9dc3c4c10c5d"
+  },
+  "target": {
+    "projectId": "jenfu-platform-nonprod",
+    "region": "asia-east1",
+    "instance": "jenfu-dev038-capacity-pg",
+    "databaseVersion": "POSTGRES_17",
+    "tier": "db-custom-1-3840",
+    "availability": "ZONAL",
+    "maxConnections": 100
+  },
+  "denominator": {
+    "serving": 33,
+    "candidate": 0,
+    "migration": 2,
+    "verifier": 2,
+    "operator": 1,
+    "reserve": 30,
+    "demand": 38,
+    "total": 68,
+    "releaseGate": 70,
+    "maxConcurrentCandidates": 1
+  },
+  "runProfile": {
+    "consecutiveRuns": 2,
+    "steadySeconds": 900,
+    "steadyActiveConnections": 16,
+    "spikeSeconds": 300,
+    "spikeActiveConnections": 37,
+    "queryIntervalMs": 1000,
+    "readPercent": 80,
+    "writePercent": 20,
+    "minimumRequestsPerRun": 10000
+  },
+  "runs": [
+    {
+      "runId": "capacity-1",
+      "heldConnections": 38,
+      "workloadConnections": 37,
+      "operatorConnections": 1,
+      "unexpectedClientConnections": 0,
+      "connectionPeak": 38,
+      "steadySeconds": 900,
+      "spikeSeconds": 300,
+      "requests": 25468,
+      "readPercent": 80,
+      "writePercent": 20,
+      "connectionTimeouts": 0,
+      "queryErrors": 0,
+      "latencyP95Ms": 5.741840000031516,
+      "latencyP99Ms": 8.306168999988586
+    },
+    {
+      "runId": "capacity-2",
+      "heldConnections": 38,
+      "workloadConnections": 37,
+      "operatorConnections": 1,
+      "unexpectedClientConnections": 0,
+      "connectionPeak": 38,
+      "steadySeconds": 900,
+      "spikeSeconds": 300,
+      "requests": 25468,
+      "readPercent": 80,
+      "writePercent": 20,
+      "connectionTimeouts": 0,
+      "queryErrors": 0,
+      "latencyP95Ms": 5.809550000121817,
+      "latencyP99Ms": 8.428220000118017
+    }
+  ],
+  "metrics": {
+    "cpu": {
+      "p95Pct": 10.6679806974822,
+      "peakPct": 11.483491183368114,
+      "sampleCount": 39
+    },
+    "memory": {
+      "p95Pct": 30.66000750008523,
+      "peakPct": 30.90386680530461,
+      "sampleCount": 39
+    }
+  },
+  "syntheticDatabase": {
+    "name": "dev012_capacity_d107f25ac56b",
+    "productionDatabaseWrites": false,
+    "cleanupStatus": "PASS",
+    "remainingDatabaseCount": 0
+  },
+  "startedAt": "2026-12-14T07:45:58.691Z",
+  "completedAt": "2026-12-14T08:26:05.746Z",
+  "releaseAuthority": false,
+  "qualificationScope": "SIX_SYSTEM_38_SAME_SIZE_ISOLATED_SYNTHETIC_ONLY",
+  "productionAdmissionRequired": true,
+  "credentialMaterialPresent": false,
+  "receiptSha256": "fd29768407fb10159ae5d427da418285d5c8d6b33c5f948629a784fb4b6ef55c"
+}
