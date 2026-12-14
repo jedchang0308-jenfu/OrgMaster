@@ -1,0 +1,57 @@
+{
+  "benchmarkRef": {
+    "uri": "gs://jenfu-platform-prod-platform-release/receipts/dev-038/capacity/ba8dca8346acf55f54f35256c0590db917d224c8fc0db51e9a50884ae3ba7a41/dev012-capacity-d107f25ac56b.json",
+    "sha256": "da70765c0e210ae1bbbec4194cc27f6c67689a16cc9f4c81c9cff82acc6543cc"
+  },
+  "benchmarkGeneration": "1797236778570254",
+  "benchmarkReceiptSha256": "fd29768407fb10159ae5d427da418285d5c8d6b33c5f948629a784fb4b6ef55c",
+  "nativeJobName": "dev012-capacity-d107f25ac56b",
+  "runnerSourceRevision": "0d4009359dcd586e87b10befd0884de03ef23a96",
+  "runnerSourceLockRef": {
+    "uri": "gs://jenfu-platform-prod-platform-release/receipts/releases/PLATFORM-20261214-CPU-0D400935/source-lock.json",
+    "sha256": "7f5072e7752273a402c6aa0a46d47597ddf2ca01f63f4d4a1591338159b6b628"
+  },
+  "runnerProvenanceRef": {
+    "uri": "gs://jenfu-platform-prod-platform-release/receipts/tool-builds/runner/0d4009359dcd586e87b10befd0884de03ef23a96/e32bf16b-beca-4827-a393-f23655e8953f.json",
+    "sha256": "fa3fb986f5c5c4a4d6992d899d9d465a38a3a7a9ef8b30517b6636a45b43edb3"
+  },
+  "runnerImageDigest": "asia-east1-docker.pkg.dev/jenfu-platform-prod/platform-release/platform-migration-runner@sha256:624ebfee3286402ae69d5add27766cc693bf73d59335d5c09fc995478d64736b",
+  "bindings": {
+    "platform": {
+      "sourceKey": "platform",
+      "sourceRevision": "4ecfd0ff56a499a502f699d9ad56576d4d88003d",
+      "revision": "jenfu-platform-prod-c155ce318d17",
+      "imageDigest": "asia-east1-docker.pkg.dev/jenfu-platform-prod/platform-release/platform@sha256:1e6893ee28cc9dfe77cc8381a12254154576f88e9a1fba3673bc282d8d513b88"
+    },
+    "orgmaster": {
+      "sourceKey": "orgMaster",
+      "sourceRevision": "e83b0c4f37c7e8c9859d9bacb99a9d43ee4ecae0",
+      "revision": "orgmaster-prod-01e3bbf5939b",
+      "imageDigest": "asia-east1-docker.pkg.dev/jenfu-platform-prod/orgmaster-release/orgmaster@sha256:cd7547799ccf1429f505afbefe3f313a07123512d1a0b1cfc6b085404a9b9a25"
+    },
+    "ai-pdm": {
+      "sourceKey": "aiPdm",
+      "sourceRevision": "8f08126791e1997ca729373fa8186478121aa35b",
+      "revision": "ai-pdm-prod-b6543ba0fdc9",
+      "imageDigest": "asia-east1-docker.pkg.dev/jenfu-platform-prod/aipdm-release/ai-pdm@sha256:c425829b65598b619885d201ca1908574a6a8033506473eb08997aa464dc8138"
+    },
+    "fms": {
+      "sourceKey": "fms",
+      "sourceRevision": "9b042516c3a86094b71beb4118625026015c06b4",
+      "revision": "jf-fms-prod-dev068-9b042516",
+      "imageDigest": "asia-east1-docker.pkg.dev/jenfu-platform-prod/fms-release/jf-fms@sha256:69451e7721b1dec301749fe8e6ac50e74c46a4bb9a45c1f727f929a23efc3d4d"
+    },
+    "projed": {
+      "sourceKey": "projed",
+      "sourceRevision": "ac8b4129733843b7901702d36a0679cc9f75feb0",
+      "revision": "projed-prod-dev143-20261213-r2",
+      "imageDigest": "asia-east1-docker.pkg.dev/jenfu-platform-prod/projed-release/projed-prod@sha256:f2dfeb48a7639417cf4184497ccb94e1e56f1706486a2f46c1bbac1700ea4f03"
+    },
+    "grease-trap": {
+      "sourceKey": "greaseTrap",
+      "sourceRevision": "1d33d085efc63f406899bb524c1c9dc3c4c10c5d",
+      "revision": "grease-trap-prod-logout-1d33d08",
+      "imageDigest": "asia-east1-docker.pkg.dev/jenfu-platform-prod/grease-trap-release/app@sha256:d78f32db0722801199fc0d465d39538cd526255893bef0d2fa9a824e42e3e7e4"
+    }
+  }
+}

@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import { canonicalize, sha256, assertCapacityReceipt } from './dev012-production-capacity-runner.mjs'
 import { assertHoldingRevision } from './dev038-db-free-maintenance.mjs'
+import { checkFirstOwnerAdmission, readOfficialSixQualification, requiresServingProof } from './dev038-six-baseline.mjs'
 const CONFIG = JSON.parse(fs.readFileSync(new URL('../../config/dev-038/six-system-capacity-rehearsal.json', import.meta.url), 'utf8'))
 const hash = value => sha256(canonicalize(value))
 const fail = code => { throw Object.assign(new Error(code), { code }) }
@@ -12,11 +13,11 @@ export const SIX_SYSTEM_CAPACITY = Object.freeze({
   projed: { service: 'projed-prod', pool: 5 }, 'grease-trap': { service: 'grease-trap-prod', pool: 2 },
 })
 // Native OCI config/layer/module-closure evidence inspected by the owners on
-// 2026-11-30. A different controller image requires a new reviewed closure proof.
+// 2026-11-30, Platform refreshed with the reviewed #306 controller proof.
 export const DB_FREE_CONTROLLERS = Object.freeze({
   'aipdm-prod-abort-controller': { image: 'asia-east1-docker.pkg.dev/jenfu-platform-prod/aipdm-release/ai-pdm-abort-controller@sha256:e806e8eb87cc0d92eafbd3014c3120cacad3a6a2692dafbdf3992b3f39ff414e', resolved: 'sha256:4ffb68a4c5d86cf135baf91a20301e8d19d4b3edaa5c8f363d12ba5074f20044', proofSha256: '8bbab6431c32b499e2600267f3d37809e100bab99e40c3ad0ecc1f4d536e46c0' },
   'orgmaster-prod-abort-controller': { image: 'asia-east1-docker.pkg.dev/jenfu-platform-prod/orgmaster-release/orgmaster-abort-controller@sha256:a9532645f7ca5787125267872eabe9a7f7d55067cca331f7129e39cb480b4e6b', resolved: 'sha256:bd6db105fa808ced90098b377be5005df6fcc633df598cb03f3f9ef3ce95c1a0', proofSha256: 'e22e29d0c34401f3bef488009cc696e1ebe07f8661a12be19209fdfa8456306f' },
-  'platform-prod-abort-controller': { image: 'asia-east1-docker.pkg.dev/jenfu-platform-prod/platform-release/platform-abort-controller@sha256:1969698b9c0eb875156f2121a49da26603145667db6a0655f1902ca7e9e868b5', resolved: null, proofSha256: '4a1b672fec1e0b3897eb3e3e9af8a303ef1e6c46c2bbaf2b9c07681a332053ac' },
+  'platform-prod-abort-controller': { image: 'asia-east1-docker.pkg.dev/jenfu-platform-prod/platform-release/platform-abort-controller@sha256:c744cd6a389b7a6940f241056c726eb258eb49fb038fb72aedf4fb1089b9b240', resolved: null, proofSha256: '84ceaebaaf775bf6da0b44be4fd1b574b455f891fe6b55b829fc6eb1f78f078e' },
 })
 export function assertSixSystemAdmission({ value, intent, profile, now = new Date() }) {
   const { receiptSha256, ...core } = value ?? {}
@@ -26,7 +27,9 @@ export function assertSixSystemAdmission({ value, intent, profile, now = new Dat
     || !Number.isFinite(Date.parse(value.qualifiedAt)) || !Number.isFinite(Date.parse(value.expiresAt))
     || now.getTime() < Date.parse(value.qualifiedAt) || now.getTime() >= Date.parse(value.expiresAt)
     || Date.parse(value.expiresAt) - Date.parse(value.qualifiedAt) > 168 * 3600_000
-    || profile.target.projectId !== 'jenfu-platform-prod' || !SIX_SYSTEM_CAPACITY[profile.application.id]) fail('DEV038_CAPACITY_ADMISSION_INVALID')
+    || !Number.isFinite(now.getTime()) || !H40.test(intent.sourceRevision) || !/^[A-Z0-9][A-Z0-9-]{5,63}$/u.test(intent.releaseId)
+    || profile.target.projectId !== 'jenfu-platform-prod' || !Object.hasOwn(SIX_SYSTEM_CAPACITY,profile.application.id)
+    || profile.application.id !== intent.ownerApplicationId) fail('DEV038_CAPACITY_ADMISSION_INVALID')
   assertCapacityReceipt(value.benchmark, CONFIG)
   if (!H64.test(value.benchmarkRef?.sha256 ?? '') || !value.benchmarkRef.uri?.startsWith('gs://jenfu-platform-prod-platform-release/receipts/dev-038/capacity/')
     || value.benchmarkVerification?.status !== 'PASS' || value.benchmarkVerification?.benchmarkReceiptSha256 !== value.benchmark.receiptSha256
@@ -38,10 +41,42 @@ export function assertSixSystemAdmission({ value, intent, profile, now = new Dat
   if (!Array.isArray(value.bindings) || value.bindings.length !== 6 || new Set(value.bindings.map(row => row.applicationId)).size !== 6) fail('DEV038_CAPACITY_POOL_BINDINGS_INVALID')
   for (const row of value.bindings) {
     const expected = SIX_SYSTEM_CAPACITY[row.applicationId]
-    if (!expected || row.serviceName !== expected.service || row.poolMax !== expected.pool || !H40.test(row.sourceRevision ?? '')
+    if (!Object.hasOwn(SIX_SYSTEM_CAPACITY,row.applicationId) || row.serviceName !== expected.service || row.poolMax !== expected.pool || !H40.test(row.sourceRevision ?? '')
       || !H64.test(row.sourceProofSha256 ?? '') || !row.imageDigest?.match(/^asia-east1-docker\.pkg\.dev\/jenfu-platform-prod\/[a-z0-9-]+\/[a-z0-9-]+@sha256:[a-f0-9]{64}$/u)) fail('DEV038_CAPACITY_POOL_BINDINGS_INVALID')
   }
+  const v = value.benchmarkVerification
+  if (Object.hasOwn(v,'servingBaseline')) checkFirstOwnerAdmission(value,SIX_SYSTEM_CAPACITY,CONFIG,now)
+  else if (requiresServingProof(value.benchmark,value.benchmarkRef) ||
+    v.runnerSourceRevision !== value.benchmark.sourceRevisions.platform || Object.hasOwn(v,'validatorSourceRevision')
+    || Object.hasOwn(value,'servingQualificationRef') || Object.hasOwn(value,'orgmasterAdvance')) fail('DEV038_CAPACITY_SERVING_BASELINE_REQUIRED')
   return value
+}
+
+export function assertFirstReleaseAdmission({value, receipt, intent, profile, now = new Date()}) {
+  assertSixSystemAdmission({value,intent,profile,now})
+  // Historical same-source qualifications remain inspectable, never an
+  // alternative to the measurement binding for this first release.
+  const own = value.benchmarkVerification.servingBaseline?.bindings.find(row=>row.applicationId==='orgmaster')
+  if (!own || canonicalize(own.intentRef) !== canonicalize(receipt.baselineIntentRef) ||
+      (intent.previousRevision !== undefined && intent.previousRevision !== own.revision))
+    fail('DEV038_CAPACITY_SERVING_BASELINE_REQUIRED')
+}
+
+async function readReleaseAdmission({transport, receipt, intent, profile, now}) {
+  const ref = receipt.capacityAdmissionRef, bucket = profile.artifact.releaseBucket
+  if (bucket !== 'jenfu-platform-prod-orgmaster-release' || !/^[A-Z0-9][A-Z0-9-]{5,63}$/u.test(intent.releaseId) ||
+      !ref || Object.keys(ref).sort().join(',') !== 'sha256,uri' ||
+      !H64.test(ref.sha256) || ref.uri !== `gs://${bucket}/receipts/releases/${intent.releaseId}/six-system-capacity-admission.json`)
+    fail('DEV038_CAPACITY_ADMISSION_REF_INVALID')
+  const {value} = await transport.readJson(ref,bucket,['receipts'])
+  assertFirstReleaseAdmission({value,receipt,intent,profile,now})
+  return value
+}
+
+// Operator-only prepare. The owner workflow reads only the sealed local copy.
+export async function verifyOfficialAdmissionSource({transport, receipt, intent, profile, now = new Date()}) {
+  const value = await readReleaseAdmission({transport,receipt,intent,profile,now})
+  await readOfficialSixQualification(transport,value.servingQualificationRef,SIX_SYSTEM_CAPACITY,CONFIG,now)
 }
 export function evaluateSixSystemShape({ bindings, resources, activeExecutions = [] }) {
   const binding = new Map(bindings.map(row => [row.applicationId, row]))
@@ -79,8 +114,8 @@ async function listNative(transport, type, selector) {
   }
   fail('DEV038_CAPACITY_NATIVE_INVENTORY_INVALID')
 }
-export async function verifySixSystemCapacityAdmission({ intent, profile, transport, receipt, service, revisions, candidate, allowOriginal = false, now = new Date() }) {
-  const value = assertSixSystemAdmission({ value: (await transport.readJson(receipt.capacityAdmissionRef, profile.artifact.releaseBucket, ['receipts'])).value, intent, profile, now })
+export async function verifySixSystemCapacityAdmission({ intent, profile, transport, receipt, service, revisions, candidate, allowOriginal = false, restoring = false, now = new Date() }) {
+  const value = await readReleaseAdmission({transport,receipt,intent,profile,now})
   const instance = await transport.request('https://sqladmin.googleapis.com/sql/v1beta4/projects/jenfu-platform-prod/instances/jenfu-platform-prod-pg')
   const flags = Object.fromEntries((instance.settings?.databaseFlags ?? []).map(row => [row.name, row.value]))
   if (instance.databaseVersion !== 'POSTGRES_17' || instance.settings?.tier !== 'db-custom-1-3840' || instance.settings.availabilityType !== 'ZONAL'
@@ -109,6 +144,11 @@ export async function verifySixSystemCapacityAdmission({ intent, profile, transp
     if (current.reconciling === true || current.terminalCondition?.state !== 'CONDITION_SUCCEEDED' || String(current.generation) !== String(current.observedGeneration)) fail('DEV038_CAPACITY_SERVICE_UNSETTLED')
     const native = own && revisions ? revisions : await listNative(transport, 'revisions', `serving.knative.dev/service=${expected.service}`)
     const targets = current.trafficStatuses ?? []
+    const baseline = value.benchmarkVerification.servingBaseline.bindings.find(r=>r.applicationId===binding.applicationId)
+    if (!current.generation || !current.uid || targets.some(t=>!Number.isInteger(t.percent??0) || (t.percent??0)<0) ||
+        targets.reduce((total,t)=>total+Number(t.percent??0),0) !== 100 ||
+        targets.some(t=>(t.tag || Number(t.percent)>0) && !native.some(row=>row.metadata?.name===short(t.revision))))
+      fail('DEV038_CAPACITY_NATIVE_INVENTORY_INVALID')
     for (const row of native) {
       const revision = row.metadata?.name, active = row.status?.conditions?.find(c => c.type === 'Active')
       const callable = targets.some(t => short(t.revision) === revision && (Number(t.percent ?? 0) > 0 || t.tag))
@@ -129,6 +169,16 @@ export async function verifySixSystemCapacityAdmission({ intent, profile, transp
         resources.push({ applicationId: binding.applicationId, kind: 'CANDIDATE', revision, maxInstances, poolMax: expected.pool, imageDigest })
       } else {
         if (own && !allowOriginal) fail('DEV038_CAPACITY_OLD_CANDIDATE_OVERLAP')
+        const restored = own && restoring && revision === receipt.holdingRevision.replace('-hold-','-restore-')
+        if (!restored && revision !== baseline.revision) fail('DEV038_CAPACITY_SERVING_REVISION_DRIFT')
+        // Reconstruct the issuer's native observation until the authorized
+        // holding transition changes this service's generation and targets.
+        const holdingTransition = own && short(current.latestCreatedRevision) === receipt.holdingRevision &&
+          native.some(r=>r.metadata?.name===receipt.holdingRevision)
+        if (!holdingTransition && !restored &&
+            (current.updateTime !== baseline.serviceUpdatedAt || hash({uid:current.uid,generation:current.generation,
+              targets,revisionUid:row.metadata.uid,image:imageDigest}) !== baseline.nativeProofSha256))
+          fail('DEV038_CAPACITY_SERVING_REVISION_DRIFT')
         resources.push({ applicationId: binding.applicationId, kind: 'SERVING', revision, maxInstances, poolMax: expected.pool, imageDigest })
       }
     }
