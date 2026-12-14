@@ -89,6 +89,11 @@ function setup(reviewScope: 'none' | 'department') {
   vi.spyOn(governanceStore, 'readStoredGovernanceDocument').mockImplementation(async () => ({ document: structuredClone(document), raw: JSON.stringify(document),
     revision: 'governance-r1', payload: structuredClone(document) as unknown as Record<string, unknown>, artifactKey: 'orgmaster-governance.v3.json', artifactKind: 'governance', sourceRevision: 'source-r1' }))
   vi.spyOn(governanceStore, 'readGovernanceStore').mockImplementation(async () => ({ document: structuredClone(document), raw: JSON.stringify(document), revision: 'governance-r1' }))
+  // Read from the same mutable fixture on every GET so withdrawing the
+  // whole-version appointment reaches the real workspace evaluator immediately.
+  vi.spyOn(persistence, 'readCurrentGovernanceArtifact').mockImplementation(async () => ({
+    payload: { ...structuredClone(document) }, revision: governanceStore.documentRevision(JSON.stringify(document)),
+  }))
   const exists = vi.spyOn(persistence, 'persistenceArtifactExists').mockResolvedValue(true)
   const readVersion = vi.spyOn(workspaceStore, 'getWorkspaceVersion').mockImplementation(async () => structuredClone(version))
   const method = sharedMethod()

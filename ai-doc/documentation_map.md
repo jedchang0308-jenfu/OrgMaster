@@ -1,5 +1,7 @@
 # OrgMaster 文件地圖
 
+- [DEV-057 現行資料、Session、清單與歷史成長驗收](specs/DEV-057-governance-read-performance.md#current-data-and-login) · [任務](dev_task.md#governance-read-performance)。
+
 - [2026-12-11 治理清單、工作區摘要及登入讀取改善](specs/DEV-057-governance-read-performance.md)涵蓋 DEV-057、DEV-070、DEV-020 的同一候選與配對證據。
 
 - Grease-Trap DEV-038 單一使用資格 source candidate：正常管理 UI／verified session writer、076 grant／Portal 同版本及同交易撤權，無預設任用、無正式發布。[任務](dev_task.md) · [契約、RD 證據及固定 72→73 發布準備](specs/DEV-057-identity-and-grant-contract-boundary.md#grease-trap-dev038)。

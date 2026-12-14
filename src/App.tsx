@@ -82,6 +82,7 @@ import { editDutyMap } from './dutyMapEditing'
 import { initializeDutyMapDraft } from './dutyMapDraft'
 import { DutyDetailDrawer } from './components/DutyDetailDrawer'
 import { DutyDeleteDialog, DutyEditDialog } from './components/DutyDialogs'
+import { startOpeningDirectory } from './components/GovernanceUsers'
 import { GovernanceCenter } from './components/GovernanceCenter'
 import { AdministrationPage } from './components/AdministrationPage'
 import { VersionWorkspacePanel } from './components/VersionWorkspacePanel'
@@ -375,7 +376,7 @@ function findDirectoryDataElement(attribute: string, value: string) {
 }
 
 function ProtectedApp() {
-  const { allows: permissionAllows } = useOrgMasterPermissions()
+  const { allows: permissionAllows, state: permissionState } = useOrgMasterPermissions()
   const workspaceWriteAllowed = permissionAllows('orgmaster.governance.manage')
   const managedIdentityEnabled = useAuthSession()?.managedIdentityEnabled === true
   const initialState = screenshotOrganizationState
@@ -391,6 +392,16 @@ function ProtectedApp() {
   const pendingDraftDutyRef = useRef<WorkspaceModuleContextMap['duties'] | null>(null)
   const [draftDutyNavigation, setDraftDutyNavigation] = useState<{ versionId: string; context: WorkspaceModuleContextMap['duties'] } | null>(null)
   const [workspaceHydration, setWorkspaceHydration] = useState<WorkspaceHydrationState>({ kind: 'loading' })
+  const projection = permissionState?.kind === 'ready' ? permissionState.projection : null
+  const openingWorkspace = useRef(true)
+  useEffect(() => {
+    if (!openingWorkspace.current || !projection || !workspaceWriteAllowed) return
+    const params = new URLSearchParams(window.location.search)
+    if (!params.get('panels')?.split(',').includes('governance')
+      || !['identity', 'users'].includes(params.get('governanceSection') ?? 'users')) return
+    return startOpeningDirectory(projection)
+  }, [projection, workspaceWriteAllowed])
+  useEffect(() => { if (workspaceHydration.kind !== 'loading') openingWorkspace.current = false }, [workspaceHydration.kind])
   const [workspaceHydrationRetry, setWorkspaceHydrationRetry] = useState(0)
   const {
     members,

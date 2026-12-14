@@ -333,13 +333,18 @@ export async function handleOrgmasterSsoRequest(request: IncomingMessage, respon
         assuranceLevel: localHandoff.googleProof.secondFactor === 'totp' ? 'aal2' as const : 'aal1' as const,
       } : { authenticatedAt: localHandoff.authenticatedAt, secondFactor: null },
     } : parseHandoff(exchanged, setup.issuer, now())
-    const [principal, authState] = await Promise.all([
-      setup.principals.resolveActivePrincipal(handoff.identity.identityIssuer, handoff.identity.identitySubject),
-      setup.epochs.readPrincipalState(handoff.identity.principalId),
-    ])
-    if (principal.principalId !== handoff.identity.principalId || principal.employeeId !== handoff.identity.employeeId
-      || localHandoff && String(principal.mappingVersion) !== localHandoff.mappingRevision
-      || authState.authEpoch !== handoff.authState.authEpoch || (authState.revokedBefore && Date.parse(handoff.authentication.authenticatedAt) <= Date.parse(authState.revokedBefore))) throw new Error('stale handoff')
+    // The local handoff also carries a mapping revision and must check it.
+    const issue = !localHandoff && setup.sessions.createFromHandoff
+      ? setup.sessions.createFromHandoff.bind(setup.sessions) : null
+    if (!issue) {
+      const [principal, authState] = await Promise.all([
+        setup.principals.resolveActivePrincipal(handoff.identity.identityIssuer, handoff.identity.identitySubject),
+        setup.epochs.readPrincipalState(handoff.identity.principalId),
+      ])
+      if (principal.principalId !== handoff.identity.principalId || principal.employeeId !== handoff.identity.employeeId
+        || localHandoff && String(principal.mappingVersion) !== localHandoff.mappingRevision
+        || authState.authEpoch !== handoff.authState.authEpoch || (authState.revokedBefore && Date.parse(handoff.authentication.authenticatedAt) <= Date.parse(authState.revokedBefore))) throw new Error('stale handoff')
+    }
     const existingToken = readSessionToken(request.headers.cookie)
     if (existingToken) {
       const existing = await setup.sessions.findByHash(hashSessionToken(setup.config.sessionHashPepper, existingToken))
@@ -358,7 +363,7 @@ export async function handleOrgmasterSsoRequest(request: IncomingMessage, respon
     const localToken = createOpaqueSessionToken()
     // Preserve the age of a callback that crossed an OrgMaster permission change.
     const issuedAt = new Date(Math.min(nowMs, Date.parse(handoff.issuedAt))).toISOString()
-    await setup.sessions.create({ sessionIdHash: hashSessionToken(setup.config.sessionHashPepper, localToken), identityIssuer: handoff.identity.identityIssuer, identitySubject: handoff.identity.identitySubject, principalId: handoff.identity.principalId, employeeId: handoff.identity.employeeId, authEpoch: 0, sessionSchemaVersion: 2, epochKind: 'principal', principalAuthEpoch: handoff.authState.authEpoch, issuedAt, authenticatedAt: handoff.authentication.authenticatedAt, expiresAt: new Date(maxExpiry).toISOString(), assuranceLevel: handoff.authentication.secondFactor === 'totp' ? 'aal2' : 'aal1', localPersistent, localPolicyVersion: localPersistent ? 'jenfu.local-session-policy.v1' : null })
+    await (issue ?? setup.sessions.create.bind(setup.sessions))({ sessionIdHash: hashSessionToken(setup.config.sessionHashPepper, localToken), identityIssuer: handoff.identity.identityIssuer, identitySubject: handoff.identity.identitySubject, principalId: handoff.identity.principalId, employeeId: handoff.identity.employeeId, authEpoch: 0, sessionSchemaVersion: 2, epochKind: 'principal', principalAuthEpoch: handoff.authState.authEpoch, issuedAt, authenticatedAt: handoff.authentication.authenticatedAt, expiresAt: new Date(maxExpiry).toISOString(), assuranceLevel: handoff.authentication.secondFactor === 'totp' ? 'aal2' : 'aal1', localPersistent, localPolicyVersion: localPersistent ? 'jenfu.local-session-policy.v1' : null })
     const location = new URL(tx.returnTo, setup.config.publicBaseUrl.origin).toString()
     response.statusCode = 303
     response.setHeader('Location', location)

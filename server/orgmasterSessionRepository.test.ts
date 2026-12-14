@@ -1,3 +1,4 @@
+import pg from 'pg'
 import { describe, expect, it, vi } from 'vitest'
 import { createOrgmasterSessionRepository } from './orgmasterSessionRepository'
 
@@ -10,6 +11,31 @@ describe('OrgMaster Principal session authenticatedAt persistence', () => {
     for(const rows of [[],[{admission_valid:true,principal_id:'principal-1',auth_epoch:null,revoked_before:null}],[{admission_valid:true,principal_id:'principal-1',auth_epoch:'9007199254740992',revoked_before:null}]]) {
       query.mockResolvedValueOnce({rows});await expect(repository.readAdmissionState!('session-1')).rejects.toThrow('invalid session admission state')
     }
+  })
+  it.each([
+    [true, 7, null, 'COMMIT'], [false, 7, null, 'ROLLBACK'],
+    [true, 8, null, 'ROLLBACK'], [true, 7, '2026-09-02T12:00:00Z', 'ROLLBACK'],
+  ] as const)('issues the callback and proof atomically, admitted %s epoch %s revoked %s', async (valid, epoch, revoked, finish) => {
+    const issuedAt = '2026-09-02T12:00:00.000Z', expiresAt = new Date(Date.now() + 60000).toISOString()
+    const client = {
+      release: vi.fn(),
+      query: vi.fn(async (sql: string) => ({ rowCount: 1, rows: [sql.includes('read_session_admission') ?
+        { admission_valid: valid, principal_id: 'principal-1', auth_epoch: epoch, revoked_before: revoked } :
+        { id: 'session-1', principal_id: 'principal-1', employee_id: 'employee-1', identity_issuer: 'issuer', identity_subject: 'subject',
+          session_schema_version: 2, epoch_kind: 'principal', principal_auth_epoch: 7, auth_epoch: 0,
+          issued_at: issuedAt, authenticated_at: issuedAt, expires_at: expiresAt, revoked_at: null, assurance_level: 'aal2' }] })),
+    }
+    const pool = Object.assign(Object.create(pg.Pool.prototype), { connect: vi.fn().mockResolvedValue(client) })
+    const result = createOrgmasterSessionRepository(pool).createFromHandoff!({
+      sessionIdHash: 'a'.repeat(64), identityIssuer: 'issuer', identitySubject: 'subject', principalId: 'principal-1', employeeId: 'employee-1',
+      authEpoch: 0, sessionSchemaVersion: 2, epochKind: 'principal', principalAuthEpoch: 7, authenticatedAt: issuedAt, issuedAt, expiresAt, assuranceLevel: 'aal2',
+    })
+    if (finish === 'COMMIT') await expect(result).resolves.toMatchObject({ id: 'session-1' })
+    else await expect(result).rejects.toThrow('stale handoff')
+    expect(client.query.mock.calls.map(([sql]) => sql)).toEqual([
+      'BEGIN', expect.stringMatching(/INSERT INTO/i), expect.stringContaining('read_session_admission_snapshot'), finish,
+    ])
+    expect(client.release).toHaveBeenCalledExactlyOnceWith(false)
   })
   it('writes and reads provider-authenticated time independently from issuedAt', async () => {
     const authenticatedAt = '2026-09-02T11:55:00.000Z'

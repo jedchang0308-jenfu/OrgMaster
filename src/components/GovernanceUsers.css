@@ -3,3 +3,30 @@
 @media(max-width:767px){.users-tabs{gap:20px}.governance-users .users-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.governance-users .users-filters label:first-child{grid-column:1/-1}.users-table thead{display:none}.users-table table,.users-table tbody,.users-table tr,.users-table td{display:block}.users-table tr{padding:12px 14px;border-top:1px solid #e8edf6}.users-table tr:first-child{border:0}.users-table td{padding:4px 0;border:0}.users-table td:last-child{text-align:right}.users-dialog{padding:22px}.users-app-detail-heading{flex-wrap:wrap}}
 
 .users-account-detail{padding:0 0 16px;border-bottom:1px solid #e4eaf3}.users-account-detail dl{margin:0;display:grid;gap:12px}.users-account-detail dl>div{display:grid;grid-template-columns:90px minmax(0,1fr);gap:12px}.users-account-detail dt{color:#68758b}.users-account-detail dd{margin:0;overflow-wrap:anywhere}.users-account-detail .users-link{padding:0}.users-account-detail dd>.users-link:not(:first-child){display:block;margin-top:6px}
+
+/* Table-internal boxes do not support layout containment. Keep the native
+   table elements, with shared column tracks in supporting browsers. Offscreen
+   blocks remain in the DOM, keyboard order, find-in-page and accessibility tree. */
+@supports (content-visibility: auto) {
+  .users-table table, .users-table thead, .users-table tbody { display: block }
+  .users-table tbody {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto calc(var(--directory-rows) * 76px);
+  }
+  @media (min-width: 768px) {
+    .users-table tr { display: grid; grid-template-columns: 34% 15% repeat(2, minmax(0, 1fr)) 65px; align-items: center }
+    .users-table tbody tr { border-top: 1px solid #e8edf6 }
+    .users-table td { min-width: 0; border-top: 0 }
+    .users-table thead tr > th:nth-child(n) { width: auto }
+  }
+  @media (max-width: 767px) {
+    .users-table thead { display: none }
+    .users-table tbody { contain-intrinsic-block-size: auto calc(var(--directory-rows) * 200px) }
+  }
+  @media print {
+    .users-table tbody { content-visibility: visible }
+  }
+}
+@media (max-width: 767px) {
+  .users-table tbody + tbody tr:first-child { border-top: 1px solid #e8edf6 }
+}

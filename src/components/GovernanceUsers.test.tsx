@@ -2,7 +2,7 @@
 import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
-import {GovernanceUsers, type UserIdentityLink} from './GovernanceUsers'
+import {GovernanceUsers, startOpeningDirectory, type UserIdentityLink} from './GovernanceUsers'
 import {USER_SYSTEMS,type UsersSnapshot} from '../governance/users'
 import type {ProjedUserRecord} from '../governance/projedUsers'
 ;(globalThis as Record<string,unknown>).IS_REACT_ACT_ENVIRONMENT=true
@@ -20,6 +20,36 @@ afterEach(async()=>{await act(async()=>root.unmount());host.remove();vi.unstubAl
 async function render(canManage=true,principalId='admin'){await act(async()=>root.render(<GovernanceUsers canManage={canManage} principalId={principalId} {...callbacks}/>))}
 async function click(label:string,scope:ParentNode=host){const button=[...scope.querySelectorAll('button')].find(node=>node.textContent===label);expect(button).toBeDefined();await act(async()=>button!.click())}
 async function select(index:number,value:string){const node=host.querySelectorAll('select')[index];Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value')!.set!.call(node,value);await act(async()=>node.dispatchEvent(new Event('change',{bubbles:true})))}
+
+it('keeps every row and every column across layout blocks and searches the last employee',async()=>{
+ const snapshot=data()
+ const seed=snapshot.users[0]
+ snapshot.users=Array.from({length:101},(_,i)=>({...seed,id:'principal:'+i,principalId:'id-'+i,displayName:'員工 '+i,
+   systems:[{applicationId:'ai-pdm',status:i===100?'ELIGIBLE':'INELIGIBLE'}]}))
+ vi.stubGlobal('fetch',vi.fn().mockResolvedValue(Response.json(snapshot)))
+ await render()
+ const rows=()=>host.querySelectorAll('tbody tr')
+ expect(host.querySelectorAll('tbody').length).toBeGreaterThan(1)
+ expect(rows()).toHaveLength(101)
+ expect([...rows()].every(row=>row.children.length===5)).toBe(true)
+ expect(rows()[0].children[3].textContent).toBe('無已確認資格')
+ expect(rows()[100].children[3].querySelector('button')?.textContent).toBe('AI-PDM')
+ const last=rows()[100].querySelector<HTMLButtonElement>('button[aria-label="查看 員工 100"]')!
+ expect(last.tabIndex).toBe(0)
+ await act(async()=>{last.focus();last.click()})
+ expect(host.querySelector('dialog[open] h2')?.textContent).toBe('員工 100')
+ await click('關閉')
+ expect(document.activeElement).toBe(last)
+ const search=host.querySelector('input[type=search]')!
+ for(const [value,count] of [['id-100',1],['unmatched',0],['',101]] as const){
+   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(search,value)
+   await act(async()=>search.dispatchEvent(new Event('input',{bubbles:true})))
+   expect(rows()).toHaveLength(count)
+ }
+ await select(1,'ELIGIBLE')
+ expect(rows()).toHaveLength(1)
+ expect(rows()[0].textContent).toContain('員工 100')
+})
 
 it('requests the selected App directly and displays an authorized empty directory',async()=>{
  const fetcher=vi.fn().mockResolvedValue(Response.json({contractVersion:'orgmaster.users.v1',systems:[{applicationId:'ai-pdm',state:'READY'}],users:[]}))
@@ -42,6 +72,7 @@ it('keeps the latest scoped tab after an older App read or failure finishes',asy
  await act(async()=>oldApp(new Response('{}',{status:503})))
  expect(fetcher.mock.calls.map(call=>call[0])).toEqual(['/api/orgmaster/users/v1','/api/orgmaster/users/v1?applicationId=orgmaster','/api/orgmaster/users/v1?applicationId=ai-pdm'])
  expect(host.querySelector('tbody')?.textContent).toContain('PDM目前資料')
+ expect(host.querySelector('tbody tr')?.children[3].textContent).toBe('具登入資格')
  expect(host.querySelector('[role=alert]')).toBeNull()
  await select(1,'ELIGIBLE');expect(host.querySelectorAll('tbody tr')).toHaveLength(1)
  await select(0,'nonemployee');expect(host.textContent).toContain('沒有符合條件的使用者')
@@ -114,7 +145,7 @@ it('uses only the existing ProJED reader for a direct ProJED entry and fails clo
  expect(host.querySelectorAll('tbody tr')).toHaveLength(0)
  expect(host.querySelector('[role=alert]')!.textContent).toContain('管理員權限')
 })
-it('shows all systems and central classification filters without merging equal emails',async()=>{const fetch=vi.fn().mockImplementation(response);vi.stubGlobal('fetch',fetch);await render();expect(fetch).toHaveBeenCalledWith('/api/orgmaster/users/v1',{credentials:'same-origin',cache:'no-store'});expect(host.querySelectorAll('tbody tr')).toHaveLength(2);expect([...host.querySelectorAll('[role=tab]')].map(node=>node.textContent)).toEqual(['全部','OrgMaster','AI-PDM','JF-FMS','ProJED']);expect([...host.querySelectorAll('select')[0].options].map(node=>node.textContent)).toEqual(['全部類型','員工','非員工','待確認']);await select(0,'nonemployee');expect(host.querySelectorAll('tbody tr')).toHaveLength(1);expect(host.querySelector('tbody')!.textContent).toContain('獨立非員工')})
+it('shows all systems and central classification filters without merging equal emails',async()=>{const fetch=vi.fn().mockImplementation(response);vi.stubGlobal('fetch',fetch);await render();expect(fetch).toHaveBeenCalledWith('/api/orgmaster/users/v1',{credentials:'same-origin',cache:'no-store',signal:expect.any(AbortSignal)});expect(host.querySelectorAll('tbody tr')).toHaveLength(2);expect([...host.querySelectorAll('[role=tab]')].map(node=>node.textContent)).toEqual(['全部','OrgMaster','AI-PDM','JF-FMS','ProJED']);expect([...host.querySelectorAll('select')[0].options].map(node=>node.textContent)).toEqual(['全部類型','員工','非員工','待確認']);await select(0,'nonemployee');expect(host.querySelectorAll('tbody tr')).toHaveLength(1);expect(host.querySelector('tbody')!.textContent).toContain('獨立非員工')})
 
 it('keeps Jed, Dani, Peter and Han classified by the same central relationship after tab changes and ProJED reload',async()=>{
  const accounts=['Jed','Dani','Peter','Han'].map((name,index)=>({...account,displayName:name,googleSubject:'google-'+name,
@@ -228,4 +259,19 @@ it('retains independently loaded account bindings when subsystem directory fails
  expect(host.querySelectorAll('tbody tr')).toHaveLength(1)
  await click('查看',host.querySelector('tbody tr')!);expect(host.querySelector('dialog')?.textContent).toContain('無法取得')
  expect([...host.querySelectorAll('dialog button')].some(button=>button.textContent==='查看角色')).toBe(false)
+})
+
+it('consumes the opening request once and refetches after permission invalidation',async()=>{
+ const fetcher=vi.fn().mockImplementation(response)
+ vi.stubGlobal('fetch',fetcher)
+ const projection={}
+ const dispose=startOpeningDirectory(projection)
+ await act(async()=>root.render(<GovernanceUsers canManage principalId="admin" projection={projection} {...callbacks}/>))
+ dispose()
+ expect(fetcher).toHaveBeenCalledTimes(1)
+ expect(host.querySelectorAll('tbody tr')).toHaveLength(2)
+ await act(async()=>root.render(<GovernanceUsers canManage principalId="admin" projection={{}} {...callbacks}/>))
+ expect(fetcher).toHaveBeenCalledTimes(2)
+ await click('重新載入')
+ expect(fetcher).toHaveBeenCalledTimes(3)
 })

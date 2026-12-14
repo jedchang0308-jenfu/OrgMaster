@@ -16,7 +16,7 @@ import { migrateGovernanceV2ToV3 } from '../src/governance/migrateGovernanceV2To
 import { assignmentMatchesSecuritySubject, evaluateVerifiedPrincipalPermission } from '../src/governance/evaluatePermission'
 import { readApplicationRoleCatalogs, readActiveAiPdmRoleCatalog } from './applicationRoleCatalogRegistry'
 import type { ExternalRoleCatalogSnapshotV1, GovernanceActorContext, GovernanceAuditEventV1, GovernanceAuditEventV3, GovernanceCommandV2, GovernanceDocumentV1, GovernanceDocumentV2, GovernanceDocumentV3, GovernanceExpectedCatalogV1, GovernanceOrgSource, GovernancePolicyDataV1, GovernanceRoleAssignmentV2, GovernanceCommandResultV1, GovernanceCommandQueryResultV1 } from '../src/governance/types'
-import { OrgmasterPersistenceError, currentPersistenceTransactionDatabase, withPersistenceTransaction, orgmasterPdmPublicationEnabled, withOrgmasterPdmPublication, persistenceArtifactExists, readPersistenceArtifact, usesCloudSqlPersistence, warnOrgmasterLocalPersistenceDiagnostic, writePersistenceArtifacts, type OrgmasterLocalPersistenceDiagnosticStage, type PersistenceEntitlementChange } from './orgmasterPersistenceRepository'
+import { OrgmasterPersistenceError, currentPersistenceTransactionDatabase, withPersistenceTransaction, orgmasterPdmPublicationEnabled, withOrgmasterPdmPublication, persistenceArtifactExists, readCurrentGovernanceArtifact, readPersistenceArtifact, usesCloudSqlPersistence, warnOrgmasterLocalPersistenceDiagnostic, writePersistenceArtifacts, type OrgmasterLocalPersistenceDiagnosticStage, type PersistenceEntitlementChange } from './orgmasterPersistenceRepository'
 import { orgmasterFmsPublicationConfigured } from './orgmasterPdmPublication'
 import { assertMigrationWritesAllowed } from './orgmasterMigrationGate'
 import { recordGovernanceSessionReadFailure, type GovernanceSessionReadStage } from './orgmasterGovernanceReadDiagnostic'
@@ -43,13 +43,28 @@ export async function readStoredGovernanceDocument(root: string, projectStandalo
   }
   return { ...stored, document: projectStandalone ? standalonePolicy(document) : document }
 }
+async function currentReadInput() {
+  const stored = await readCurrentGovernanceArtifact()
+  if (!stored) return null
+  const document = stored.payload as unknown as GovernanceDocumentV3
+  if (document.schemaVersion !== 3 || !Array.isArray(document.publishedVersions)) throw new GovernanceStoreError('GOVERNANCE_READ_FAILED')
+  return { document, revision: stored.revision }
+}
+
+/** Workspace GET uses only the current published policy, exactly as before.
+ * Retain every original write fence and the full read for workspace writes. */
+export async function readWorkspaceAccessDocument(root: string) {
+  const current = await currentReadInput()
+  return current ? standalonePolicy(current.document) : (await readStoredGovernanceDocument(root)).document
+}
+
 const locks = new Map<string, Promise<void>>()
 const heldPublicationLock = new AsyncLocalStorage<string>()
 async function withLock<T>(root: string, fn: () => Promise<T>) { const key = resolve(root); if (heldPublicationLock.getStore() === key) return fn(); const previous = locks.get(key) ?? Promise.resolve(); let release!: () => void; const current = new Promise<void>((resolveRelease) => { release = resolveRelease }); const queued = previous.then(() => current); locks.set(key, queued); await previous; try { return await fn() } finally { release(); if (locks.get(key) === queued) locks.delete(key) } }
-export function withGovernancePdmPublication<T>(root: string, actor: string, commandId: string, request: unknown, run: () => Promise<T>, replay?: () => Promise<T>) {
+export function withGovernancePdmPublication<T>(root: string, actor: string, commandId: string, request: unknown, run: () => Promise<T>, replay?: () => Promise<T>, assignmentPublication = false) {
   if (!orgmasterPdmPublicationEnabled() && !(usesCloudSqlPersistence() && orgmasterFmsPublicationConfigured())) return run()
   return withLock(root, () => heldPublicationLock.run(resolve(root),
-    () => withOrgmasterPdmPublication(actor, commandId, request, run, replay)))
+    () => withOrgmasterPdmPublication(actor, commandId, request, run, replay, { assignmentPublication })))
 }
 
 export async function withGovernanceLock<T>(root: string, fn: () => Promise<T>) { return withLock(root, fn) }
@@ -230,20 +245,20 @@ async function readV3Raw(root: string): Promise<GovernanceStoreRead> {
     stage = 'governance_v3_owned_catalog_validate'
     const ownedCatalogs = storedGovernanceCatalogs(document)
     // This proves readability/provenance, never permission to create a new grant.
-    let catalogs: ExternalRoleCatalogSnapshotV1[]
-    if (ownedCatalogs && !validateDocumentV3(document, source, ownedCatalogs).length) {
-      catalogs = ownedCatalogs
-    } else {
+    // Validate the draft only once when its audit-bound catalogs suffice.
+    // Missing provenance or invalid references still require live catalogs.
+    const ownedIssues = ownedCatalogs && validateDocumentV3(document, source, ownedCatalogs)
+    if (!ownedIssues || ownedIssues.length) {
       stage = 'governance_v3_catalog_history_read'
       const activeCatalogs = await readApplicationRoleCatalogs(root).catch(error => {
         recordGovernanceSessionReadFailure('governance_v3_active_catalog_read', error)
         throw error
       })
-      catalogs = await governanceCatalogsWithHistory(document, activeCatalogs)
+      const catalogs = await governanceCatalogsWithHistory(document, activeCatalogs)
+      stage = 'governance_v3_document_validate'
+      const issues = validateDocumentV3(document, source, catalogs)
+      if (issues.length) throw new GovernanceStoreError('GOVERNANCE_READ_FAILED', issues)
     }
-    stage = 'governance_v3_document_validate'
-    const issues = validateDocumentV3(document, source, catalogs)
-    if (issues.length) throw new GovernanceStoreError('GOVERNANCE_READ_FAILED', issues)
     return { raw: stored.raw, document, revision: stored.revision }
   } catch (error) {
     recordGovernanceSessionReadFailure(stage, error)
@@ -377,6 +392,26 @@ export async function readGovernanceStore(root = process.cwd()) {
   const current = await ensureGovernanceStore(root)
   return { ...current, document: standalonePolicy(current.document) }
 }
+/** Only for the GET session projection and the opt-in users view. A projection
+ * cannot supply a mutation, a history page or a catalog repair. */
+export async function readGovernanceForDisplay(root: string) {
+  if (usesCloudSqlPersistence()) {
+    const current = await currentReadInput()
+    if (current) {
+      const { document } = current
+      validateAuditChain(document)
+      const owned = storedGovernanceCatalogs(document)
+      if (owned && !validateDocumentV3(document, validationSource(await loadOrganizationSource(root)), owned).length
+          && syncOrgMasterSystemCatalog(document) === document) {
+        return { document: standalonePolicy(document), revision: current.revision }
+      }
+    }
+  }
+  // Missing catalog proof, a stale reference or a required system catalog
+  // update needs the complete, original document and audit-bound history.
+  return readGovernanceStore(root)
+}
+
 /** Additive pure read used by account enrollment. Never seeds or migrates a missing store. */
 export async function readExistingGovernanceStore(root = process.cwd()) { return readV3Raw(root) }
 type GovernanceWriteContext = { expectedOrganizationRevision?: string; expectedCatalog?: GovernanceExpectedCatalogV1 }
@@ -480,6 +515,12 @@ export async function applyDraftCommand(root: string, expectedRevision: string, 
 export async function publishGovernanceChange(root: string, expectedRevision: string, command: ImmediateGovernanceCommand,
   actor: GovernanceActorContext, context: GovernanceWriteContext = {}) {
   if (!isImmediateGovernanceCommand(command)) throw new GovernanceStoreError('INVALID_COMMAND')
+  // An unknown future immediate command must retain the revocation path.
+  // The coordinator also verifies the complete account timeline on both sides.
+  const assignmentPublication = [
+    'UPSERT_ROLE_ASSIGNMENT', 'REVOKE_ROLE_ASSIGNMENT', 'RESTORE_ROLE_ASSIGNMENT', 'REMOVE_ROLE_ASSIGNMENT',
+    'UPSERT_ROLE_DELEGATION', 'REVOKE_ROLE_DELEGATION', 'UPSERT_APPLICATION_ROLE',
+  ].includes(command.type)
   return withGovernancePdmPublication(root, actor.principalId, command.commandId, { expectedRevision, command, context }, () =>
     withActorWrite(root, actor, async authorizeBeforeCommit => {
       const current = await readV3Raw(root)
@@ -538,7 +579,7 @@ export async function publishGovernanceChange(root: string, expectedRevision: st
           entityId: applied?.entityId ?? 'ai-pdm', versionId: version.id, versionSnapshotHash: version.snapshotHash,
           ...(changedAssignment ? { change: {applicationId:changedAssignment.applicationId,employeeId:changedAssignment.employeeId,roleName:changedAssignment.roleNameSnapshot} } : {}) } }, time)
       return { ...await persistV3(root, current, audited, source, undefined, catalogs), status: 'applied' as const }
-    }))
+    }), undefined, assignmentPublication)
 }
 export function validateAssignmentCandidateWithCatalogs(
   document: GovernanceDocumentV3,
@@ -649,7 +690,7 @@ export async function publishGovernance(root: string, expectedRevision: string, 
       entityType: 'assignmentVersion', entityId: version.id, beforeHash: null, afterHash: version.snapshotHash, commandHashFormat: GOVERNANCE_COMMAND_HASH_FORMAT,
       commandResult: { operation: 'PUBLISH_ASSIGNMENTS', outcome: 'published', entityType: 'assignmentVersion', entityId: version.id, versionId: version.id } }, now)
     return { ...await persistV3(root, current, audited, source, undefined, catalogs), versionId: version.id }
-  }))
+  }), undefined, true)
 }
 export async function setActivePolicy(root: string, expectedRevision: string, commandId: string, reason: string, versionId: string | null, actor: GovernanceActorContext, context: GovernanceWriteContext = {}) {
   return withGovernancePdmPublication(root, actor.principalId, commandId, { expectedRevision, commandId, reason, versionId, context }, () =>

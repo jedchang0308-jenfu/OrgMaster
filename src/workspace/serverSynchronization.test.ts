@@ -225,3 +225,15 @@ describe('workspace server synchronization', () => {
     expect(callbacks.onConflict).not.toHaveBeenCalled()
   })
 })
+
+it('pauses an unfocused visible window and only rechecks the index on return when unchanged',async()=>{
+ const {state}=start()
+ state.revision='new-revision'
+ window.dispatchEvent(new Event('blur'))
+ await vi.advanceTimersByTimeAsync(60000)
+ expect(loadIndex).not.toHaveBeenCalled()
+ window.dispatchEvent(new Event('focus'))
+ await vi.advanceTimersByTimeAsync(0)
+ expect(loadIndex).toHaveBeenCalledTimes(1)
+ expect(loadVersion).not.toHaveBeenCalled()
+})

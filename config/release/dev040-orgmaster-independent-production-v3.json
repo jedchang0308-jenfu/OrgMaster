@@ -1021,6 +1021,55 @@
         "path": "db/migrations/114_dev057_directory_login_inputs.sql",
         "sourceSha256": "bf8736956413115e9c033a832330d8ba3d89606fce25e71a2f2a2685de9ba148",
         "appliedSha256": "906a3e4571bf508423fe917bb38fd18a11523c3a75309dd689a9f8dab3d62abf"
+      },
+      {
+        "order": 110,
+        "version": "dev057-orgmaster-115",
+        "path": "db/migrations/115_dev057_current_governance_inputs.sql",
+        "sourceSha256": "e37bd313bffd45546ff303ccbe3d4c5748f80e5590a9a61f50b19485cb4667bb",
+        "appliedSha256": "841d96365de9ef4c8c8a81c80f2f17d375aaa2f3c558e7ddf7517c81a7afceac"
+      },
+      {
+        "order": 111,
+        "version": "dev057-orgmaster-116",
+        "path": "db/migrations/116_dev057_pdm_publication_protocol.sql",
+        "sourceSha256": "98e4105ae923d553f891a7b99933b88419427d7659b2f4728211c51531d680cb",
+        "appliedSha256": "58475f74b338aeab881e791fef726140f80e79c383519a875a53f52a961b49ab"
+      },
+      {
+        "order": 112,
+        "version": "dev057-orgmaster-117",
+        "path": "db/migrations/117_dev057_current_governance_read.sql",
+        "sourceSha256": "75b493a1895c351c7740e2e1b53845a0a59857aaadf3dc9031fcb5e4fbf2a7f6",
+        "appliedSha256": "24e68c548cbd7fafa98137feba71765f7c6419d9bdfd9d64932565649295e958"
+      },
+      {
+        "order": 113,
+        "version": "dev057-orgmaster-118",
+        "path": "db/migrations/118_dev057_directory_batch_assembly.sql",
+        "sourceSha256": "095f708a4287844071bbaf189f7de186ba7de52f52b7c502c997909e8e6f91c7",
+        "appliedSha256": "f38fe8310f46fcbb2c9f45f23d031c4f1fd4bbbac48e59ca04812b086c05dad9"
+      },
+      {
+        "order": 114,
+        "version": "dev057-orgmaster-119",
+        "path": "db/migrations/119_dev057_identity_scoped_mappings.sql",
+        "sourceSha256": "d93e9d68a6308fddc88db9ed0049de400edf919e9d62fb6255a1ecd714a89a71",
+        "appliedSha256": "1861ceb12e87ef7c82f7acd7dea2cc327f3958c7560f232c461453e9a8f5c46e"
+      },
+      {
+        "order": 115,
+        "version": "dev057-orgmaster-120",
+        "path": "db/migrations/120_dev057_directory_relationship_reuse.sql",
+        "sourceSha256": "5da7e50d1d818b736aea7da634f3b33d80349ea1a85997e558bfb988d1735010",
+        "appliedSha256": "c60c88a1cd52bf7f9b3ce236fd4d3b5dcda16bd8765203fcca382d13b4e7fc9a"
+      },
+      {
+        "order": 116,
+        "version": "dev057-orgmaster-121",
+        "path": "db/migrations/121_dev057_login_publication_inputs.sql",
+        "sourceSha256": "6c03931298c7b00cb0626455b53228b2ecdd4feff798e923b3d505359158b221",
+        "appliedSha256": "db8c535564c70b3569c46259bab77e3ae47a220067c1e8b4c40d59c2e131b8be"
       }
     ]
   },

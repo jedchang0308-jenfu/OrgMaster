@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { assertOrgmasterProductionTarget, resolveOrgmasterDatabaseConfig } from './orgmasterDatabase'
+import { assertOrgmasterProductionTarget, closeOrgmasterDatabase, createOrgmasterDatabase, resolveOrgmasterDatabaseConfig } from './orgmasterDatabase'
 import { createAuthEpochRepository } from './orgmasterAuthEpochRepository'
 import { createPrincipalAdmissionRepository } from './orgmasterPrincipalAdmissionRepository'
 import { dispatchEntitlementInvalidations } from './orgmasterEntitlementInvalidationDispatcher'
@@ -10,6 +10,35 @@ describe('DEV-010 N2 OrgMaster database boundary', () => {
     expect(resolveOrgmasterDatabaseConfig({}).max).toBe(6)
     expect(resolveOrgmasterDatabaseConfig({}).queryTimeoutMillis).toBeGreaterThan(resolveOrgmasterDatabaseConfig({}).statementTimeoutMillis)
     expect(() => resolveOrgmasterDatabaseConfig({ ORGMASTER_POSTGRES_POOL_MAX: '0' })).toThrow('DEV010_N2_ORGMASTER_POOL_MAX_INVALID')
+  })
+
+  it('caps the whole production process at six and rejects partial numbers', () => {
+    for (const production of [{ ORGMASTER_DEPLOYMENT_ENV: 'production' }, { K_SERVICE: 'orgmaster-prod' }]) {
+      expect(resolveOrgmasterDatabaseConfig(production).max).toBe(6)
+      expect(resolveOrgmasterDatabaseConfig({ ...production, ORGMASTER_POSTGRES_POOL_MAX: '3' }).max).toBe(3)
+      for (const max of ['0', '7', '32', '6.9', '6e2', '6 extra', '']) {
+        expect(() => resolveOrgmasterDatabaseConfig({ ...production, ORGMASTER_POSTGRES_POOL_MAX: max }))
+          .toThrow('DEV010_N2_ORGMASTER_POOL_MAX_INVALID')
+      }
+    }
+    expect(resolveOrgmasterDatabaseConfig({ ORGMASTER_POSTGRES_POOL_MAX: '8' }).max).toBe(8)
+  })
+
+  it('rejects a second production pool until shutdown completes', async () => {
+    const env = { ORGMASTER_DEPLOYMENT_ENV: 'production', ORGMASTER_POSTGRES_POOL_MAX: '6' }
+    const url = 'postgresql://127.0.0.1:1/disconnected'
+    const pool = createOrgmasterDatabase(url, env)
+    try {
+      expect(createOrgmasterDatabase(url, env)).toBe(pool)
+      expect(() => createOrgmasterDatabase(url + '2', env)).toThrow('ORGMASTER_POOL_CONFIG_CHANGED')
+      expect(() => createOrgmasterDatabase(url, { ...env, ORGMASTER_POSTGRES_POOL_MAX: '5' })).toThrow('ORGMASTER_POOL_CONFIG_CHANGED')
+      expect(() => createOrgmasterDatabase(url + '2', {})).toThrow('ORGMASTER_POOL_CONFIG_CHANGED')
+      expect(createOrgmasterDatabase(url, env)).toBe(pool)
+      const closing = closeOrgmasterDatabase()
+      expect(() => createOrgmasterDatabase(url, env)).toThrow('ORGMASTER_POOL_DRAINING')
+      await Promise.all([closing, closeOrgmasterDatabase()])
+      expect(createOrgmasterDatabase(url, env)).not.toBe(pool)
+    } finally { await closeOrgmasterDatabase() }
   })
 
   it('fails closed unless the full production runtime target matches', () => {

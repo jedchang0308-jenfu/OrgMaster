@@ -1,3 +1,4 @@
+import pg from 'pg'
 import { randomUUID } from 'node:crypto'
 import type { OrgmasterDatabase } from './orgmasterDatabase'
 
@@ -40,6 +41,7 @@ type SessionRow = {
 }
 
 export type OrgmasterSessionRepository = {
+  createFromHandoff?(input: Parameters<OrgmasterSessionRepository['create']>[0]): Promise<OrgmasterSession>
   readAdmissionState?(sessionId: string): Promise<{ admissionValid: boolean; principalId: string; authEpoch: number; revokedBefore: string | null }>
   create(input: Omit<OrgmasterSession, 'id' | 'revokedAt' | 'sessionSchemaVersion' | 'epochKind' | 'principalAuthEpoch'> &
     { sessionIdHash: string; sessionSchemaVersion: 2; epochKind: 'principal'; principalAuthEpoch: number; localPersistent?: boolean; localPolicyVersion?: string | null }): Promise<OrgmasterSession>
@@ -87,6 +89,29 @@ export function createOrgmasterSessionRepository(database: OrgmasterDatabase, { 
   const policyColumns = localSessionPolicy ? ', local_persistent, local_policy_version' : ''
   const selection = 'id, identity_issuer, identity_subject, principal_id, employee_id, auth_epoch, session_schema_version, epoch_kind, principal_auth_epoch, issued_at, authenticated_at, expires_at, revoked_at, assurance_level' + policyColumns
   return {
+    // Only a pool can give us an exclusive transaction. Standalone callers
+    // already own their client and use their separate local issuance path.
+    createFromHandoff: database instanceof pg.Pool ? async input => {
+      const client = await database.connect()
+      let discard = false
+      try {
+        await client.query('BEGIN')
+        // 075's INSERT fence runs before admission. 101/111 verify the entire
+        // provider pair (including competing Principals), current Employee and
+        // live Platform epoch. Only locally provable grants get a snapshot.
+        const session = await createOrgmasterSessionRepository(client, { localSessionPolicy }).create(input)
+        const state = await readSessionAdmissionState(client, session.id)
+        if (!state.admissionValid || state.principalId !== input.principalId
+          || state.authEpoch !== input.principalAuthEpoch || !session.authenticatedAt
+          || (state.revokedBefore && Date.parse(session.authenticatedAt) <= Date.parse(state.revokedBefore))
+          || Date.parse(session.expiresAt) <= Date.now()) throw new Error('stale handoff')
+        await client.query('COMMIT')
+        return session
+      } catch (error) {
+        try { await client.query('ROLLBACK') } catch { discard = true }
+        throw error
+      } finally { client.release(discard) }
+    } : undefined,
     readAdmissionState: sessionId => readSessionAdmissionState(database,sessionId),
     async create(input) {
       if (input.sessionSchemaVersion !== 2 || input.epochKind !== 'principal' ||

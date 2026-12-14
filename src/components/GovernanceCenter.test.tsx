@@ -10,7 +10,7 @@ import { fullAccessDefinitionBindings } from '../governance/administrativeDefini
 import { GovernanceCenter } from './GovernanceCenter'
 
 ;(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
-const mocks = vi.hoisted(() => ({ loadGovernance: vi.fn(), allows: vi.fn(), validateGovernanceAssignment: vi.fn(), patchGovernanceDraft: vi.fn(), publishGovernanceChange: vi.fn(), loadGovernanceAudit: vi.fn(), setActiveGovernanceVersion: vi.fn() }))
+const mocks = vi.hoisted(() => ({ loadGovernance: vi.fn(), loadGovernanceUserLinks: vi.fn(), allows: vi.fn(), validateGovernanceAssignment: vi.fn(), patchGovernanceDraft: vi.fn(), publishGovernanceChange: vi.fn(), loadGovernanceAudit: vi.fn(), setActiveGovernanceVersion: vi.fn() }))
 vi.mock('../auth/OrgMasterPermissionProvider', () => ({ useOrgMasterPermissions: () => ({ state: { kind: 'ready', projection: { management: { crossAppOverride: false } } }, allows: mocks.allows }) }))
 vi.mock('../auth/AuthGate', () => ({ useAuthSession: () => ({ session: { user: { principalId: 'principal-operator', employeeId: 'employee-operator' } } }) }))
 vi.mock('../governance/apiClient', async (importOriginal) => ({ ...await importOriginal<typeof import('../governance/apiClient')>(), ...mocks }))
@@ -40,6 +40,8 @@ const mounted: Array<{ host: HTMLElement; root: ReturnType<typeof createRoot> }>
 
 async function render(snapshot: GovernanceApiSnapshot, canPublish = false, _runtimeMode = 'verified-session', initialSection: 'versions' | 'catalog' | 'assignments' | 'identity' | 'administrators' | 'check' = 'versions') {
   mocks.loadGovernance.mockResolvedValue({ payload: snapshot, revision: snapshot.revision })
+  mocks.loadGovernanceUserLinks.mockResolvedValue({ payload: { contractVersion: 'orgmaster.governance-user-links.v1',
+    links: snapshot.document.draft.identityLinks.map(link => ({ ...link, accountType: null })), revision: snapshot.revision }, revision: snapshot.revision })
   mocks.allows.mockReturnValue(canPublish)
   const host = document.createElement('div')
   document.body.append(host)
@@ -65,6 +67,8 @@ describe('ProJED users management in a read-only organization workspace', () => 
   async function renderUsers(manage = true, mobile = false) {
     const snapshot = fixture()
     mocks.loadGovernance.mockResolvedValue({ payload: snapshot, revision: snapshot.revision })
+    mocks.loadGovernanceUserLinks.mockResolvedValue({ payload: { contractVersion: 'orgmaster.governance-user-links.v1',
+      links: snapshot.document.draft.identityLinks.map(link => ({ ...link, accountType: null })), revision: snapshot.revision }, revision: snapshot.revision })
     mocks.allows.mockImplementation((permission: string) => manage && permission === 'orgmaster.governance.manage')
     Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: mobile, addEventListener: vi.fn(), removeEventListener: vi.fn() }) })
     const user = { googleSubject: 'fixture-google-subject', accountId: 'fixture-account', principalId: 'fixture-principal', email: 'fixture@example.invalid', displayName: '測試使用者', kind: 'personal', enabled: true, revision: '3:7', identityStatus: 'ACTIVE', loginEligible: true, externalStatus: 'NONE' }
@@ -82,6 +86,24 @@ describe('ProJED users management in a read-only organization workspace', () => 
     await act(async () => { root.render(<GovernanceCenter employees={[]} departments={[]} roles={[]} currentOrganizationVersionId="organization-current" workspaceMutationAllowed={false} initialSection="projed-users" />) })
     return host
   }
+
+  it('loads current input for user management and waits for full history when switching to assignments', async () => {
+    const host = await renderUsers()
+    expect(mocks.loadGovernanceUserLinks).toHaveBeenCalledTimes(1)
+    expect(mocks.loadGovernance).not.toHaveBeenCalled()
+    let resolve!: (value: unknown) => void
+    mocks.loadGovernance.mockImplementationOnce(() => new Promise(done => { resolve = done }))
+    await act(async () => [...host.querySelectorAll<HTMLButtonElement>('.governance-nav button')]
+      .find(button => button.textContent === '角色指派')!.click())
+    expect(mocks.loadGovernance).toHaveBeenCalledTimes(1)
+    expect(host.querySelector('#assignment-settings-panel')).toBeNull()
+    expect(host.querySelector('.governance-loading')).not.toBeNull()
+    const full = fixture()
+    await act(async () => resolve({ payload: full, revision: full.revision }))
+    expect(host.querySelector('#assignment-settings-panel')).not.toBeNull()
+    await act(async () => host.querySelector<HTMLButtonElement>('#assignment-changes-tab')!.click())
+    expect(host.querySelector('#assignment-changes-panel')).not.toBeNull()
+  })
 
   it('keeps ProJED account disable and restore available to a governance manager while the organization is read-only', async () => {
     const host = await renderUsers()
@@ -318,6 +340,9 @@ describe('unified users and accounts', () => {
     mocks.patchGovernanceDraft.mockResolvedValue({payload:snapshot,revision:snapshot.revision})
     const disable=[...host.querySelectorAll<HTMLButtonElement>('dialog button')].find(button=>button.textContent==='停用身分連結')!
     expect(disable).toBeDefined()
+    mocks.loadGovernance.mockResolvedValueOnce({payload:snapshot,revision:'changed'})
+    await act(async()=>disable.click())
+    expect(mocks.patchGovernanceDraft).not.toHaveBeenCalled()
     await act(async()=>disable.click())
     expect(mocks.patchGovernanceDraft.mock.calls[0].slice(0,2)).toEqual(['governance-revision',expect.objectContaining({type:'SET_IDENTITY_LINK_STATUS',id:'another-link',status:'inactive'})])
     expect(mocks.publishGovernanceChange).not.toHaveBeenCalled()

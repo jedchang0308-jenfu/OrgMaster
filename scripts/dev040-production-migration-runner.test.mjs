@@ -430,7 +430,7 @@ for(const mode of ['legacy', 'administration', 'projed', 'external', 'users', 's
   const projed = mode === 'projed'
   const scoped = mode === 'scoped'
   const target=loginPerformance ? LOGIN_PERFORMANCE_TARGET : governanceRead ? GOVERNANCE_READ_TARGET : erpExpense ? ERP_EXPENSE_TARGET : employeeDeadline ? EMPLOYEE_DEADLINE_TARGET : unifiedPdm ? UNIFIED_PDM_TARGET : centralEmployee ? CENTRAL_EMPLOYEE_TARGET : employeeLink ? EMPLOYEE_LINK_TARGET : appAdminFull ? APP_ADMIN_FULL_TARGET : governanceUpdate ? GOVERNANCE_UPDATE_TARGET : greaseAdmin ? GREASE_ADMIN_TARGET : canonicalWrite ? CANONICAL_WRITE_TARGET : fullAccess ? FULL_ACCESS_TARGET : greaseTrap ? GREASE_TRAP_TARGET : scoped ? ADMIN_SCOPE_TARGET : users ? DEV057_USERS_TARGET : external ? DEV057_EXTERNAL_TARGET : projed ? DEV057_PROJED_TARGET : administration?DEV070_TARGET:TARGET
-  const baselineCount = loginPerformance ? (mode.endsWith('-replay') ? 109 : mode.endsWith('-resume') ? 108 : 107) : governanceRead ? (mode.endsWith('-replay') ? GOVERNANCE_READ_ENTRY.order : mode.endsWith('-resume') ? 92 : 90) : mode === 'erp-expense-replay' ? 92 : erpExpense ? 88 : employeeDeadline ? 89 : unifiedPdm ? 87 : centralEmployee ? 86 : appAdminFull ? 79 : employeeLink ? 78 : governanceUpdate ? 76 : greaseAdmin ? 75 : canonicalWrite ? 74 : fullAccess ? 73 : greaseTrap ? 72 : scoped ? 71 : users ? 65 : external ? 64 : projed ? 60 : 31
+  const baselineCount = loginPerformance ? (mode.endsWith('-replay') ? LOGIN_PERFORMANCE_ENTRY.order : LOGIN_PERFORMANCE_TARGET.allowedExistingLedgerCounts[0]) : governanceRead ? (mode.endsWith('-replay') ? GOVERNANCE_READ_ENTRY.order : mode.endsWith('-resume') ? 92 : 90) : mode === 'erp-expense-replay' ? 92 : erpExpense ? 88 : employeeDeadline ? 89 : unifiedPdm ? 87 : centralEmployee ? 86 : appAdminFull ? 79 : employeeLink ? 78 : governanceUpdate ? 76 : greaseAdmin ? 75 : canonicalWrite ? 74 : fullAccess ? 73 : greaseTrap ? 72 : scoped ? 71 : users ? 65 : external ? 64 : projed ? 60 : 31
   const input = fixture({loginPerformance,governanceRead,erpExpense,employeeDeadline,unifiedPdm,centralEmployee,employeeLink,administration, projed, external, users, scoped, greaseTrap, fullAccess, canonicalWrite, greaseAdmin, governanceUpdate,appAdminFull})
   const requests = [], statements = []
   const ledger = ledgerFor(input.bundle, baselineCount)
@@ -587,19 +587,19 @@ test('governance runner rejects missing baseline, ERP ledger and checksum drift 
  }
 })
 
-test('login performance fixed runner accepts only verified 107/108/109 prefixes and refuses drift before writes',async()=>{
+test('login performance fixed runner accepts only verified current append prefixes and refuses drift before writes',async()=>{
  const input=fixture({loginPerformance:true})
- assert.equal(input.bundle.entries.length,109)
- for(const count of [107,108,109]) {
+ assert.equal(input.bundle.entries.length,LOGIN_PERFORMANCE_ENTRY.order)
+ for(const count of LOGIN_PERFORMANCE_TARGET.allowedExistingLedgerCounts) {
   const ledger=ledgerFor(input.bundle,count),statements=[]
   const receipt=await executeProductionMigration({bundle:input.bundle,database:fakeDatabase(ledger,statements),target:LOGIN_PERFORMANCE_TARGET,sourceRevision:H40,denyDatabaseConnect:async()=>true})
-  assert.equal(receipt.ledgerCount,109);assert.equal(receipt.applied,109-count);assert.equal(receipt.replayed,count)
+  assert.equal(receipt.ledgerCount,LOGIN_PERFORMANCE_ENTRY.order);assert.equal(receipt.applied,LOGIN_PERFORMANCE_ENTRY.order-count);assert.equal(receipt.replayed,count)
  }
  for(const kind of ['short','unknown','old-hash','new-hash']) {
-  const ledger=ledgerFor(input.bundle,kind==='short'?106:kind==='new-hash'?108:107),statements=[]
+  const ledger=ledgerFor(input.bundle,kind==='short'?106:kind==='new-hash'?LOGIN_PERFORMANCE_ENTRY.order:LOGIN_PERFORMANCE_TARGET.allowedExistingLedgerCounts[0]),statements=[]
   if(kind==='unknown')ledger.push({...ledger.at(-1),version:'unreviewed'})
   if(kind==='old-hash')ledger[104].checksum_sha256='0'.repeat(64)
-  if(kind==='new-hash')ledger[107].checksum_sha256='0'.repeat(64)
+  if(kind==='new-hash')ledger.at(-1).checksum_sha256='0'.repeat(64)
   await assert.rejects(executeProductionMigration({bundle:input.bundle,database:fakeDatabase(ledger,statements),target:LOGIN_PERFORMANCE_TARGET,sourceRevision:H40,denyDatabaseConnect:async()=>true}),/MIGRATION_(?:EXISTING_LEDGER_COUNT_INVALID|LEDGER_PREFIX_MISMATCH)/)
   assert.equal(writesStarted(statements),false)
  }

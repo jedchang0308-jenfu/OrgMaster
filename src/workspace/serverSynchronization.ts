@@ -53,7 +53,8 @@ export function startWorkspaceSynchronization(options: WorkspaceSynchronizationO
   let timer: ReturnType<typeof setTimeout> | undefined
   let inFlight: AbortController | undefined
   let nextDelay = POLL_DELAY_MS
-  const visible = () => document.visibilityState !== 'hidden'
+  let focused = true
+  const visible = () => focused && document.visibilityState !== 'hidden'
   let wasVisible = visible()
   const clearTimer = () => {
     if (timer !== undefined) clearTimeout(timer)
@@ -94,11 +95,17 @@ export function startWorkspaceSynchronization(options: WorkspaceSynchronizationO
     if (!visible()) inFlight?.abort()
     else schedule(0)
   }
+  const focus = () => { focused = true; visibilityChanged() }
+  const blur = () => { focused = false; visibilityChanged() }
+  window.addEventListener('focus', focus)
+  window.addEventListener('blur', blur)
   document.addEventListener('visibilitychange', visibilityChanged)
   schedule(POLL_DELAY_MS)
   return () => {
     active = false
     clearTimer()
+    window.removeEventListener('focus', focus)
+    window.removeEventListener('blur', blur)
     document.removeEventListener('visibilitychange', visibilityChanged)
     inFlight?.abort()
   }

@@ -1,4 +1,4 @@
-import { assertPriorLoginEntries, LOGIN_PERFORMANCE_ENTRIES, LOGIN_PERFORMANCE_ENTRY, LOGIN_PERFORMANCE_MODE, LOGIN_PERFORMANCE_SLICE, assertLoginPerformanceEntries, assertLoginPerformanceAppend, assertLoginPerformanceReleaseAuthority } from './dev057-login-performance-migration.mjs'
+import { LOGIN_RELEASED_COUNTS, assertPriorLoginEntries, LOGIN_PERFORMANCE_ENTRIES, LOGIN_PERFORMANCE_ENTRY, LOGIN_PERFORMANCE_MODE, LOGIN_PERFORMANCE_SLICE, assertLoginPerformanceEntries, assertLoginPerformanceAppend, assertLoginPerformanceReleaseAuthority } from './dev057-login-performance-migration.mjs'
 import { GOVERNANCE_READ_ENTRIES, GOVERNANCE_READ_MODE, assertGovernanceReadEntries } from './dev057-governance-read-migration.mjs'
 import { ERP_EXPENSE_ENTRIES, ERP_EXPENSE_ENTRY, ERP_EXPENSE_MODE, assertErpExpenseEntries } from './dev057-erp-expense-migration.mjs'
 import { EMPLOYEE_DEADLINE_MODE, EMPLOYEE_DEADLINE_ENTRY, PROJET_SIGNIN_ENTRY, PROJET_SIGNIN_MODE, assertCurrentOrgmasterMigrationEntries, assertProjetSigninEntries } from './dev057-projet-signin-migration.mjs'
@@ -98,7 +98,7 @@ const PRODUCTION_MIGRATION_PATHS = [
 ]
 
 function assertProfileMigrationEntries(entries) {
-  return entries?.length === 90 ? assertCurrentOrgmasterMigrationEntries(entries) : entries?.length === 105 ? assertGovernanceReadEntries(entries) : entries?.length === 107 ? assertPriorLoginEntries(entries) : assertLoginPerformanceEntries(entries)
+  return entries?.length === 90 ? assertCurrentOrgmasterMigrationEntries(entries) : entries?.length === 105 ? assertGovernanceReadEntries(entries) : LOGIN_RELEASED_COUNTS.includes(entries?.length) ? assertPriorLoginEntries(entries) : assertLoginPerformanceEntries(entries)
 }
 
 function fail(code, detail = '') {
@@ -318,8 +318,8 @@ export function buildDev040OwnerMigrationBundle(profile, n1cPackage, files, sour
   if (!releaseMode && expectedManifestSha256 && executionMode !== 'migration_only') {
     const ordinary = buildDev040MigrationBundle(profile,n1cPackage,files,sourceRevision,{executionMode})
     if (ordinary.bundle.manifestSha256 === expectedManifestSha256) return ordinary
-    if (profile.migrations.entries.length >= 107) {
-      const prior = buildDev040MigrationBundle(priorLoginProfile(profile),n1cPackage,files,sourceRevision,{executionMode})
+    for (const count of LOGIN_RELEASED_COUNTS.filter(n=>n<profile.migrations.entries.length)) {
+      const prior = buildDev040MigrationBundle(priorLoginProfile(profile,count),n1cPackage,files,sourceRevision,{executionMode})
       if (prior.bundle.manifestSha256 === expectedManifestSha256) return prior
     }
     const historicalProfile = {...profile,migrations:{...profile.migrations,entries:profile.migrations.entries.slice(0,90)}}
@@ -341,14 +341,14 @@ export function buildDev040OwnerMigrationBundle(profile, n1cPackage, files, sour
 // The current source also contains the external 069 application endpoints.
 // Its reviewed 64-entry generation is safe only for the three migration jobs,
 // never for candidate creation/full continuation of that newer application.
-function priorLoginProfile(profile) {
-  return {...profile,migrations:{...profile.migrations,entries:profile.migrations.entries.slice(0,107)}}
+function priorLoginProfile(profile,count) {
+  return {...profile,migrations:{...profile.migrations,entries:profile.migrations.entries.slice(0,count)}}
 }
 export function buildDev040MigrationBundleForIntent(profile, n1cPackage, files, intent, executionMode = 'full_release') {
   const full = buildDev040MigrationBundle(profile, n1cPackage, files, intent.sourceRevision)
   if (full.bundle.manifestSha256 === intent.migrationManifestSha256) return full
-  if (profile.migrations.entries.length >= 107) {
-    const prior = buildDev040MigrationBundle(priorLoginProfile(profile),n1cPackage,files,intent.sourceRevision)
+  for (const count of LOGIN_RELEASED_COUNTS.filter(n=>n<profile.migrations.entries.length)) {
+    const prior = buildDev040MigrationBundle(priorLoginProfile(profile,count),n1cPackage,files,intent.sourceRevision)
     if (prior.bundle.manifestSha256 === intent.migrationManifestSha256) return prior
   }
   const historicalProfile = {...profile,migrations:{...profile.migrations,entries:profile.migrations.entries.slice(0,90)}}

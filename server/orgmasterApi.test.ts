@@ -145,7 +145,9 @@ describe('OrgMaster local document file compatibility', () => {
 
 describe('workspace writer actor plumbing', () => {
   it('binds the creation nonce and index reader to the verified actor, ignoring forged body actor metadata', async () => {
-    vi.spyOn(governanceStore, 'readStoredGovernanceDocument').mockResolvedValue(publishedWorkspaceRole({ write: true }))
+    const fixture = publishedWorkspaceRole({ write: true })
+    vi.spyOn(governanceStore, 'readStoredGovernanceDocument').mockResolvedValue(fixture)
+    vi.spyOn(persistence, 'readCurrentGovernanceArtifact').mockResolvedValue({ payload: { ...fixture.document }, revision: 'a'.repeat(64) })
     vi.spyOn(persistence, 'withPersistenceTransaction').mockImplementation(run => run())
     vi.spyOn(workspaceStore, 'getWorkspaceIndex').mockResolvedValue({ versions: [] } as never)
     const create = vi.spyOn(workspaceStore, 'createWorkspaceDraft').mockResolvedValue({ workspace: {} as never, createdVersionId: 'draft-1' })
@@ -193,7 +195,10 @@ describe('workspace writer actor plumbing', () => {
     vi.setSystemTime(new Date('2026-10-05T00:05:00.000Z'))
     const deadline = '2026-10-05T00:10:00.000Z'
     const fixture = publishedWorkspaceRole({ validTo: deadline })
-    const readAuthority = vi.spyOn(governanceStore, 'readStoredGovernanceDocument').mockResolvedValue(fixture)
+    vi.spyOn(governanceStore, 'readStoredGovernanceDocument').mockResolvedValue(fixture)
+    const readAuthority = vi.spyOn(persistence, 'readCurrentGovernanceArtifact').mockResolvedValue({
+      payload: { ...fixture.document }, revision: 'a'.repeat(64),
+    })
     const index = vi.spyOn(workspaceStore, 'getWorkspaceIndex').mockResolvedValue({ currentVersionId: 'current-1' } as never)
     const read = vi.spyOn(workspaceStore, 'getWorkspaceVersion').mockResolvedValue({ version: { revision: 'current' } } as never)
     const create = vi.spyOn(workspaceStore, 'createWorkspaceDraft')
@@ -233,7 +238,7 @@ describe('workspace writer actor plumbing', () => {
     administration.grants[0].principalId = 'principal-verified'
     administration.grants[0].employeeId = 'employee-1'
     version.policy.administration = administration
-    vi.spyOn(governanceStore, 'readStoredGovernanceDocument').mockResolvedValue(fixture)
+    vi.spyOn(persistence, 'readCurrentGovernanceArtifact').mockResolvedValue({ payload: { ...fixture.document }, revision: 'a'.repeat(64) })
     const readIndex = vi.spyOn(workspaceStore, 'getWorkspaceIndex')
     const readVersion = vi.spyOn(workspaceStore, 'getWorkspaceVersion')
     await withPersistenceMode('cloud-sql', async () => {
