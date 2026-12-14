@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { LOGIN_PERFORMANCE_ENTRIES, LOGIN_PERFORMANCE_MODE, LOGIN_PERFORMANCE_SLICE, LOGIN_PERFORMANCE_REMEDIATION } from './lib/dev057-login-performance-migration.mjs'
+import { LOGIN_PERFORMANCE_ENTRIES, LOGIN_PERFORMANCE_MODE, LOGIN_PERFORMANCE_SLICE, LOGIN_PERFORMANCE_REMEDIATION, assertLoginPerformanceAppend } from './lib/dev057-login-performance-migration.mjs'
 import { GOVERNANCE_READ_ENTRIES, GOVERNANCE_READ_MODE, GOVERNANCE_READ_SLICE, GOVERNANCE_READ_REMEDIATION } from './lib/dev057-governance-read-migration.mjs'
 import { ERP_EXPENSE_ENTRIES, ERP_EXPENSE_MODE } from './lib/dev057-erp-expense-migration.mjs'
 import { ERP_EXPENSE_SLICE, ERP_EXPENSE_REMEDIATION } from './lib/dev057-erp-expense-migration.mjs'
@@ -70,6 +70,7 @@ export function parseDeployProductionArgs(argv) {
   options.dev070FullAccessAppend = false
   options.dev038GreaseAdminAppend = false
   options.dev057LoginPerformanceAppend = false
+  options.freezeMaintenanceSource = false
   options.dev057GovernanceReadAppend = false
   options.dev057ErpExpenseAppend = false
   options.dev057ProjetSigninAppend = false
@@ -111,6 +112,7 @@ export function parseDeployProductionArgs(argv) {
     } else if (arg === '--migration-only' && !options.migrationOnly) options.migrationOnly = true
     else if (arg === '--check' && !options.check) options.check = true
     else if (arg === '--prepare-only' && !options.prepareOnly) options.prepareOnly = true
+    else if (arg === '--freeze-maintenance-source' && !options.freezeMaintenanceSource) options.freezeMaintenanceSource = true
     else if (arg === '--reuse-aborted-app-artifact' && !options.reuseAbortedAppArtifact) options.reuseAbortedAppArtifact = true
     else if (arg === '--dev057-projed-users-append' && !options.dev057ProjedUsersAppend) options.dev057ProjedUsersAppend = true
     else if (arg === '--dev057-projed-external-append' && !options.dev057ProjedExternalAppend) options.dev057ProjedExternalAppend = true
@@ -217,7 +219,11 @@ export function parseDeployProductionArgs(argv) {
   if (options.dev038GreaseTrapAppend && (controlled || dev014Mode || dev057Mode || dev058Mode || dev059Mode || dev060Mode || dev070Mode || options.dev059AdminScopeAppend || options.smokeRotationRef || options.infraReceiptRef || options.infraReuseRef || options.principalOnlyRecoveryRef || options.reuseAbortedAppArtifact)) throw new Error('DEV038_CONTROLLED_TRANSITION_INPUT_INVALID')
   if(options.dev038GreaseTrapAppend&&!options.dbFreeMaintenanceRef)throw new Error('DEV038_MAINTENANCE_BINDING_REQUIRED')
   if (options.dev059AdminScopeAppend && (controlled || dev014Mode || dev057Mode || dev058Mode || dev059Mode || dev060Mode || dev070Mode || options.smokeRotationRef || options.infraReceiptRef || options.infraReuseRef || options.principalOnlyRecoveryRef || options.reuseAbortedAppArtifact)) throw new Error('DEV059_CONTROLLED_TRANSITION_INPUT_INVALID')
-  if (options.dev057LoginPerformanceAppend && options.dbFreeMaintenanceRef) throw new Error('LOGIN_PERFORMANCE_MAINTENANCE_INVALID')
+  if (options.freezeMaintenanceSource && (!options.dev057LoginPerformanceAppend || Object.entries(options).some(
+    ([key, value]) => !['check', 'freezeMaintenanceSource', 'dev057LoginPerformanceAppend'].includes(key) && value !== false && value !== null
+  ))) throw new Error('LOGIN_PERFORMANCE_FREEZE_OPTIONS_INVALID')
+  if (options.dev057LoginPerformanceAppend && !options.freezeMaintenanceSource && !options.dbFreeMaintenanceRef)
+    throw new Error('DEV038_MAINTENANCE_BINDING_REQUIRED')
   if (options.dev057GovernanceReadAppend && options.dbFreeMaintenanceRef) throw new Error('GOVERNANCE_READ_MAINTENANCE_INVALID')
   if (options.dev057ErpExpenseAppend && (options.migrationOnly || options.dbFreeMaintenanceRef)) throw new Error('ERP_EXPENSE_FULL_RELEASE_REQUIRED')
   if(dev070Mode>1)throw new Error('DEV070_CONTROLLED_TRANSITION_INPUT_INVALID')
@@ -254,6 +260,28 @@ export function parseDeployProductionArgs(argv) {
 }
 
 export const parseArgs = parseDeployProductionArgs
+
+// Capacity admission needs a verified source before a maintenance receipt exists.
+// This stage cannot create an intent, dispatch an owner workflow or change traffic.
+export async function freezeLoginMaintenanceSource({ profile, sourceLock, baselineBundle, bundle, verifySource, transport, check }) {
+  const { pendingMigrationCount } = assertLoginPerformanceAppend(baselineBundle, bundle)
+  if (bundle.sourceRevision !== sourceLock.sourceRevision || bundle.manifestSha256 !== sourceLock.migrationManifestSha256)
+    throw new Error('LOGIN_PERFORMANCE_SOURCE_MISMATCH')
+  await verifySource()
+  const bucket = profile.artifact.releaseBucket
+  const uri = `gs://${bucket}/receipts/releases/${sourceLock.releaseId}/source-lock.json`
+  const sourceLockRef = check ? null : (await transport.putJson(uri, sourceLock, { bucket, prefix: 'receipts' })).ref
+  return { status: check ? 'SOURCE_READY' : 'SOURCE_FROZEN', releaseAuthority: false, releaseId: sourceLock.releaseId,
+    sourceRevision: sourceLock.sourceRevision, sourceLockRef, pendingMigrationCount }
+}
+
+export function assertLoginMaintenanceSource(expected, frozen, ref, bucket) {
+  if (ref?.uri !== `gs://${bucket}/receipts/releases/${expected.releaseId}/source-lock.json`
+    || !Number.isFinite(Date.parse(frozen?.observedAt)) || Date.parse(frozen.observedAt) > Date.parse(expected.observedAt)
+    || canonicalize(frozen) !== canonicalize({ ...expected, observedAt: frozen.observedAt })
+    || ref.sha256 !== sha256(Buffer.from(`${canonicalize(frozen)}\n`))) throw new Error('LOGIN_PERFORMANCE_SOURCE_MISMATCH')
+  return frozen
+}
 
 export function selectDeployMigrationMode(options, profile, baselineBundle) {
   const baselineTail=baselineBundle?.entries?.at(-1)?.version
@@ -385,11 +413,27 @@ async function main() {
   const observedAt = new Date().toISOString()
   const releaseId = options.dbFreeMaintenanceRef ? options.dbFreeMaintenanceRef.uri.split('/').at(-2) : `ORGMASTER-REL-${observedAt.replace(/[^0-9]/gu, '')}-${git.sourceRevision.slice(0, 7).toUpperCase()}`
   const deadlineAt = new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString()
-  const sourceLock = buildSourceFreeze({ profile, releaseId, observedAt, git, sourceIdentityBytes: createGitSourceIdentity(root, git.sourceRevision),
-    migrationBundle: await buildMigrationBundle(git.sourceRevision, {
+  const migrationBundle = await buildMigrationBundle(git.sourceRevision, {
       releaseMode: selectDeployMigrationMode(options,profile,baseline.bundle?.value),
       executionMode: options.migrationOnly ? 'migration_only' : 'full_release',
-    }) })
+    })
+  let sourceLock = buildSourceFreeze({ profile, releaseId, observedAt, git, sourceIdentityBytes: createGitSourceIdentity(root, git.sourceRevision), migrationBundle })
+  if (options.freezeMaintenanceSource) {
+    const result = await freezeLoginMaintenanceSource({ profile, sourceLock, baselineBundle: baseline.bundle.value,
+      bundle: migrationBundle.bundle, check: options.check, transport, verifySource: async () => {
+        await verifyOfficialMergedSource({ repository: profile.application.repository, branch: profile.application.branch,
+          revision: git.sourceRevision, sourceTree: git.sourceTree, token: process.env.GITHUB_TOKEN || command('gh', ['auth', 'token']), rulesetId: 24077876 })
+        assertRequiredToolSourceQc(JSON.parse(command('gh', ['api', `repos/${profile.application.repository}/commits/${git.sourceRevision}/check-runs?per_page=100`])), git.sourceRevision)
+      } })
+    process.stdout.write(`${JSON.stringify(result)}\n`)
+    return
+  }
+  const maintenanceProof = options.dbFreeMaintenanceRef
+    ? (await transport.readJson(options.dbFreeMaintenanceRef, profile.artifact.releaseBucket, ['receipts'])).value : null
+  if (options.dev057LoginPerformanceAppend) {
+    const frozen = await transport.readJson(maintenanceProof.sourceLockRef, profile.artifact.releaseBucket, ['receipts'])
+    sourceLock = assertLoginMaintenanceSource(sourceLock, frozen.value, maintenanceProof.sourceLockRef, profile.artifact.releaseBucket)
+  }
   let appArtifactReuse = null
   if (options.reuseAbortedAppArtifact) {
     if (control.result !== 'PRE_ACTIVATION_ABORTED') throw new Error('APP_ARTIFACT_REUSE_ABORT_REQUIRED')
@@ -545,11 +589,13 @@ async function main() {
   }
   let dbFreeMaintenance=null
   if(options.dbFreeMaintenanceRef){
-    const proof=(await transport.readJson(options.dbFreeMaintenanceRef,profile.artifact.releaseBucket,['receipts'])).value
+    const proof=maintenanceProof
     dbFreeMaintenance={receiptRef:options.dbFreeMaintenanceRef,holdingRevision:proof.holdingRevision,holdingImageDigest:proof.holdingImageDigest,serviceUid:proof.serviceUid}
     const preparedIntent={releaseId,ownerApplicationId:profile.application.id,sourceRevision:git.sourceRevision,previousRevision,baselineIntentRef,dbFreeMaintenance}
     assertDbFreeMaintenanceBinding(preparedIntent,profile.artifact.releaseBucket)
-    await verifyDbFreeMaintenance({intent:preparedIntent,profile,transport,service,allowOriginal:true,verifyCapacityAdmission:transport.verifyDbFreeCapacityAdmission})
+    await verifyDbFreeMaintenance({intent:preparedIntent,profile,transport,service,
+      allowOriginal:!options.dev057LoginPerformanceAppend || options.migrationOnly || options.prepareOnly || options.check,
+      verifyCapacityAdmission:transport.verifyDbFreeCapacityAdmission})
   }
   const input = { ...(dbFreeMaintenance?{dbFreeMaintenance}:{}), ...(principalOnlyRecovery ? { principalOnlyRecovery } : {}), baselineIntentRef, previousRevision, deadlineAt, sourceLockRef: ref('source-lock', sourceLock), runtimeConfigRef: ref('runtime-config', runtimeConfig), authorizationPolicyRef: ref('owner-authorization', authorization), readinessReceiptRef: ref('owner-readiness', readiness), foundationReceiptRef: baseline.intent.foundationReceiptRef, infraReceiptRef }
   const intent = buildReleaseIntent({ profile, releaseId, input, sourceLock, prerequisiteValues: values, validateIntent: assertDev040ReleaseIntent })
