@@ -56,8 +56,9 @@ export async function compareIdentity(handle, binding, publish, cases, connect, 
   await compare('empty',['',''],0,0,platform)
   await compare('null',[null,null],0,0,platform)
   for (const [label,db,sql] of [['org-runtime',org,current],['private-helper',platform,
-    'SELECT * FROM orgmaster_core.mapping_principals_for_identity_v1($1,$2)']]) {
-    await assert.rejects(db.query(sql,pair),{code:'42501'})
+    'SELECT * FROM orgmaster_core.mapping_principals_for_identity_v1($1,$2)'],
+    ['private-publication',org,'SELECT orgmaster_core.login_publication_v1()']]) {
+    await assert.rejects(db.query(sql,sql.includes('$1')?pair:[]),{code:'42501'})
     cases.push({label,sqlstate:'42501',status:'PASS'})
   }
   await client.query('BEGIN')
@@ -80,6 +81,10 @@ export async function compareIdentity(handle, binding, publish, cases, connect, 
     await denied('reader-revoked','REVOKE EXECUTE ON FUNCTION orgmaster_contract.read_active_principal_mappings_v2() FROM jenfu_platform_runtime',same,'42501')
     await denied('reader-unavailable','ALTER FUNCTION orgmaster_core.read_employee_mappings_at_v1(text,timestamptz,boolean) RENAME TO dev057_missing_reader',
       [...same,[current,['dev057-absent','missing']],[`SELECT * FROM ${target}($1,$2)`,pair]],'42883')
+    await denied('publication-unavailable','ALTER FUNCTION orgmaster_core.read_administration_publication_v1() RENAME TO dev057_missing_publication',
+      [[`SELECT * FROM ${target}($1,$2)`,pair]],'42883')
+    await denied('admin-dependency-unavailable','ALTER FUNCTION orgmaster_core.read_portal_effective_admin_for_principal_v1(text) RENAME TO dev057_missing_admin',
+      [['SELECT * FROM orgmaster_contract.read_portal_principal_visibility_v1($1,$2,$3)',[binding.principalId,...pair]]],'42883')
     await compare('restored',pair,1,1)
     await client.query('SAVEPOINT admission')
     const control=await client.query(`UPDATE orgmaster_core.managed_identity_admission_authority
@@ -110,6 +115,14 @@ export async function compareIdentity(handle, binding, publish, cases, connect, 
     const saved=await client.query(`UPDATE orgmaster_core.persistence_artifacts SET payload=$1,
       canonical_sha256=orgmaster_core.administration_sha256_v1($1::jsonb) WHERE ${where}`,[JSON.stringify(doc)])
     assert.equal(saved.rowCount,1)
+    const [projection]=(await client.query(`WITH native AS MATERIALIZED (
+      SELECT orgmaster_core.read_administration_publication_v1() doc,orgmaster_core.login_publication_v1() input)
+      SELECT input=jsonb_build_object('id',doc->'id','kind',doc->'kind','versionNumber',doc->'versionNumber',
+       'publishedAt',doc->'publishedAt','policy',(doc->'policy')-'identityLinks'-'principalAdmissions') AS same,
+       input->>'id'=$1 AS switched FROM native`,[doc.activePolicyVersionId])).rows
+    assert.ok(projection.same && projection.switched)
+    cases.push({label:'native-trigger-publication',status:'PASS'})
+    await compare('active-version',pair,1,1)
     for(const [key,n] of [['shared',2],['conflict',0],['future',0],['expired',0],['revoked',0],['live',1]]) {
       await compare('policy-only-'+key,[issuer,key],n,0)
     }

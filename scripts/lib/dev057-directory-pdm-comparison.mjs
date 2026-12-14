@@ -6,7 +6,7 @@ import { publishAfterOrgmasterPdmRevocation } from './orgmaster-pdm-publication.
 
 // Only the restored synthetic DEV-015 database is accepted. Never replace the
 // V6 evaluator, its role catalog, or administration grants to fabricate a case.
-export async function comparePdmDirectory(handle, publish, cases, connect, createDispatch) {
+export async function comparePdmDirectory(handle, publish, cases, connect, createDispatch, append) {
   const { client } = handle
   assert.equal(handle.targetClass, 'task-owned-local')
   assert.equal(handle.host, '127.0.0.1')
@@ -17,6 +17,28 @@ export async function comparePdmDirectory(handle, publish, cases, connect, creat
   assert.equal(actual.port, handle.port)
   assert.equal(resolve(actual.root), resolve(handle.taskRoot, 'cluster'))
   assert.equal(resolve(actual.root), resolve(handle.dataRoot))
+  // Preserve the native 120 evaluator as an independent full-publication
+  // reference before installing 121. The original v6 entry points stay live.
+  const evaluator = 'orgmaster_core.evaluate_pdm_grants_v1'
+  const previous = 'orgmaster_core.dev057_previous_pdm_grants'
+  const args = '(text,text,boolean,timestamptz,boolean)'
+  const [{definition}] = (await client.query('SELECT pg_get_functiondef($1::regprocedure) AS definition',
+    [evaluator+args])).rows
+  assert.ok(definition.includes('FUNCTION '+evaluator+'(') && definition.includes('read_administration_publication_v1()'))
+  await client.query(`BEGIN; SET LOCAL ROLE jenfu_orgmaster_migrator;
+    ${definition.replace('FUNCTION '+evaluator+'(', 'FUNCTION '+previous+'(')};
+    REVOKE ALL ON FUNCTION ${previous}${args} FROM PUBLIC; COMMIT`)
+  await append()
+  async function checkEvaluator(record,at=null,publication=false) {
+    const call = '(NULL,NULL,true,COALESCE($1::timestamptz,CURRENT_TIMESTAMP),$2)'
+    const [row] = (await client.query(`WITH prior AS MATERIALIZED (SELECT * FROM ${previous}${call}),
+      current_rows AS MATERIALIZED (SELECT * FROM ${evaluator}${call})
+      SELECT NOT EXISTS ((SELECT * FROM prior EXCEPT ALL SELECT * FROM current_rows)
+        UNION ALL (SELECT * FROM current_rows EXCEPT ALL SELECT * FROM prior)) AS same,
+        (SELECT count(*)::int FROM prior) AS rows`,[at,publication])).rows
+    assert.equal(row.same,true,record.label+' full publication differential')
+    ;(record.nativeComparisons??=[]).push({at,publication,rows:row.rows,same:row.same})
+  }
   const active = 'batch_id=(SELECT active_batch_id FROM orgmaster_core.persistence_authority WHERE singleton)'
   const save = async (key, payload) => {
     const written = await client.query(`UPDATE orgmaster_core.persistence_artifacts
@@ -44,6 +66,7 @@ export async function comparePdmDirectory(handle, publish, cases, connect, creat
       administrators: full.filter(r => r.role_code === 'application_system_admin').length }
     assert.equal(record.hash, record.selectedHash, label)
     await checkCompanion(record,ids)
+    await checkEvaluator(record)
     return { full, ids, record }
   }
   const initial = await compareNative('native-pdm-app-administrator')
@@ -107,6 +130,11 @@ export async function comparePdmDirectory(handle, publish, cases, connect, creat
       assert.equal(record.hash, hash(eligible.map(i => people[i].principal).sort()), label + ' canonical grants')
       assert.equal(record.selectedHash, record.hash, label + ' directory drift')
       await checkCompanion(record,ids)
+      await checkEvaluator(record)
+      if(label==='expired-source' || label==='expired-delegate') {
+        await checkEvaluator(record,grants[0].validFrom,true)
+        await checkEvaluator(record,expired,true)
+      }
       record.status = 'PASS'
     }
     for (const n of [0, 1, 4, 5]) await check('direct-' + n, grants.slice(0, n), [], n, grants.slice(0, n).map((_, i) => i))

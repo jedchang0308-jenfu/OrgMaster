@@ -57,6 +57,7 @@ export async function verifySessionPrincipalPairContract({ admin, root }) {
     '114':'114_dev057_directory_login_inputs.sql',
     '115':'115_dev057_current_governance_inputs.sql',
     '120':'120_dev057_directory_relationship_reuse.sql',
+    '121':'121_dev057_login_publication_inputs.sql',
   })) source[version] = (await readFile(path.join(root, 'db/migrations', file), 'utf8')).replaceAll('\r\n','\n')
   await admin.query(`CREATE SCHEMA orgmaster_core AUTHORIZATION jenfu_orgmaster_migrator;
     CREATE SCHEMA orgmaster_contract AUTHORIZATION jenfu_orgmaster_migrator;
@@ -203,6 +204,19 @@ export async function verifySessionPrincipalPairContract({ admin, root }) {
     'CREATE FUNCTION orgmaster_core.directory_active_profiles_v1()')
   await admin.query('BEGIN; SET LOCAL ROLE jenfu_orgmaster_migrator;\n' +
     employee.replace(providers,'') + '\n' + canonical + '\nCOMMIT;')
+  // Exercise 121's actual rebuild and trigger on top of canonical 120. The
+  // Portal and mapping providers outside this ABI run on the native restore.
+  const readers=block(source['121'],'readers')
+  const catalog=readers.replace(section(readers,'  FOREACH reader','  -- The OrgMaster catalog'),'')
+  await admin.query(section(source['121'],'BEGIN;','ALTER FUNCTION orgmaster_core.read_employee_mapping_candidates_v1')+catalog+'COMMIT;')
+  const checkLogin = async expected => {
+    const input = (await admin.query('SELECT orgmaster_core.login_publication_v1() active')).rows[0].active
+    const {id,kind,versionNumber,publishedAt,policy} = structuredClone(expected)
+    delete policy.identityLinks
+    delete policy.principalAdmissions
+    assert.deepEqual(input,{id,kind,versionNumber,publishedAt,policy})
+  }
+  await checkLogin(publication)
   const after = await captureSessionPrincipalBaseline(admin)
   assert.deepEqual(after.tuples.map(row=>JSON.stringify(row)).sort(),baseline.tuples.map(row=>JSON.stringify(row)).sort())
   const cases = []
@@ -236,14 +250,38 @@ export async function verifySessionPrincipalPairContract({ admin, root }) {
   try {
     const history = structuredClone(publication)
     history.id='ignored-history'
+    history.versionNumber=2
+    history.publishedAt='2021-01-01T00:00:00.000Z'
     history.policy.roleAssignments=[]
     await admin.query("UPDATE orgmaster_core.persistence_artifacts SET payload=jsonb_set(payload,'{publishedVersions}',payload->'publishedVersions'||$1::jsonb)",[JSON.stringify([history])])
     assert.deepEqual((await admin.query('SELECT orgmaster_core.read_administration_publication_v1() active')).rows[0].active,publication)
     await admin.query("UPDATE orgmaster_core.persistence_artifacts SET payload=jsonb_set(payload,'{activePolicyVersionId}',to_jsonb('ignored-history'::text))")
     assert.equal((await admin.query("SELECT orgmaster_core.read_administration_publication_v1()->>'id' id")).rows[0].id,'ignored-history')
+    await checkLogin(history)
   } finally { await admin.query('ROLLBACK') }
   assert.deepEqual((await admin.query('SELECT orgmaster_core.read_administration_publication_v1() active')).rows[0].active,publication)
   assert.equal((await admin.query("SELECT has_table_privilege('jenfu_orgmaster_runtime','orgmaster_core.current_governance_input_v1','UPDATE') writable")).rows[0].writable,false)
+  // Feed the original trigger, including an ambiguous version and an invalid
+  // administration policy. Both sizes must reject with the same native error.
+  for (const [label,invalid] of [
+    ['duplicate active version',{...document,publishedVersions:[publication,publication]}],
+    ['invalid administration', {...document,publishedVersions:[{...publication,policy:{...publication.policy,
+      administration:{...publication.policy.administration,version:0}}}]}],
+    ['missing active version',{...document,activePolicyVersionId:'missing'}],
+  ]) {
+    await admin.query('BEGIN')
+    try {
+      await admin.query('UPDATE orgmaster_core.persistence_artifacts SET payload=$1',[JSON.stringify(invalid)])
+      for(const reader of ['read_administration_publication_v1','login_publication_v1']){
+        await admin.query('SAVEPOINT rejected')
+        await assert.rejects(admin.query('SELECT orgmaster_core.'+reader+'()'),
+          {code:'P0001',message:'ADMINISTRATION_DEPENDENCY_UNAVAILABLE'})
+        await admin.query('ROLLBACK TO rejected')
+      }
+      cases.push(label+' rejected by full and login inputs')
+    } finally {await admin.query('ROLLBACK')}
+  }
+  await checkLogin(publication)
   const localSession = await openSession('pair-local')
   assert.equal(await admission(localSession),true)
   assert.equal(await admission(localSession),true)

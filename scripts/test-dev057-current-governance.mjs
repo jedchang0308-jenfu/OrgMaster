@@ -173,7 +173,29 @@ async function grow(admin,group,publish) {
     const prior=document.publishedVersions.filter(v=>v.id!==document.activePolicyVersionId)
     for(let i=0;i<9;i++)for(const v of prior)document.publishedVersions.push({...v,id:'history-'+i+'-'+v.id})
   }
-  await admin.query('UPDATE orgmaster_core.persistence_artifacts SET payload=$1,canonical_sha256=orgmaster_core.administration_sha256_v1($1::jsonb) WHERE '+policyWhere,[JSON.stringify(document)])
+  const save=()=>admin.query('UPDATE orgmaster_core.persistence_artifacts SET payload=$1,canonical_sha256=orgmaster_core.administration_sha256_v1($1::jsonb) WHERE '+policyWhere,[JSON.stringify(document)])
+  if(group!=='history'||!publish){await save();return}
+  // Only building the synthetic 290-version document (about 74 MB) and
+  // its original canonical digest. Never carry this timeout into ANALYZE,
+  // owner commands, runtime connections, login or any measured statement.
+  const timeout=async()=>(await admin.query('SHOW statement_timeout')).rows[0].statement_timeout
+  const previous=await timeout()
+  const started=performance.now()
+  await admin.query('SAVEPOINT history_fixture')
+  try{
+    await admin.query("SET LOCAL statement_timeout='120s'")
+    const {rowCount}=await save()
+    assert.equal(rowCount,1)
+    await admin.query("SELECT set_config('statement_timeout',$1,true)",[previous])
+  }catch(error){
+    await admin.query('ROLLBACK TO history_fixture')
+    assert.equal(await timeout(),previous)
+    throw error
+  }
+  const restored=await timeout()
+  assert.equal(restored,previous)
+  await admin.query('RELEASE history_fixture')
+  return {previous,buildLimitMs:120000,restored,buildMs:Math.round(performance.now()-started)}
 }
 
 // Count actual nested scans without persisting actor JSON or bind parameters.
@@ -269,7 +291,7 @@ export async function prepareJourneyGroup(handle,client,database,group,b,publish
   if(profile) await client.query("LOAD 'auto_explain'")
   await client.query('BEGIN')
   try {
-    await grow(client,group,publish)
+    const historyFixture=await grow(client,group,publish)
     await client.query('ANALYZE')
     const [stats]=(await client.query(`SELECT jsonb_array_length(a.payload->'publishedVersions')-1 AS history,
       octet_length(a.payload::text) AS "governanceBytes",octet_length(i.login_payload::text) AS "loginBytes",
@@ -409,20 +431,79 @@ export async function prepareJourneyGroup(handle,client,database,group,b,publish
         assert.equal(hash((await client.query(sql,args)).rows),hashes[label],label+' 120 drift')
       }
       comparison={before,after,assembled,relationships,finalRelationships,priorPlans,priorIdentityPlans,priorDirectoryPlans,legacy,reused,authority,invalidActorDenied:true,revokedBatchWithheld:true}
-      queries.push(...directories.slice(0,2),...tests)
+      // Same transaction, native 120 rows first. pg JSON preserves all timestamp
+      // digits, nulls and duplicate rows. Only the companion set is unordered.
+      const portal=[
+        ['portal-list','SELECT * FROM orgmaster_contract.read_portal_principal_visibility_v1($1,$2,$3)',[b.principalId,...pair]],
+        ...['ai-pdm','financial-management-system','grease-trap'].map(app=>['target-'+app,
+          'SELECT * FROM orgmaster_contract.read_portal_target_visibility_v1($1,$2)',[b.principalId,app]]),
+        ['state','SELECT * FROM orgmaster_contract.read_administration_state_v1()',[]],
+        ['accounts','SELECT * FROM orgmaster_core.read_ai_pdm_principal_accounts_v1($1,NULL,NULL,false)',[b.principalId]],
+      ]
+      const native=[...queries,...portal,
+        ['root-grants','SELECT * FROM orgmaster_contract.v_platform_administrator_grants_v1',[]],
+        ['app-grants','SELECT * FROM orgmaster_contract.v_application_administrator_grants_v1',[]],
+        ['effective','SELECT * FROM orgmaster_core.v_effective_administrative_grants_v1',[]],
+        ['pdm-v6','SELECT * FROM orgmaster_contract.read_ai_pdm_principal_effective_grants_v6()',[]],
+        ['pdm-v4','SELECT * FROM orgmaster_core.read_portal_pdm_v4_for_principal_v1($1)',[b.principalId]],
+        ['ordinary','SELECT * FROM orgmaster_core.read_portal_ordinary_for_principal_v1($1)',[b.principalId]],
+        ['publication','SELECT orgmaster_core.read_administration_publication_v1() active',[]]]
+      const nativeRows=async()=>{
+        const result=[]
+        for(const [label,sql,args] of native){
+          const {rows}=await client.query('SELECT to_jsonb(t)::text AS tuple FROM ('+sql+') t',args)
+          result.push({label,count:rows.length,hash:hash(rows.map(r=>r.tuple).sort())})
+        }
+        return result
+      }
+      const timed=[...queries,...portal,...directories.slice(0,2)]
+      const measure=async()=>{
+        const times={}
+        for(let n=0;n<6;n++)for(const [label,sql,args] of (n%2?[...timed].reverse():timed)){
+          const start=performance.now()
+          const {rows}=await client.query(sql,args)
+          ;(times[label]??=[]).push(Number((performance.now()-start).toFixed(3)))
+          if(label.startsWith('users-'))assert.equal(rows[0].directory.users.length,stats.owners)
+        }
+        return times
+      }
+      const prior=await measure()
+      const originals120=await nativeRows()
+      const priorPlans120=await capturePlans(client,timed,true)
+      await client.query(unwrapMigrationTransaction(read('db/migrations/121_dev057_login_publication_inputs.sql','utf8')))
+      await client.query('RESET ROLE')
+      const current=await measure()
+      const native121=await nativeRows()
+      assert.deepEqual(native121,originals120,'121 native contract drift')
+      assert.equal(await adminProjection(),authority)
+      const [sizes]=(await client.query(`SELECT octet_length(payload::text) AS full_bytes,
+        octet_length(login_payload::text) AS login_bytes FROM orgmaster_core.current_governance_input_v1`)).rows
+      stats.loginBytes=sizes.login_bytes
+      for(const [index,[label,sql,args]] of directories.entries()){
+        const {_employeeRelationships:linked,...directory}=(await client.query(sql,args)).rows[0].directory
+        assert.equal(hash(directory),reused[index].hash,label+' 121 directory drift')
+        assert.equal(linked && hash(normalize(linked)),reused[index].relationshipHash,label+' 121 relationships drift')
+      }
+      assert.deepEqual(await scope(),relationships,'121 batch relationships drift')
+      comparison.loginInputs={prior,current,originals120,native121,priorPlans120,sizes}
+      queries.push(...portal,...directories.slice(0,2),...tests)
     }
-    const [projection]=(await client.query(`SELECT c.revision=trim(a.canonical_sha256) AS revision,
+    // Compare every original version with its own document's active ID.
+    // Read the source ID once, not by detoasting 74 MB for every array row.
+    const [projection]=(await client.query(`WITH source AS MATERIALIZED (
+      SELECT payload,canonical_sha256,payload->>'activePolicyVersionId' AS active_id
+      FROM orgmaster_core.persistence_artifacts WHERE artifact_key='orgmaster-governance.v3.json'
+        AND batch_id=(SELECT active_batch_id FROM orgmaster_core.persistence_authority WHERE singleton))
+      SELECT c.revision=trim(a.canonical_sha256) AS revision,
       (a.payload-'publishedVersions')=(c.document-'publishedVersions') AS preserved,
       jsonb_array_length(c.document->'publishedVersions') AS versions,octet_length(c.document::text) AS bytes,
-      (SELECT jsonb_agg(v) FROM jsonb_array_elements(a.payload->'publishedVersions') v WHERE v->>'id'=a.payload->>'activePolicyVersionId')
+      (SELECT jsonb_agg(v) FROM jsonb_array_elements(a.payload->'publishedVersions') v WHERE v->>'id'=a.active_id)
       =(SELECT jsonb_agg(v) FROM jsonb_array_elements(c.document->'publishedVersions') v WHERE v->>'id'=c.document->>'activePolicyVersionId') AS active
-      FROM orgmaster_core.read_current_governance_document_v1() c
-      JOIN orgmaster_core.persistence_artifacts a ON a.artifact_key='orgmaster-governance.v3.json'
-      WHERE a.batch_id=(SELECT active_batch_id FROM orgmaster_core.persistence_authority WHERE singleton)`)).rows
+      FROM orgmaster_core.read_current_governance_document_v1() c CROSS JOIN source a`)).rows
     assert.ok(projection.revision && projection.preserved && projection.active && [1,2].includes(projection.versions))
     const plans=profile?await capturePlans(client,queries,true):undefined
     await client.query(profile?'ROLLBACK':'COMMIT')
-    return {group,database,...stats,hashes,plans,projection,comparison}
+    return {group,database,...stats,historyFixture,hashes,plans,projection,comparison}
   }catch(error){
     await client.query('ROLLBACK')
     throw error
