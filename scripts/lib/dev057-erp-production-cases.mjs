@@ -39,14 +39,27 @@ export async function verifyErpExpenseProduction({ admin, connect, handle, actor
   await check('ERP owner replay executes actual SQL on disposable PostgreSQL 17.10', async () => {
     assert.equal(Number((await admin.query("SELECT current_setting('server_version_num') version")).rows[0].version), 170010)
   })
-  const source = JSON.parse(await readFile(resolve(erpRoot, 'integration/pilot/source-manifest.json'), 'utf8'))
-  assert.equal(source.sourceVersion, '0.121.3')
+  const { version } = JSON.parse(await readFile(resolve(erpRoot, 'package.json'), 'utf8'))
+  const pilot = version === '0.121.3'
   const inputs = new Map()
-  for (const name of ['erp_schema', 'erp_lifecycle']) {
-    const entry = source.entries.find(value => value.name === name)
+  const manifest = await readFile(resolve(erpRoot, pilot ? 'integration/pilot/source-manifest.json' : 'integration/production/manifest.json'))
+  const source = JSON.parse(manifest)
+  const hash = bytes => createHash('sha256').update(bytes).digest('hex')
+  if (pilot) assert.equal(source.sourceVersion, version)
+  else {
+    assert.equal(source.release, '0.121.4-rc.1')
+    assert.equal(hash(manifest), '533539104725f5a04e000a4a2cb4df94af727972c6f81cfb4db79006562f2f9e')
+    const authority = new Map([
+      ['0.121.4-rc.1','3808d6bd7974a9d23c440c3479fdcb2d3451dffbba46e2a756e4a11d1f69cbdf'],
+      ['0.121.4-rc.1.pool6.1','27766c999b0e4da6bf0fb8b567233d95198d35a23e54a320f50fb69392aab19b'],
+    ])
+    assert.equal(hash(await readFile(resolve(erpRoot,'src/authority.ts'))),authority.get(version))
+  }
+  for (const [name,id] of [['erp_schema','erp-hcm-prod-001'], ['erp_lifecycle','erp-hcm-prod-002']]) {
+    const entry = pilot ? source.entries.find(value => value.name === name) : source.migrations.find(value => value.id === id)
     assert.ok(entry)
     const bytes = await readFile(resolve(erpRoot, entry.path))
-    assert.equal(createHash('sha256').update(bytes).digest('hex'), entry.sha256)
+    assert.equal(hash(bytes), entry.sha256)
     inputs.set(name, bytes.toString('utf8'))
   }
   const runtime = await connect('orgmaster-prod-runtime@jenfu-platform-prod.iam')
@@ -54,6 +67,18 @@ export async function verifyErpExpenseProduction({ admin, connect, handle, actor
   const platform = await connect('platform-prod-runtime@jenfu-platform-prod.iam')
   const drain = () => drainAdministrationFixtureEvents({ admin, connect, handle }, adapter.createAdministrationLifecycleFixtureDispatch({ database: platform, handle }))
   await drain()
+  await check('ERP late admission preserves the complete reviewed login predecessor', async () => {
+    const { assertLoginPerformanceEntries } = await import('./dev057-login-performance-migration.mjs')
+    const profile = JSON.parse(await readFile('config/release/dev040-orgmaster-independent-production-v3.json','utf8'))
+    const prefix = assertLoginPerformanceEntries(profile.migrations.entries)
+    assert.equal(prefix.length,116)
+    for (const entry of prefix.slice(90)) {
+      const sql = (await readFile(entry.path,'utf8')).replace(/\r\n/gu,'\n')
+      assert.equal(createHash('sha256').update(sql).digest('hex'),entry.sourceSha256,entry.path)
+      try { await admin.query(sql) }
+      catch (error) { throw new Error('ERP_PREDECESSOR_FAILED:' + entry.path, { cause: error }) }
+    }
+  })
   await check('ERP formal 094 rejects missing owner lifecycle prerequisites atomically', async () => {
     await assert.rejects(admin.query(await readFile('db/migrations/094_dev057_erp_expense_authority.sql', 'utf8')), /ERP runtime database role is not provisioned/)
     await admin.query('ROLLBACK')
@@ -67,12 +92,24 @@ export async function verifyErpExpenseProduction({ admin, connect, handle, actor
     // The earlier ProJED-only fixture supplies one synthetic upstream reader.
     // Replace that boundary with the real Platform 020 implementation before
     // installing the full producer sequence; retain its existing live client.
-    await admin.query('DROP FUNCTION platform_contract.read_projed_principal_state_v1(text,text,text); ALTER ROLE projed_runtime_disposable NOLOGIN')
+    await admin.query('DROP FUNCTION IF EXISTS platform_contract.read_projed_principal_state_v1(text,text,text); ALTER ROLE projed_runtime_disposable NOLOGIN')
     for (const name of (await readdir(resolve(platformRoot, 'db/migrations'))).filter(name => /^\d{3}_.*\.sql$/u.test(name) && Number(name.slice(0, 3)) >= 12 && Number(name.slice(0, 3)) <= 28).sort()) {
       await admin.query(await readFile(resolve(platformRoot, 'db/migrations', name), 'utf8'))
     }
     await admin.query(await readFile(resolve(platformRoot, 'db/migrations/029_erp_hcm_handoff_and_epoch.sql'), 'utf8'))
-    for (const name of ['094_dev057_erp_expense_authority.sql', '095_dev057_erp_administration_catalog.sql']) await admin.query(await readFile(resolve('db/migrations', name), 'utf8'))
+    const { ERP_EXPENSE_ENTRIES } = await import('./dev057-erp-expense-migration.mjs')
+    const alias = (await admin.query('SELECT principal_issuer,principal_subject FROM orgmaster_contract.v_active_principal_accounts_v1 WHERE principal_id=$1 LIMIT 1',[actor.principalId])).rows[0]
+    const visible = async () => (await platform.query('SELECT application_id FROM orgmaster_contract.read_portal_principal_visibility_v1($1,$2,$3) ORDER BY 1',[actor.principalId,alias.principal_issuer,alias.principal_subject])).rows
+    const before = await visible()
+    assert.ok(before.length > 0)
+    for (const entry of ERP_EXPENSE_ENTRIES) {
+      const sql = (await readFile(entry.path,'utf8')).replace(/\r\n/gu,'\n')
+      assert.equal(hash(sql),entry.sourceSha256)
+      await admin.query(sql)
+      assert.deepEqual(await visible(),before,entry.path)
+    }
+    await assert.rejects(platform.query("SELECT * FROM orgmaster_core.read_portal_erp_authority_for_principal_v1('a','b','c','d')"), /permission denied/)
+
   })
   await check('ERP target is a synthetic native managed Employee with the normal provider-pair binding', async () => {
     assert.match(erpTarget?.principalId??'',/^principal-managed:/)
@@ -86,6 +123,10 @@ export async function verifyErpExpenseProduction({ admin, connect, handle, actor
     (await erp.query('SELECT * FROM orgmaster_contract.read_erp_session_authority_v1($1,$2,$3,$4)', [who, employee, alias.principal_issuer, alias.principal_subject])).rows
   const visibility = async () => (await platform.query('SELECT * FROM orgmaster_contract.v_portal_app_visibility_v1 ORDER BY application_id,principal_issuer,principal_subject')).rows
   const existing = (await visibility()).filter(value => value.application_id !== 'erp-hcm')
+  // Use the same principal-scoped query as the deployed Portal, not just the legacy view.
+  const { createPortalAppVisibilityRepository } = await import(pathToFileURL(resolve(platformRoot,'src/lib/portal/app-visibility-repository.ts')).href)
+  const portal = createPortalAppVisibilityRepository(platform)
+  const portalErp = async alias => (await portal.listVisibleApps(alias.principal_issuer,alias.principal_subject,principal)).filter(row=>row.applicationId==='erp-hcm')
   const rightsOnly=rows=>rows.map(({assignment_version,...row})=>row)
   const bindingSource = JSON.parse(await readFile('contracts/orgmaster-administration/v5/erp-administrative-definition.json', 'utf8'))
   const binding = { catalogVersion: bindingSource.definition.catalogVersion, contentSha256: bindingSource.definitionSha256,
@@ -138,12 +179,19 @@ export async function verifyErpExpenseProduction({ admin, connect, handle, actor
     assert.equal((await authority(aliases[0], 'wrong')).length, 0)
     assert.equal((await authority(aliases[0], principal, 'wrong')).length, 0)
   })
+  await check('ERP Portal principal reader returns the native assignment once per alias and denies a mismatched identity', async () => {
+    for (const alias of aliases) {
+      const rights = await authority(alias)
+      assert.deepEqual(await portalErp(alias),[{applicationId:'erp-hcm',assignmentVersion:Number(rights[0].assignment_version),visibilityState:'visible'}])
+      assert.deepEqual(await portalErp({...alias,principal_subject:'unbound-test-account'}),[])
+    }
+  })
   const {createAuthorityReader}=await import(pathToFileURL(resolve(erpRoot,'src/authority.ts')).href)
   const withReader=async run=>{
     const reader=createAuthorityReader({ORGMASTER_AUTHORITY_DATABASE_URL:`postgres://jenfu_erp_runtime@${handle.host}:${handle.port}/${handle.databaseName}`})
     try{return await run(reader)}finally{await reader.close()}
   }
-  await check('ERP actual 0.121.3 consumer parses both native aliases and the exact administrator permissions',()=>withReader(async reader=>{
+  await check(`ERP actual ${version} consumer parses both native aliases and the exact administrator permissions`,()=>withReader(async reader=>{
     for(const alias of aliases){
       const row=(await authority(alias))[0]
       const identity={principalId:principal,employeeId,identityIssuer:alias.principal_issuer,identitySubject:alias.principal_subject,assignmentVersion:Number(row.assignment_version)}
@@ -165,7 +213,10 @@ export async function verifyErpExpenseProduction({ admin, connect, handle, actor
     assert.equal(result.result, 'applied')
     assert.equal((await erp.query('SELECT 1 FROM erp_hcm_core.erp_auth_sessions WHERE token_hash=$1', [token])).rowCount, 0)
     await drain()
-    for (const alias of aliases) assert.equal((await authority(alias)).length, 0)
+    for (const alias of aliases) {
+      assert.equal((await authority(alias)).length, 0)
+      assert.deepEqual(await portalErp(alias),[])
+    }
     assert.equal((await visibility()).filter(value => value.application_id === 'erp-hcm' && aliases.some(alias => alias.principal_issuer === value.principal_issuer && alias.principal_subject === value.principal_subject)).length, 0)
     assert.deepEqual((await admin.query('SELECT principal_issuer,principal_subject FROM orgmaster_contract.v_active_principal_accounts_v1 WHERE principal_id=$1', [principal])).rows, aliases)
     await withReader(async reader=>{

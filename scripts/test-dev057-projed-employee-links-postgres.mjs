@@ -52,6 +52,22 @@ await withAdministrationPostgresFixture(async fixture => {
  await adapter.initializePrincipalForAdministrationFixture({database:platform,handle,principalId:'principal-legacy'})
  const human = await createAdministrativeHumanFixture(fixture)
  const actor = { ...human.actor, principalId: human.principalId }
+ if (process.argv.includes('--erp-after-login')) {
+  assert.ok(process.env.ORGMASTER_DEV057_ERP_ROOT && process.env.ORGMASTER_DEV057_PDM_ROOT)
+  const { prepareErpManagedTargetFixture, verifyErpExpenseProduction } = await import('./lib/dev057-erp-production-cases.mjs')
+  const { installPdmNativeFixture } = await import('./lib/dev057-pdm-native-fixture.mjs')
+  const erpTarget = await prepareErpManagedTargetFixture(fixture,{templateEmployeeId:'employee-legacy'})
+  await drainAdministrationFixtureEvents(fixture,adapter.createAdministrationLifecycleFixtureDispatch({database:platform,handle}))
+  await installPdmNativeFixture({ admin, handle, pdmRoot:process.env.ORGMASTER_DEV057_PDM_ROOT })
+  for (const name of [
+   '082_dev070_application_admin_full_compatibility.sql','083_dev070_scoped_administration_admission.sql',
+   '084_dev070_fms_scoped_lifecycle_targets.sql','085_dev070_platform_scoped_identity_reader_acl.sql',
+   '086_dev070_grease_admin_qualification_writer.sql','087_dev070_projed_owner_admission.sql',
+   '090_dev057_unified_pdm_qualification.sql','092_dev057_projet_scoped_principal_admission.sql',
+   '093_dev057_scoped_employee_relationship_deadlines.sql',
+  ]) await admin.query((await readFile(resolve('db/migrations',name),'utf8')).replaceAll('\r\n','\n'))
+  return verifyErpExpenseProduction({admin,connect,handle,actor,check,platformRoot,erpRoot:process.env.ORGMASTER_DEV057_ERP_ROOT,erpTarget})
+ }
  if (process.argv.includes('--governance-readers')) {
   const { verifyGovernanceReaders } = await import('./lib/dev057-governance-reader-cases.mjs')
   return verifyGovernanceReaders({ ...fixture, runtime, platform, projed, actor, check, human, adapter })

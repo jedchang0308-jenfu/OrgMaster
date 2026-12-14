@@ -259,9 +259,11 @@ export function selectDeployMigrationMode(options, profile, baselineBundle) {
   const baselineTail=baselineBundle?.entries?.at(-1)?.version
   const currentTail=profile.migrations.entries.at(-1)?.version
   const adopted=baselineTail===currentTail ? baselineTail : null
+  // The ERP suffix is optional and is not in the ordinary login profile.
+  // Explicit append must win even when the current login tail is already deployed.
+  if(options.dev057ErpExpenseAppend || baselineTail===ERP_EXPENSE_ENTRIES.at(-1).version && !options.dev057LoginPerformanceAppend && !options.dev057GovernanceReadAppend) return ERP_EXPENSE_MODE
   if(options.dev057LoginPerformanceAppend || adopted===LOGIN_PERFORMANCE_ENTRIES.at(-1).version) return LOGIN_PERFORMANCE_MODE
   if(options.dev057GovernanceReadAppend || adopted===GOVERNANCE_READ_ENTRIES.at(-1).version) return GOVERNANCE_READ_MODE
-  if(options.dev057ErpExpenseAppend || adopted===ERP_EXPENSE_ENTRIES.at(-1).version) return ERP_EXPENSE_MODE
   if(options.dev057ProjetSigninAppend) return PROJET_SIGNIN_MODE
   if(options.dev057ProjedPrincipalAppend) return DEV057_PROJED_RELEASE_MODE
   // A new source/profile must not silently select an older adopted suffix.

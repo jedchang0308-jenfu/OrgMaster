@@ -1,6 +1,6 @@
 import { LOGIN_PERFORMANCE_ENTRY, LOGIN_PERFORMANCE_MODE, assertLoginPerformanceAppend } from './dev057-login-performance-migration.mjs'
 import { GOVERNANCE_READ_ENTRIES, GOVERNANCE_READ_ENTRY, GOVERNANCE_READ_MODE } from './dev057-governance-read-migration.mjs'
-import { ERP_EXPENSE_ENTRIES, ERP_EXPENSE_ENTRY, ERP_EXPENSE_MODE } from './dev057-erp-expense-migration.mjs'
+import { assertErpExpenseAppend, ERP_EXPENSE_ENTRY, ERP_EXPENSE_MODE } from './dev057-erp-expense-migration.mjs'
 import { EMPLOYEE_DEADLINE_ENTRY, EMPLOYEE_DEADLINE_MODE, PROJET_SIGNIN_ENTRY, PROJET_SIGNIN_MODE, assertHistoricalLocalSigninEntries } from './dev057-projet-signin-migration.mjs'
 import { UNIFIED_PDM_ENTRY, UNIFIED_PDM_MODE } from './dev057-unified-pdm-migration.mjs'
 import { CENTRAL_EMPLOYEE_ENTRIES, CENTRAL_EMPLOYEE_MODE, CENTRAL_EMPLOYEE_088_REPLAY_MODE, CENTRAL_EMPLOYEE_088_REMEDIATION, assertCentralEmployeeAppend, assertCentralEmployee088Entries, assertCentralEmployeeEntries } from "./dev057-central-employee-migration.mjs"
@@ -390,6 +390,12 @@ export function assertToolInfrastructureTransition(root, beforeRevision, afterRe
     if (!same(withoutMigrations(beforeProfile),withoutMigrations(afterProfile)) || !same(nonRecipeInfrastructureEntries(root,beforeRevision),nonRecipeInfrastructureEntries(root,afterRevision))) fail('SOURCE_INPUT_DRIFT')
     return {disposition:LOGIN_PERFORMANCE_MODE,beforeFingerprint,afterFingerprint}
   }
+  if (afterProfile.migrations?.entries?.at(-1)?.path === ERP_EXPENSE_ENTRY.path) {
+    try { assertErpExpenseAppend(beforeProfile.migrations,afterProfile.migrations) } catch { fail('SOURCE_INPUT_DRIFT') }
+    const withoutMigrations=({migrations,...rest})=>rest
+    if (!same(withoutMigrations(beforeProfile),withoutMigrations(afterProfile)) || !same(nonRecipeInfrastructureEntries(root,beforeRevision),nonRecipeInfrastructureEntries(root,afterRevision))) fail('SOURCE_INPUT_DRIFT')
+    return {disposition:ERP_EXPENSE_MODE,beforeFingerprint,afterFingerprint}
+  }
   const callerProfileAppend = isDev057CallerProfileAppend(beforeProfile, afterProfile)
   let disposition
   if (callerProfileAppend) disposition = 'DEV057_PROJED_CALLER_PROFILE_APPEND'
@@ -410,12 +416,11 @@ export function assertToolInfrastructureTransition(root, beforeRevision, afterRe
       && same(beforeEntries, afterEntries)
     const staticInputs = ({ sourceRevision, manifestSha256, entries, ...inputs }) => inputs
     const governanceReadAppend = afterEntries.at(-1)?.path === GOVERNANCE_READ_ENTRY.path
-    const approvedSuffix = [...DEV058_MIGRATION_ENTRIES, ...DEV059_FMS_AUTHORITY_MIGRATIONS,...DEV070_MIGRATION_ENTRIES, ...DEV057_PROJED_MIGRATIONS, DEV057_EXTERNAL_MIGRATION, ...DEV057_USERS_MIGRATIONS,FMS_PROJECTION_CURRENT,ADMIN_SCOPE_ENTRY,GREASE_TRAP_ENTRY,FULL_ACCESS_ENTRY,CANONICAL_WRITE_ENTRY,GREASE_ADMIN_ENTRY,...GOVERNANCE_UPDATE_ENTRIES,EMPLOYEE_LINK_ENTRY,...APP_ADMIN_FULL_ENTRIES,...CENTRAL_EMPLOYEE_ENTRIES,UNIFIED_PDM_ENTRY,PROJET_SIGNIN_ENTRY,EMPLOYEE_DEADLINE_ENTRY,...(governanceReadAppend ? GOVERNANCE_READ_ENTRIES : ERP_EXPENSE_ENTRIES)].map(identity)
+    const approvedSuffix = [...DEV058_MIGRATION_ENTRIES, ...DEV059_FMS_AUTHORITY_MIGRATIONS,...DEV070_MIGRATION_ENTRIES, ...DEV057_PROJED_MIGRATIONS, DEV057_EXTERNAL_MIGRATION, ...DEV057_USERS_MIGRATIONS,FMS_PROJECTION_CURRENT,ADMIN_SCOPE_ENTRY,GREASE_TRAP_ENTRY,FULL_ACCESS_ENTRY,CANONICAL_WRITE_ENTRY,GREASE_ADMIN_ENTRY,...GOVERNANCE_UPDATE_ENTRIES,EMPLOYEE_LINK_ENTRY,...APP_ADMIN_FULL_ENTRIES,...CENTRAL_EMPLOYEE_ENTRIES,UNIFIED_PDM_ENTRY,PROJET_SIGNIN_ENTRY,EMPLOYEE_DEADLINE_ENTRY,...(governanceReadAppend ? GOVERNANCE_READ_ENTRIES : [])].map(identity)
     if (!Array.isArray(beforeEntries) || !Array.isArray(afterEntries)
       || beforeMigrations.baselineCount !== 10 || afterMigrations.baselineCount !== 10
       || !same(staticInputs(beforeMigrations), staticInputs(afterMigrations))
       || (governanceReadAppend && beforeEntries.length !== 90)
-      || (afterEntries.at(-1)?.path === ERP_EXPENSE_ENTRY.path && ![88,89,90].includes(beforeEntries.length))
       || beforeEntries.length < DEV058_MIGRATION_PREFIX_COUNT
       || (beforeEntries.length >= afterEntries.length && !post088RecoveryWorkflowContinuation)
       || afterEntries.length > DEV058_MIGRATION_PREFIX_COUNT + approvedSuffix.length
@@ -425,7 +430,6 @@ export function assertToolInfrastructureTransition(root, beforeRevision, afterRe
       || !same(afterEntries.slice(DEV058_MIGRATION_PREFIX_COUNT).map(identity), approvedSuffix.slice(0, afterEntries.length - DEV058_MIGRATION_PREFIX_COUNT))) fail('SOURCE_INPUT_DRIFT')
     disposition = post088RecoveryWorkflowContinuation ? 'DEV057_CENTRAL_EMPLOYEE_RECOVERY_WORKFLOW_APPEND'
       : governanceReadAppend ? GOVERNANCE_READ_MODE
-      : afterEntries.at(-1)?.path === ERP_EXPENSE_ENTRY.path ? ERP_EXPENSE_MODE
       : afterEntries.at(-1)?.version === EMPLOYEE_DEADLINE_ENTRY.version ? EMPLOYEE_DEADLINE_MODE
       : (beforeEntries.length === 88 && projetSignin) ? PROJET_SIGNIN_MODE
       : ([86, 87].includes(beforeEntries.length) && afterEntries.length === 88) ? UNIFIED_PDM_MODE : ((beforeEntries.length === 85 && afterEntries.length === 86) || (beforeEntries.length === 86 && afterEntries.length === 87)) ? CENTRAL_EMPLOYEE_MODE : afterEntries.length === 85 ? APP_ADMIN_FULL_MODE : afterEntries.length === 79 ? EMPLOYEE_LINK_MODE : afterEntries.length === 78 ? GOVERNANCE_UPDATE_MODE : afterEntries.length === GREASE_ADMIN_ENTRY.order ? GREASE_ADMIN_MODE : afterEntries.length === CANONICAL_WRITE_ENTRY.order ? CANONICAL_WRITE_MODE : afterEntries.length === 74 ? FULL_ACCESS_MODE : afterEntries.length === 73 ? GREASE_TRAP_MODE : afterEntries.length === 72 ? ADMIN_SCOPE_MODE : afterEntries.length === 71 ? FMS_PROJECTION_CURRENT_RELEASE_MODE : afterEntries.length === DEV057_USERS_ENTRY_COUNT ? DEV057_USERS_RELEASE_MODE : afterEntries.length === DEV057_EXTERNAL_ENTRY_COUNT ? DEV057_EXTERNAL_RELEASE_MODE : afterEntries.length > DEV070_MIGRATION_ENTRY_COUNT ? DEV057_PROJED_RELEASE_MODE : afterEntries.length>DEV059_MIGRATION_ENTRY_COUNT?DEV070_RELEASE_MODE:afterEntries.length > DEV058_MIGRATION_ENTRY_COUNT

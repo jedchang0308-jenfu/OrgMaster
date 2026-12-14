@@ -282,7 +282,7 @@ export function buildDev040MigrationBundle(profile, n1cPackage, files, sourceRev
   // Validate the entire current generation, including the deferred 069 SQL.
   // A selected release must never hide an unreviewed or corrupted suffix.
   assertProfileMigrationEntries(profile.migrations.entries)
-  const authorities = selection.releaseMode === LOGIN_PERFORMANCE_MODE ? [...profile.migrations.entries.slice(0,90),...GOVERNANCE_READ_ENTRIES,...LOGIN_PERFORMANCE_ENTRIES] : selection.releaseMode === GOVERNANCE_READ_MODE ? [...profile.migrations.entries.slice(0,90), ...GOVERNANCE_READ_ENTRIES] : selection.releaseMode === ERP_EXPENSE_MODE ? [...profile.migrations.entries.slice(0,90), ...ERP_EXPENSE_ENTRIES] : profile.migrations.entries
+  const authorities = selection.releaseMode === LOGIN_PERFORMANCE_MODE ? [...profile.migrations.entries.slice(0,90),...GOVERNANCE_READ_ENTRIES,...LOGIN_PERFORMANCE_ENTRIES] : selection.releaseMode === GOVERNANCE_READ_MODE ? [...profile.migrations.entries.slice(0,90), ...GOVERNANCE_READ_ENTRIES] : selection.releaseMode === ERP_EXPENSE_MODE ? [...profile.migrations.entries, ...ERP_EXPENSE_ENTRIES] : profile.migrations.entries
   const selectedFiles = new Map(authorities.filter(entry => files.has(entry.path)).map(entry => [entry.path, files.get(entry.path)]))
   verifyDev040MigrationBytes({...profile,migrations:{...profile.migrations,entries:authorities}}, selectedFiles)
   if (!Array.isArray(n1cPackage?.entries) || n1cPackage.entries.length !== profile.migrations.baselineCount) fail('MIGRATION_PACKAGE_INVALID')

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { LOGIN_LEDGER_COUNTS, LOGIN_PERFORMANCE_ENTRY, LOGIN_PERFORMANCE_MODE, assertLoginPerformanceEntries } from './lib/dev057-login-performance-migration.mjs'
 import { GOVERNANCE_READ_ENTRY, GOVERNANCE_READ_MODE, assertGovernanceReadEntries } from './lib/dev057-governance-read-migration.mjs'
-import { ERP_EXPENSE_ENTRY, ERP_EXPENSE_MODE, assertErpExpenseEntries } from './lib/dev057-erp-expense-migration.mjs'
+import { ERP_EXPENSE_BASELINE, ERP_EXPENSE_ENTRIES, ERP_EXPENSE_ENTRY, ERP_EXPENSE_MODE, assertErpExpenseEntries } from './lib/dev057-erp-expense-migration.mjs'
 import { EMPLOYEE_DEADLINE_ENTRY, EMPLOYEE_DEADLINE_MODE, assertCurrentOrgmasterMigrationEntries, PROJET_SIGNIN_ENTRY, PROJET_SIGNIN_MODE, assertProjetSigninEntries } from './lib/dev057-projet-signin-migration.mjs'
 import { UNIFIED_PDM_MODE, assertUnifiedPdmEntries } from './lib/dev057-unified-pdm-migration.mjs'
 import { CENTRAL_EMPLOYEE_MODE, assertCentralEmployeeEntries } from "./lib/dev057-central-employee-migration.mjs"
@@ -64,7 +64,7 @@ export const DEV057_PROJED_TARGET = Object.freeze({
 export const FULL_ACCESS_TARGET = Object.freeze({...TARGET,entryCount:74,allowedExistingLedgerCounts:Object.freeze([73,74])})
 export const LOGIN_PERFORMANCE_TARGET = Object.freeze({...TARGET,entryCount:LOGIN_PERFORMANCE_ENTRY.order,allowedExistingLedgerCounts:LOGIN_LEDGER_COUNTS})
 export const GOVERNANCE_READ_TARGET = Object.freeze({...TARGET,entryCount:GOVERNANCE_READ_ENTRY.order,allowedExistingLedgerCounts:Object.freeze(Array.from({length:GOVERNANCE_READ_ENTRY.order-90+1},(_,index)=>90+index))})
-export const ERP_EXPENSE_TARGET = Object.freeze({ ...TARGET, entryCount: ERP_EXPENSE_ENTRY.order, allowedExistingLedgerCounts: Object.freeze([88, 89, 90, 91, 92]) })
+export const ERP_EXPENSE_TARGET = Object.freeze({ ...TARGET, entryCount: ERP_EXPENSE_ENTRY.order, allowedExistingLedgerCounts: Object.freeze([ERP_EXPENSE_BASELINE, ...ERP_EXPENSE_ENTRIES.map(entry => entry.order)]) })
 export const EMPLOYEE_DEADLINE_TARGET = Object.freeze({...TARGET,entryCount:EMPLOYEE_DEADLINE_ENTRY.order,allowedExistingLedgerCounts:Object.freeze([89,90])})
 export const PROJET_SIGNIN_TARGET = Object.freeze({...TARGET,entryCount:PROJET_SIGNIN_ENTRY.order,allowedExistingLedgerCounts:Object.freeze([88,89])})
 export const UNIFIED_PDM_TARGET = Object.freeze({...TARGET,entryCount:88,allowedExistingLedgerCounts:Object.freeze([86,87,88])})
