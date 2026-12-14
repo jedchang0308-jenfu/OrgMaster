@@ -191,6 +191,24 @@ test("maintenance CLI and intent accept only exact own immutable proof; old seal
     /CONTINUATION_REF_INVALID/,
   );
 });
+test("115-121 requires the same frozen source and release before capacity and retirement checks", async () => {
+  const f = fixture();
+  const mode = "DEV057_LOGIN_PERFORMANCE_APPEND";
+  const intent = { ...f.intent, sourceLockRef: f.receipt.sourceLockRef };
+  assert.doesNotThrow(() => assertAppendMaintenanceAuthority(intent, profile, mode));
+  const { dbFreeMaintenance, ...absent } = intent;
+  assert.throws(() => assertAppendMaintenanceAuthority(absent, profile, mode), /BINDING_REQUIRED/);
+  assert.throws(() => assertAppendMaintenanceAuthority({ ...intent, releaseId: "OTHER-RELEASE" }, profile, mode), /BINDING_INVALID/);
+  const verify = (overrides) => verifyDbFreeMaintenance({
+    ...f, profile, intent, requireSourceLock: true, allowOriginal: true,
+    verifyCapacityAdmission: async () => ({ status: "PASS" }), ...overrides,
+  });
+  assert.equal((await verify({})).status, "PREPARED_NOT_APPLIED");
+  await assert.rejects(verify({intent: { ...intent, sourceLockRef: { ...intent.sourceLockRef, sha256: "f".repeat(64) } }}), /SOURCE_MISMATCH/);
+  await assert.rejects(verify({verifyCapacityAdmission: undefined}), /CAPACITY_ADMISSION_VERIFIER_REQUIRED/);
+  await assert.rejects(verify({allowOriginal: false}), /HOLDING_NOT_ACTIVE/);
+  assert.equal((await verify({allowOriginal: false, service: f.held})).status, "DB_FREE_HOLDING_VERIFIED");
+});
 test("PREPARED proof permits source/build preparation against original template and grants no candidate authority", async () => {
   const f = fixture();
   const result = await verifyDbFreeMaintenance({

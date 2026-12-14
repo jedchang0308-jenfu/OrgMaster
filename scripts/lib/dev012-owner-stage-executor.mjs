@@ -126,7 +126,11 @@ function assertControlledEnvironmentAuthority({ intent, profile, values, runtime
     if (values.readiness?.devId === 'DEV-057' && values.readiness.slice === EMPLOYEE_LINK_SLICE) return assertEmployeeLinkReleaseAuthority(values.readiness,values.authorization,intent)
     if (values.readiness?.devId === 'DEV-058') return assertDev058RolePolicyAuthority(values.readiness, values.authorization, intent)
     if (values.readiness?.devId === 'DEV-038' && values.readiness.slice === GREASE_ADMIN_SLICE) return assertGreaseAdminReleaseAuthority(values.readiness,values.authorization,intent)
-    if (values.readiness?.devId === 'DEV-057' && values.readiness.slice === LOGIN_PERFORMANCE_SLICE) return assertLoginPerformanceReleaseAuthority(values.readiness,values.authorization,intent)
+    if (values.readiness?.devId === 'DEV-057' && values.readiness.slice === LOGIN_PERFORMANCE_SLICE) {
+      const authority = assertLoginPerformanceReleaseAuthority(values.readiness,values.authorization,intent)
+      assertAppendMaintenanceAuthority(intent,profile,authority.releaseMode)
+      return authority
+    }
     if (values.readiness?.devId === 'DEV-057' && values.readiness.slice === GOVERNANCE_READ_SLICE) return assertGovernanceReadReleaseAuthority(values.readiness,values.authorization,intent)
     if (values.readiness?.devId === 'DEV-057' && values.readiness.slice === ERP_EXPENSE_SLICE) return assertErpExpenseReleaseAuthority(values.readiness,values.authorization,intent)
     if (values.readiness?.devId === 'DEV-057' && values.readiness.slice === EMPLOYEE_DEADLINE_SLICE) return assertEmployeeDeadlineReleaseAuthority(values.readiness,values.authorization,intent)
@@ -715,7 +719,9 @@ export async function executeOwnerStage({ stage, capsuleRef, capsuleSha256, prof
     const derived = assertPreparePrerequisites({ intent, profile, values })
     const service = await transport.getService(profile)
     transport.assertServiceSettled(service, 'PREPARE_BASELINE_MISMATCH')
-    const maintenance=await verifyDbFreeMaintenance({intent,profile,transport,service,allowOriginal:true,verifyCapacityAdmission:transport.verifyDbFreeCapacityAdmission})
+    const maintenance=await verifyDbFreeMaintenance({intent,profile,transport,service,allowOriginal:true,
+      requireSourceLock:derived.controlledEnvironmentAuthority.releaseMode===LOGIN_PERFORMANCE_MODE,
+      verifyCapacityAdmission:transport.verifyDbFreeCapacityAdmission})
     if (!maintenance && transport.effectiveRevision(service) !== intent.previousRevision) fail('PREPARE_BASELINE_MISMATCH')
     const recovery = assertPrincipalOnlyRecoveryBinding(intent, profile.artifact.releaseBucket)
     if (recovery) {
@@ -848,7 +854,9 @@ export async function executeOwnerStage({ stage, capsuleRef, capsuleSha256, prof
     assertMigrationReceipt(migration.value, profile, intent, { allowForward: prepare.value.facts.routine?.migrationDisposition === 'FORWARD_APPLY', forwardPlan: prepare.value.facts.routine })
     const runtimeReceipt = await transport.readJson(intent.runtimeConfigRef, profile.artifact.releaseBucket, ['receipts'])
     const runtimeConfig = runtimeReceipt.value.runtimeConfig ?? runtimeReceipt.value
-    await verifyDbFreeMaintenance({intent,profile,transport,service:await transport.getService(profile),verifyCapacityAdmission:transport.verifyDbFreeCapacityAdmission})
+    await verifyDbFreeMaintenance({intent,profile,transport,service:await transport.getService(profile),
+      requireSourceLock:prepare.value.facts.routine?.releaseMode===LOGIN_PERFORMANCE_MODE,
+      verifyCapacityAdmission:transport.verifyDbFreeCapacityAdmission})
     const candidate = await transport.createCandidate({ profile, artifactDigest: deployment.value.artifactDigest, runtimeConfig, fingerprint, deadlineAt: intent.deadlineAt, principalOnly: Boolean(intent.principalOnlyRecovery) })
     if (candidate.previousRevision !== ownerServingBaseline(intent)) fail('CANDIDATE_BASELINE_MISMATCH')
     const result = await writeStage(transport, paths, profile, intent, 'candidate', migration.ref, { deploymentCapsuleRef: deployment.ref, migrationReceiptRef: migration.ref, ...candidate })

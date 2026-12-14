@@ -78,12 +78,13 @@ export async function readHistoricalToolBuildSource({ root, profile, sourceRevis
   return { providerBuild, sourceRevision: revision, sourceProof: proof }
 }
 export async function executeToolImageRotation({ root, profile, git, sourceProof, transport, terraform,
-  build = buildMigrationToolImage, reuseBuild = null, apply = false, now = () => new Date().toISOString(),
+  build = buildMigrationToolImage, reuseBuild = null, apply = false, prepareOnly = false, now = () => new Date().toISOString(),
   verifySource = () => readGitAuthority(root, profile), readBaseline = readRoutineBaseline,
   resolveControlBaseline = resolveRoutineControlBaseline,
   validateExistingRotation = assertOrdinaryToolRotation,
   appliedInfraBaselineSource = null, validateAppliedInfraBaseline = assertAppliedToolInfrastructureBaseline,
   variablesFromState = terraformVariablesFromState }) {
+  if (prepareOnly && apply) fail('ARGUMENT_INVALID')
   assertToolOwner(profile)
   if (sourceProof?.sourceRevision !== git.sourceRevision || sourceProof.status !== 'OFFICIAL_MERGED_PR_VERIFIED'
     || sourceProof.requiredSourceQc !== 'SUCCESS' || git.clean !== true || git.branch !== 'master') fail('OFFICIAL_SOURCE_REQUIRED')
@@ -223,7 +224,7 @@ export async function executeToolImageRotation({ root, profile, git, sourceProof
     assertToolRotationPlan({ plan: readinessPlan.plan, infraProfile, previousImage, nextImage: previousImage, allowNoop: true,
       allowReviewedPrincipalSmokeWorkflowUpdate })
     await sameControl()
-    if (!apply) return { status: reuseBuild ? 'READY_FOR_EXISTING_BUILD_REUSE' : 'READY_FOR_IMAGE_BUILD', releaseAuthority: false, sourceRevision: git.sourceRevision,
+    if (!apply && !prepareOnly) return { status: reuseBuild ? 'READY_FOR_EXISTING_BUILD_REUSE' : 'READY_FOR_IMAGE_BUILD', releaseAuthority: false, sourceRevision: git.sourceRevision,
       ...(reuseBuild ? { buildSourceRevision: reuseBuild.sourceRevision, buildId: reuseBuild.providerBuild.id } : {}),
       baselineIntentRef, addressCount: rotationAddresses(infraProfile).length, ddlExecuted: 0 }
     const buildResult = reuseBuild ? await reuseMigrationToolImage({ root, profile, sourceRevision: reuseBuild.sourceRevision,
@@ -266,7 +267,10 @@ export async function executeToolImageRotation({ root, profile, git, sourceProof
     await assertToolInfrastructureBasis({root,profile,transport,baselineIntent:baseline.intent,infraRef:previousInfraRef,
       infra:previousInfra,currentSourceRevision:git.sourceRevision,beforeState:recordedBefore.value,readHistoricalBaseline:readBaseline})
   }
-  if (!apply) return { status: 'PREPARED', releaseAuthority: false, sourceRevision: git.sourceRevision }
+  // A prebuild seals the existing plan and build proof only. The normal apply
+  // still has to verify the entire saved plan, provider state and CAS fence.
+  if (!apply) return { status: 'PREPARED', releaseAuthority: false, sourceRevision: git.sourceRevision,
+    buildProofRef: prepared.buildProofRef, imageDigest: prepared.nextImage }
   const fence = applyFenceRead
   if (fence && (fence.value.sourceRevision !== git.sourceRevision || !same(fence.value.binaryPlanRef, prepared.binaryPlanRef)
     || fence.value.preparedReceiptSha256 !== prepared.receiptSha256 || fence.value.expectedStateSerial !== prepared.beforeSerial)) fail('APPLY_FENCE_INVALID')
@@ -357,15 +361,15 @@ export function parseToolRotationArgs(argv) {
   const reuseId = reuse[0]?.match(/^--reuse-build-id=([a-f0-9]{8}-[a-f0-9-]{27})$/u)?.[1] ?? null
   const recoveryRevision = recovery[0]?.match(/^--recover-applied-source=([a-f0-9]{40})$/u)?.[1] ?? null
   const appliedInfraBaselineSource = appliedBaseline[0]?.match(/^--applied-infra-baseline-source=([a-f0-9]{40})$/u)?.[1] ?? null
-  if (!['--check', '--apply'].includes(mode) || options.length > 1 || reuse.length > 1 || recovery.length > 1 || appliedBaseline.length > 1
+  if (!['--check', '--prepare-only', '--apply'].includes(mode) || options.length > 1 || reuse.length > 1 || recovery.length > 1 || appliedBaseline.length > 1
     || (options.length === 1 && !reuseId && !recoveryRevision && !appliedInfraBaselineSource)
     || [reuseId, recoveryRevision, appliedInfraBaselineSource].filter(Boolean).length > 1
     || (recoveryRevision && mode !== '--apply')) fail('ARGUMENT_INVALID')
-  return { apply: mode === '--apply', reuseId, recoveryRevision, appliedInfraBaselineSource }
+  return { apply: mode === '--apply', ...(mode === '--prepare-only' ? {prepareOnly:true} : {}), reuseId, recoveryRevision, appliedInfraBaselineSource }
 }
 
 async function main() {
-  const { apply, reuseId, recoveryRevision, appliedInfraBaselineSource } = parseToolRotationArgs(process.argv.slice(2))
+  const { apply, prepareOnly, reuseId, recoveryRevision, appliedInfraBaselineSource } = parseToolRotationArgs(process.argv.slice(2))
   const profile = JSON.parse(readGitBlob(root, 'config/release/dev040-orgmaster-independent-production-v3.json'))
   const currentGit = readGitAuthority(root, profile)
   let git = currentGit
@@ -408,7 +412,7 @@ async function main() {
     if (!same(observed, currentGit)) fail('SOURCE_CHANGED')
     return git
   } : undefined
-  const result = await executeToolImageRotation({ root, profile, git, sourceProof, transport, terraform, reuseBuild, apply,
+  const result = await executeToolImageRotation({ root, profile, git, sourceProof, transport, terraform, reuseBuild, apply, prepareOnly,
     appliedInfraBaselineSource, ...(verifySource ? { verifySource } : {}) })
   process.stdout.write(`${JSON.stringify(result)}\n`)
 }

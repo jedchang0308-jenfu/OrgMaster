@@ -74,10 +74,16 @@ export function assertDbFreeMaintenanceBinding(intent, bucket) {
     fail("DEV038_MAINTENANCE_BINDING_INVALID");
   return b;
 }
-/** Only this reviewed append requires the capacity/maintenance contract. The
- * binding permits original-baseline preparation; it does not assert holding. */
+/** These appends require capacity and maintenance even when replaying sealed
+ * stages. A binding permits baseline preparation but does not assert holding. */
 export function assertAppendMaintenanceAuthority(intent,profile,releaseMode){
- if(releaseMode==='DEV038_GREASE_TRAP_QUALIFICATION_APPEND'&&!assertDbFreeMaintenanceBinding(intent,profile.artifact.releaseBucket))fail('DEV038_MAINTENANCE_BINDING_REQUIRED')
+ if(!['DEV038_GREASE_TRAP_QUALIFICATION_APPEND','DEV057_LOGIN_PERFORMANCE_APPEND'].includes(releaseMode))return
+ const binding=assertDbFreeMaintenanceBinding(intent,profile.artifact.releaseBucket)
+ if(!binding)fail('DEV038_MAINTENANCE_BINDING_REQUIRED')
+ if(releaseMode==='DEV057_LOGIN_PERFORMANCE_APPEND' && (intent.ownerApplicationId!=='orgmaster'
+   || binding.receiptRef.uri!==`gs://${profile.artifact.releaseBucket}/receipts/releases/${intent.releaseId}/db-free-maintenance.json`
+   || intent.sourceLockRef?.uri!==`gs://${profile.artifact.releaseBucket}/receipts/releases/${intent.releaseId}/source-lock.json`
+   || !H64.test(intent.sourceLockRef.sha256??'')))fail('DEV038_MAINTENANCE_BINDING_INVALID')
 }
 export const ownerServingBaseline = (intent) =>
   intent.dbFreeMaintenance?.holdingRevision ?? intent.previousRevision;
@@ -176,6 +182,7 @@ export async function verifyDbFreeMaintenance({
   transport,
   service,
   allowOriginal = false,
+  requireSourceLock = false,
   candidate = null,
   verifyCapacityAdmission,
 }) {
@@ -193,6 +200,8 @@ export async function verifyDbFreeMaintenance({
       ])
     ).value,
   });
+  if (requireSourceLock && canonical(receipt.sourceLockRef) !== canonical(intent.sourceLockRef))
+    fail("DEV038_MAINTENANCE_SOURCE_MISMATCH");
   if (
     service.name !==
       `projects/${profile.target.projectId}/locations/${profile.target.region}/services/${profile.target.serviceName}` ||
