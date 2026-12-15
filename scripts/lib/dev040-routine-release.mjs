@@ -1,4 +1,5 @@
-import { AI_CONNECTION_MODE, AI_CONNECTION_SLICE, AI_PRODUCTION_ENV, assertAiConnectionAppend, assertAiConnectionReleaseAuthority, assertAiRuntimeAppend } from './dev074-ai-connection-migration.mjs'
+import { AI_CONNECTION_MODE, AI_CONNECTION_SLICE, AI_PRODUCTION_ENV, assertAiConnectionAppend, assertAiRuntimeAppend } from './dev074-ai-connection-migration.mjs'
+import { assertAiDeploymentAuthority } from './dev074-smoke-continuation.mjs'
 import { LOGIN_PERFORMANCE_ENTRIES, LOGIN_PERFORMANCE_ENTRY, LOGIN_PERFORMANCE_MODE, LOGIN_PERFORMANCE_SLICE, assertLoginPerformanceEntries, assertLoginPerformanceAppend, assertLoginPerformanceReleaseAuthority } from './dev057-login-performance-migration.mjs'
 import { GOVERNANCE_READ_MODE, GOVERNANCE_READ_SLICE, assertGovernanceReadAppend, assertGovernanceReadReleaseAuthority } from './dev057-governance-read-migration.mjs'
 import { ERP_EXPENSE_MODE, ERP_EXPENSE_SLICE, assertErpExpenseAppend, assertErpExpenseReleaseAuthority } from './dev057-erp-expense-migration.mjs'
@@ -920,6 +921,36 @@ export async function resolveRoutineControlBaseline({ profile, transport, contro
   return intent.baselineIntentRef
 }
 
+// A fresh capsule can only replay the same two-file append already sealed by
+// the aborted candidate. Do not reopen its terminal or reuse its app image.
+export async function verifyAiAbortedMigration({ profile, transport, intent, proof, migration }) {
+  const bucket = profile.artifact.releaseBucket
+  const { value: control } = await transport.readJson(proof.controlSnapshotRef, bucket, ['receipts'])
+  if (control.result !== 'PRE_ACTIVATION_ABORTED' || control.releaseId === intent.releaseId ||
+      !/^[A-Z0-9][A-Z0-9-]{5,63}$/u.test(control.releaseId)) fail('AI_ABORT_BASELINE_INVALID')
+  const read = async uri => {
+    const row = await transport.readBytes(uri, { prefixes: ['receipts'] })
+    return { ref: row.ref, value: JSON.parse(row.bytes.toString('utf8')) }
+  }
+  const attempt = await read(`gs://${bucket}/receipts/releases/${control.releaseId}/release-intent.json`)
+  const prior = attempt.value
+  const released = await resolveRoutineControlBaseline({ profile, transport, control, attempt })
+  if (!same(released, intent.baselineIntentRef) || prior.previousRevision !== intent.previousRevision ||
+      !same(prior.infraReceiptRef, proof.toolRotationRef) || !same(prior.foundationReceiptRef, intent.foundationReceiptRef)) {
+    fail('AI_ABORT_BASELINE_INVALID')
+  }
+  const paths = releasePaths(profile, prior, attempt.ref.sha256)
+  const [prepare, receipt] = await Promise.all([read(paths.prepare), read(paths.migrate)])
+  assertSealedStage(prepare.value, profile, prior, 'prepare')
+  const plan = prepare.value.facts?.routine
+  if (plan?.releaseMode !== AI_CONNECTION_MODE || plan.migrationDisposition !== 'FORWARD_APPLY' ||
+      plan.migrationInputsSha256 !== migration.migrationInputsSha256 || !same(plan.baselineIntentRef, released) ||
+      !same(prepare.value.facts.prerequisiteRefs?.infra, prior.infraReceiptRef)) fail('AI_ABORT_BASELINE_INVALID')
+  const { assertMigrationReceipt } = await import('./dev012-owner-stage-executor.mjs')
+  assertMigrationReceipt(receipt.value, profile, prior, { allowForward: true, forwardPlan: plan })
+  return receipt.ref
+}
+
 export async function readAppliedAbortInfraBaseline({root,profile,transport,baseline,intent,values,infraProfile}) {
   const anchor=values.readiness?.appliedAbortInfraBaseline
   if(!anchor && !values.authorization?.appliedAbortInfraBaseline) return null
@@ -1010,7 +1041,8 @@ export function resolveToolRotationPredecessorBaselineRef(receipt) {
 // inherit this allowance.
 export function assertToolRotationReleaseCompatibility({ toolRotation, toolRotationPredecessor, controlledTransition, repair, runtimeChanged, allowControlledSmokeRotation = false }) {
   if (!toolRotation && !toolRotationPredecessor) return
-  const controlledSmokeRotation = controlledTransition?.releaseMode === DEV060_RELEASE_MODE && allowControlledSmokeRotation === true
+  const controlledSmokeRotation = (controlledTransition?.releaseMode === DEV060_RELEASE_MODE ||
+    (controlledTransition?.releaseMode === AI_CONNECTION_MODE && !toolRotation && toolRotationPredecessor)) && allowControlledSmokeRotation === true
   if (repair || runtimeChanged || (controlledTransition
     && ((toolRotationPredecessor && !controlledSmokeRotation) || ![AI_CONNECTION_MODE,LOGIN_PERFORMANCE_MODE,DEV058_RELEASE_MODE, DEV059_RELEASE_MODE, DEV060_RELEASE_MODE,DEV070_RELEASE_MODE, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE, DEV057_USERS_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE,FULL_ACCESS_MODE,CANONICAL_WRITE_MODE,GREASE_ADMIN_MODE,EMPLOYEE_LINK_MODE,GOVERNANCE_UPDATE_MODE,APP_ADMIN_FULL_MODE,CENTRAL_EMPLOYEE_MODE,GOVERNANCE_READ_MODE,ERP_EXPENSE_MODE,EMPLOYEE_DEADLINE_MODE,PROJET_SIGNIN_MODE,UNIFIED_PDM_MODE].includes(controlledTransition.releaseMode)))) fail('TOOL_ROTATION_ORDINARY_ONLY')
 }
@@ -1096,7 +1128,7 @@ export async function verifyRoutineRelease({ root, profile, transport, intent, v
   const lifecycleGuard = values.readiness?.devId === 'DEV-014' && values.readiness?.slice === '014-PRINCIPAL-LIFECYCLE-V2'
   const lifecycleEnable = values.readiness?.devId === 'DEV-014' && values.readiness?.slice === '014-PRINCIPAL-LIFECYCLE-ENABLE'
   if (lifecycleGuard) assertDev014PrincipalLifecycleRuntimeGuard(profile, baselineRuntime, runtimeConfig)
-  const controlledTransition = aiConnectionAppend ? assertAiConnectionReleaseAuthority(values.readiness,values.authorization,intent) : loginPerformanceAppend ? assertLoginPerformanceReleaseAuthority(values.readiness,values.authorization,intent) : governanceReadAppend ? assertGovernanceReadReleaseAuthority(values.readiness,values.authorization,intent) : erpExpenseAppend ? assertErpExpenseReleaseAuthority(values.readiness,values.authorization,intent) : employeeDeadlineAppend ? assertEmployeeDeadlineReleaseAuthority(values.readiness,values.authorization,intent) : projetSigninAppend ? assertProjetSigninReleaseAuthority(values.readiness,values.authorization,intent) : unifiedPdmAppend ? assertUnifiedPdmReleaseAuthority(values.readiness,values.authorization,intent) : centralEmployeeAppend ? assertCentralEmployeeReleaseAuthority(values.readiness,values.authorization,intent) : employeeLinkAppend ? assertEmployeeLinkReleaseAuthority(values.readiness,values.authorization,intent) : appAdminFullAppend ? assertAppAdminFullReleaseAuthority(values.readiness,values.authorization,intent) : governanceUpdateAppend ? assertGovernanceUpdateReleaseAuthority(values.readiness,values.authorization,intent) : greaseAdminAppend ? assertGreaseAdminReleaseAuthority(values.readiness,values.authorization,intent) : canonicalWriteAppend ? assertCanonicalWriteReleaseAuthority(values.readiness,values.authorization,intent) : fullAccessAppend ? assertFullAccessReleaseAuthority(values.readiness,values.authorization,intent) : greaseTrapAppend ? assertGreaseTrapReleaseAuthority(values.readiness,values.authorization,intent) : fmsAuthorityAppend && values.readiness.slice === ADMIN_SCOPE_SLICE
+  const controlledTransition = aiConnectionAppend ? assertAiDeploymentAuthority(values,intent) : loginPerformanceAppend ? assertLoginPerformanceReleaseAuthority(values.readiness,values.authorization,intent) : governanceReadAppend ? assertGovernanceReadReleaseAuthority(values.readiness,values.authorization,intent) : erpExpenseAppend ? assertErpExpenseReleaseAuthority(values.readiness,values.authorization,intent) : employeeDeadlineAppend ? assertEmployeeDeadlineReleaseAuthority(values.readiness,values.authorization,intent) : projetSigninAppend ? assertProjetSigninReleaseAuthority(values.readiness,values.authorization,intent) : unifiedPdmAppend ? assertUnifiedPdmReleaseAuthority(values.readiness,values.authorization,intent) : centralEmployeeAppend ? assertCentralEmployeeReleaseAuthority(values.readiness,values.authorization,intent) : employeeLinkAppend ? assertEmployeeLinkReleaseAuthority(values.readiness,values.authorization,intent) : appAdminFullAppend ? assertAppAdminFullReleaseAuthority(values.readiness,values.authorization,intent) : governanceUpdateAppend ? assertGovernanceUpdateReleaseAuthority(values.readiness,values.authorization,intent) : greaseAdminAppend ? assertGreaseAdminReleaseAuthority(values.readiness,values.authorization,intent) : canonicalWriteAppend ? assertCanonicalWriteReleaseAuthority(values.readiness,values.authorization,intent) : fullAccessAppend ? assertFullAccessReleaseAuthority(values.readiness,values.authorization,intent) : greaseTrapAppend ? assertGreaseTrapReleaseAuthority(values.readiness,values.authorization,intent) : fmsAuthorityAppend && values.readiness.slice === ADMIN_SCOPE_SLICE
     ? assertAdminScopeReleaseAuthority(values.readiness,values.authorization,intent) : fmsProjectionAppend ? assertFmsProjectionCurrentReleaseAuthority(values.readiness,values.authorization,intent) : projedUsersAppend ? assertDev057UsersReleaseAuthority(values.readiness,values.authorization,intent) : projedExternalAppend
     ? assertDev057ExternalReleaseAuthority(values.readiness, values.authorization, intent)
     : projedPrincipalAppend
@@ -1170,7 +1202,8 @@ export async function verifyRoutineRelease({ root, profile, transport, intent, v
         infraReceiptRef: toolRotationRef }, receipt: read.value, baseline: predecessorBaseline, readLiveJob: readLiveToolJob,readHistoricalBaseline:readRoutineBaseline })
     toolRotationPredecessor = { receipt: read.value, continuationEvidence: toolRotationPredecessor, receiptRef: toolRotationRef }
   }
-  const controlledSmokeRotation = controlledTransition?.releaseMode === DEV060_RELEASE_MODE && values.infra?.mutationProfile === 'APP_INFRA_SMOKE_CREDENTIAL_ROTATION'
+  const controlledSmokeRotation = [DEV060_RELEASE_MODE, AI_CONNECTION_MODE].includes(controlledTransition?.releaseMode) && values.infra?.mutationProfile === 'APP_INFRA_SMOKE_CREDENTIAL_ROTATION'
+  if (aiConnectionAppend && controlledSmokeRotation && (!toolRotationPredecessor || toolRotation)) fail('AI_CONNECTION_AUTHORITY_INVALID')
   assertToolRotationReleaseCompatibility({ toolRotation, toolRotationPredecessor, controlledTransition,
     repair: Boolean(baseline.repair), runtimeChanged, allowControlledSmokeRotation: controlledSmokeRotation })
   const infrastructureHash = lifecycleGuard
@@ -1304,9 +1337,10 @@ export async function verifyRoutineRelease({ root, profile, transport, intent, v
   if (!migration.replayOnly && (values.readiness?.appliedAbortInfraBaseline || values.authorization?.appliedAbortInfraBaseline)) fail('DEV014_ABORT_INFRA_BASELINE_INVALID')
   if (migration.migrationDisposition === 'FORWARD_APPLY') {
     if (!infraChanged) fail('DEV013_MIGRATION_INFRA_RECEIPT_INVALID')
-    assertDev013MigrationInfraReceipt(values.infra, profile, resolveMigrationInfraReceiptSource({
+    const toolSource = resolveMigrationInfraReceiptSource({
       controlledTransition, toolRotation, toolRotationPredecessor, intentSourceRevision: intent.sourceRevision,
-    }))
+    })
+    assertDev013MigrationInfraReceipt(values.infra, profile, aiConnectionAppend && controlledSmokeRotation ? intent.sourceRevision : toolSource)
     if (migration.replayOnly) {
       const infraProfile = JSON.parse(readSourceFile(root, intent.sourceRevision, 'config/release/dev040-production-release-infra-plan.json'))
       const applied = await readAppliedAbortInfraBaseline({root,profile,transport,baseline,intent,values,infraProfile})
@@ -1348,6 +1382,10 @@ export async function verifyRoutineRelease({ root, profile, transport, intent, v
     smokeRotationContinuation = await assertSmokeRotationContinuation({ root, profile, transport, intent, values, baseline,
       predecessor: toolRotationPredecessor, readSourceFile, readInfrastructureTree,
       sourceReuse: smokeRotationSourceReuse })
+  }
+  if (aiConnectionAppend && controlledSmokeRotation) {
+    if (!smokeRotationContinuation) fail('SMOKE_ROTATION_CONTINUATION_MISSING')
+    migration.abortedMigrationRef = await verifyAiAbortedMigration({ profile, transport, intent, proof: values.infra.smokeRotation, migration })
   }
   if (schemaPredecessor) {
     const { bundle, ...evidence } = schemaPredecessor

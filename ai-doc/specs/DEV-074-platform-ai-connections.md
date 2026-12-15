@@ -20,6 +20,12 @@ Cross-reference: JENFU/DEV-023。正式 wire 為 jenfu.ai-app.v1，沿 verified 
 
 必須 matched AI runtime：migration 後舊 AI artifact 只取 advisory lock，缺 currentXID proof，將 fail closed；不能宣稱可 rolling 回復至舊 AI artifact。正式採正常維護窗口 stop/drain→forward→新版 coldstart。此前非 AI artifact 與原 native session ABI 保留；回復只沿原 traffic／candidate／entry baseline，禁止 down migration 或重寫原資料。
 
+## 候選啟用前終止後的復原
+
+若候選因正式測試帳號驗證失敗而終止，原 terminal 保持封存。只有原生共享憑證同步與 workflow 輪換另獲授權並完成後，才可用新 master 建立新 capsule。沿 `deploy:production` 同時指定 `--dev074-ai-connection-append`、`--tool-image-rotation-ref` 與 `--smoke-rotation-ref`。輪換收據須來自新 master，工具前版須與失敗候選相同，且工具可執行輸入不變。原發布器仍驗證完整 provider、來源、計畫及兩份共享身分收據。
+
+prepare 依輪換當時的控制快照核對原 PRE_ACTIVATION_ABORTED、已發布基底、原 prepare 與遷移收據。新舊 SQL 輸入須完全一致。migrate 重新核對原生 Job 與工具映像，只接受 applied=0、replayed=118 的原生收據。拒絕沿用舊應用映像或重新開啟已終止的 capsule。一般直接引用工具的發布路徑保持原判定。
+
 ## 本輪 RD 自查與待驗
 
 隔離 owner 初始化已在新 disposable marker 核對原生合成兩人及 normal administration lifecycle；不使用真人 provider。AI HTTP handler/schema/production配置 focused 36 項通過，typecheck 通過。發布核心回歸 81 項通過；擴大受影響 executor 首輪 318/320，兩項舊 login planner fixture 已改為固定原 baseline，受影響兩項單獨重驗 2/2。新 v1 generation 正安全整數與 handler/config 回歸 26 項通過（和前述有重疊，不累加），DB boundary、typecheck、client/server build 通過。跨 owner HTTP 仍由主控讀回。正式 Google OIDC、原登入接續、正式有效任用、實際工具與真人讀寫仍需主控窗口；目前不 merge、不正式 migration／部署。
