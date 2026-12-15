@@ -57,3 +57,6 @@ COPY scripts/lib/dev057-unified-pdm-migration.mjs scripts/lib/dev057-unified-pdm
 COPY scripts/lib/dev057-projet-signin-migration.mjs scripts/lib/dev057-projet-signin-migration.mjs
 COPY scripts/lib/dev060-local-session-policy-migration.mjs scripts/lib/dev060-local-session-policy-migration.mjs
 COPY scripts/lib/dev038-grease-admin-migration.mjs scripts/lib/dev038-grease-admin-migration.mjs
+
+COPY scripts/lib/dev074-ai-connection-migration.mjs scripts/lib/dev074-ai-connection-migration.mjs
+COPY config/ai-app/production-v1.json config/ai-app/production-v1.json

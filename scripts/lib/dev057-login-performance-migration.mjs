@@ -15,11 +15,11 @@ export const LOGIN_PERFORMANCE_BASELINE_COUNT = 105
 export const LOGIN_RELEASED_COUNTS = Object.freeze([107,109])
 export const LOGIN_APPEND_START = LOGIN_RELEASED_COUNTS.at(-1)
 const manifest = JSON.parse(readFileSync(new URL('../../config/release/dev040-orgmaster-independent-production-v3.json',import.meta.url),'utf8'))
-export const LOGIN_PERFORMANCE_ENTRIES = Object.freeze(manifest.migrations.entries.slice(LOGIN_PERFORMANCE_BASELINE_COUNT).map(Object.freeze))
+export const LOGIN_PERFORMANCE_ENTRIES = Object.freeze(manifest.migrations.entries.slice(LOGIN_PERFORMANCE_BASELINE_COUNT,116).map(Object.freeze))
 export const LOGIN_PERFORMANCE_ENTRY = LOGIN_PERFORMANCE_ENTRIES.at(-1)
 // Legacy migration modules also import this module. Derive the immutable
 // range without invoking predecessor code until the caller validates a plan.
-const plan = appendRange(manifest.migrations.entries,LOGIN_APPEND_START,LOGIN_PERFORMANCE_ENTRY.order)
+const plan = appendRange(manifest.migrations.entries.slice(0,116),LOGIN_APPEND_START,LOGIN_PERFORMANCE_ENTRY.order)
 export const LOGIN_PERFORMANCE_PENDING = Object.freeze(plan.pending)
 export const LOGIN_LEDGER_COUNTS = Object.freeze(plan.allowedExistingLedgerCounts)
 

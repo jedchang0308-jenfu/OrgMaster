@@ -1,5 +1,6 @@
 import type { IncomingMessage } from 'node:http'
 import type { GovernanceActorContext } from '../src/governance/types'
+import { localCookieName } from './orgmasterAuthCookies'
 import { readVerifiedRequestIdentity } from './orgmasterRequestIdentity'
 
 export const DEV_ISSUER = 'urn:orgmaster:dev'
@@ -82,11 +83,11 @@ function cookieValue(cookieHeader: string | undefined, name: string) {
 }
 
 export function developmentProfileCookie(profileId: DevelopmentAuthProfile['id']) {
-  return `${DEVELOPMENT_PROFILE_COOKIE}=${encodeURIComponent(profileId)}; Max-Age=28800; Path=/; HttpOnly; SameSite=Strict`
+  return `${localCookieName(DEVELOPMENT_PROFILE_COOKIE)}=${encodeURIComponent(profileId)}; Max-Age=28800; Path=/; HttpOnly; SameSite=Strict`
 }
 
 export function clearDevelopmentProfileCookie() {
-  return `${DEVELOPMENT_PROFILE_COOKIE}=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict`
+  return `${localCookieName(DEVELOPMENT_PROFILE_COOKIE)}=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict`
 }
 
 export function isLoopback(request: IncomingMessage) {
@@ -102,7 +103,7 @@ export function isDevelopmentAuthEnabled(enabled: boolean, environment: NodeJS.P
 
 export function resolveDevelopmentProfile(request: IncomingMessage, enabled: boolean) {
   if (!isDevelopmentAuthEnabled(enabled) || !isLoopback(request)) return null
-  return developmentProfileById(cookieValue(request.headers.cookie, DEVELOPMENT_PROFILE_COOKIE))
+  return developmentProfileById(cookieValue(request.headers.cookie, localCookieName(DEVELOPMENT_PROFILE_COOKIE)))
 }
 
 export function resolveDevelopmentIdentity(request: IncomingMessage, enabled: boolean): GovernanceActorContext | null {

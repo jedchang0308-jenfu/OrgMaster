@@ -9,22 +9,33 @@ export function hashSessionToken(pepper: string, token: string) {
   return createHash('sha256').update(pepper).update('\0').update(token).digest('hex')
 }
 
-export function readSessionToken(cookieHeader: string | undefined) {
+/** Browser cookies share a host across ports. Only explicit local development
+ * adds a namespace derived from trusted canonical configuration, never Host. */
+export function localCookieName(base:string,origin?:string|URL,environment:NodeJS.ProcessEnv=process.env) {
+  if(environment.NODE_ENV!=='development'||environment.K_SERVICE||environment.K_REVISION)return base
+  const configured=origin??environment.ORGMASTER_PUBLIC_BASE_URL??environment.ORGMASTER_AI_ORIGIN
+  if(!configured)return base
+  try{const url=new URL(String(configured));if(!['http:','https:'].includes(url.protocol)||!['localhost','127.0.0.1','[::1]'].includes(url.hostname)||url.username||url.password||url.search||url.hash)return base
+    return base+'_local_'+createHash('sha256').update(url.origin).digest('hex').slice(0,16)
+  }catch{return base}
+}
+
+export function readSessionToken(cookieHeader: string | undefined,origin?:string|URL) {
   if (!cookieHeader) return null
   for (const part of cookieHeader.split(';')) {
     const separator = part.indexOf('=')
     if (separator < 0) continue
-    if (part.slice(0, separator).trim() === ORGMASTER_SESSION_COOKIE) {
+    if (part.slice(0, separator).trim() === localCookieName(ORGMASTER_SESSION_COOKIE,origin)) {
       try { return decodeURIComponent(part.slice(separator + 1).trim()) } catch { return null }
     }
   }
   return null
 }
 
-export function sessionCookie(token: string, secure: boolean, maxAge = ORGMASTER_SESSION_MAX_AGE_SECONDS) {
-  return `${ORGMASTER_SESSION_COOKIE}=${encodeURIComponent(token)}; Max-Age=${maxAge}; Path=/; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`
+export function sessionCookie(token: string, secure: boolean, maxAge = ORGMASTER_SESSION_MAX_AGE_SECONDS,origin?:string|URL) {
+  return `${localCookieName(ORGMASTER_SESSION_COOKIE,origin)}=${encodeURIComponent(token)}; Max-Age=${maxAge}; Path=/; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`
 }
 
-export function clearSessionCookie(secure: boolean) {
-  return `${ORGMASTER_SESSION_COOKIE}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`
+export function clearSessionCookie(secure: boolean,origin?:string|URL) {
+  return `${localCookieName(ORGMASTER_SESSION_COOKIE,origin)}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`
 }

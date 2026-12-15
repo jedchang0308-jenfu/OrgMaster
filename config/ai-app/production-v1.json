@@ -1,0 +1,8 @@
+{
+  "ORGMASTER_AI_ENABLED": "1",
+  "PORTAL_AI_ENVIRONMENT": "production",
+  "ORGMASTER_AI_ORIGIN": "https://orgmaster-prod-9536592944.asia-east1.run.app",
+  "ORGMASTER_AI_PLATFORM_ORIGIN": "https://jenfu-platform-prod-9536592944.asia-east1.run.app",
+  "ORGMASTER_AI_PLATFORM_SERVICE_EMAIL": "platform-prod-runtime@jenfu-platform-prod.iam.gserviceaccount.com",
+  "ORGMASTER_AI_PLATFORM_SERVICE_SUBJECT": "101029748006912113815"
+}

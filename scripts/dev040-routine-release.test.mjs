@@ -1,4 +1,5 @@
-import {LOGIN_PERFORMANCE_MODE,LOGIN_PERFORMANCE_SLICE,LOGIN_PERFORMANCE_REMEDIATION} from './lib/dev057-login-performance-migration.mjs'
+import { AI_CONNECTION_MODE, AI_CONNECTION_REMEDIATION, AI_CONNECTION_SLICE, AI_PRODUCTION_ENV } from './lib/dev074-ai-connection-migration.mjs'
+import {LOGIN_APPEND_START,LOGIN_PERFORMANCE_MODE,LOGIN_PERFORMANCE_SLICE,LOGIN_PERFORMANCE_REMEDIATION} from './lib/dev057-login-performance-migration.mjs'
 import {GOVERNANCE_READ_ENTRIES,GOVERNANCE_READ_MODE,GOVERNANCE_READ_SLICE,GOVERNANCE_READ_REMEDIATION} from './lib/dev057-governance-read-migration.mjs'
 import { EMPLOYEE_DEADLINE_MODE, EMPLOYEE_DEADLINE_SLICE, EMPLOYEE_DEADLINE_REMEDIATION, PROJET_SIGNIN_MODE, PROJET_SIGNIN_SLICE, PROJET_SIGNIN_REMEDIATION } from './lib/dev057-projet-signin-migration.mjs'
 import { UNIFIED_PDM_MODE, UNIFIED_PDM_SLICE, UNIFIED_PDM_REMEDIATION } from './lib/dev057-unified-pdm-migration.mjs'
@@ -3656,7 +3657,7 @@ for(const executionMode of ['full_release','migration_only'])test(`login perform
  const files=new Map(currentProfile.migrations.entries.map(e=>[e.path,fs.readFileSync(e.path)]))
  const build=(revision,mode)=>buildDev040MigrationBundle(currentProfile,buildOrgmasterPackage(n1c),files,revision,{releaseMode:mode,executionMode})
  const prior=structuredClone(currentProfile)
- prior.migrations.entries=prior.migrations.entries.slice(0,-LOGIN_PERFORMANCE_REMEDIATION.migrationEntries.length)
+ prior.migrations.entries=prior.migrations.entries.slice(0,LOGIN_APPEND_START)
  const baseline=buildDev040MigrationBundle(prior,buildOrgmasterPackage(n1c),files,oldSource).bundle,current=build(newSource,LOGIN_PERFORMANCE_MODE)
  const h=harness({baselineBundle:baseline,currentBundle:current});h.input.executionMode=executionMode
  await assert.rejects(verifyRoutineRelease(h.input),/ROUTINE_MIGRATION_CHANGED/)
@@ -3678,4 +3679,32 @@ test('ordinary release preserves adopted login performance generation without ne
  const plan=await verifyRoutineRelease(h.input)
  assert.equal(plan.migrationDisposition,'UNCHANGED_VERIFIED');assert.equal(plan.pendingMigrationCount,0)
  assert.notEqual(plan.releaseMode,LOGIN_PERFORMANCE_MODE)
+})
+
+for (const executionMode of ['full_release','migration_only']) test(`AI connection planner verifies the previous runtime and exact public delta through ${executionMode}`,async()=>{
+ const current=JSON.parse(fs.readFileSync('config/release/dev040-orgmaster-independent-production-v3.json'))
+ const files=new Map(current.migrations.entries.map(e=>[e.path,fs.readFileSync(e.path)]))
+ const prior=structuredClone(current)
+ prior.migrations.entries=prior.migrations.entries.slice(0,116)
+ prior.environment.requiredPlainEnvironmentNames=prior.environment.requiredPlainEnvironmentNames.filter(name=>!Object.hasOwn(AI_PRODUCTION_ENV,name))
+ const priorPlain={...plain}
+ for(const name of Object.keys(AI_PRODUCTION_ENV)){
+   delete prior.environment.fixedValues[name]
+   delete priorPlain[name]
+ }
+ const baselineRuntime=buildRuntimeConfig(prior,{plainEnvironment:priorPlain,secretVersions:runtime.secretVersions})
+ const baselineBundle=buildDev040MigrationBundle(prior,buildOrgmasterPackage(n1c),files,oldSource).bundle
+ const currentBundle=buildDev040MigrationBundle(current,buildOrgmasterPackage(n1c),files,newSource,{releaseMode:AI_CONNECTION_MODE,executionMode})
+ const h=harness({baselineBundle,currentBundle,baselineRuntime})
+ h.input.executionMode=executionMode
+ h.input.profile=current
+ const common={devId:'DEV-074',slice:AI_CONNECTION_SLICE,remediation:AI_CONNECTION_REMEDIATION}
+ Object.assign(h.input.values.authorization,common,{schemaVersion:'orgmaster.routine-release-authorization.v1',authorizationBasis:'OPERATOR_INVOKED_DEPLOY_PRODUCTION'})
+ Object.assign(h.input.values.readiness,common,{schemaVersion:'orgmaster.routine-release-readiness.v1'})
+ attachForwardInfra(h)
+ const plan=await verifyRoutineRelease(h.input)
+ assert.equal(plan.releaseMode,AI_CONNECTION_MODE)
+ assert.equal(plan.pendingMigrationCount,2)
+ h.input.values.runtimeConfig.runtimeConfig.plainEnvironment.ORGMASTER_AI_PLATFORM_SERVICE_SUBJECT='wrong'
+ await assert.rejects(verifyRoutineRelease(h.input),/AI_CONNECTION_RUNTIME_CHANGED/)
 })

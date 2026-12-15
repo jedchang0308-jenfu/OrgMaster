@@ -40,6 +40,7 @@ import { createProjedPrincipalService, type ProjedPrincipalService } from './org
 import {createAdministrationEnrollment,type AdministrationEnrollmentService} from './orgmasterAdministrationEnrollment'
 import {createAdministrationLifecycleDispatcher,productionAdministrationLifecycle,stagingAdministrationLifecycle,type AdministrationLifecycleDispatcher} from './orgmasterAdministrationLifecycle'
 import {createOrgmasterLocalAdministrationRuntime,localAdministrationPeer,localAdministrationProviders,localAdministrationServiceToken} from './orgmasterLocalAdministrationRuntime'
+import {createDev023GoogleReadProviders} from './orgmasterDev023GoogleCredentials'
 import {createOrgmasterLocalAdministrationLifecycleClient, createOrgmasterLocalHostLifecycleClient} from './orgmasterPrincipalLifecycleClient'
 import {createLocalFinancialCatalogInitializationOwnerReader} from './financialCatalogInitializationOwnerHttp'
 import type {FinancialCatalogInitializationOwnerReader} from './financialCatalogInitializationAdoption'
@@ -359,7 +360,7 @@ async function verifySession(request: IncomingMessage, runtime: OrgmasterAuthRun
     throw error
   }
   const { config, principals, epochs, sessions } = authDependencies
-  const token = readSessionToken(request.headers.cookie)
+  const token = readSessionToken(request.headers.cookie,config.publicBaseUrl)
   if (!token) throw new OrgmasterAuthError(401, 'auth_session_invalid', true)
   let session: OrgmasterSession | null
   try {
@@ -464,7 +465,8 @@ export function createOrgmasterAuthRuntime(environment: NodeJS.ProcessEnv = proc
   if (!configResult.configured) return { configResult }
   const database = createOrgmasterDatabase(configResult.config.postgresUrl,environment)
   const localAdministration=createOrgmasterLocalAdministrationRuntime({database,connectionString:configResult.config.postgresUrl,environment})
-  const localProviders=localAdministration?localAdministrationProviders(localAdministration):undefined
+  const dev023GoogleProviders=createDev023GoogleReadProviders({database,environment})
+  const localProviders=localAdministration?localAdministrationProviders(localAdministration):dev023GoogleProviders
   if(localAdministration&&(configResult.config.publicBaseUrl.origin!==localAdministrationPeer(localAdministration).audience||configResult.config.identityAudience!=='jenfu-platform-nonprod'||configResult.config.identityIssuer!=='https://securetoken.google.com/jenfu-platform-nonprod'))throw new Error('DEV070_LOCAL_ADMINISTRATION_UNAVAILABLE')
   const administrationLifecycle=localAdministration
     ? createAdministrationLifecycleDispatcher({database,beforeQuery:localAdministration.verify,dispatch:createOrgmasterLocalAdministrationLifecycleClient(localAdministration).dispatch})
@@ -675,12 +677,12 @@ export function createOrgmasterAuthMiddleware(runtimeFactory: RuntimeFactory = (
         const { config, sessions } = dependencies(runtime)
         requireOrigin(request, config)
         await readJsonBody(request)
-        const token = readSessionToken(request.headers.cookie)
+        const token = readSessionToken(request.headers.cookie,config.publicBaseUrl)
         if (token) {
           try { await sessions.revokeByHash(hashSessionToken(config.sessionHashPepper, token), 'local_logout') }
           catch { throw new OrgmasterAuthError(503, 'auth_server_not_configured') }
         }
-        sendJson(response, 200, { status: 'completed', correlationId: id }, id, clearSessionCookie(config.secureCookie))
+        sendJson(response, 200, { status: 'completed', correlationId: id }, id, clearSessionCookie(config.secureCookie,config.publicBaseUrl))
         return
       }
       if (pathname.startsWith(ORGMASTER_AUTH_API_PATH)) {
@@ -735,7 +737,7 @@ export function createOrgmasterAuthMiddleware(runtimeFactory: RuntimeFactory = (
       const cookie = error.clearCookie
         ? runtime.localSandbox?.enabledCandidate
           ? runtime.localSandbox.clearSessionCookie().catch(() => undefined)
-          : Promise.resolve(clearSessionCookie(secure))
+          : Promise.resolve(clearSessionCookie(secure,runtime.configResult.configured?runtime.configResult.config.publicBaseUrl:undefined))
         : Promise.resolve(undefined)
       void cookie.then((value) => sendJson(response, error.status, { code: error.code, correlationId: id }, id, value))
     })

@@ -4,12 +4,12 @@ import path from 'node:path'
 import { GoogleAuth, Impersonated } from 'google-auth-library'
 import type { OrgmasterAuthRuntime } from './orgmasterAuthApi'
 import { ORGMASTER_SESSION_MAX_AGE_SECONDS } from './orgmasterAuthConfig'
-import { createOpaqueSessionToken, hashSessionToken, readSessionToken, sessionCookie } from './orgmasterAuthCookies'
+import { createOpaqueSessionToken, hashSessionToken, readSessionToken, sessionCookie, localCookieName } from './orgmasterAuthCookies'
 
 const COOKIE = '__Host-jenfu_sso_tx'
 // HTTP loopback development cannot use a __Host- cookie without Secure.
 // Keep local applications distinct because cookies do not isolate by port.
-function transactionCookieName(secure: boolean) { return secure ? COOKIE : 'orgmaster_sso_tx' }
+function transactionCookieName(secure: boolean,origin?:string,environment=process.env) { return localCookieName(secure?COOKIE:'orgmaster_sso_tx',origin,environment) }
 const MAX_RETURN_TO = 1024
 const SSO_TRANSACTION_TTL_MS = 15 * 60_000
 const SSO_TRANSACTION_TTL_SECONDS = SSO_TRANSACTION_TTL_MS / 1000
@@ -98,16 +98,17 @@ async function brokerFailure(response: Response) {
   throw new Error('broker exchange unavailable')
 }
 
-function cookieValue(header: string | undefined, secure: boolean) {
-  const name = transactionCookieName(secure)
+function cookieValue(header: string | undefined, secure: boolean,origin?:string,environment=process.env) {
+  const name = transactionCookieName(secure,origin,environment)
   const items = header?.split(';').map((value) => value.trim()).filter((value) => value.startsWith(`${name}=`)) ?? []
   const item = items.length === 1 ? items[0] : null
   if (!item) return null
   try { return decodeURIComponent(item.slice(name.length + 1)) } catch { return null }
 }
 
-function transactionCookiePresent(header: string | undefined, secure: boolean) {
-  const names = [transactionCookieName(secure), secure ? 'orgmaster_sso_tx' : COOKIE]
+function transactionCookiePresent(header: string | undefined, secure: boolean,origin?:string,environment=process.env) {
+  const selected=transactionCookieName(secure,origin,environment)
+  const names = selected!==(secure?COOKIE:'orgmaster_sso_tx')?[selected]:[selected, secure ? 'orgmaster_sso_tx' : COOKIE]
   return header?.split(';').map((value) => value.trim())
     .some((value) => names.some((name) => value.startsWith(`${name}=`))) ?? false
 }
@@ -137,8 +138,8 @@ function decodeTx(value: string | null, secret: string, now: number): { tx: Tx; 
   } catch { return null }
 }
 
-function clearCookie(secure: boolean) { return `${transactionCookieName(secure)}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}` }
-function returnToLogin(response: ServerResponse, origin: string, returnTo: string, code: string, id: string, secure: boolean) {
+function clearCookie(secure: boolean,origin?:string,environment=process.env) { return `${transactionCookieName(secure,origin,environment)}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}` }
+function returnToLogin(response: ServerResponse, origin: string, returnTo: string, code: string, id: string, secure: boolean,environment=process.env) {
   const target = new URL('/login', origin)
   target.searchParams.set('auth_error', code)
   target.searchParams.set('returnTo', returnTo)
@@ -147,12 +148,12 @@ function returnToLogin(response: ServerResponse, origin: string, returnTo: strin
   response.setHeader('Cache-Control', 'no-store')
   response.setHeader('Referrer-Policy', 'no-referrer')
   response.setHeader('X-Correlation-Id', id)
-  response.setHeader('Set-Cookie', clearCookie(secure))
+  response.setHeader('Set-Cookie', clearCookie(secure,origin,environment))
   response.end()
 }
-function transactionCookie(value: string, secure: boolean, maxAge = SSO_TRANSACTION_TTL_SECONDS) { return `${transactionCookieName(secure)}=${encodeURIComponent(value)}; Max-Age=${maxAge}; Path=/; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}` }
+function transactionCookie(value: string, secure: boolean, maxAge = SSO_TRANSACTION_TTL_SECONDS,origin?:string,environment=process.env) { return `${transactionCookieName(secure,origin,environment)}=${encodeURIComponent(value)}; Max-Age=${maxAge}; Path=/; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}` }
 
-function restartTransaction(response: ServerResponse, publicOrigin: string, returnTo: string, id: string, secure: boolean) {
+function restartTransaction(response: ServerResponse, publicOrigin: string, returnTo: string, id: string, secure: boolean,environment=process.env) {
   const target = new URL('/api/auth/jenfu-sso/start', publicOrigin)
   target.searchParams.set('returnTo', returnTo)
   response.statusCode = 303
@@ -160,7 +161,7 @@ function restartTransaction(response: ServerResponse, publicOrigin: string, retu
   response.setHeader('Cache-Control', 'no-store')
   response.setHeader('Referrer-Policy', 'no-referrer')
   response.setHeader('X-Correlation-Id', id)
-  response.setHeader('Set-Cookie', clearCookie(secure))
+  response.setHeader('Set-Cookie', clearCookie(secure,publicOrigin,environment))
   response.end()
 }
 
@@ -284,12 +285,12 @@ export async function handleOrgmasterSsoRequest(request: IncomingMessage, respon
     response.setHeader('Cache-Control', 'no-store')
     response.setHeader('Referrer-Policy', 'no-referrer')
     response.setHeader('X-Correlation-Id', id)
-    response.setHeader('Set-Cookie', transactionCookie(encodeTx(tx, setup.config.sessionHashPepper), setup.config.secureCookie))
+    response.setHeader('Set-Cookie', transactionCookie(encodeTx(tx, setup.config.sessionHashPepper), setup.config.secureCookie,undefined,setup.config.publicBaseUrl.origin,environment))
     response.end()
     return true
   }
   if (request.method !== 'GET') { error(response, 405, 'sso_request_invalid', id); return true }
-  const rawTransaction = cookieValue(request.headers.cookie, setup.config.secureCookie)
+  const rawTransaction = cookieValue(request.headers.cookie, setup.config.secureCookie,setup.config.publicBaseUrl.origin,environment)
   const decoded = decodeTx(rawTransaction, setup.config.sessionHashPepper, now())
   const state = url.searchParams.get('state')
   const code = url.searchParams.get('code')
@@ -300,21 +301,21 @@ export async function handleOrgmasterSsoRequest(request: IncomingMessage, respon
     && callbackKeys.every((key) => url.searchParams.getAll(key).length === 1)
     && !!state && /^[A-Za-z0-9_-]{22,256}$/u.test(state) && issuer === setup.issuer
     && (refusal !== null ? ['access_denied', 'temporarily_unavailable'].includes(refusal) : !!code && code.length <= 4096)
-  if (!exactCallback) { error(response, 400, 'sso_request_invalid', id, [clearCookie(setup.config.secureCookie)]); return true }
+  if (!exactCallback) { error(response, 400, 'sso_request_invalid', id, [clearCookie(setup.config.secureCookie,setup.config.publicBaseUrl.origin,environment)]); return true }
   if (!decoded) {
-    if (refusal !== null || transactionCookiePresent(request.headers.cookie, setup.config.secureCookie)) { error(response, 400, 'sso_request_invalid', id, [clearCookie(setup.config.secureCookie)]); return true }
-    restartTransaction(response, setup.config.publicBaseUrl.origin, '/', id, setup.config.secureCookie)
+    if (refusal !== null || transactionCookiePresent(request.headers.cookie, setup.config.secureCookie,setup.config.publicBaseUrl.origin,environment)) { error(response, 400, 'sso_request_invalid', id, [clearCookie(setup.config.secureCookie,setup.config.publicBaseUrl.origin,environment)]); return true }
+    restartTransaction(response, setup.config.publicBaseUrl.origin, '/', id, setup.config.secureCookie,environment)
     return true
   }
   const { tx, expired } = decoded
-  if (state !== tx.state || issuer !== tx.issuer) { error(response, 400, 'sso_request_invalid', id, [clearCookie(setup.config.secureCookie)]); return true }
+  if (state !== tx.state || issuer !== tx.issuer) { error(response, 400, 'sso_request_invalid', id, [clearCookie(setup.config.secureCookie,setup.config.publicBaseUrl.origin,environment)]); return true }
   if (expired) {
-    if (refusal !== null) { error(response, 400, 'sso_request_invalid', id, [clearCookie(setup.config.secureCookie)]); return true }
-    restartTransaction(response, setup.config.publicBaseUrl.origin, tx.returnTo, id, setup.config.secureCookie)
+    if (refusal !== null) { error(response, 400, 'sso_request_invalid', id, [clearCookie(setup.config.secureCookie,setup.config.publicBaseUrl.origin,environment)]); return true }
+    restartTransaction(response, setup.config.publicBaseUrl.origin, tx.returnTo, id, setup.config.secureCookie,environment)
     return true
   }
   if (refusal !== null) {
-    returnToLogin(response, setup.config.publicBaseUrl.origin, tx.returnTo, refusal === 'access_denied' ? 'sso_access_denied' : 'sso_dependency_unavailable', id, setup.config.secureCookie)
+    returnToLogin(response, setup.config.publicBaseUrl.origin, tx.returnTo, refusal === 'access_denied' ? 'sso_access_denied' : 'sso_dependency_unavailable', id, setup.config.secureCookie,environment)
     return true
   }
   try {
@@ -345,10 +346,10 @@ export async function handleOrgmasterSsoRequest(request: IncomingMessage, respon
         || localHandoff && String(principal.mappingVersion) !== localHandoff.mappingRevision
         || authState.authEpoch !== handoff.authState.authEpoch || (authState.revokedBefore && Date.parse(handoff.authentication.authenticatedAt) <= Date.parse(authState.revokedBefore))) throw new Error('stale handoff')
     }
-    const existingToken = readSessionToken(request.headers.cookie)
+    const existingToken = readSessionToken(request.headers.cookie,setup.config.publicBaseUrl)
     if (existingToken) {
       const existing = await setup.sessions.findByHash(hashSessionToken(setup.config.sessionHashPepper, existingToken))
-      if (existing && isActiveSession(existing, now()) && existing.principalId !== handoff.identity.principalId) { error(response, 409, 'sso_account_conflict', id, [clearCookie(setup.config.secureCookie)]); return true }
+      if (existing && isActiveSession(existing, now()) && existing.principalId !== handoff.identity.principalId) { error(response, 409, 'sso_account_conflict', id, [clearCookie(setup.config.secureCookie,setup.config.publicBaseUrl.origin,environment)]); return true }
     }
     const nowMs = now()
     let localDatabase = false
@@ -370,15 +371,15 @@ export async function handleOrgmasterSsoRequest(request: IncomingMessage, respon
     response.setHeader('Cache-Control', 'no-store')
     response.setHeader('Referrer-Policy', 'no-referrer')
     response.setHeader('X-Correlation-Id', id)
-    response.setHeader('Set-Cookie', [sessionCookie(localToken, setup.config.secureCookie, localPersistent ? LOCAL_PERSISTENT_COOKIE_MAX_AGE_SECONDS : Math.max(1, Math.floor((maxExpiry - nowMs) / 1000))), clearCookie(setup.config.secureCookie)])
+    response.setHeader('Set-Cookie', [sessionCookie(localToken, setup.config.secureCookie, localPersistent ? LOCAL_PERSISTENT_COOKIE_MAX_AGE_SECONDS : Math.max(1, Math.floor((maxExpiry - nowMs) / 1000)),setup.config.publicBaseUrl), clearCookie(setup.config.secureCookie,setup.config.publicBaseUrl.origin,environment)])
     response.end()
   } catch (errorValue) {
     const failure = callbackFailure(errorValue)
     if (failure.status >= 500) {
-      returnToLogin(response, setup.config.publicBaseUrl.origin, tx.returnTo, 'sso_dependency_unavailable', id, setup.config.secureCookie)
+      returnToLogin(response, setup.config.publicBaseUrl.origin, tx.returnTo, 'sso_dependency_unavailable', id, setup.config.secureCookie,environment)
       return true
     }
-    error(response, failure.status, failure.code, id, [clearCookie(setup.config.secureCookie)])
+    error(response, failure.status, failure.code, id, [clearCookie(setup.config.secureCookie,setup.config.publicBaseUrl.origin,environment)])
   }
   return true
 }

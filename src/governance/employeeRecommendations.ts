@@ -25,7 +25,7 @@ export type EmployeeRecommendationCandidate = {
 }
 export type EmployeeRecommendationResponse = {
   method: 'rules' | 'ai-assisted'
-  fallback: 'not-configured' | 'provider-unavailable' | 'context-limit' | null
+  fallback: 'not-configured' | 'provider-unavailable' | 'context-limit' | 'external-tool-model' | null
   governanceRevision: string
   organizationVersionId: string
   organizationRevision: string

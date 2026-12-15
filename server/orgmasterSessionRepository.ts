@@ -85,7 +85,7 @@ export async function readSessionAdmissionState(database: Pick<OrgmasterDatabase
     revokedBefore:row.revoked_before==null?null:new Date(row.revoked_before).toISOString()}
 }
 
-export function createOrgmasterSessionRepository(database: OrgmasterDatabase, { localSessionPolicy = false } = {}): OrgmasterSessionRepository {
+export function createOrgmasterSessionRepository(database: Pick<OrgmasterDatabase, 'query'>, { localSessionPolicy = false } = {}): OrgmasterSessionRepository {
   const policyColumns = localSessionPolicy ? ', local_persistent, local_policy_version' : ''
   const selection = 'id, identity_issuer, identity_subject, principal_id, employee_id, auth_epoch, session_schema_version, epoch_kind, principal_auth_epoch, issued_at, authenticated_at, expires_at, revoked_at, assurance_level' + policyColumns
   return {

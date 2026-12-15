@@ -1,0 +1,92 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { AiAppError, type AiHandoff } from './aiAppContract'
+import { createOrgmasterSessionRepository, type OrgmasterSession } from './orgmasterSessionRepository'
+import { createOpaqueSessionToken, hashSessionToken } from './orgmasterAuthCookies'
+import { ORGMASTER_SESSION_MAX_AGE_SECONDS } from './orgmasterAuthConfig'
+import { currentPersistenceTransactionDatabase, withPersistenceTransaction } from './orgmasterPersistenceRepository'
+
+export type AiSession = { tokenHash: string; connectionId: string; generation: number; authorizationVersion: string; native: OrgmasterSession }
+export type AiReceipt = { operation: string; intentHash: string; result: unknown }
+export interface AiAppStore {
+  create(handoff: AiHandoff, authorizationVersion: string): Promise<{sessionToken:string;expiresAt:string;authorizationVersion:string}>
+  session(token: string): Promise<AiSession>
+  guard<T>(session: AiSession, run:()=>Promise<T>): Promise<T>
+  revoke(connectionId:string,generation:number):Promise<string>
+  receipt(principalId:string,operationId:string):Promise<AiReceipt|null>
+  commit(principalId:string,operationId:string,receipt:AiReceipt):Promise<void>
+}
+export const intentHash = (value: unknown): string => {
+  const canonical=(v:any):any=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(key=>[key,canonical(v[key])])):v
+  return createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex')
+}
+
+/** Same runtime transaction as native v3 writers; no owner/migrator credentials. */
+export function createAiPostgresStore(pepper: string, environment: string): AiAppStore {
+  const db=()=>currentPersistenceTransactionDatabase()
+  const lock=async(connection:string,generation:number)=>{await db().query("SELECT pg_advisory_xact_lock(hashtext('orgmaster-ai-connection'),hashtext($1))",[connection+':'+generation])}
+  const barrier=async(connection:string,generation:number)=>{
+    const result=await db().query('SELECT 1 FROM orgmaster_core.ai_connection_barriers_v1 WHERE connection_id=$1 AND generation=$2',[connection,generation])
+    if(result.rows.length)throw new AiAppError(401,'connection_revoked')
+  }
+  const load=async(tokenHash:string):Promise<AiSession>=>{
+    const result=await db().query('SELECT * FROM orgmaster_core.ai_app_sessions_v1 WHERE token_hash=$1 AND environment=$2',[tokenHash,environment])
+    const row=result.rows[0]
+    if(!row)throw new AiAppError(401,'unauthenticated')
+    const native=await createOrgmasterSessionRepository(db()).findByHash(tokenHash)
+    if(!native||native.id!==row.native_session_id||native.revokedAt)throw new AiAppError(401,'unauthenticated')
+    if(native.sessionSchemaVersion!==2||native.epochKind!=='principal'||native.principalAuthEpoch===null||!native.authenticatedAt)throw new AiAppError(401,'unauthenticated')
+    if(!Number.isFinite(Date.parse(native.expiresAt))||Date.parse(native.expiresAt)<=Date.now())throw new AiAppError(401,'session_expired')
+    // Local owner mapping only. General operations never ask Platform for grants
+    // or epochs; its revoke fanout closes the connection barrier before publish.
+    const mapping=await db().query(`SELECT principal_id,employee_id FROM orgmaster_contract.v_orgmaster_session_principals_v2
+      WHERE principal_issuer=$1 AND principal_subject=$2`,[native.identityIssuer,native.identitySubject])
+    if(mapping.rows.length!==1||mapping.rows[0].principal_id!==native.principalId||mapping.rows[0].employee_id!==native.employeeId)throw new AiAppError(401,'unauthenticated')
+    return {tokenHash,connectionId:row.connection_id,generation:Number(row.generation),authorizationVersion:row.authorization_version,native}
+  }
+  return {
+    create:async(handoff,authorizationVersion)=>withPersistenceTransaction(async()=>{
+      if(handoff.environment!==environment)throw new AiAppError(409,'contract_mismatch')
+      await lock(handoff.connectionId,handoff.connectionGeneration);await barrier(handoff.connectionId,handoff.connectionGeneration)
+      const sessionToken=createOpaqueSessionToken(),tokenHash=hashSessionToken(pepper,sessionToken),now=new Date().toISOString()
+      const native=await createOrgmasterSessionRepository(db()).create({sessionIdHash:tokenHash,...handoff.principal,authEpoch:0,
+        sessionSchemaVersion:2,epochKind:'principal',principalAuthEpoch:handoff.authEpoch,issuedAt:now,
+        authenticatedAt:handoff.authentication.authenticatedAt,assuranceLevel:handoff.authentication.assuranceLevel,expiresAt:new Date(Math.min(Date.parse(handoff.expiresAt),Date.now()+ORGMASTER_SESSION_MAX_AGE_SECONDS*1000)).toISOString()})
+      await db().query(`INSERT INTO orgmaster_core.ai_app_sessions_v1(token_hash,native_session_id,connection_id,generation,environment,authorization_version)
+        VALUES($1,$2,$3,$4,$5,$6)`,[tokenHash,native.id,handoff.connectionId,handoff.connectionGeneration,environment,authorizationVersion])
+      return {sessionToken,expiresAt:native.expiresAt,authorizationVersion}
+    }),
+    session:async(token)=>withPersistenceTransaction(()=>load(hashSessionToken(pepper,token))),
+    guard:async(session,run)=>withPersistenceTransaction(async()=>{
+      // Native SQL can verify this exact transaction entered the guard before
+      // taking authority/session locks. The helper owns the same advisory lock.
+      try{
+        await db().query('SELECT orgmaster_core.begin_ai_connection_guard_v1($1,$2::uuid,$3,$4)',[session.tokenHash,session.connectionId,session.generation,environment])
+      }catch(error){
+        const failure=error as {code?:string;message?:string}
+        if(failure.code==='P0001'&&failure.message==='AI_CONNECTION_REVOKED')throw new AiAppError(401,'connection_revoked')
+        if(failure.code==='P0001'&&failure.message==='IDENTITY_CONTEXT_REQUIRED')throw new AiAppError(401,'unauthenticated')
+        throw error
+      }
+      await barrier(session.connectionId,session.generation)
+      const fresh=await load(session.tokenHash)
+      if(intentHash(fresh.native)!==intentHash(session.native))throw new AiAppError(401,'unauthenticated')
+      const result=await run();await barrier(session.connectionId,session.generation);return result
+    }),
+    revoke:async(connection,generation)=>withPersistenceTransaction(async()=>{
+      await lock(connection,generation)
+      const receipt=randomUUID()
+      await db().query('INSERT INTO orgmaster_core.ai_connection_barriers_v1(connection_id,generation,receipt_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[connection,generation,receipt])
+      const result=await db().query('SELECT receipt_id FROM orgmaster_core.ai_connection_barriers_v1 WHERE connection_id=$1 AND generation=$2',[connection,generation])
+      await db().query(`UPDATE orgmaster_core.app_sessions SET revoked_at=coalesce(revoked_at,clock_timestamp()),revoke_reason=coalesce(revoke_reason,'ai_connection_revoked')
+        WHERE id IN(SELECT native_session_id FROM orgmaster_core.ai_app_sessions_v1 WHERE connection_id=$1 AND generation=$2)`,[connection,generation])
+      return result.rows[0].receipt_id
+    }),
+    receipt:async(principal,operationId)=>{
+      // Intent scope is Principal, across its two connections and native entry.
+      await db().query("SELECT pg_advisory_xact_lock(hashtext('orgmaster-ai-operation'),hashtext($1))",[principal+':'+operationId])
+      const result=await db().query('SELECT operation,intent_hash,result FROM orgmaster_core.ai_operation_results_v1 WHERE principal_id=$1 AND operation_id=$2',[principal,operationId])
+      return result.rows[0]?{operation:result.rows[0].operation,intentHash:result.rows[0].intent_hash,result:result.rows[0].result}:null
+    },
+    commit:async(principal,operationId,receipt)=>{await db().query('INSERT INTO orgmaster_core.ai_operation_results_v1(principal_id,operation_id,operation,intent_hash,result) VALUES($1,$2,$3,$4,$5::jsonb)',[principal,operationId,receipt.operation,receipt.intentHash,JSON.stringify(receipt.result)])},
+  }
+}

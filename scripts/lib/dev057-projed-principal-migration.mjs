@@ -1,3 +1,4 @@
+import { assertAiConnectionEntries } from './dev074-ai-connection-migration.mjs'
 import { LOGIN_RELEASED_COUNTS, assertPriorLoginEntries, LOGIN_PERFORMANCE_ENTRY, assertLoginPerformanceEntries } from './dev057-login-performance-migration.mjs'
 import { GOVERNANCE_READ_ENTRY, assertGovernanceReadEntries } from './dev057-governance-read-migration.mjs'
 import { ERP_EXPENSE_ENTRY, assertErpExpenseEntries } from './dev057-erp-expense-migration.mjs'
@@ -60,6 +61,7 @@ function fail(code) { throw Object.assign(new Error(code), { code }) }
 // Released owner operations may consume either reviewed complete generation.
 // This does not admit partial bundles or change either append recipe's bounds.
 export function assertReviewedOrgmasterMigrationEntries(entries) {
+  if(entries?.length===118) return assertAiConnectionEntries(entries)
   if (LOGIN_RELEASED_COUNTS.includes(entries?.length)) return assertPriorLoginEntries(entries)
   if (entries?.at(-1)?.path === LOGIN_PERFORMANCE_ENTRY.path) return assertLoginPerformanceEntries(entries)
   if (entries?.at(-1)?.path === GOVERNANCE_READ_ENTRY.path) return assertGovernanceReadEntries(entries)

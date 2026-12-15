@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {readFileSync} from 'node:fs'
+import {AI_CONNECTION_MODE} from './lib/dev074-ai-connection-migration.mjs'
 import {buildOrgmasterPackage} from './dev010-n1c-orgmaster-package.mjs'
 import {buildDev040MigrationBundle,buildDev040OwnerMigrationBundle,buildDev040MigrationBundleForIntent,sourceSha256,unwrapMigrationTransaction} from './lib/dev040-orgmaster-independent-release.mjs'
 import {assertMigrationReceipt} from './lib/dev012-owner-stage-executor.mjs'
@@ -104,7 +105,7 @@ test('new source reconstructs the sealed 105-entry intent and continues ordinary
   assert.equal(buildDev040MigrationBundleForIntent(profile,n1c,files,{sourceRevision:'a'.repeat(40),migrationManifestSha256:old.bundle.manifestSha256},mode).bundle.manifestSha256,old.bundle.manifestSha256)
  }
  assert.equal(buildDev040OwnerMigrationBundle(profile,n1c,files,'a'.repeat(40),{expectedManifestSha256:old.bundle.manifestSha256,executionMode:'full_release'}).bundle.manifestSha256,old.bundle.manifestSha256)
- assert.equal(buildDev040OwnerMigrationBundle(profile,n1c,files,'a'.repeat(40)).bundle.entries.length,entryCount)
+ assert.equal(buildDev040OwnerMigrationBundle(profile,n1c,files,'a'.repeat(40)).bundle.entries.length,profile.migrations.entries.length)
 })
 
 import {assertSessionCanonicalSourceCoverageEntries} from './lib/dev057-session-principal-pair-postgres-qc.mjs'
@@ -127,8 +128,8 @@ test('CLI never hides a new current source behind the adopted 105-entry generati
  const options=parseDeployProductionArgs([])
  const old={entries:profile.migrations.entries.slice(0,105)},current={entries:profile.migrations.entries}
  assert.equal(selectDeployMigrationMode(options,profile,old),null)
- assert.equal(buildDev040OwnerMigrationBundle(profile,n1c,files,'a'.repeat(40),{releaseMode:selectDeployMigrationMode(options,profile,old)}).bundle.entries.length,entryCount)
- assert.equal(selectDeployMigrationMode(options,profile,current),LOGIN_PERFORMANCE_MODE)
+ assert.equal(buildDev040OwnerMigrationBundle(profile,n1c,files,'a'.repeat(40),{releaseMode:selectDeployMigrationMode(options,profile,old)}).bundle.entries.length,profile.migrations.entries.length)
+ assert.equal(selectDeployMigrationMode(options,profile,current),AI_CONNECTION_MODE)
  const oldProfile={...profile,migrations:{...profile.migrations,entries:old.entries}}
  assert.equal(selectDeployMigrationMode(options,oldProfile,old),'DEV057_GOVERNANCE_READ_APPEND')
  assert.equal(selectDeployMigrationMode(parseDeployProductionArgs(['--dev057-login-performance-append',maintenance]),profile,old),LOGIN_PERFORMANCE_MODE)

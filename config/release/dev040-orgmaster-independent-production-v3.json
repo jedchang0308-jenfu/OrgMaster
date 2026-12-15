@@ -192,7 +192,13 @@
       "ORGMASTER_CLOUD_SQL_INSTANCE",
       "ORGMASTER_CLOUD_SQL_CONNECTION_NAME",
       "ORGMASTER_POSTGRES_DATABASE",
-      "ORGMASTER_POSTGRES_IAM_LOGIN"
+      "ORGMASTER_POSTGRES_IAM_LOGIN",
+      "ORGMASTER_AI_ENABLED",
+      "PORTAL_AI_ENVIRONMENT",
+      "ORGMASTER_AI_ORIGIN",
+      "ORGMASTER_AI_PLATFORM_ORIGIN",
+      "ORGMASTER_AI_PLATFORM_SERVICE_EMAIL",
+      "ORGMASTER_AI_PLATFORM_SERVICE_SUBJECT"
     ],
     "requiredSecretNames": [
       "ORGMASTER_POSTGRES_URL",
@@ -234,7 +240,13 @@
       "ORGMASTER_CLOUD_SQL_INSTANCE": "jenfu-platform-prod-pg",
       "ORGMASTER_CLOUD_SQL_CONNECTION_NAME": "jenfu-platform-prod:asia-east1:jenfu-platform-prod-pg",
       "ORGMASTER_POSTGRES_DATABASE": "jenfu_prod",
-      "ORGMASTER_POSTGRES_IAM_LOGIN": "orgmaster-prod-runtime@jenfu-platform-prod.iam"
+      "ORGMASTER_POSTGRES_IAM_LOGIN": "orgmaster-prod-runtime@jenfu-platform-prod.iam",
+      "ORGMASTER_AI_ENABLED": "1",
+      "PORTAL_AI_ENVIRONMENT": "production",
+      "ORGMASTER_AI_ORIGIN": "https://orgmaster-prod-9536592944.asia-east1.run.app",
+      "ORGMASTER_AI_PLATFORM_ORIGIN": "https://jenfu-platform-prod-9536592944.asia-east1.run.app",
+      "ORGMASTER_AI_PLATFORM_SERVICE_EMAIL": "platform-prod-runtime@jenfu-platform-prod.iam.gserviceaccount.com",
+      "ORGMASTER_AI_PLATFORM_SERVICE_SUBJECT": "101029748006912113815"
     },
     "controlledValues": {
       "ORGMASTER_JENFU_SSO_HANDOFF_MODE": {
@@ -1070,6 +1082,20 @@
         "path": "db/migrations/121_dev057_login_publication_inputs.sql",
         "sourceSha256": "6c03931298c7b00cb0626455b53228b2ecdd4feff798e923b3d505359158b221",
         "appliedSha256": "db8c535564c70b3569c46259bab77e3ae47a220067c1e8b4c40d59c2e131b8be"
+      },
+      {
+        "order": 117,
+        "version": "dev074-orgmaster-122",
+        "path": "db/migrations/122_dev074_ai_native_sessions.sql",
+        "sourceSha256": "e701e07eaf37a3d1edd62f200c018256b36cec7eb982101129d10cabe37888bf",
+        "appliedSha256": "cf2674e42701cec5d09e1c2d95949c7cd5d42f25ccdaec7306498f31fec80bbe"
+      },
+      {
+        "order": 118,
+        "version": "dev074-orgmaster-123",
+        "path": "db/migrations/123_dev074_projed_notification_readback.sql",
+        "sourceSha256": "6b0930a8336a5c43a4a1a2a198e1eb000db101a618d7c4f0f8871794a5f75b2b",
+        "appliedSha256": "57efd29f736c74af9f2cd03aacd38aa44757578c1d609e36316dfaee287a6a13"
       }
     ]
   },
