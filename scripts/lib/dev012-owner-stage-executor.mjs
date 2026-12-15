@@ -1,4 +1,5 @@
-import { AI_CONNECTION_MODE, AI_CONNECTION_SLICE, AI_CONNECTION_ENTRY, assertAiConnectionReleaseAuthority } from './dev074-ai-connection-migration.mjs'
+import { AI_CONNECTION_MODE, AI_CONNECTION_SLICE, AI_CONNECTION_ENTRY } from './dev074-ai-connection-migration.mjs'
+import { assertAiDeploymentAuthority, verifyAiPredecessorJob } from './dev074-smoke-continuation.mjs'
 import { LOGIN_PERFORMANCE_PENDING, LOGIN_PERFORMANCE_ENTRY, LOGIN_PERFORMANCE_MODE, LOGIN_PERFORMANCE_SLICE, assertLoginPerformanceEntries, assertLoginPerformanceAppend, assertLoginPerformanceReleaseAuthority } from './dev057-login-performance-migration.mjs'
 import { GOVERNANCE_READ_ENTRIES, GOVERNANCE_READ_ENTRY, GOVERNANCE_READ_MODE, GOVERNANCE_READ_SLICE, assertGovernanceReadReleaseAuthority } from './dev057-governance-read-migration.mjs'
 import { ERP_EXPENSE_ENTRY, ERP_EXPENSE_MODE, ERP_EXPENSE_SLICE, assertErpExpenseReleaseAuthority } from './dev057-erp-expense-migration.mjs'
@@ -127,7 +128,7 @@ function assertControlledEnvironmentAuthority({ intent, profile, values, runtime
     if (values.readiness?.devId === 'DEV-057' && values.readiness.slice === EMPLOYEE_LINK_SLICE) return assertEmployeeLinkReleaseAuthority(values.readiness,values.authorization,intent)
     if (values.readiness?.devId === 'DEV-058') return assertDev058RolePolicyAuthority(values.readiness, values.authorization, intent)
     if (values.readiness?.devId === 'DEV-038' && values.readiness.slice === GREASE_ADMIN_SLICE) return assertGreaseAdminReleaseAuthority(values.readiness,values.authorization,intent)
-    if (values.readiness?.devId === 'DEV-074' && values.readiness.slice === AI_CONNECTION_SLICE) return assertAiConnectionReleaseAuthority(values.readiness,values.authorization,intent)
+    if (values.readiness?.devId === 'DEV-074' && values.readiness.slice === AI_CONNECTION_SLICE) return assertAiDeploymentAuthority(values,intent)
     if (values.readiness?.devId === 'DEV-057' && values.readiness.slice === LOGIN_PERFORMANCE_SLICE) {
       const authority = assertLoginPerformanceReleaseAuthority(values.readiness,values.authorization,intent)
       assertAppendMaintenanceAuthority(intent,profile,authority.releaseMode)
@@ -492,6 +493,9 @@ export function assertMigrationReceipt(value, profile, intent, { historical = fa
         || (centralEmployee088Replay && forwardPlan.pendingMigrationCount === 1))) fail('MIGRATION_RECEIPT_INVALID')
       if (forwardPlan?.replayOnly === true && (value.database !== 'jenfu_prod' || value.ledger !== 'orgmaster_core.schema_migrations'
         || !Array.isArray(value.crossDatabaseDenials) || canonicalize(value.crossDatabaseDenials.map(row => row.database).sort()) !== canonicalize(['jenfu_dev','jenfu_stg']))) fail('MIGRATION_RECEIPT_INVALID')
+      if (aiConnectionAppend && forwardPlan.smokeRotationContinuation && (value.applied !== 0 || value.replayed !== AI_CONNECTION_ENTRY.order
+        || value.database !== 'jenfu_prod' || value.ledger !== 'orgmaster_core.schema_migrations'
+        || !Array.isArray(value.crossDatabaseDenials) || canonicalize(value.crossDatabaseDenials.map(row => row.database).sort()) !== canonicalize(['jenfu_dev','jenfu_stg']))) fail('MIGRATION_RECEIPT_INVALID')
       if(aiConnectionAppend && forwardPlan.pendingMigrationCount!==2) fail('MIGRATION_RECEIPT_INVALID')
       if (loginPerformanceAppend && forwardPlan.pendingMigrationCount !== LOGIN_PERFORMANCE_PENDING.length) fail('MIGRATION_RECEIPT_INVALID')
       if (governanceReadAppend && forwardPlan.pendingMigrationCount !== GOVERNANCE_READ_ENTRIES.length) fail('MIGRATION_RECEIPT_INVALID')
@@ -821,6 +825,9 @@ export async function executeOwnerStage({ stage, capsuleRef, capsuleSha256, prof
     if (!allowForward && prepare.value.facts.routine.migrationDisposition !== 'UNCHANGED_VERIFIED') fail('ROUTINE_MIGRATION_DISPOSITION_INVALID')
     const infra = (await transport.readJson(intent.infraReceiptRef, profile.artifact.releaseBucket, ['receipts'])).value
     let toolImageLiveReadback = null
+    if (prepare.value.facts.routine.releaseMode === AI_CONNECTION_MODE && infra.smokeRotation) {
+      await verifyAiPredecessorJob({ profile, transport, intent, infra, routine: prepare.value.facts.routine, verifyToolJobReadback })
+    }
     if (infra.toolRotation) {
       const controlledToolMigrationAppend = [AI_CONNECTION_MODE,LOGIN_PERFORMANCE_MODE, DEV058_RELEASE_MODE, DEV059_RELEASE_MODE, DEV060_RELEASE_MODE,DEV070_RELEASE_MODE, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE, DEV057_USERS_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE,FULL_ACCESS_MODE,CANONICAL_WRITE_MODE,GREASE_ADMIN_MODE,EMPLOYEE_LINK_MODE,GOVERNANCE_UPDATE_MODE,APP_ADMIN_FULL_MODE,CENTRAL_EMPLOYEE_MODE,GOVERNANCE_READ_MODE,ERP_EXPENSE_MODE,EMPLOYEE_DEADLINE_MODE,PROJET_SIGNIN_MODE,UNIFIED_PDM_MODE].includes(prepare.value.facts.routine.releaseMode)
         && prepare.value.facts.routine.controlledTransition?.releaseMode === prepare.value.facts.routine.releaseMode

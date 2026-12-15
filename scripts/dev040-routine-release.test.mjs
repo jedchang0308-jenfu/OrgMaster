@@ -1,4 +1,6 @@
 import { AI_CONNECTION_MODE, AI_CONNECTION_REMEDIATION, AI_CONNECTION_SLICE, AI_PRODUCTION_ENV } from './lib/dev074-ai-connection-migration.mjs'
+import { assertAiDeploymentAuthority, verifyAiPredecessorJob } from './lib/dev074-smoke-continuation.mjs'
+import { verifyAiAbortedMigration } from './lib/dev040-routine-release.mjs'
 import {LOGIN_APPEND_START,LOGIN_PERFORMANCE_MODE,LOGIN_PERFORMANCE_SLICE,LOGIN_PERFORMANCE_REMEDIATION} from './lib/dev057-login-performance-migration.mjs'
 import {GOVERNANCE_READ_ENTRIES,GOVERNANCE_READ_MODE,GOVERNANCE_READ_SLICE,GOVERNANCE_READ_REMEDIATION} from './lib/dev057-governance-read-migration.mjs'
 import { EMPLOYEE_DEADLINE_MODE, EMPLOYEE_DEADLINE_SLICE, EMPLOYEE_DEADLINE_REMEDIATION, PROJET_SIGNIN_MODE, PROJET_SIGNIN_SLICE, PROJET_SIGNIN_REMEDIATION } from './lib/dev057-projet-signin-migration.mjs'
@@ -865,6 +867,78 @@ test('a finalized failed attempt resolves only its sealed original production ba
   h.objects.delete(paths.terminal)
   await assert.rejects(() => resolveRoutineControlBaseline({ profile, transport: h.input.transport, control, attempt }), /MISSING/)
   await assert.rejects(() => resolveRoutineControlBaseline({ profile, transport: h.input.transport, control: { ...control, state: 'ACTIVE' }, attempt }), /ROUTINE_CONTROL_NOT_FINALIZED/)
+})
+
+test('DEV074 accepts only a shared smoke rotation paired with the approved predecessor and a fresh capsule', async () => {
+  const tool = `gs://${bucket}/receipts/tool-rotations/${oldSource}/app-infra.json#sha256=${'a'.repeat(64)}`
+  const smoke = `gs://${bucket}/receipts/releases/ORGMASTER-SMOKE-V2-${newSource.slice(0,12).toUpperCase()}/app-infra.json#sha256=${'b'.repeat(64)}`
+  const args = ['--dev074-ai-connection-append', '--tool-image-rotation-ref=' + tool, '--smoke-rotation-ref=' + smoke]
+  for (const bad of [args.slice(1).concat('--dev070-administration-append'), [args[0],args[2]],
+    [...args,'--reuse-aborted-app-artifact'], [...args,'--dev057-login-performance-append']]) {
+    assert.throws(() => parseDeployProductionArgs(bad))
+  }
+  const {toolRotationRef, smokeRotationRef} = parseDeployProductionArgs(args)
+  const {input:{intent, values}} = harness()
+  intent.infraReceiptRef = smokeRotationRef
+  const common = {devId:'DEV-074', slice:AI_CONNECTION_SLICE, remediation:AI_CONNECTION_REMEDIATION, toolRotationRef}
+  Object.assign(values.readiness,common,{schemaVersion:'orgmaster.routine-release-readiness.v1'})
+  Object.assign(values.authorization,common,{schemaVersion:'orgmaster.routine-release-authorization.v1',authorizationBasis:'OPERATOR_INVOKED_DEPLOY_PRODUCTION'})
+  const refs = {credentialEvidenceRef:{id:'sync'}, platformCredentialRef:{id:'platform'}}
+  values.infra = {...refs, mutationProfile:'APP_INFRA_SMOKE_CREDENTIAL_ROTATION', sourceRevision:newSource,
+    candidateSmokeRefreshTokenSecretVersion:'2', migrationRunnerDigest:'runner',
+    smokeRotation:{...refs,schemaVersion:'orgmaster.smoke-credential-rotation.v1',nextVersion:'2',toolRotationRef,baselineIntentRef:intent.baselineIntentRef}}
+  const controlledTransition = assertAiDeploymentAuthority(values,intent)
+  assert.equal(controlledTransition.releaseMode, AI_CONNECTION_MODE)
+  for (const corrupt of [v=>delete v.authorization.toolRotationRef,v=>delete v.infra.platformCredentialRef,
+    v=>v.infra.smokeRotation.toolRotationRef={...toolRotationRef,sha256:'0'.repeat(64)},
+    v=>v.infra.sourceRevision=oldSource,v=>v.infra.smokeRotation.baselineIntentRef={},v=>v.infra.toolRotation={},
+    v=>v.infra.smokeRotation.nextVersion='3',v=>v.readiness.releaseId='STALE-ID',v=>v.authorization.appArtifactReuse={}]) {
+    const copy = structuredClone(values)
+    corrupt(copy)
+    assert.throws(()=>assertAiDeploymentAuthority(copy,intent),/AI_CONNECTION_AUTHORITY_INVALID/)
+  }
+  const evidence = {evidenceScope:'OWNER_SEALED_TOOL_IMAGE_ROTATION',sourceRevision:oldSource,ddlExecuted:0,migrationRunnerDigest:'runner'}
+  const pairing = {controlledTransition,toolRotationPredecessor:{continuationEvidence:evidence},allowControlledSmokeRotation:true}
+  assertToolRotationReleaseCompatibility(pairing)
+  for (const change of [{allowControlledSmokeRotation:false},{toolRotation:evidence},{repair:true},{runtimeChanged:true}]) {
+    assert.throws(()=>assertToolRotationReleaseCompatibility({...pairing,...change}),/TOOL_ROTATION_ORDINARY_ONLY/)
+  }
+  const input = {profile,intent,infra:values.infra,transport:{readJson:async ref=>({ref,value:evidence})},
+    routine:{controlledTransition,toolImageRotationPredecessor:evidence,smokeRotationContinuation:{toolRotationRef,infraReceiptRef:smokeRotationRef}},
+    verifyToolJobReadback:async row=>{ assert.equal(row,evidence); return row }}
+  await verifyAiPredecessorJob(input)
+  await assert.rejects(verifyAiPredecessorJob({...input,verifyToolJobReadback:async()=>({migrationRunnerDigest:'drift'})}),/TOOL_JOB_READBACK_REQUIRED/)
+})
+
+test('DEV074 smoke continuation reads the aborted terminal, matching plan and sealed migration, and requires 0/118 on replay', async () => {
+  const h=harness(), {intent:prior,transport}=h.input
+  const intent={...prior,releaseId:'FRESH-CAPSULE',sourceRevision:oldSource}
+  const ref=h.put(`gs://${bucket}/receipts/releases/${prior.releaseId}/release-intent.json`,prior)
+  const paths=releasePaths(profile,prior,ref.sha256)
+  const core={ownerApplicationId:'orgmaster',service:profile.target.serviceName,state:'FINALIZED',result:'PRE_ACTIVATION_ABORTED',releaseId:prior.releaseId,sourceRevision:prior.sourceRevision}
+  const controlSnapshotRef=h.put(`gs://${bucket}/receipts/control-snapshot.json`,{...core,controlSha256:sha256(canonicalize(core))})
+  const stage=(name,facts)=>h.put(paths[name],stageReceipt({profile,intent:prior,stage:name,facts,observedAt:'2026-09-16T00:00:00Z'}))
+  const plan={releaseMode:AI_CONNECTION_MODE,baselineIntentRef:prior.baselineIntentRef,migrationInputsSha256:'d'.repeat(64),pendingMigrationCount:2,migrationDisposition:'FORWARD_APPLY'}
+  stage('terminal',{result:core.result,previousRevision:prior.previousRevision})
+  stage('prepare',{routine:plan,prerequisiteRefs:{infra:prior.infraReceiptRef}})
+  const seal=row=>({...row,receiptSha256:sha256(canonicalize(row))})
+  const receipt={schemaVersion:'jenfu.dev012.migration-receipt.v1',ownerApplicationId:'orgmaster',sourceRevision:prior.sourceRevision,
+    manifestSha256:prior.migrationManifestSha256,database:'jenfu_prod',ledger:'orgmaster_core.schema_migrations',status:'PASS',boundaryStatus:'PASS',
+    baselineCount:10,minimumLedgerCount:10,ledgerCount:118,applied:2,replayed:116,crossDatabaseDenials:['jenfu_dev','jenfu_stg'].map(database=>({database,denied:true}))}
+  const original=h.put(paths.migrate,seal(receipt))
+  const input={profile,transport,intent,proof:{controlSnapshotRef,toolRotationRef:prior.infraReceiptRef},migration:plan}
+  assert.deepEqual(await verifyAiAbortedMigration(input),original)
+  for (const change of [{intent:prior},{migration:{...plan,migrationInputsSha256:'drift'}},{proof:{...input.proof,toolRotationRef:{}}}]) {
+    await assert.rejects(verifyAiAbortedMigration({...input,...change}),/AI_ABORT_BASELINE_INVALID/)
+  }
+  h.objects.delete(paths.terminal)
+  await assert.rejects(verifyAiAbortedMigration(input),/MISSING/)
+  const replay=delta=>assertMigrationReceipt(seal({...receipt,sourceRevision:intent.sourceRevision,applied:0,replayed:118,...delta}),
+    profile,intent,{allowForward:true,forwardPlan:{...plan,smokeRotationContinuation:{}}})
+  replay({})
+  for(const delta of [{applied:1,replayed:117},{replayed:117},{ledgerCount:117},{database:'other'},{manifestSha256:'drift'}]) {
+    assert.throws(()=>replay(delta),/MIGRATION_RECEIPT_INVALID/)
+  }
 })
 
 
