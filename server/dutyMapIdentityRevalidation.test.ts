@@ -5,7 +5,7 @@ import { DUTY_CHAPTER_CATALOG_VERSION } from '../src/dutyMap'
 import { createDutyMapSeed } from '../src/dutyMapSeed'
 import { screenshotOrganizationState } from '../src/screenshotData'
 import { createOrgmasterAuthMiddleware, OrgmasterAuthError, type OrgmasterAuthRuntime } from './orgmasterAuthApi'
-import { hashSessionToken } from './orgmasterAuthCookies'
+import { hashSessionToken, sessionCookie } from './orgmasterAuthCookies'
 import { createOrgmasterDutyMapMiddleware } from './dutyMapApi'
 import { PrincipalAdmissionError } from './orgmasterPrincipalAdmissionRepository'
 import { readVerifiedRequestIdentity } from './orgmasterRequestIdentity'
@@ -79,7 +79,7 @@ async function fixture(adapter: 'production' | 'local-sandbox' | 'development') 
   if (!address || typeof address === 'string') throw new Error('missing loopback address')
   const base = `http://127.0.0.1:${address.port}`
   config.publicBaseUrl = new URL(base)
-  let cookie = 'orgmaster_session=original-token'
+  let cookie = sessionCookie('original-token',false,60,config.publicBaseUrl).split(';')[0]
   if (adapter === 'development') {
     const login = await fetch(base + '/api/auth/development/session', { method: 'POST', headers: { origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ profileId: 'administrator' }) })
     expect(login.status).toBe(200)

@@ -1,6 +1,6 @@
 import { expect,it } from 'vitest'
 import { aiOrgmasterAuthorizationVersion, legacyAiAuthorizationVersion } from './aiAuthorizationVersion'
-import { buildAiOwnerFixture } from '../scripts/dev074-ai-owner-local'
+import { buildAiOwnerFixture } from './testFixtures/aiSyntheticFixture'
 import type { GovernanceDocumentV3 } from '../src/governance/types'
 import { administrativeDefinitionBindings } from '../src/governance/administrativeDefinitions'
 

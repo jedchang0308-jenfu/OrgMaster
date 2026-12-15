@@ -69,7 +69,7 @@ function callbackRequest() {
   return {
     url: `/api/auth/local-sandbox/callback?${params.toString()}`,
     method: 'GET',
-    headers: { host: '127.0.0.1:5173', cookie: `orgmaster_local_tx_orgmaster-test=${transaction}` },
+    headers: { host: '127.0.0.1:5173', cookie: transactionCookieName('orgmaster-test',undefined,'http://127.0.0.1:5173')+'='+transaction },
   } as never
 }
 
@@ -326,7 +326,7 @@ describe('OrgMaster local principal sandbox runtime gates', () => {
 
       const cookieParts = result.cookie.split('; ')
       const [cookiePair] = cookieParts
-      expect(cookiePair.startsWith('orgmaster_local_tx_orgmaster-test=')).toBe(true)
+      expect(cookiePair.startsWith(transactionCookieName('orgmaster-test',undefined,'http://127.0.0.1:5173')+'=')).toBe(true)
       expect(cookieParts).toContain('Path=/api/auth/local-sandbox/callback')
       expect(cookieParts).toContain('HttpOnly')
       expect(cookieParts).toContain('SameSite=Lax')
@@ -367,8 +367,8 @@ describe('dual-mode local cookie boundaries', () => {
         JENFU_LOCAL_SANDBOX_ORIGIN: `http://localhost:${1010 + offset}`,
         JENFU_LOCAL_SANDBOX_PLATFORM_ORIGIN: `http://localhost:${1000 + offset}` }
       const sandbox = createOrgmasterLocalPrincipalSandbox({ environment })
-      const sessionName = localSessionCookieName('orgmaster-test', mode)
-      const stateName = transactionCookieName('orgmaster-test', mode)
+      const sessionName = localSessionCookieName('orgmaster-test', mode,environment.JENFU_LOCAL_SANDBOX_ORIGIN)
+      const stateName = transactionCookieName('orgmaster-test', mode,environment.JENFU_LOCAL_SANDBOX_ORIGIN)
       expect(names.has(sessionName)).toBe(false)
       expect(names.has(stateName)).toBe(false)
       names.add(sessionName); names.add(stateName)

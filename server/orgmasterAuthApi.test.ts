@@ -57,7 +57,7 @@ describe('OrgMaster auth middleware', () => {
     runtime.sessions!.readAdmissionState=admission
     let businessReads=0
     const base=await listen(runtime,()=>businessReads++)
-    const headers={cookie:'orgmaster_session=snapshot-session'}
+    const headers={cookie:cookieFor(runtime,'snapshot-session')}
     for(let index=0;index<4;index++)expect((await fetch(base+'/api/protected',{headers})).status).toBe(200)
     expect(businessReads).toBe(4);expect(admission).toHaveBeenCalledTimes(4)
     expect(runtime.sessions!.findByHash).toHaveBeenCalledTimes(4)
@@ -81,7 +81,7 @@ describe('OrgMaster auth middleware', () => {
     sessions.set(hashSessionToken(config.sessionHashPepper,'snapshot-session'),{id:'snapshot-row',identityIssuer:config.identityIssuer,identitySubject:'uid-1',principalId:'principal-1',employeeId:'employee-1',authEpoch:0,
       sessionSchemaVersion:2,epochKind:'principal',principalAuthEpoch:0,issuedAt:new Date().toISOString(),authenticatedAt:new Date().toISOString(),expiresAt:'2099-01-01T00:00:00Z',revokedAt:null,assuranceLevel:'aal1'})
     runtime.sessions!.readAdmissionState=vi.fn().mockRejectedValueOnce(new Error('private source detail')).mockResolvedValueOnce({admissionValid:true,principalId:'forged-principal',authEpoch:0,revokedBefore:null})
-    const business=vi.fn(),base=await listen(runtime,business),headers={cookie:'orgmaster_session=snapshot-session'}
+    const business=vi.fn(),base=await listen(runtime,business),headers={cookie:cookieFor(runtime,'snapshot-session')}
     const failure=await fetch(base+'/api/protected',{headers});expect(failure.status).toBe(503);expect(await failure.text()).not.toContain('private source detail')
     expect((await fetch(base+'/api/protected',{headers})).status).toBe(401)
     expect(business).not.toHaveBeenCalled();expect(runtime.principals!.resolveActivePrincipal).not.toHaveBeenCalled()
@@ -171,7 +171,7 @@ describe('OrgMaster auth middleware', () => {
     })
     const base = await listen(runtime, () => undefined, true)
     config.publicBaseUrl = new URL(base)
-    const headers = { cookie: 'orgmaster_session=real-local-session; orgmaster_dev_profile=administrator', 'x-orgmaster-dev-issuer': 'urn:orgmaster:dev', 'x-orgmaster-dev-subject': 'local-admin' }
+    const headers = { cookie: cookieFor(runtime,'real-local-session')+'; orgmaster_dev_profile=administrator', 'x-orgmaster-dev-issuer': 'urn:orgmaster:dev', 'x-orgmaster-dev-subject': 'local-admin' }
     const response = await fetch(`${base}/api/auth/me`, { headers })
     expect(response.status).toBe(200)
     const body = await response.json()
@@ -191,17 +191,17 @@ describe('OrgMaster auth middleware', () => {
       sessionSchemaVersion: 2, epochKind: 'principal', principalAuthEpoch: 0, issuedAt: new Date().toISOString(), authenticatedAt: new Date().toISOString(), expiresAt: '2099-01-01T00:00:00Z', revokedAt: null, assuranceLevel: 'aal1',
     })
     const base = await listen(runtime)
-    const response = await fetch(base + '/api/auth/me?employeeId=another-employee', { headers: { cookie: 'orgmaster_session=valid-session' } })
+    const response = await fetch(base + '/api/auth/me?employeeId=another-employee', { headers: { cookie: cookieFor(runtime,'valid-session') } })
     expect(response.status).toBe(200)
     expect(await response.json()).toMatchObject({ user: { employeeId: 'employee-1', principalId: 'principal-1', email: 'jed@example.test' } })
     expect(readSessionEmail).toHaveBeenCalledExactlyOnceWith('employee-1')
     readSessionEmail.mockRejectedValueOnce(new Error('directory unavailable'))
-    const fallback = await fetch(base + '/api/auth/me', { headers: { cookie: 'orgmaster_session=valid-session' } })
+    const fallback = await fetch(base + '/api/auth/me', { headers: { cookie: cookieFor(runtime,'valid-session') } })
     expect(fallback.status).toBe(200)
     expect(await fallback.json()).toMatchObject({ user: { employeeId: 'employee-1', email: null } })
     const calls = readSessionEmail.mock.calls.length
     runtime.epochs!.readPrincipalState = vi.fn(async () => ({ authEpoch: 1, revokedBefore: null }))
-    expect((await fetch(base + '/api/auth/me', { headers: { cookie: 'orgmaster_session=valid-session' } })).status).toBe(401)
+    expect((await fetch(base + '/api/auth/me', { headers: { cookie: cookieFor(runtime,'valid-session') } })).status).toBe(401)
     expect((await fetch(base + '/api/auth/me')).status).toBe(401)
     expect(readSessionEmail).toHaveBeenCalledTimes(calls)
   })
@@ -282,7 +282,7 @@ describe('OrgMaster auth middleware', () => {
     })
     let reads = 0
     const base = await listen(runtime, () => { reads += 1 })
-    const response = await fetch(base + '/api/protected', { headers: { cookie: 'orgmaster_session=' + token } })
+    const response = await fetch(base + '/api/protected', { headers: { cookie: cookieFor(runtime,token) } })
     expect(response.status).toBe(401)
     expect(await response.json()).toMatchObject({ code: 'auth_session_invalid' })
     expect(runtime.principals!.resolveActivePrincipal).not.toHaveBeenCalled()
@@ -299,12 +299,12 @@ describe('OrgMaster auth middleware', () => {
       issuedAt: new Date().toISOString(), authenticatedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 60_000).toISOString(), revokedAt: null, assuranceLevel: 'aal1',
     })
     const base = await listen(runtime)
-    const first = await fetch(`${base}/api/protected`, { headers: { cookie: `orgmaster_session=${token}` } })
+    const first = await fetch(`${base}/api/protected`, { headers: { cookie: cookieFor(runtime,token) } })
     expect(first.status).toBe(200)
     expect(runtime.epochs!.readPrincipalState).toHaveBeenCalledWith('principal-1')
     expect(runtime.epochs!.readState).not.toHaveBeenCalled()
     vi.mocked(runtime.epochs!.readPrincipalState).mockResolvedValueOnce({ authEpoch: 1, revokedBefore: null })
-    const second = await fetch(`${base}/api/protected`, { headers: { cookie: `orgmaster_session=${token}` } })
+    const second = await fetch(`${base}/api/protected`, { headers: { cookie: cookieFor(runtime,token) } })
     expect(second.status).toBe(401)
     expect(await second.json()).toMatchObject({ code: 'auth_epoch_stale' })
   })

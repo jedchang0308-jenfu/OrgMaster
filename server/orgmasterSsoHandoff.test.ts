@@ -1,3 +1,4 @@
+import { localCookieName } from './orgmasterAuthCookies'
 import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -216,7 +217,7 @@ describe('DEV-013 OrgMaster startup, health, direct start and callback', () => {
       callback.search = new URLSearchParams({ code: `fixture-code-${id}`, state: authorize.searchParams.get('state')!, iss: `${localBroker}/api/sso` }).toString()
       const accepted = await fetch(callback, { redirect: 'manual', headers: { cookie: start.headers.get('set-cookie')!.split(';')[0] } })
       expect(accepted.status).toBe(303)
-      const localCookie = accepted.headers.getSetCookie().find(cookie => cookie.startsWith('orgmaster_session='))!
+      const localCookie = accepted.headers.getSetCookie().find(cookie => cookie.startsWith(localCookieName('orgmaster_session',origin)+'='))!
       expect(localCookie).toContain('HttpOnly')
       const cookie = localCookie.split(';')[0]
       const exchangeCount = vi.mocked(deps.fetch!).mock.calls.length
