@@ -1,4 +1,6 @@
 import { createProjedExternalMiddleware } from './orgmasterProjedExternalApi'
+import { createAiAppMiddleware } from './aiAppApi'
+import { createAiAppRuntime } from './aiAppRuntime'
 import { createUsersMiddleware } from './orgmasterUsersApi'
 import { readFile, stat } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -114,6 +116,7 @@ export function createOrgmasterServer(options: OrgmasterServerOptions = {}) {
   const accountRuntime = accountEnrollmentEnabled ? (options.accountEnrollmentRuntime ?? createOrgmasterAccountEnrollmentRuntime({ root, devEnabled: devIdentityEnabled })) : null
   const middlewares: Middleware[] = [
     createOrgmasterMigrationGateMiddleware(root),
+    createAiAppMiddleware(createAiAppRuntime(root,runtime)),
     createOrgmasterManagedIdentityLifecycleMiddleware(options.managedIdentityLifecycleRuntime ?? createOrgmasterManagedIdentityLifecycleRuntime()),
     createAdministrationEnrollmentMiddleware(runtime.administrationEnrollment,runtime.managedLoginCallerVerifier),
     createAdministrationLifecycleMiddleware(runtime.administrationLifecycle,runtime.managedLoginCallerVerifier),

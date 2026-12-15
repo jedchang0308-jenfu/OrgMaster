@@ -1,5 +1,7 @@
 # OrgMaster 文件地圖
 
+- [DEV-074 跨系統 AI 原生接線](specs/DEV-074-platform-ai-connections.md)：正式候選接線與隔離驗證中；JENFU/DEV-023，跨系統窗口前暫停 merge／正式寫入。
+
 - [DEV-057 現行資料、Session、清單與歷史成長驗收](specs/DEV-057-governance-read-performance.md#current-data-and-login) · [任務](dev_task.md#governance-read-performance)。
 
 - [2026-12-11 治理清單、工作區摘要及登入讀取改善](specs/DEV-057-governance-read-performance.md)涵蓋 DEV-057、DEV-070、DEV-020 的同一候選與配對證據。

@@ -1,3 +1,4 @@
+import { AI_CONNECTION_MODE, AI_CONNECTION_SLICE, AI_CONNECTION_REMEDIATION, AI_CONNECTION_ENTRIES, AI_CONNECTION_ENTRY, AI_CONNECTION_PENDING, AI_CONNECTION_LEDGER_COUNTS, AI_PRODUCTION_ENV, assertAiConnectionEntries, assertAiConnectionAppend, assertAiConnectionReleaseAuthority, assertAiRuntimeAppend } from './dev074-ai-connection-migration.mjs'
 import { LOGIN_PERFORMANCE_ENTRY, LOGIN_PERFORMANCE_MODE, assertLoginPerformanceAppend } from './dev057-login-performance-migration.mjs'
 import { GOVERNANCE_READ_ENTRIES, GOVERNANCE_READ_ENTRY, GOVERNANCE_READ_MODE } from './dev057-governance-read-migration.mjs'
 import { ERP_EXPENSE_ENTRIES, ERP_EXPENSE_ENTRY, ERP_EXPENSE_MODE } from './dev057-erp-expense-migration.mjs'
@@ -389,6 +390,12 @@ export function assertToolInfrastructureTransition(root, beforeRevision, afterRe
     const withoutMigrations=({migrations,...rest})=>rest
     if (!same(withoutMigrations(beforeProfile),withoutMigrations(afterProfile)) || !same(nonRecipeInfrastructureEntries(root,beforeRevision),nonRecipeInfrastructureEntries(root,afterRevision))) fail('SOURCE_INPUT_DRIFT')
     return {disposition:LOGIN_PERFORMANCE_MODE,beforeFingerprint,afterFingerprint}
+  }
+  if(afterProfile.migrations?.entries?.at(-1)?.path===AI_CONNECTION_ENTRY.path){
+    try{assertAiConnectionAppend(beforeProfile.migrations,afterProfile.migrations)}catch{fail('SOURCE_INPUT_DRIFT')}
+    const normalize=p=>({...p,migrations:null,environment:{...p.environment,requiredPlainEnvironmentNames:p.environment.requiredPlainEnvironmentNames.filter(k=>!(k in AI_PRODUCTION_ENV)),fixedValues:Object.fromEntries(Object.entries(p.environment.fixedValues).filter(([k])=>!(k in AI_PRODUCTION_ENV)))}})
+    if(!same(normalize(beforeProfile),normalize(afterProfile))||!same(nonRecipeInfrastructureEntries(root,beforeRevision),nonRecipeInfrastructureEntries(root,afterRevision)))fail('SOURCE_INPUT_DRIFT')
+    return {disposition:AI_CONNECTION_MODE,beforeFingerprint,afterFingerprint}
   }
   const callerProfileAppend = isDev057CallerProfileAppend(beforeProfile, afterProfile)
   let disposition

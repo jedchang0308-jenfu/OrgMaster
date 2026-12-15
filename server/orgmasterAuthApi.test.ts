@@ -2,11 +2,12 @@ import { createServer } from 'node:http'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createOrgmasterAuthMiddleware, createOrgmasterAuthRuntime, isAllowedOrgmasterRequestOrigin, type OrgmasterAuthRuntime } from './orgmasterAuthApi'
 import type { OrgmasterAuthConfig } from './orgmasterAuthConfig'
-import { hashSessionToken } from './orgmasterAuthCookies'
+import { hashSessionToken,sessionCookie } from './orgmasterAuthCookies'
 import type { OrgmasterSession } from './orgmasterSessionRepository'
 import { PrincipalAdmissionError } from './orgmasterPrincipalAdmissionRepository'
 
 const openServers: Array<ReturnType<typeof createServer>> = []
+function cookieFor(runtime:OrgmasterAuthRuntime,token:string) { return sessionCookie(token,false,60,runtime.configResult.configured?runtime.configResult.config.publicBaseUrl:undefined).split(';')[0] }
 afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllEnvs(); await Promise.all(openServers.splice(0).map((server) => new Promise<void>((resolve) => server.close(() => resolve())))) })
 
 function configuredRuntime(overrides: Partial<OrgmasterAuthRuntime> = {}) {
@@ -319,7 +320,7 @@ describe('OrgMaster auth middleware', () => {
     const base = await listen(runtime)
 
     const response = await fetch(`${base}/api/protected`, {
-      headers: { cookie: `orgmaster_session=${token}`, 'x-correlation-id': 'local-auth-diag-001' },
+      headers: { cookie: cookieFor(runtime,token), 'x-correlation-id': 'local-auth-diag-001' },
     })
 
     expect(response.status).toBe(503)
@@ -364,7 +365,7 @@ describe('OrgMaster auth middleware', () => {
       })
       testCase.fail(runtime)
       const base = await listen(runtime)
-      const response = await fetch(`${base}/api/protected`, { headers: { cookie: `orgmaster_session=${token}` } })
+      const response = await fetch(`${base}/api/protected`, { headers: { cookie: cookieFor(runtime,token) } })
 
       expect(response.status).toBe(503)
       const entries = log.mock.calls.map((call) => JSON.parse(String(call[1])) as Record<string, unknown>)

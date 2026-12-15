@@ -2,6 +2,8 @@ import { performance } from 'node:perf_hooks'
 import { GoogleAuth, JWT } from 'google-auth-library'
 import type { LifecycleClaimV2, LifecycleCycleControl, LifecycleReceiptV2 } from './orgmasterManagedIdentitySync'
 import {localAdministrationServiceToken,localAdministrationPeer,localAdministrationOrigins,type OrgmasterLocalAdministrationRuntime} from './orgmasterLocalAdministrationRuntime'
+import { localAiWorkloadOrigin } from './orgmasterLocalAiWorkload'
+import { signLocalAiRequest } from '../contracts/ai-app/v1/local-workload.mjs'
 import { assertOrgmasterStagingLifecycleTarget } from './orgmasterStagingLifecycleTarget'
 
 export const PLATFORM_PRINCIPAL_LIFECYCLE_ORIGIN = 'https://jenfu-platform-prod-9536592944.asia-east1.run.app'
@@ -117,6 +119,11 @@ async function readBoundedResponse(response: Response, guard: () => void, wait: 
 export function createOrgmasterPrincipalLifecycleClient(dependencies: OrgmasterPrincipalLifecycleClientDependencies = {}) {
   return principalLifecycleClient(PLATFORM_PRINCIPAL_LIFECYCLE_ORIGIN, dependencies)
 }
+export function createOrgmasterLocalAiLifecycleClient(environment:NodeJS.ProcessEnv=process.env,dependencies:Pick<OrgmasterPrincipalLifecycleClientDependencies,'fetch'|'now'>={}) {
+  const origin=localAiWorkloadOrigin(environment)
+  if(!origin)throw new PrincipalLifecycleClientError('dispatch_unavailable')
+  return principalLifecycleClient(origin,dependencies,environment.JENFU_AI_LOCAL_WORKLOAD_PRIVATE_KEY)
+}
 
 export function createOrgmasterStagingPrincipalLifecycleClient(environment: NodeJS.ProcessEnv, dependencies: OrgmasterPrincipalLifecycleClientDependencies = {}) {
   return principalLifecycleClient(assertOrgmasterStagingLifecycleTarget(environment).platform, dependencies)
@@ -146,7 +153,7 @@ export function createOrgmasterLocalHostLifecycleClient(environment: NodeJS.Proc
   })
 }
 
-function principalLifecycleClient(origin:string,dependencies:OrgmasterPrincipalLifecycleClientDependencies) {
+function principalLifecycleClient(origin:string,dependencies:OrgmasterPrincipalLifecycleClientDependencies,localPrivateKey?:string) {
   const tokenProvider = dependencies.tokenProvider ?? defaultIdTokenProvider
   const fetchImpl = dependencies.fetch ?? fetch
   const now = dependencies.now ?? (() => performance.now())
@@ -188,14 +195,18 @@ function principalLifecycleClient(origin:string,dependencies:OrgmasterPrincipalL
 
       try {
         guard()
-        const token = await wait(Promise.resolve().then(() => tokenProvider(origin)))
-        guard()
-        if (typeof token !== 'string' || !/^[A-Za-z0-9._~-]+$/u.test(token)) throw new PrincipalLifecycleClientError('dispatch_unavailable')
         const body = JSON.stringify({ contractVersion: REQUEST_CONTRACT, eventId: claim.eventId, snapshotHash: claim.snapshotHash })
+        let authorization:string
+        if(localPrivateKey)authorization='JenfuLocal '+signLocalAiRequest({privateKey:localPrivateKey,subject:'orgmaster',audience:origin,method:'POST',url:endpoint,body})
+        else{
+          const token=await wait(Promise.resolve().then(()=>tokenProvider(origin)))
+          if(typeof token!=='string'||!/^[A-Za-z0-9._~-]+$/u.test(token))throw new PrincipalLifecycleClientError('dispatch_unavailable')
+          authorization=`Bearer ${token}`
+        }
         guard()
         const response = await wait(fetchImpl(endpoint, {
           method: 'POST',
-          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+          headers: { Authorization: authorization, 'Content-Type': 'application/json', Accept: 'application/json' },
           body,
           signal: controller.signal,
           redirect: 'error',

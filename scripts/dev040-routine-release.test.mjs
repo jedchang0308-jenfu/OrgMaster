@@ -1,4 +1,4 @@
-import {LOGIN_PERFORMANCE_MODE,LOGIN_PERFORMANCE_SLICE,LOGIN_PERFORMANCE_REMEDIATION} from './lib/dev057-login-performance-migration.mjs'
+import {LOGIN_APPEND_START,LOGIN_PERFORMANCE_MODE,LOGIN_PERFORMANCE_SLICE,LOGIN_PERFORMANCE_REMEDIATION} from './lib/dev057-login-performance-migration.mjs'
 import {GOVERNANCE_READ_ENTRIES,GOVERNANCE_READ_MODE,GOVERNANCE_READ_SLICE,GOVERNANCE_READ_REMEDIATION} from './lib/dev057-governance-read-migration.mjs'
 import { EMPLOYEE_DEADLINE_MODE, EMPLOYEE_DEADLINE_SLICE, EMPLOYEE_DEADLINE_REMEDIATION, PROJET_SIGNIN_MODE, PROJET_SIGNIN_SLICE, PROJET_SIGNIN_REMEDIATION } from './lib/dev057-projet-signin-migration.mjs'
 import { UNIFIED_PDM_MODE, UNIFIED_PDM_SLICE, UNIFIED_PDM_REMEDIATION } from './lib/dev057-unified-pdm-migration.mjs'
@@ -3656,7 +3656,7 @@ for(const executionMode of ['full_release','migration_only'])test(`login perform
  const files=new Map(currentProfile.migrations.entries.map(e=>[e.path,fs.readFileSync(e.path)]))
  const build=(revision,mode)=>buildDev040MigrationBundle(currentProfile,buildOrgmasterPackage(n1c),files,revision,{releaseMode:mode,executionMode})
  const prior=structuredClone(currentProfile)
- prior.migrations.entries=prior.migrations.entries.slice(0,-LOGIN_PERFORMANCE_REMEDIATION.migrationEntries.length)
+ prior.migrations.entries=prior.migrations.entries.slice(0,LOGIN_APPEND_START)
  const baseline=buildDev040MigrationBundle(prior,buildOrgmasterPackage(n1c),files,oldSource).bundle,current=build(newSource,LOGIN_PERFORMANCE_MODE)
  const h=harness({baselineBundle:baseline,currentBundle:current});h.input.executionMode=executionMode
  await assert.rejects(verifyRoutineRelease(h.input),/ROUTINE_MIGRATION_CHANGED/)

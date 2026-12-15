@@ -1,6 +1,9 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { PLATFORM_PRINCIPAL_LIFECYCLE_ORIGIN, defaultIdTokenProvider } from './orgmasterPrincipalLifecycleClient'
 import {localAdministrationOrigins,type OrgmasterLocalAdministrationRuntime} from './orgmasterLocalAdministrationRuntime'
+import { signLocalAiRequest } from '../contracts/ai-app/v1/local-workload.mjs'
+import { localAiWorkloadOrigin as localAiRevocationOrigin } from './orgmasterLocalAiWorkload'
+export { localAiWorkloadOrigin as localAiRevocationOrigin } from './orgmasterLocalAiWorkload'
 import { assertOrgmasterStagingLifecycleTarget } from './orgmasterStagingLifecycleTarget'
 
 export type RevocationTransportDependencies = {
@@ -46,17 +49,20 @@ export function createOrgmasterRevocationTransport<Command, Receipt>(options: {
   const staging = environment.ORGMASTER_DEPLOYMENT_ENV === 'staging'
     ? assertOrgmasterStagingLifecycleTarget(environment) : undefined
   if (staging && (dependencies.local || dependencies.localRuntime)) throw new Error(unavailable)
-  const localHost = !staging && environment.JENFU_LOCAL_HOST_MODE === 'integrated' && Boolean(environment.JENFU_LOCAL_HOST_RELAY_FILE)
+  const aiOrigin = localAiRevocationOrigin(environment)
+  if (staging && aiOrigin) throw new Error(unavailable)
+  const localHost = !aiOrigin && !staging && environment.JENFU_LOCAL_HOST_MODE === 'integrated' && Boolean(environment.JENFU_LOCAL_HOST_RELAY_FILE)
   if ((dependencies.local || dependencies.localRuntime) && !dependencies.tokenProvider) throw new Error(unavailable)
-  const origin = staging ? staging.platform : localHost ? environment.ORGMASTER_JENFU_SSO_BROKER_ORIGIN!
+  const origin = aiOrigin ?? (staging ? staging.platform : localHost ? environment.ORGMASTER_JENFU_SSO_BROKER_ORIGIN!
     : dependencies.localRuntime ? localAdministrationOrigins(dependencies.localRuntime).platform
-    : dependencies.local ? 'http://localhost:1000' : PLATFORM_PRINCIPAL_LIFECYCLE_ORIGIN
+    : dependencies.local ? 'http://localhost:1000' : PLATFORM_PRINCIPAL_LIFECYCLE_ORIGIN)
   const tokenProvider = dependencies.tokenProvider ?? defaultIdTokenProvider
   const fetchImpl = dependencies.fetch ?? fetch
-  const timeoutMs = orgmasterRevocationRequestTimeout(environment, origin)
+  const timeoutMs = aiOrigin ? 20_000 : orgmasterRevocationRequestTimeout(environment, origin)
 
   async function post(endpoint: string, body?: string) {
     const signal = AbortSignal.timeout(timeoutMs)
+    if(aiOrigin)return fetchImpl(origin+endpoint,{method:'POST',headers:{Authorization:'JenfuLocal '+signLocalAiRequest({privateKey:environment.JENFU_AI_LOCAL_WORKLOAD_PRIVATE_KEY!,subject:'orgmaster',audience:origin,method:'POST',url:origin+endpoint,body:body??''}),'Content-Type':'application/json',Accept:'application/json'},body,redirect:'error',signal})
     const token = localHost ? relayToken({
       sourceApp: 'orgmaster', sourceOrigin: environment.ORGMASTER_PUBLIC_BASE_URL!,
       targetOrigin: origin, path: endpoint,

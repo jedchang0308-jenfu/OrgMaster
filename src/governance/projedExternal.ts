@@ -17,3 +17,6 @@ export type ProjedExternalDecision = {
   commandId: string; requestId: string; expectedRevision: string
   action: 'approve' | 'reject' | 'disable' | 'restore'; note: string
 }
+export type ProjedExternalNotificationReceipt = {
+  contractVersion: typeof PROJED_EXTERNAL_VERSION; requestId: string; action: 'submit'|'bind'|'withdraw'
+} & ({state:'unknown'}|{state:'received';evidenceId:string;notificationSha256:string;evidenceKind:'immutable_original_request'|'once_bound_identity'|'irreversible_withdrawal'})

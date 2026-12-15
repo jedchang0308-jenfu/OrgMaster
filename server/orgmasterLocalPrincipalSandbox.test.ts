@@ -237,7 +237,7 @@ describe('OrgMaster local principal sandbox runtime gates', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const request = {
       url: '/api/orgmaster/governance/session', method: 'GET',
-      headers: { host: '127.0.0.1:5173', cookie: 'orgmaster_local_session_orgmaster-test=opaque-session-token' },
+      headers: { host: '127.0.0.1:5173', cookie: localSessionCookieName('orgmaster-test',undefined,'http://127.0.0.1:5173')+'=opaque-session-token' },
       socket: { remoteAddress: '127.0.0.1' },
     } as never
 

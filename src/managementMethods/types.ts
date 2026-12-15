@@ -63,7 +63,7 @@ export interface MethodMediaAssetV1 {
 }
 
 export interface MethodGenerationMetaV1 {
-  provider: 'openai' | 'fake'
+  provider: 'openai' | 'fake' | 'manual'
   model: string
   promptVersion: 'management-method-draft-v1'
   providerRequestId: string | null

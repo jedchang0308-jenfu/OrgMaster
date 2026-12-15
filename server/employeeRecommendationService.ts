@@ -1,4 +1,5 @@
 import OpenAI from 'openai'
+import { usesExternalToolModelBudget } from './externalToolModelBudget'
 import { z } from 'zod'
 import { readCurrentWorkspaceVersion } from './orgmasterWorkspaceStore'
 import { readActiveAiPdmRoleCatalog } from './applicationRoleCatalogRegistry'
@@ -10,7 +11,7 @@ import {
   type EmployeeRecommendationRequest, type EmployeeRecommendationResponse, type RecommendationMatch, type RecommendationPosition,
 } from '../src/governance/employeeRecommendations'
 
-const inputSchema = z.object({
+export const employeeRecommendationInputSchema = z.object({
   applicationId: z.literal('ai-pdm'), roleId: z.string().min(1).max(100),
   expectedRevision: z.string().min(1).max(200), expectedOrganizationVersionId: z.string().min(1).max(100), expectedOrganizationRevision: z.string().min(1).max(200),
   expectedCatalogVersion: z.string().min(1).max(200), expectedCatalogPayloadHash: z.string().min(1).max(200),
@@ -64,7 +65,7 @@ async function semanticMatches(model: string, apiKey: string, role: ExternalRole
 }
 
 export async function recommendGovernanceEmployees(root: string, body: unknown, current: { document: GovernanceDocumentV3; revision: string }, actor: GovernanceActorContext, signal?: AbortSignal): Promise<EmployeeRecommendationResponse> {
-  const parsed = inputSchema.safeParse(body)
+  const parsed = employeeRecommendationInputSchema.safeParse(body)
   if (!parsed.success) throw new GovernanceStoreError('INVALID_COMMAND')
   const input: EmployeeRecommendationRequest = parsed.data
   if (input.validTo !== null && Date.parse(input.validTo) <= Date.parse(input.validFrom)) throw new GovernanceStoreError('INVALID_VALIDITY')
@@ -88,10 +89,12 @@ export async function recommendGovernanceEmployees(root: string, body: unknown, 
     let matches = rules
     let method: EmployeeRecommendationResponse['method'] = 'rules'
     let fallback: EmployeeRecommendationResponse['fallback'] = null
-    const apiKey = process.env.OPENAI_API_KEY?.trim()
+    const externalTool=usesExternalToolModelBudget()
+    const apiKey = externalTool?undefined:process.env.OPENAI_API_KEY?.trim()
     const model = process.env.ORGMASTER_EMPLOYEE_RECOMMENDATION_MODEL?.trim() || process.env.ORGMASTER_MANAGEMENT_METHOD_MODEL?.trim()
     const context = aiContext(eligibleContext)
-    if (!apiKey || !model) fallback = 'not-configured'
+    if(externalTool)fallback='external-tool-model'
+    else if (!apiKey || !model) fallback = 'not-configured'
     else if (context.length > 200 || JSON.stringify(context).length > 70_000) fallback = 'context-limit'
     else if (context.length) {
       try {

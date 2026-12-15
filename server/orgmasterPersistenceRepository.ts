@@ -43,6 +43,7 @@ const transactionDatabase = new AsyncLocalStorage<Queryable>()
 const persistencePrincipal = new AsyncLocalStorage<string>()
 const localSandboxPersistenceTarget = new AsyncLocalStorage<string>()
 const localPrincipalDiagnosticContext = new AsyncLocalStorage<boolean>()
+const aiPublicationCovered = new AsyncLocalStorage<boolean>()
 
 export type OrgmasterLocalPersistenceDiagnosticStage =
   | 'governance_session_store_read'
@@ -203,6 +204,12 @@ function database(input?: Queryable) {
   return input ?? transactionDatabase.getStore() ?? poolForRuntime()
 }
 
+/** Native repositories reuse an already-owned transaction when a caller supplies one. */
+export function persistenceTransactionDatabaseOr(fallback: Queryable): Queryable {
+  return transactionDatabase.getStore() ?? fallback
+}
+export function persistenceTransactionActive() { return transactionDatabase.getStore() !== undefined }
+
 /** Governance owns this transaction. Every nested artifact read/write uses its one runtime client. */
 export async function withPersistenceTransaction<T>(run: () => Promise<T>): Promise<T> {
   if (!usesCloudSqlPersistence() || transactionDatabase.getStore()) return run()
@@ -230,10 +237,12 @@ export function orgmasterPdmPublicationEnabled() {
 export async function withOrgmasterPdmPublication<T>(actor: string, commandKey: string, request: unknown,
   run: (database?: Queryable) => Promise<T>, replay?: (database?: Queryable) => Promise<T>,
   options: { advanceLifecycleVersion?: boolean; assignmentPublication?: boolean } = {}) {
+  // The outer AI publication fences the effect and receipt together.
+  if (aiPublicationCovered.getStore()) return run(transactionDatabase.getStore())
   const pdm = orgmasterPdmPublicationEnabled()
   if (!(pdm || usesCloudSqlPersistence() && orgmasterFmsPublicationConfigured())) return run()
   if (transactionDatabase.getStore()) throw new OrgmasterPersistenceError('PERSISTENCE_WRITE_FAILED')
-  const enabled = pdm && (process.env.ORGMASTER_DEPLOYMENT_ENV !== 'production' || readOrgmasterPdmPublicationControl)
+  const enabled = pdm && (process.env.ORGMASTER_DEPLOYMENT_ENV !== 'production' && !(process.env.PORTAL_AI_ENVIRONMENT === 'local' && process.env.ORGMASTER_AI_ENABLED === '1') || readOrgmasterPdmPublicationControl)
   return publishAfterOrgmasterPdmRevocation({
     actor, commandKey, request, enabled, transaction: withPersistenceTransaction,
     database: currentPersistenceTransactionDatabase, deliveryDatabase: poolForRuntime,
@@ -241,6 +250,13 @@ export async function withOrgmasterPdmPublication<T>(actor: string, commandKey: 
     write: () => run(transactionDatabase.getStore() ?? poolForRuntime()),
     replay: replay ? () => replay(transactionDatabase.getStore() ?? poolForRuntime()) : undefined,
   })
+}
+
+/** Keeps native publication ordering while including the AI receipt in its transaction. */
+export function withOrgmasterAiPublication<T>(actor: string, operationId: string, request: unknown, run: () => Promise<T>,
+  options: { advanceLifecycleVersion?: boolean; assignmentPublication?: boolean } = {}) {
+  return withOrgmasterPdmPublication(actor, 'ai:' + operationId, request,
+    () => aiPublicationCovered.run(true, run), undefined, options)
 }
 
 export async function readOrgmasterPdmPublicationControl(database: Queryable) {

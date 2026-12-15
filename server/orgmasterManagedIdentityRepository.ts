@@ -2,7 +2,7 @@ import type { ManagedDailyIdentityV1, ManagedEmployeeNumberListReadModelV1, Mana
 import type { OrgmasterDatabase } from './orgmasterDatabase'
 import { createManagedIdentityStore, type ManagedIdentityAliasResolution, type ManagedIdentityConfirmationRead, type ManagedIdentityStoreV1 } from './orgmasterManagedIdentityStore'
 import type { ManagedLoginIdentity } from './orgmasterManagedLoginContract'
-import { currentPersistenceTransactionDatabase, usesCloudSqlPersistence } from './orgmasterPersistenceRepository'
+import { currentPersistenceTransactionDatabase, persistenceTransactionDatabaseOr, usesCloudSqlPersistence } from './orgmasterPersistenceRepository'
 
 export type ManagedIdentityRepositoryMode = 'local-json' | 'postgresql'
 
@@ -81,7 +81,7 @@ function managedLoginIdentityFromRow(row: Record<string, unknown>): ManagedLogin
 }
 
 export function createPostgresManagedIdentityRepository(database: OrgmasterDatabase): ManagedIdentityRepositoryV1 {
-  const run = async <T extends import('pg').QueryResultRow>(sql: string, values: unknown[] = []) => (await database.query<T>(sql, values)).rows
+  const run = async <T extends import('pg').QueryResultRow>(sql: string, values: unknown[] = []) => (await persistenceTransactionDatabaseOr(database).query<T>(sql, values)).rows
   return {
     mode: 'postgresql',
     async readExisting() { throw new Error('POSTGRES_REPOSITORY_READ_DOCUMENT_UNSUPPORTED') },

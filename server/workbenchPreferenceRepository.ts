@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto'
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdir, open, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { WORKBENCH_LIST_WIDTH_MAX, workbenchListWidthMin } from '../src/workspace/workbenchWidthPolicy'
 
@@ -7,6 +7,11 @@ export const WORKBENCH_PREFERENCE_MODULES = ['employees', 'positions', 'departme
 export type WorkbenchPreferenceModuleId = typeof WORKBENCH_PREFERENCE_MODULES[number]
 export interface WorkbenchListWidthProjection { preferredPx: number; updatedAt: string }
 export interface WorkbenchPreferenceDocument { version: 1; listWidths: Partial<Record<WorkbenchPreferenceModuleId, WorkbenchListWidthProjection>> }
+export interface WorkbenchPreferenceCommand { commandId: string; requestId: string }
+export interface WorkbenchPreferenceReceipt extends WorkbenchPreferenceCommand { moduleId: WorkbenchPreferenceModuleId; listWidthPx: number; listWidth: WorkbenchListWidthProjection }
+type StoredDocument = WorkbenchPreferenceDocument & { commandReceipts?: WorkbenchPreferenceReceipt[] }
+export class WorkbenchPreferenceCommandError extends Error { constructor(readonly code: 'PREFERENCE_COMMAND_CONFLICT' | 'PREFERENCE_COMMAND_INVALID') { super(code) } }
+export const isPreferenceCommandId = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
 
 const moduleSet = new Set<string>(WORKBENCH_PREFERENCE_MODULES)
 export function isWorkbenchPreferenceModuleId(value: string): value is WorkbenchPreferenceModuleId { return moduleSet.has(value) }
@@ -35,7 +40,8 @@ function sanitize(value: unknown): WorkbenchPreferenceDocument {
 
 export interface WorkbenchPreferenceRepository {
   read(principalId: string): Promise<WorkbenchPreferenceDocument>
-  upsert(principalId: string, moduleId: WorkbenchPreferenceModuleId, listWidthPx: number): Promise<WorkbenchListWidthProjection>
+  upsert(principalId: string, moduleId: WorkbenchPreferenceModuleId, listWidthPx: number, command?: WorkbenchPreferenceCommand): Promise<WorkbenchListWidthProjection>
+  command?(principalId: string, commandId: string): Promise<WorkbenchPreferenceReceipt | undefined>
 }
 
 export function createWorkbenchPreferenceRepository(root: string): WorkbenchPreferenceRepository {
@@ -46,26 +52,55 @@ export function createWorkbenchPreferenceRepository(root: string): WorkbenchPref
     queues.set(path, next)
     return next.finally(() => { if (queues.get(path) === next) queues.delete(path) })
   }
-  async function read(principalId: string) {
+  async function stored(principalId: string): Promise<StoredDocument> {
     const path = workbenchPreferenceFilePath(root, principalId)
-    try { return sanitize(JSON.parse(await readFile(path, 'utf8'))) }
+    try {
+      const value = JSON.parse(await readFile(path, 'utf8'))
+      const document = sanitize(value)
+      if (value.commandReceipts !== undefined && (!Array.isArray(value.commandReceipts) || value.commandReceipts.some((row: WorkbenchPreferenceReceipt) =>
+        !row || !isPreferenceCommandId(row.commandId) || !isPreferenceCommandId(row.requestId) || !isWorkbenchPreferenceModuleId(row.moduleId) || !isValidWorkbenchListWidth(row.listWidthPx, row.moduleId) || row.listWidth?.preferredPx !== row.listWidthPx || !Number.isFinite(Date.parse(row.listWidth?.updatedAt))))) throw Error('PREFERENCE_RECEIPTS_INVALID')
+      return { ...document, commandReceipts: value.commandReceipts ?? [] }
+    }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return emptyDocument()
       throw error
     }
   }
-  async function upsert(principalId: string, moduleId: WorkbenchPreferenceModuleId, listWidthPx: number) {
+  async function read(principalId: string) { return sanitize(await stored(principalId)) }
+  async function command(principalId: string, commandId: string) { return (await stored(principalId)).commandReceipts?.find(row => row.commandId === commandId) }
+  async function upsert(principalId: string, moduleId: WorkbenchPreferenceModuleId, listWidthPx: number, intent?: WorkbenchPreferenceCommand) {
+    if (intent && (!isPreferenceCommandId(intent.commandId) || !isPreferenceCommandId(intent.requestId))) throw new WorkbenchPreferenceCommandError('PREFERENCE_COMMAND_INVALID')
     const path = workbenchPreferenceFilePath(root, principalId)
     return enqueue(path, async () => {
-      const current = await read(principalId)
-      const projection = { preferredPx: listWidthPx, updatedAt: new Date().toISOString() }
-      const next: WorkbenchPreferenceDocument = { version: 1, listWidths: { ...current.listWidths, [moduleId]: projection } }
       await mkdir(dirname(path), { recursive: true })
-      const temporary = `${path}.${process.pid}.${Date.now()}.tmp`
+      // All native writers share a bounded cross-process lock. A stale lock is
+      // an unavailable source, never permission to remove another writer's lock.
+      let lock: Awaited<ReturnType<typeof open>> | undefined
+      const deadline = Date.now() + 2000
+      while (!lock) {
+        try { lock = await open(path + '.lock', 'wx', 0o600) }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || Date.now() >= deadline) throw error; await new Promise(resolve => setTimeout(resolve, 20)) }
+      }
+      const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`
+      try {
+      const current = await stored(principalId)
+      const existing = intent && current.commandReceipts?.find(row => row.commandId === intent.commandId)
+      if (existing) {
+        if (existing.moduleId !== moduleId || existing.listWidthPx !== listWidthPx) throw new WorkbenchPreferenceCommandError('PREFERENCE_COMMAND_CONFLICT')
+        return existing.listWidth
+      }
+      const projection = { preferredPx: listWidthPx, updatedAt: new Date().toISOString() }
+      // Intent, effect and authoritative result occupy one atomic file rename.
+      const next: StoredDocument = { version: 1, listWidths: { ...current.listWidths, [moduleId]: projection }, commandReceipts: [ ...(current.commandReceipts ?? []), ...(intent ? [{ ...intent, moduleId, listWidthPx, listWidth: projection }] : []) ] }
       await writeFile(temporary, `${JSON.stringify(next)}\n`, { encoding: 'utf8', mode: 0o600 })
       await rename(temporary, path)
       return projection
+      } finally {
+        await unlink(temporary).catch(() => undefined)
+        await lock.close()
+        await unlink(path + '.lock')
+      }
     })
   }
-  return { read, upsert }
+  return { read, upsert, command }
 }

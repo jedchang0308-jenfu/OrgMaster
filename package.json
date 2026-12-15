@@ -115,7 +115,8 @@
     "test:dev-057:projed-employee-links": "vitest run server/orgmasterUserEmployeeRelationships.test.ts server/orgmasterUsers.test.ts server/orgmasterProjedEmployeeLinks.test.ts server/orgmasterProjedUsers.test.ts src/components/GovernanceUsers.test.tsx src/components/GovernanceCenter.test.tsx",
     "test:dev-057:projed-employee-links:postgres": "tsx scripts/test-dev057-projed-employee-links-postgres.mjs",
     "test:dev-057:unified-pdm:postgres": "tsx scripts/test-dev057-unified-pdm-qualification-postgres.mjs",
-    "test:dev-057:projed-employee-links:ui": "node scripts/verify-dev057-projed-employee-links-ui.mjs"
+    "test:dev-057:projed-employee-links:ui": "node scripts/verify-dev057-projed-employee-links-ui.mjs",
+    "test:dev-074": "vitest run server/aiAppApi.test.ts server/aiNativeInputSchemas.test.ts server/aiAuthorizationVersion.test.ts server/aiPublicationOptions.test.ts server/aiProductionConfig.test.ts && node --test scripts/dev074-ai-connection-migration.test.mjs"
   },
   "dependencies": {
     "@dagrejs/dagre": "3.1.1",
