@@ -1,3 +1,4 @@
+import {AI_PRODUCTION_ENV, AI_CONNECTION_MODE} from './dev074-ai-connection-migration.mjs'
 import {LOGIN_APPEND_START,LOGIN_PERFORMANCE_PENDING,LOGIN_PERFORMANCE_ENTRIES,LOGIN_PERFORMANCE_MODE} from './dev057-login-performance-migration.mjs'
 import {GOVERNANCE_READ_ENTRIES,GOVERNANCE_READ_MODE} from './dev057-governance-read-migration.mjs'
 import { ERP_EXPENSE_ENTRIES } from './dev057-erp-expense-migration.mjs'
@@ -238,7 +239,7 @@ function removeSourceFixture(root) {
   const resolvedRoot = path.resolve(root)
   assert.equal(path.dirname(resolvedRoot), path.resolve(ROOT))
   assert.ok(path.basename(resolvedRoot).startsWith('.dev040-tool-image-rotation-'))
-  fs.rmSync(resolvedRoot, { recursive: true, force: true })
+  fs.rmSync(resolvedRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
 
 before(() => {
@@ -2150,4 +2151,25 @@ test('login performance tool rotation permits only the sealed prefix plus review
  assertRotationCode(()=>assertToolInfrastructureTransition(sourceFixture.root,before,runtime),'SOURCE_INPUT_DRIFT')
  const extra=commitProfileVariant(after,p=>{p.migrations.entries.push({...LOGIN_PERFORMANCE_ENTRIES.at(-1),order:p.migrations.entries.length+1})},'unreviewed login suffix')
  assertRotationCode(()=>assertToolInfrastructureTransition(sourceFixture.root,before,extra),'SOURCE_INPUT_DRIFT')
+})
+
+test('AI tool transition requires the exact published prefix, runtime values and unchanged migration target', () => {
+  const current = productionProfile()
+  const before = commitProfileVariant(sourceFixture.rotationSourceRevision, p => {
+    for (const k of Object.keys(p)) delete p[k]
+    Object.assign(p, structuredClone(current))
+    p.migrations.entries = current.migrations.entries.slice(0, 116)
+    p.environment.requiredPlainEnvironmentNames = p.environment.requiredPlainEnvironmentNames.filter(k => !Object.hasOwn(AI_PRODUCTION_ENV, k))
+    for (const key of Object.keys(AI_PRODUCTION_ENV)) delete p.environment.fixedValues[key]
+  }, 'prior non-AI profile')
+  const after = commitProfileVariant(before, p => Object.assign(p, current), 'AI runtime and migration pair')
+  assert.equal(assertToolInfrastructureTransition(sourceFixture.root, before, after).disposition, AI_CONNECTION_MODE)
+  for (const mutate of [
+    p => { p.environment.fixedValues.ORGMASTER_AI_PLATFORM_SERVICE_SUBJECT = 'wrong' },
+    p => { p.migrations.jobName = 'wrong' },
+    p => { p.migrations.entries[116].sourceSha256 = '0'.repeat(64) },
+  ]) {
+    const drift = commitProfileVariant(after, mutate, 'reject AI source drift')
+    assertRotationCode(() => assertToolInfrastructureTransition(sourceFixture.root, before, drift), 'SOURCE_INPUT_DRIFT')
+  }
 })

@@ -391,11 +391,19 @@ export function assertToolInfrastructureTransition(root, beforeRevision, afterRe
     if (!same(withoutMigrations(beforeProfile),withoutMigrations(afterProfile)) || !same(nonRecipeInfrastructureEntries(root,beforeRevision),nonRecipeInfrastructureEntries(root,afterRevision))) fail('SOURCE_INPUT_DRIFT')
     return {disposition:LOGIN_PERFORMANCE_MODE,beforeFingerprint,afterFingerprint}
   }
-  if(afterProfile.migrations?.entries?.at(-1)?.path===AI_CONNECTION_ENTRY.path){
-    try{assertAiConnectionAppend(beforeProfile.migrations,afterProfile.migrations)}catch{fail('SOURCE_INPUT_DRIFT')}
-    const normalize=p=>({...p,migrations:null,environment:{...p.environment,requiredPlainEnvironmentNames:p.environment.requiredPlainEnvironmentNames.filter(k=>!(k in AI_PRODUCTION_ENV)),fixedValues:Object.fromEntries(Object.entries(p.environment.fixedValues).filter(([k])=>!(k in AI_PRODUCTION_ENV)))}})
-    if(!same(normalize(beforeProfile),normalize(afterProfile))||!same(nonRecipeInfrastructureEntries(root,beforeRevision),nonRecipeInfrastructureEntries(root,afterRevision)))fail('SOURCE_INPUT_DRIFT')
-    return {disposition:AI_CONNECTION_MODE,beforeFingerprint,afterFingerprint}
+  if (afterProfile.migrations?.entries?.at(-1)?.path === AI_CONNECTION_ENTRY.path
+    && !same(beforeProfile.migrations, afterProfile.migrations)) {
+    try { assertAiConnectionAppend(beforeProfile.migrations, afterProfile.migrations) } catch { fail('SOURCE_INPUT_DRIFT') }
+    const expected = structuredClone(beforeProfile)
+    expected.migrations.entries = afterProfile.migrations.entries
+    for (const [name, value] of Object.entries(AI_PRODUCTION_ENV)) {
+      if (Object.hasOwn(expected.environment.fixedValues, name) || expected.environment.requiredPlainEnvironmentNames.includes(name)) fail('SOURCE_INPUT_DRIFT')
+      expected.environment.requiredPlainEnvironmentNames.push(name)
+      expected.environment.fixedValues[name] = value
+    }
+    if (!same(expected, afterProfile)
+      || !same(nonRecipeInfrastructureEntries(root, beforeRevision), nonRecipeInfrastructureEntries(root, afterRevision))) fail('SOURCE_INPUT_DRIFT')
+    return { disposition: AI_CONNECTION_MODE, beforeFingerprint, afterFingerprint }
   }
   const callerProfileAppend = isDev057CallerProfileAppend(beforeProfile, afterProfile)
   let disposition
