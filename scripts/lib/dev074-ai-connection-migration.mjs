@@ -54,7 +54,8 @@ export function assertAiConnectionReleaseAuthority(readiness,authorization,inten
 export function assertAiRuntimeAppend(before,after){
  const plain=after?.plainEnvironment
  if(!plain||Object.entries(AI_PRODUCTION_ENV).some(([k,v])=>plain[k]!==v))fail('AI_CONNECTION_RUNTIME_CHANGED')
- const strip=o=>({...o,plainEnvironment:Object.fromEntries(Object.entries(o.plainEnvironment??{}).filter(([k])=>!(k in AI_PRODUCTION_ENV))),...(o.template?{template:{...o.template,containers:o.template.containers?.map(c=>({...c,env:c.env?.filter(e=>!(e.name in AI_PRODUCTION_ENV))}))}}:{})})
- if(Object.keys(AI_PRODUCTION_ENV).some(k=>k in (before?.plainEnvironment??{}))||!same(strip(before),strip(after)))fail('AI_CONNECTION_RUNTIME_CHANGED')
+ if(Object.keys(AI_PRODUCTION_ENV).some(k=>Object.hasOwn(before.plainEnvironment,k))
+    || !same({...before.plainEnvironment,...AI_PRODUCTION_ENV},plain)
+    || !same(before.secretVersions,after.secretVersions))fail('AI_CONNECTION_RUNTIME_CHANGED')
  return true
 }

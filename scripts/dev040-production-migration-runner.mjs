@@ -1,4 +1,5 @@
-import { AI_CONNECTION_MODE, AI_CONNECTION_SLICE, AI_CONNECTION_REMEDIATION, AI_CONNECTION_ENTRIES, AI_CONNECTION_ENTRY, AI_CONNECTION_PENDING, AI_CONNECTION_LEDGER_COUNTS, AI_PRODUCTION_ENV, assertAiConnectionEntries, assertAiConnectionAppend, assertAiConnectionReleaseAuthority, assertAiRuntimeAppend } from './lib/dev074-ai-connection-migration.mjs'
+#!/usr/bin/env node
+import { AI_CONNECTION_MODE, AI_CONNECTION_LEDGER_COUNTS, assertAiConnectionEntries } from './lib/dev074-ai-connection-migration.mjs'
 import { LOGIN_LEDGER_COUNTS, LOGIN_PERFORMANCE_ENTRY, LOGIN_PERFORMANCE_MODE, assertLoginPerformanceEntries } from './lib/dev057-login-performance-migration.mjs'
 import { GOVERNANCE_READ_ENTRY, GOVERNANCE_READ_MODE, assertGovernanceReadEntries } from './lib/dev057-governance-read-migration.mjs'
 import { ERP_EXPENSE_ENTRY, ERP_EXPENSE_MODE, assertErpExpenseEntries } from './lib/dev057-erp-expense-migration.mjs'

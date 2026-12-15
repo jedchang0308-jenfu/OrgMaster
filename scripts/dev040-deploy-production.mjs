@@ -1,4 +1,5 @@
-import { AI_CONNECTION_MODE, AI_CONNECTION_SLICE, AI_CONNECTION_REMEDIATION, AI_CONNECTION_ENTRIES, AI_CONNECTION_ENTRY, AI_CONNECTION_PENDING, AI_CONNECTION_LEDGER_COUNTS, AI_PRODUCTION_ENV, assertAiConnectionEntries, assertAiConnectionAppend, assertAiConnectionReleaseAuthority, assertAiRuntimeAppend } from './lib/dev074-ai-connection-migration.mjs'
+#!/usr/bin/env node
+import { AI_CONNECTION_MODE, AI_CONNECTION_SLICE, AI_CONNECTION_REMEDIATION, AI_CONNECTION_ENTRY, AI_PRODUCTION_ENV } from './lib/dev074-ai-connection-migration.mjs'
 import { LOGIN_PERFORMANCE_ENTRIES, LOGIN_PERFORMANCE_MODE, LOGIN_PERFORMANCE_SLICE, LOGIN_PERFORMANCE_REMEDIATION, assertLoginPerformanceAppend } from './lib/dev057-login-performance-migration.mjs'
 import { GOVERNANCE_READ_ENTRIES, GOVERNANCE_READ_MODE, GOVERNANCE_READ_SLICE, GOVERNANCE_READ_REMEDIATION } from './lib/dev057-governance-read-migration.mjs'
 import { ERP_EXPENSE_ENTRIES, ERP_EXPENSE_MODE } from './lib/dev057-erp-expense-migration.mjs'
@@ -453,6 +454,7 @@ async function main() {
   const previousRuntime = baseline.runtime.value.runtimeConfig ?? baseline.runtime.value
   const previousMode = previousRuntime.plainEnvironment?.ORGMASTER_JENFU_SSO_HANDOFF_MODE ?? null
   let plainEnvironment = options.dev014Activate || options.dev014PrincipalLifecycleV2Remediation ? resolvePlainEnvironment(profile, previousRuntime.plainEnvironment, {}) : previousRuntime.plainEnvironment
+  if (options.dev074AiConnectionAppend) plainEnvironment = { ...plainEnvironment, ...AI_PRODUCTION_ENV }
   if ((options.migrationOnly && options.dev057ProjedExternalAppend && options.schemaPredecessorRef)
     || appArtifactReuse?.appliedSchema) {
     // The capsule freezes the future candidate target. Provider readback still

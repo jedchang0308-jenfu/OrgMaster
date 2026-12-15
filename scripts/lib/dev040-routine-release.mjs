@@ -1,4 +1,4 @@
-import { AI_CONNECTION_MODE, AI_CONNECTION_SLICE, AI_CONNECTION_REMEDIATION, AI_CONNECTION_ENTRIES, AI_CONNECTION_ENTRY, AI_CONNECTION_PENDING, AI_CONNECTION_LEDGER_COUNTS, AI_PRODUCTION_ENV, assertAiConnectionEntries, assertAiConnectionAppend, assertAiConnectionReleaseAuthority, assertAiRuntimeAppend } from './dev074-ai-connection-migration.mjs'
+import { AI_CONNECTION_MODE, AI_CONNECTION_SLICE, AI_PRODUCTION_ENV, assertAiConnectionAppend, assertAiConnectionReleaseAuthority, assertAiRuntimeAppend } from './dev074-ai-connection-migration.mjs'
 import { LOGIN_PERFORMANCE_ENTRIES, LOGIN_PERFORMANCE_ENTRY, LOGIN_PERFORMANCE_MODE, LOGIN_PERFORMANCE_SLICE, assertLoginPerformanceEntries, assertLoginPerformanceAppend, assertLoginPerformanceReleaseAuthority } from './dev057-login-performance-migration.mjs'
 import { GOVERNANCE_READ_MODE, GOVERNANCE_READ_SLICE, assertGovernanceReadAppend, assertGovernanceReadReleaseAuthority } from './dev057-governance-read-migration.mjs'
 import { ERP_EXPENSE_MODE, ERP_EXPENSE_SLICE, assertErpExpenseAppend, assertErpExpenseReleaseAuthority } from './dev057-erp-expense-migration.mjs'
@@ -1059,7 +1059,14 @@ export async function verifyRoutineRelease({ root, profile, transport, intent, v
     if (!same(expected, runtimeConfig)) fail('DEV057_CALLER_RUNTIME_CHANGED')
   }
   const aiConnectionAppend = values.readiness?.devId === 'DEV-074' && values.readiness?.slice === AI_CONNECTION_SLICE
-  if(aiConnectionAppend) assertAiRuntimeAppend(baselineRuntime,runtimeConfig)
+  if(aiConnectionAppend) {
+    assertAiRuntimeAppend(baselineRuntime,runtimeConfig)
+    const prior=structuredClone(profile)
+    prior.environment.requiredPlainEnvironmentNames=prior.environment.requiredPlainEnvironmentNames.filter(name=>!Object.hasOwn(AI_PRODUCTION_ENV,name))
+    for(const name of Object.keys(AI_PRODUCTION_ENV)) delete prior.environment.fixedValues[name]
+    assertRuntimeConfig(prior,baselineRuntime)
+    assertRuntimeConfig(profile,runtimeConfig)
+  }
   const loginPerformanceAppend = values.readiness?.devId === 'DEV-057' && values.readiness?.slice === LOGIN_PERFORMANCE_SLICE
   const governanceReadAppend = values.readiness?.devId === 'DEV-057' && values.readiness?.slice === GOVERNANCE_READ_SLICE
   const erpExpenseAppend = values.readiness?.devId === 'DEV-057' && values.readiness?.slice === ERP_EXPENSE_SLICE
