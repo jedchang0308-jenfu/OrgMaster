@@ -449,9 +449,9 @@ Dani ERP 角色的原生表單 validate200、changes500 `GOVERNANCE_READ_FAILED`
 Source檢查：required Node組634例（633 PASS／1既有SKIP）、DEV070 57/57、tool rotation86/86與29/29、production-tools7/7與10/10、abort、app2160 PASS／11既有SKIP（276檔PASS／6檔SKIP）、local-sandbox73/73、TypeScript、build及DB boundary PASS。完整QC曾停在本機缺少tool lock指定pg8.21.0；只在工作樹migration-runner子目錄補既有lock closure後，受影響tool與其餘獨立檢查均通過，未將該次aggregate指令寫成成功。GitHub required CI以PR最新head另行核對。094的ERP authority `$reader$`與舊090逐字相同，LF SHA256=`e71bb0e755c5bda7827467e2892e025f2e4bccc3cb5c6eb293c0fbdf7e3e1f53`；既有有效的普通請款／審核／財務判定證據可沿相同輸入重用。首敗、原生61項與tool補驗完整logs均保留；本機測試資料目錄已由原QC初始化器清理，可丟棄cluster沿既有manager停止及清理。
 
 <a id="erp-after-login-1214"></a>
-### ERP 在登入讀取優化後接入（2026-12-14，候選）
+### ERP 在登入讀取優化及 DEV-074 後接入（2026-12-16，候選）
 
-本節取代 12/11 的 ERP 追加基線。現役發布收據的 109 筆清單可按原 SHA 重建。先由 #353 沿登入發布流程追加 115–121 七筆並讀回相同的 118 筆。一般發布不自動加入 ERP。ERP owner 完成原生生命週期契約及必要 ACL，Platform 029 與對應候選就緒後，才可沿 OrgMaster 獨立完整發布流程選擇 `--dev057-erp-expense-append`。拒絕從 109 直接跳過登入版、僅遷移模式、重複追加及任何前綴漂移。ERP 生效後的一般發布沿用完整清單。
+本節取代 12/11 的 ERP 追加基線。以 master 8f8db471 為準，109 筆後依序包含登入 115–121 七筆與 DEV-074 122、123 兩筆。執行前讀回完整 118 筆版本及雜湊。一般發布不自動加入 ERP。ERP owner 完成原生生命週期契約及必要 ACL，Platform 029 與對應候選就緒後，才可沿 OrgMaster 獨立完整發布流程選擇 `--dev057-erp-expense-append`。拒絕從 109 直接跳過登入版、僅遷移模式、重複追加及任何前綴漂移。ERP 生效後的一般發布沿用完整清單。
 
 | 帳本順序 | SQL 版本 | 作用 |
 | --- | --- | --- |
