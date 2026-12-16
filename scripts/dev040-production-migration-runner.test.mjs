@@ -580,13 +580,13 @@ test('user-directory fixed runner accepts only exact 65/66/67/68/69-to-70 and re
 test('ERP late install resumes only from exact reviewed prefixes, never from the live pre-login ledger',async()=>{
  const {bundle}=fixture({erpExpense:true})
  const run=(ledger,statements)=>executeProductionMigration({bundle,database:fakeDatabase(ledger,statements),target:ERP_EXPENSE_TARGET,sourceRevision:H40,denyDatabaseConnect:async()=>true})
- for(const count of [118,119,120,121,122,123]){
+ for(const count of [118,119,120,121,122,123,124]){
    const result=await run(ledgerFor(bundle,count),[])
-   assert.equal(result.ledgerCount,123)
-   assert.equal(result.applied,123-count)
+   assert.equal(result.ledgerCount,124)
+   assert.equal(result.applied,124-count)
    assert.equal(result.replayed,count)
  }
- for(const count of [90,109,115,118,119,120,121,122,123]){
+ for(const count of [90,109,115,118,119,120,121,122,123,124]){
    const ledger=ledgerFor(bundle,count), statements=[]
    if(count>=118)ledger[count-1].checksum_sha256='0'.repeat(64)
    await assert.rejects(run(ledger,statements),/MIGRATION_(EXISTING_LEDGER_COUNT_INVALID|LEDGER_PREFIX_MISMATCH)/)
