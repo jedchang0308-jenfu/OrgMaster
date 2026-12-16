@@ -1,5 +1,7 @@
 # OrgMaster 開發任務
 
+- **2026-12-16 · DEV-057**　[ERP 於登入版之後接入](specs/DEV-057-identity-and-grant-contract-boundary.md#erp-after-login-1214) 依賴 master 8f8db471 的 118 筆基線（含 DEV-074 122、123）。隔離 PG17.10 通過 13/13。隔離候選追加 124 → 094 → 095 → 125 → 126，正式未執行。
+
 - [DEV-074 跨系統 AI 原生接線](specs/DEV-074-platform-ai-connections.md)：正式候選接線與隔離驗證中；JENFU/DEV-023，跨系統窗口前暫停 merge／正式寫入。
 
 - **2026-12-14 · P0**　[DEV-057 現行資料、登入與超管清單](specs/DEV-057-governance-read-performance.md#current-data-and-login)。[121 雙站完整操作與補驗](specs/DEV-057-governance-read-performance.md#dev057-121-final) 180／180 成功，144 筆計時、36 筆暖機，身分與兩份名單逐筆符合 [120](specs/DEV-057-governance-read-performance.md#dev057-120-compat)。38 項中十倍歷史 3 項、五倍人數 4 項成長率超標，`OVER_LIMIT` 退出 1。五倍組經 Platform／直接搜尋 p95 為 1407／1274 ms，AI-PDM 切頁與篩選 p50 為 472／460 ms。[資格欄簡化](specs/DEV-057-governance-read-performance.md#dev057-121-ui)合成元件 2,550 人中位數 853.0 → 785.5 ms，元件 27 項通過。新建置原驗收 32／38，五倍人數 6 項超標。[七站容量與證據](specs/DEV-057-governance-read-performance.md#dev057-seven-capacity)正式讀回 1 個接流量修訂、1 實例上限、池 6。候選補正式池防護，隔離 PG18 尖峰 6、關閉後 0，七站來源綁定與多人獨立驗證待主控核對。僅 Platform 超管的原生新增命令另行補驗通過，保留[先前逾時及配對](specs/DEV-057-governance-read-performance.md#dev057-121-inputs)。保留 [117 首次完整量測](specs/DEV-057-governance-read-performance.md#dev057-journeys)與併發 10／10、116 三方 14 項及 115 六小時 663 輪操作失敗 0、收尾退出 1 的原紀錄。v2 預設關閉，#353、#355 已合併，未發布。[六站首站准入](specs/DEV-057-governance-read-performance.md#dev057-first-owner-proof)分開核對現役、建置與驗證主線，待正式來源及收據重新綁定。

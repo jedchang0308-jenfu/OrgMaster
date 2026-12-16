@@ -447,3 +447,22 @@ Dani ERP 角色的原生表單 validate200、changes500 `GOVERNANCE_READ_FAILED`
 本輪結果：disposable PG17.10 第12次完整61項 PASS，包括實際 ERP0.121.3 `createAuthorityReader`、正常協調 administration grant/revoke、兩個同Principal provider aliases各唯一可見、撤權立即刪除既有 ERP session、兩 alias consumer403、實際 Platform029 epoch hook及 runtime DDL／sibling core拒絕。Employee／provider proof僅為獨立合成 fixture，管理任命全部沿原生 writer，未建立真人任命。首輪及後續有效失敗保留在 `output/erp-source-production/`；修正包含 fixture原生PDM前置、owner gate、獨立cluster連線槽、合成provider pair、正常first-login初始化及publication版本oracle。沒有改寫任何正式gate或將失敗改成PASS。
 
 Source檢查：required Node組634例（633 PASS／1既有SKIP）、DEV070 57/57、tool rotation86/86與29/29、production-tools7/7與10/10、abort、app2160 PASS／11既有SKIP（276檔PASS／6檔SKIP）、local-sandbox73/73、TypeScript、build及DB boundary PASS。完整QC曾停在本機缺少tool lock指定pg8.21.0；只在工作樹migration-runner子目錄補既有lock closure後，受影響tool與其餘獨立檢查均通過，未將該次aggregate指令寫成成功。GitHub required CI以PR最新head另行核對。094的ERP authority `$reader$`與舊090逐字相同，LF SHA256=`e71bb0e755c5bda7827467e2892e025f2e4bccc3cb5c6eb293c0fbdf7e3e1f53`；既有有效的普通請款／審核／財務判定證據可沿相同輸入重用。首敗、原生61項與tool補驗完整logs均保留；本機測試資料目錄已由原QC初始化器清理，可丟棄cluster沿既有manager停止及清理。
+
+<a id="erp-after-login-1214"></a>
+### ERP 在登入讀取優化及 DEV-074 後接入（2026-12-16，候選）
+
+本節取代 12/11 的 ERP 追加基線。以 master 8f8db471 為準，109 筆後依序包含登入 115–121 七筆與 DEV-074 122、123 兩筆。執行前讀回完整 118 筆版本及雜湊。一般發布不自動加入 ERP。ERP owner 完成原生生命週期契約及必要 ACL，Platform 029 與對應候選就緒後，才可沿 OrgMaster 獨立完整發布流程選擇 `--dev057-erp-expense-append`。拒絕從 109 直接跳過登入版、僅遷移模式、重複追加及任何前綴漂移。ERP 生效後的一般發布沿用完整清單。
+
+| 帳本順序 | SQL 版本 | 作用 |
+| --- | --- | --- |
+| 119 | 124 | 在 094 之前安裝私有函式，暫時不回傳 ERP 授權。逐筆提交中斷時，Portal 仍能讀取其他站。 |
+| 120 | 094 | 原檔，發布 ERP 權限查詢與撤權規則。 |
+| 121 | 095 | 原檔，發布原生管理員目錄。 |
+| 122 | 125 | 為 ERP 建立專用的個人管理權查詢，採 121 的身分候選及既有權限判斷，保留其他站的查詢與 ACL。 |
+| 123 | 126 | 收回業務群組的 OrgMaster 授權讀取，改由獨立唯讀角色執行單一函式。 |
+
+**首次上線的身分前提**　DBA 先準備相互獨立的 NOLOGIN 群組 jenfu_erp_runtime 和 jenfu_erp_authority_reader。業務 IAM 登入只加入前者（5432，上限 4），授權 IAM 登入只加入後者（5433，上限 2，預設唯讀）。兩者均不得繼承對方、migrator 或管理角色。兩個代理分別指定不同的 IAM 身分。另用獨立維運登入切換至 jenfu_erp_migrator。094 至 126 完成前維持等待模式，禁止業務流量。正式放行前逐一以實際登入讀回 session_user、角色成員與有效權限，核對業務不能執行授權函式、授權不能存取業務表或切換角色、正常授權及撤權有效。若失敗，維持入口關閉，保留帳本並按前向修復程序處理。
+
+104 在沒有 ERP 時略過個人查詢的建立。只補 094/095 會造成 Portal 個人清單失敗。只補舊查詢又會沿用 095 之前的管理員目錄，導致有任命者看不到 ERP。拒絕自行補寫帳本或修改已發布 SQL。若中斷，保持 ERP 入口關閉，讀回每筆版本及雜湊，沿原核定發布流程從相符位置續行。其他站入口異常先停止發布，依 owner 流程恢復應用並用前向修正處理資料庫。
+
+合成驗證使用 `npm run test:dev-057:projed-employee-links:postgres -- --erp-after-login`，指定 DEV047_POSTGRES_BIN 與 ORGMASTER_DEV057_{PLATFORM,PROJED,PDM,ERP}_ROOT 對應的本機來源。隔離 PG 17.10 使用已核對的 ERP schema 與 lifecycle SQL、Portal 個人清單實作、實際 ERP authority reader。各階段保留原入口，任命與撤銷核對原生授權、兩個登入別名、錯誤身分、既有工作階段及 DDL 拒絕。這組測試不含正式雲端驗收、七站尖峰或完整 ProJED 回歸。
