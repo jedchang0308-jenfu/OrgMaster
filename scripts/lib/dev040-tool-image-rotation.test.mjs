@@ -2133,7 +2133,7 @@ test('governance tool append binds the exact 90-entry prefix and excludes separa
  const before=commitProfileVariant(sourceFixture.rotationSourceRevision,profile=>{profile.migrations.entries=baseline},'governance 90-entry predecessor')
  const after=commitProfileVariant(before,profile=>{profile.migrations.entries=[...baseline,...GOVERNANCE_READ_ENTRIES]},'append five reviewed governance readers')
  assert.equal(assertToolInfrastructureTransition(sourceFixture.root,before,after).disposition,GOVERNANCE_READ_MODE)
- const drift=commitProfileVariant(after,profile=>{profile.migrations.entries[118].appliedSha256='0'.repeat(64)},'altered governance reader')
+ const drift=commitProfileVariant(after,profile=>{profile.migrations.entries[90].appliedSha256='0'.repeat(64)},'altered governance reader')
  assertRotationCode(()=>assertToolInfrastructureTransition(sourceFixture.root,before,drift),'SOURCE_INPUT_DRIFT')
  const mixed=commitProfileVariant(before,profile=>{profile.migrations.entries=[...baseline,...ERP_EXPENSE_ENTRIES,...GOVERNANCE_READ_ENTRIES]},'mixed ERP governance authority')
  assertRotationCode(()=>assertToolInfrastructureTransition(sourceFixture.root,before,mixed),'SOURCE_INPUT_DRIFT')
