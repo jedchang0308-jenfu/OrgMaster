@@ -1,3 +1,5 @@
+import { fromPlatformLaunch } from './platformLogout'
+import { requestPlatformLogout } from './platformLogout'
 import { InlineSpinner } from '../components/InlineSpinner'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { AuthApiError, getAuthMode, getCurrentSession, getDevelopmentAuthMode, loginDevelopmentProfile, logoutCurrentSession, type AuthModeResponse, type AuthSessionView, type DevelopmentAuthMode, type DevelopmentAuthProfileView } from './authApiClient'
@@ -94,6 +96,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
           }
           try {
             const mode = await getAuthMode()
+            if (active && mode.ssoHandoffEnabled && error.code !== 'auth_epoch_stale' && fromPlatformLaunch()) {
+              window.location.assign('/api/auth/jenfu-sso/start?returnTo=' + encodeURIComponent(ssoLoginReturnTo()))
+              return
+            }
             if (active) setState({ kind: 'login', mode, message: ssoLoginMessage() ?? (error.code === 'auth_epoch_stale' ? '登入已失效，請重新登入。' : undefined) })
           } catch (modeError) {
             if (active) setState(blockedState(modeError))
@@ -155,6 +161,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   async function logout() {
     if (recoveryFlight.current) return
     if (state.kind !== 'authenticated' && state.kind !== 'logout-failed') return
+    if (!state.session.developmentProfile && requestPlatformLogout()) return
     const previous = state
     setState({ kind: 'logout-processing', session: previous.session, mode: previous.mode, employeeNumberManagementEnabled: previous.employeeNumberManagementEnabled })
     try {
