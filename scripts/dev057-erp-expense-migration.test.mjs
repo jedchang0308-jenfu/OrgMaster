@@ -35,14 +35,14 @@ test('ERP expense authority appends the exact ERP authority and native catalog w
  assert.equal(sourceSha256(unwrapMigrationTransaction(bytes)),entry.appliedSha256)
  }
  assert.equal(assertErpExpenseEntries(complete.entries),complete.entries)
- assert.equal(assertErpExpenseAppend(previous,complete).pendingMigrationCount,4)
- for(const count of [88,89,90,92,105,107,109,115,119,120,121]) assert.throws(()=>assertErpExpenseAppend({...previous,entries:complete.entries.slice(0,count)},complete))
- assert.deepEqual(complete.entries.slice(-4).map(e=>[e.order,e.version]),[[119,'dev057-orgmaster-124'],[120,'dev057-orgmaster-094'],[121,'dev057-orgmaster-095'],[122,'dev057-orgmaster-125']])
+ assert.equal(assertErpExpenseAppend(previous,complete).pendingMigrationCount,5)
+ for(const count of [88,89,90,92,105,107,109,115,119,120,121,122]) assert.throws(()=>assertErpExpenseAppend({...previous,entries:complete.entries.slice(0,count)},complete))
+ assert.deepEqual(complete.entries.slice(-5).map(e=>[e.order,e.version]),[[119,'dev057-orgmaster-124'],[120,'dev057-orgmaster-094'],[121,'dev057-orgmaster-095'],[122,'dev057-orgmaster-125'],[123,'dev057-orgmaster-126']])
  assert.equal(selectDeployMigrationMode({dev057ErpExpenseAppend:true},profile,previous),ERP_EXPENSE_MODE)
  assert.equal(selectDeployMigrationMode({},profile,complete),ERP_EXPENSE_MODE)
  assert.notEqual(selectDeployMigrationMode({},profile,previous),ERP_EXPENSE_MODE)
  assert.throws(()=>assertErpExpenseAppend(complete,complete))
- for(const index of [0,78,79,84,86,87,90,108,115,118,119,120,121]){const changed=structuredClone(complete);changed.entries[index].appliedSha256='0'.repeat(64);assert.throws(()=>assertErpExpenseAppend(previous,changed))}
+ for(const index of [0,78,79,84,86,87,90,108,115,118,119,120,121,122]){const changed=structuredClone(complete);changed.entries[index].appliedSha256='0'.repeat(64);assert.throws(()=>assertErpExpenseAppend(previous,changed))}
  assert.throws(()=>assertErpExpenseAppend({...previous,entries:previous.entries.slice(0,79)},complete))
  assert.throws(()=>assertErpExpenseEntries([...complete.entries,complete.entries.at(-1)]))
 })
@@ -57,15 +57,15 @@ test('ERP expense authority CLI and authority bind exact immutable sequence and 
  const authorization={...common,schemaVersion:'orgmaster.routine-release-authorization.v1',authorizationBasis:'OPERATOR_INVOKED_DEPLOY_PRODUCTION'}
  assert.equal(assertErpExpenseReleaseAuthority(readiness,authorization,intent).releaseMode,ERP_EXPENSE_MODE)
  for(const change of [{ownerApplicationId:'projed'},{sourceRevision:'c'.repeat(40)},{remediation:{}},{slice:'057-PROJED-EMPLOYEE-LINK'},{toolRotationRef:{uri:'gs://other',sha256:'c'.repeat(64)}}])assert.throws(()=>assertErpExpenseReleaseAuthority(readiness,{...authorization,...change},intent))
- assert.equal(ERP_EXPENSE_TARGET.entryCount,122)
- assert.deepEqual(ERP_EXPENSE_TARGET.allowedExistingLedgerCounts,[118,119,120,121,122])
+ assert.equal(ERP_EXPENSE_TARGET.entryCount,123)
+ assert.deepEqual(ERP_EXPENSE_TARGET.allowedExistingLedgerCounts,[118,119,120,121,122,123])
  assert.throws(()=>parseOrgmasterRunnerArgs(['--migration-mode','ARBITRARY_SQL']))
 })
 
-test('ERP expense authority receipt requires the full 122-entry ledger and the planned four immutable appends',()=>{
+test('ERP expense authority receipt requires the full 123-entry ledger and the planned five immutable appends',()=>{
  const intent={sourceRevision:'a'.repeat(40),migrationManifestSha256:complete.manifestSha256}
- const base={schemaVersion:'jenfu.dev012.migration-receipt.v1',ownerApplicationId:'orgmaster',sourceRevision:intent.sourceRevision,manifestSha256:complete.manifestSha256,status:'PASS',boundaryStatus:'PASS',database:'jenfu_prod',ledger:'orgmaster_core.schema_migrations',baselineCount:10,minimumLedgerCount:10,ledgerCount:122,applied:4,replayed:118,crossDatabaseDenials:[{database:'jenfu_dev',denied:true},{database:'jenfu_stg',denied:true}]}
- const check=core=>assertMigrationReceipt({...core,receiptSha256:sha256(canonicalize(core))},{application:{id:'orgmaster'}},intent,{allowForward:true,forwardPlan:{releaseMode:ERP_EXPENSE_MODE,pendingMigrationCount:4}})
- for(const applied of [0,1,2,3,4])assert.doesNotThrow(()=>check({...base,applied,replayed:122-applied}))
- for(const change of [{ledgerCount:121},{applied:5,replayed:115},{crossDatabaseDenials:[]},{database:'jenfu_dev'}])assert.throws(()=>check({...base,...change}),/MIGRATION_RECEIPT_INVALID/)
+ const base={schemaVersion:'jenfu.dev012.migration-receipt.v1',ownerApplicationId:'orgmaster',sourceRevision:intent.sourceRevision,manifestSha256:complete.manifestSha256,status:'PASS',boundaryStatus:'PASS',database:'jenfu_prod',ledger:'orgmaster_core.schema_migrations',baselineCount:10,minimumLedgerCount:10,ledgerCount:123,applied:5,replayed:118,crossDatabaseDenials:[{database:'jenfu_dev',denied:true},{database:'jenfu_stg',denied:true}]}
+ const check=core=>assertMigrationReceipt({...core,receiptSha256:sha256(canonicalize(core))},{application:{id:'orgmaster'}},intent,{allowForward:true,forwardPlan:{releaseMode:ERP_EXPENSE_MODE,pendingMigrationCount:5}})
+ for(const applied of [0,1,2,3,4,5])assert.doesNotThrow(()=>check({...base,applied,replayed:123-applied}))
+ for(const change of [{ledgerCount:122},{applied:6,replayed:117},{crossDatabaseDenials:[]},{database:'jenfu_dev'}])assert.throws(()=>check({...base,...change}),/MIGRATION_RECEIPT_INVALID/)
 })

@@ -3646,7 +3646,7 @@ test('ordinary releases preserve an already-adopted ERP generation without addin
  assert.notEqual(plan.releaseMode,ERP_EXPENSE_MODE)
 })
 
-test('ERP expense planner accepts only the exact 118-to-122 full release with its own authority', async () => {
+test('ERP expense planner accepts only the exact 118-to-123 full release with its own authority', async () => {
   const erpFiles=new Map([...erpProfile.migrations.entries,...ERP_EXPENSE_ENTRIES].map(e=>[e.path,fs.readFileSync(e.path)]))
   const erpBundle=buildDev040MigrationBundle(erpProfile,buildOrgmasterPackage(n1c),erpFiles,newSource,{releaseMode:ERP_EXPENSE_MODE,executionMode:'full_release'})
   const before=buildDev040MigrationBundle(erpProfile,buildOrgmasterPackage(n1c),erpFiles,oldSource)
@@ -3659,7 +3659,7 @@ test('ERP expense planner accepts only the exact 118-to-122 full release with it
   attachForwardInfra(h)
   const plan = await verifyRoutineRelease(h.input)
   assert.equal(plan.releaseMode, ERP_EXPENSE_MODE)
-  assert.equal(plan.pendingMigrationCount, 4)
+  assert.equal(plan.pendingMigrationCount, 5)
   await assert.rejects(verifyRoutineRelease({ ...h.input, executionMode: 'migration_only' }), /ERP_EXPENSE_FULL_RELEASE_REQUIRED/)
   h.input.values.readiness.remediation = CENTRAL_EMPLOYEE_REMEDIATION
   await assert.rejects(verifyRoutineRelease(h.input), /AUTHORITY_INVALID/)

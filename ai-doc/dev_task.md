@@ -1,6 +1,6 @@
 # OrgMaster 開發任務
 
-- **2026-12-16 · DEV-057**　[ERP 於登入版之後接入](specs/DEV-057-identity-and-grant-contract-boundary.md#erp-after-login-1214) 依賴 master 8f8db471 的 118 筆基線（含 DEV-074 122、123）。隔離 PG17.10 通過 12/12，遷移及發布測試 214/214。隔離候選追加 124 → 094 → 095 → 125，正式未執行。
+- **2026-12-16 · DEV-057**　[ERP 於登入版之後接入](specs/DEV-057-identity-and-grant-contract-boundary.md#erp-after-login-1214) 依賴 master 8f8db471 的 118 筆基線（含 DEV-074 122、123）。隔離 PG17.10 通過 13/13。隔離候選追加 124 → 094 → 095 → 125 → 126，正式未執行。
 
 - [DEV-074 跨系統 AI 原生接線](specs/DEV-074-platform-ai-connections.md)：正式候選接線與隔離驗證中；JENFU/DEV-023，跨系統窗口前暫停 merge／正式寫入。
 

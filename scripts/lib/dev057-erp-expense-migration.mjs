@@ -34,6 +34,13 @@ export const ERP_EXPENSE_ENTRIES = Object.freeze([
     "path": "db/migrations/125_dev057_late_erp_portal_authority.sql",
     "sourceSha256": "270f553818e768061428ab52c0e98a0e79f036d929805f67d208f7a1fc3e4dc6",
     "appliedSha256": "b71af040c0a7202409b6b10a0dfd399cccadde1d4ab24f5851a3a98947db8ea8"
+  },
+  {
+    "order": 123,
+    "version": "dev057-orgmaster-126",
+    "path": "db/migrations/126_dev057_erp_authority_reader.sql",
+    "sourceSha256": "c0925a387b3d3c04343a02a6593ac1c38ecfea8c9cb958fe1cfe80502fc74a1f",
+    "appliedSha256": "4a76830c3cc3f096fa59a92a656a07ed7558828b10cf332415f8bdf4a3ab387a"
   }
 ].map(Object.freeze))
 export const ERP_EXPENSE_ENTRY = ERP_EXPENSE_ENTRIES.at(-1)

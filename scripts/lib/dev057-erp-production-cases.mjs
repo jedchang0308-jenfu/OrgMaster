@@ -85,7 +85,7 @@ export async function verifyErpExpenseProduction({ admin, connect, handle, actor
     assert.equal((await admin.query("SELECT to_regclass('orgmaster_core.erp_assignment_versions_v1') object")).rows[0].object, null)
   })
   await check('ERP source-bound native owner contracts precede Platform 029 and OrgMaster 094/095', async () => {
-    await admin.query('CREATE ROLE jenfu_erp_runtime LOGIN; CREATE ROLE erp_fixture_owner NOLOGIN')
+    await admin.query('CREATE ROLE jenfu_erp_runtime NOLOGIN; CREATE ROLE jenfu_erp_authority_reader NOLOGIN; CREATE ROLE erp_test_business LOGIN IN ROLE jenfu_erp_runtime; CREATE ROLE erp_test_reader LOGIN IN ROLE jenfu_erp_authority_reader; ALTER ROLE erp_test_reader SET default_transaction_read_only=on; CREATE ROLE erp_fixture_owner NOLOGIN')
     await admin.query(`GRANT CREATE ON DATABASE "${handle.databaseName}" TO erp_fixture_owner; SET ROLE erp_fixture_owner`)
     try { for (const sql of inputs.values()) await admin.query(sql) }
     finally { await admin.query('RESET ROLE') }
@@ -118,9 +118,17 @@ export async function verifyErpExpenseProduction({ admin, connect, handle, actor
   })
   const aliases = (await admin.query('SELECT principal_issuer,principal_subject FROM orgmaster_contract.v_active_principal_accounts_v1 WHERE principal_id=$1', [principal])).rows
   assert.ok(aliases.length >= 2, 'The fixture must include two native aliases of one Principal')
-  const erp = await connect('jenfu_erp_runtime')
+  const erp = await connect('erp_test_business')
+  const readerClient = await connect('erp_test_reader')
+  await check('Separate IAM-style logins cannot cross the business and authority boundary', async () => {
+    assert.equal((await readerClient.query('SHOW transaction_read_only')).rows[0].transaction_read_only,'on')
+    await assert.rejects(erp.query("SELECT * FROM orgmaster_contract.read_erp_session_authority_v1('a','b','c','d')"), /permission denied/)
+    await assert.rejects(readerClient.query('SELECT 1 FROM erp_hcm_core.erp_auth_sessions'), /permission denied/)
+    await assert.rejects(readerClient.query('SET ROLE jenfu_erp_runtime'), /permission denied/)
+    await assert.rejects(erp.query('SET ROLE jenfu_erp_authority_reader'), /permission denied/)
+  })
   const authority = async (alias = aliases[0], who = principal, employee = employeeId) =>
-    (await erp.query('SELECT * FROM orgmaster_contract.read_erp_session_authority_v1($1,$2,$3,$4)', [who, employee, alias.principal_issuer, alias.principal_subject])).rows
+    (await readerClient.query('SELECT * FROM orgmaster_contract.read_erp_session_authority_v1($1,$2,$3,$4)', [who, employee, alias.principal_issuer, alias.principal_subject])).rows
   const visibility = async () => (await platform.query('SELECT * FROM orgmaster_contract.v_portal_app_visibility_v1 ORDER BY application_id,principal_issuer,principal_subject')).rows
   const existing = (await visibility()).filter(value => value.application_id !== 'erp-hcm')
   // Use the same principal-scoped query as the deployed Portal, not just the legacy view.
@@ -188,7 +196,7 @@ export async function verifyErpExpenseProduction({ admin, connect, handle, actor
   })
   const {createAuthorityReader}=await import(pathToFileURL(resolve(erpRoot,'src/authority.ts')).href)
   const withReader=async run=>{
-    const reader=createAuthorityReader({ORGMASTER_AUTHORITY_DATABASE_URL:`postgres://jenfu_erp_runtime@${handle.host}:${handle.port}/${handle.databaseName}`})
+    const reader=createAuthorityReader({ORGMASTER_AUTHORITY_DATABASE_URL:`postgres://erp_test_reader@${handle.host}:${handle.port}/${handle.databaseName}`})
     try{return await run(reader)}finally{await reader.close()}
   }
   await check(`ERP actual ${version} consumer parses both native aliases and the exact administrator permissions`,()=>withReader(async reader=>{
