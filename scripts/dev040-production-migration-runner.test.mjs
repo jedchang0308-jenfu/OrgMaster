@@ -430,7 +430,7 @@ for(const mode of ['legacy', 'administration', 'projed', 'external', 'users', 's
   const projed = mode === 'projed'
   const scoped = mode === 'scoped'
   const target=loginPerformance ? LOGIN_PERFORMANCE_TARGET : governanceRead ? GOVERNANCE_READ_TARGET : erpExpense ? ERP_EXPENSE_TARGET : employeeDeadline ? EMPLOYEE_DEADLINE_TARGET : unifiedPdm ? UNIFIED_PDM_TARGET : centralEmployee ? CENTRAL_EMPLOYEE_TARGET : employeeLink ? EMPLOYEE_LINK_TARGET : appAdminFull ? APP_ADMIN_FULL_TARGET : governanceUpdate ? GOVERNANCE_UPDATE_TARGET : greaseAdmin ? GREASE_ADMIN_TARGET : canonicalWrite ? CANONICAL_WRITE_TARGET : fullAccess ? FULL_ACCESS_TARGET : greaseTrap ? GREASE_TRAP_TARGET : scoped ? ADMIN_SCOPE_TARGET : users ? DEV057_USERS_TARGET : external ? DEV057_EXTERNAL_TARGET : projed ? DEV057_PROJED_TARGET : administration?DEV070_TARGET:TARGET
-  const baselineCount = loginPerformance ? (mode.endsWith('-replay') ? LOGIN_PERFORMANCE_ENTRY.order : LOGIN_PERFORMANCE_TARGET.allowedExistingLedgerCounts[0]) : governanceRead ? (mode.endsWith('-replay') ? GOVERNANCE_READ_ENTRY.order : mode.endsWith('-resume') ? 92 : 90) : mode === 'erp-expense-replay' ? 120 : erpExpense ? 116 : employeeDeadline ? 89 : unifiedPdm ? 87 : centralEmployee ? 86 : appAdminFull ? 79 : employeeLink ? 78 : governanceUpdate ? 76 : greaseAdmin ? 75 : canonicalWrite ? 74 : fullAccess ? 73 : greaseTrap ? 72 : scoped ? 71 : users ? 65 : external ? 64 : projed ? 60 : 31
+  const baselineCount = loginPerformance ? (mode.endsWith('-replay') ? LOGIN_PERFORMANCE_ENTRY.order : LOGIN_PERFORMANCE_TARGET.allowedExistingLedgerCounts[0]) : governanceRead ? (mode.endsWith('-replay') ? GOVERNANCE_READ_ENTRY.order : mode.endsWith('-resume') ? 92 : 90) : mode === 'erp-expense-replay' ? 122 : erpExpense ? 118 : employeeDeadline ? 89 : unifiedPdm ? 87 : centralEmployee ? 86 : appAdminFull ? 79 : employeeLink ? 78 : governanceUpdate ? 76 : greaseAdmin ? 75 : canonicalWrite ? 74 : fullAccess ? 73 : greaseTrap ? 72 : scoped ? 71 : users ? 65 : external ? 64 : projed ? 60 : 31
   const input = fixture({loginPerformance,governanceRead,erpExpense,employeeDeadline,unifiedPdm,centralEmployee,employeeLink,administration, projed, external, users, scoped, greaseTrap, fullAccess, canonicalWrite, greaseAdmin, governanceUpdate,appAdminFull})
   const requests = [], statements = []
   const ledger = ledgerFor(input.bundle, baselineCount)
@@ -580,15 +580,15 @@ test('user-directory fixed runner accepts only exact 65/66/67/68/69-to-70 and re
 test('ERP late install resumes only from exact reviewed prefixes, never from the live pre-login ledger',async()=>{
  const {bundle}=fixture({erpExpense:true})
  const run=(ledger,statements)=>executeProductionMigration({bundle,database:fakeDatabase(ledger,statements),target:ERP_EXPENSE_TARGET,sourceRevision:H40,denyDatabaseConnect:async()=>true})
- for(const count of [116,117,118,119,120]){
+ for(const count of [118,119,120,121,122]){
    const result=await run(ledgerFor(bundle,count),[])
-   assert.equal(result.ledgerCount,120)
-   assert.equal(result.applied,120-count)
+   assert.equal(result.ledgerCount,122)
+   assert.equal(result.applied,122-count)
    assert.equal(result.replayed,count)
  }
- for(const count of [90,109,115,116,117,118,119,120]){
+ for(const count of [90,109,115,118,119,120,121,122]){
    const ledger=ledgerFor(bundle,count), statements=[]
-   if(count>=116)ledger[count-1].checksum_sha256='0'.repeat(64)
+   if(count>=118)ledger[count-1].checksum_sha256='0'.repeat(64)
    await assert.rejects(run(ledger,statements),/MIGRATION_(EXISTING_LEDGER_COUNT_INVALID|LEDGER_PREFIX_MISMATCH)/)
    assert.equal(writesStarted(statements),false)
  }
@@ -597,7 +597,7 @@ test('ERP late install resumes only from exact reviewed prefixes, never from the
 test('governance runner rejects missing baseline, ERP ledger and checksum drift before writes',async()=>{
  const input=fixture({governanceRead:true})
  const erp=fixture({erpExpense:true})
- for(const ledger of [ledgerFor(input.bundle,89),[...ledgerFor(erp.bundle,90),...ledgerFor(erp.bundle,119).slice(-2)],ledgerFor(erp.bundle,120),ledgerFor(input.bundle,92).map((row,index)=>index===91?{...row,checksum_sha256:'0'.repeat(64)}:row)]) {
+ for(const ledger of [ledgerFor(input.bundle,89),[...ledgerFor(erp.bundle,90),...ledgerFor(erp.bundle,121).slice(-2)],ledgerFor(erp.bundle,122),ledgerFor(input.bundle,92).map((row,index)=>index===91?{...row,checksum_sha256:'0'.repeat(64)}:row)]) {
    const statements=[]
    await assert.rejects(executeProductionMigration({bundle:input.bundle,database:fakeDatabase(ledger,statements),target:GOVERNANCE_READ_TARGET,sourceRevision:H40,denyDatabaseConnect:async()=>true}),/MIGRATION_(EXISTING_LEDGER_COUNT_INVALID|LEDGER_PREFIX_MISMATCH)/)
    assert.equal(writesStarted(statements),false)

@@ -107,7 +107,7 @@ function aiPdmResolveCommandPath(path: string) {
   const match = path.match(/^\/applications\/ai-pdm\/commands\/([^/]+)\/resolve-unknown$/)
   return match ? decodeURIComponent(match[1]) : null
 }
-function aiPdmMutation(body: Record<string, unknown>, stableRoleId: string, action: 'preview' | 'publish'): AiPdmRoleCapabilityMutation {
+export function aiPdmMutation(body: Record<string, unknown>, stableRoleId: string, action: 'preview' | 'publish'): AiPdmRoleCapabilityMutation {
   const operation = String(body.operation ?? '')
   if (operation !== 'set_position_adoptions' && operation !== 'set_assignment_sources') throw new AiPdmRoleCapabilityStoreError('INVALID_COMMAND')
   const mutation: AiPdmRoleCapabilityMutation = {
@@ -138,7 +138,7 @@ function aiPdmMutation(body: Record<string, unknown>, stableRoleId: string, acti
   return mutation
 }
 
-function privilegedMutation(body: Record<string, unknown>, phase: 'preview' | 'publish') {
+export function privilegedMutation(body: Record<string, unknown>, phase: 'preview' | 'publish') {
   if (body.contractVersion !== 'orgmaster.privileged-assignment-operation.v1' || body.phase !== phase || body.applicationId !== 'ai-pdm' || body.stableRoleId !== 'role-system-admin') throw new PrivilegedAssignmentError('INVALID_COMMAND')
   const operation = body.operation
   const payload = body.payload
@@ -215,7 +215,7 @@ function financialExpected(body: Record<string, unknown>) {
   return { ...nested, ...body }
 }
 
-function financialRoleAssignmentRequest(body: Record<string, unknown>, phase: 'preview' | 'publish'): FinancialRoleAssignmentInput | FinancialRoleAssignmentPublishInput {
+export function financialRoleAssignmentRequest(body: Record<string, unknown>, phase: 'preview' | 'publish'): FinancialRoleAssignmentInput | FinancialRoleAssignmentPublishInput {
   const expected = financialExpected(body)
   const scope = recordBody(body.scope)
   const request: FinancialRoleAssignmentInput = {
@@ -236,7 +236,7 @@ function financialRoleAssignmentRequest(body: Record<string, unknown>, phase: 'p
   return request
 }
 
-function financialManagementGrantRequest(body: Record<string, unknown>, phase: 'preview' | 'publish'): FinancialManagementGrantInput | FinancialManagementGrantPublishInput {
+export function financialManagementGrantRequest(body: Record<string, unknown>, phase: 'preview' | 'publish'): FinancialManagementGrantInput | FinancialManagementGrantPublishInput {
   const expected = financialExpected(body)
   const operations = Array.isArray(body.operations) ? body.operations.map((raw) => {
     const operation = recordBody(raw)
@@ -259,7 +259,7 @@ function financialManagementGrantRequest(body: Record<string, unknown>, phase: '
   return request
 }
 
-function financialCatalogReleaseRequest(body: Record<string, unknown>) {
+export function financialCatalogReleaseRequest(body: Record<string, unknown>) {
   const release = recordBody(body.release ?? body.catalogRelease)
   const expected = financialExpected(body)
   return {
@@ -275,7 +275,7 @@ function financialCatalogReleaseRequest(body: Record<string, unknown>) {
   }
 }
 
-function financialInitialAuthorityRequest(body: Record<string, unknown>, phase: 'preview' | 'publish'): FinancialInitialAuthorityInput | FinancialInitialAuthorityPublishInput {
+export function financialInitialAuthorityRequest(body: Record<string, unknown>, phase: 'preview' | 'publish'): FinancialInitialAuthorityInput | FinancialInitialAuthorityPublishInput {
   const expected = financialExpected(body)
   const scope = recordBody(body.scope)
   const request: FinancialInitialAuthorityInput = {

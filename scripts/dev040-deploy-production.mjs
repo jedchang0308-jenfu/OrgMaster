@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { LOGIN_PERFORMANCE_ENTRIES, LOGIN_PERFORMANCE_MODE, LOGIN_PERFORMANCE_SLICE, LOGIN_PERFORMANCE_REMEDIATION } from './lib/dev057-login-performance-migration.mjs'
+import { AI_CONNECTION_MODE, AI_CONNECTION_SLICE, AI_CONNECTION_REMEDIATION, AI_CONNECTION_ENTRY, AI_PRODUCTION_ENV } from './lib/dev074-ai-connection-migration.mjs'
+import { LOGIN_PERFORMANCE_ENTRIES, LOGIN_PERFORMANCE_MODE, LOGIN_PERFORMANCE_SLICE, LOGIN_PERFORMANCE_REMEDIATION, assertLoginPerformanceAppend } from './lib/dev057-login-performance-migration.mjs'
 import { GOVERNANCE_READ_ENTRIES, GOVERNANCE_READ_MODE, GOVERNANCE_READ_SLICE, GOVERNANCE_READ_REMEDIATION } from './lib/dev057-governance-read-migration.mjs'
 import { ERP_EXPENSE_ENTRIES, ERP_EXPENSE_MODE } from './lib/dev057-erp-expense-migration.mjs'
 import { ERP_EXPENSE_SLICE, ERP_EXPENSE_REMEDIATION } from './lib/dev057-erp-expense-migration.mjs'
@@ -69,7 +70,9 @@ export function parseDeployProductionArgs(argv) {
   options.dev070AdministrationAppend = false
   options.dev070FullAccessAppend = false
   options.dev038GreaseAdminAppend = false
+  options.dev074AiConnectionAppend = false
   options.dev057LoginPerformanceAppend = false
+  options.freezeMaintenanceSource = false
   options.dev057GovernanceReadAppend = false
   options.dev057ErpExpenseAppend = false
   options.dev057ProjetSigninAppend = false
@@ -111,6 +114,7 @@ export function parseDeployProductionArgs(argv) {
     } else if (arg === '--migration-only' && !options.migrationOnly) options.migrationOnly = true
     else if (arg === '--check' && !options.check) options.check = true
     else if (arg === '--prepare-only' && !options.prepareOnly) options.prepareOnly = true
+    else if (arg === '--freeze-maintenance-source' && !options.freezeMaintenanceSource) options.freezeMaintenanceSource = true
     else if (arg === '--reuse-aborted-app-artifact' && !options.reuseAbortedAppArtifact) options.reuseAbortedAppArtifact = true
     else if (arg === '--dev057-projed-users-append' && !options.dev057ProjedUsersAppend) options.dev057ProjedUsersAppend = true
     else if (arg === '--dev057-projed-external-append' && !options.dev057ProjedExternalAppend) options.dev057ProjedExternalAppend = true
@@ -121,6 +125,7 @@ export function parseDeployProductionArgs(argv) {
     else if (arg === '--dev059-administration-scope-append' && !options.dev059AdminScopeAppend) options.dev059AdminScopeAppend = true
     else if(arg==='--dev070-full-application-admin-append'&&!options.dev070FullAccessAppend)options.dev070FullAccessAppend=true
     else if(arg==='--dev038-grease-trap-administrator-append'&&!options.dev038GreaseAdminAppend)options.dev038GreaseAdminAppend=true
+    else if(arg==='--dev074-ai-connection-append'&&!options.dev074AiConnectionAppend)options.dev074AiConnectionAppend=true
     else if(arg==='--dev057-login-performance-append'&&!options.dev057LoginPerformanceAppend)options.dev057LoginPerformanceAppend=true
     else if(arg==='--dev057-governance-read-append'&&!options.dev057GovernanceReadAppend)options.dev057GovernanceReadAppend=true
     else if(arg==='--dev057-erp-expense-append'&&!options.dev057ErpExpenseAppend)options.dev057ErpExpenseAppend=true
@@ -213,15 +218,20 @@ export function parseDeployProductionArgs(argv) {
   const dev058Mode = Number(options.dev058RolePolicyAppend)
   const dev059Mode = Number(options.dev059FmsAuthorityAppend)
   const dev060Mode = Number(options.dev060FmsCatalogActivationAppend)
-  const dev070Mode=Number(options.dev057LoginPerformanceAppend)+Number(options.dev057GovernanceReadAppend)+Number(options.dev057ErpExpenseAppend)+Number(options.dev057EmployeeDeadlineAppend)+Number(options.dev057ProjetSigninAppend)+Number(options.dev057UnifiedPdmAppend)+Number(options.dev057CentralEmployeeAppend)+Number(options.dev070AppAdminFullAppend)+Number(options.dev057ProjedEmployeeLinkAppend)+Number(options.dev070GovernanceUpdateAppend)+Number(options.dev038GreaseAdminAppend)+Number(options.dev070CanonicalWriteAppend)+Number(options.dev070FullAccessAppend)+Number(options.dev070AdministrationAppend)+Number(options.dev070FmsProjectionCurrentAppend)
+  const dev070Mode=Number(options.dev074AiConnectionAppend)+Number(options.dev057LoginPerformanceAppend)+Number(options.dev057GovernanceReadAppend)+Number(options.dev057ErpExpenseAppend)+Number(options.dev057EmployeeDeadlineAppend)+Number(options.dev057ProjetSigninAppend)+Number(options.dev057UnifiedPdmAppend)+Number(options.dev057CentralEmployeeAppend)+Number(options.dev070AppAdminFullAppend)+Number(options.dev057ProjedEmployeeLinkAppend)+Number(options.dev070GovernanceUpdateAppend)+Number(options.dev038GreaseAdminAppend)+Number(options.dev070CanonicalWriteAppend)+Number(options.dev070FullAccessAppend)+Number(options.dev070AdministrationAppend)+Number(options.dev070FmsProjectionCurrentAppend)
   if (options.dev038GreaseTrapAppend && (controlled || dev014Mode || dev057Mode || dev058Mode || dev059Mode || dev060Mode || dev070Mode || options.dev059AdminScopeAppend || options.smokeRotationRef || options.infraReceiptRef || options.infraReuseRef || options.principalOnlyRecoveryRef || options.reuseAbortedAppArtifact)) throw new Error('DEV038_CONTROLLED_TRANSITION_INPUT_INVALID')
   if(options.dev038GreaseTrapAppend&&!options.dbFreeMaintenanceRef)throw new Error('DEV038_MAINTENANCE_BINDING_REQUIRED')
   if (options.dev059AdminScopeAppend && (controlled || dev014Mode || dev057Mode || dev058Mode || dev059Mode || dev060Mode || dev070Mode || options.smokeRotationRef || options.infraReceiptRef || options.infraReuseRef || options.principalOnlyRecoveryRef || options.reuseAbortedAppArtifact)) throw new Error('DEV059_CONTROLLED_TRANSITION_INPUT_INVALID')
-  if (options.dev057LoginPerformanceAppend && options.dbFreeMaintenanceRef) throw new Error('LOGIN_PERFORMANCE_MAINTENANCE_INVALID')
+  if (options.freezeMaintenanceSource && (!options.dev057LoginPerformanceAppend || Object.entries(options).some(
+    ([key, value]) => !['check', 'freezeMaintenanceSource', 'dev057LoginPerformanceAppend'].includes(key) && value !== false && value !== null
+  ))) throw new Error('LOGIN_PERFORMANCE_FREEZE_OPTIONS_INVALID')
+  if (options.dev057LoginPerformanceAppend && !options.freezeMaintenanceSource && !options.dbFreeMaintenanceRef)
+    throw new Error('DEV038_MAINTENANCE_BINDING_REQUIRED')
   if (options.dev057GovernanceReadAppend && options.dbFreeMaintenanceRef) throw new Error('GOVERNANCE_READ_MAINTENANCE_INVALID')
   if (options.dev057ErpExpenseAppend && (options.migrationOnly || options.dbFreeMaintenanceRef)) throw new Error('ERP_EXPENSE_FULL_RELEASE_REQUIRED')
   if(dev070Mode>1)throw new Error('DEV070_CONTROLLED_TRANSITION_INPUT_INVALID')
-  if(dev070Mode&&(controlled||dev014Mode||dev057Mode||dev058Mode||dev059Mode||dev060Mode||options.smokeRotationRef||options.infraReceiptRef||options.infraReuseRef||options.principalOnlyRecoveryRef||options.reuseAbortedAppArtifact))throw new Error('DEV070_CONTROLLED_TRANSITION_INPUT_INVALID')
+  const aiSmokePair = options.dev074AiConnectionAppend && options.toolRotationRef && options.smokeRotationRef
+  if(dev070Mode&&(controlled||dev014Mode||dev057Mode||dev058Mode||dev059Mode||dev060Mode||(options.smokeRotationRef&&!aiSmokePair)||options.infraReceiptRef||options.infraReuseRef||options.principalOnlyRecoveryRef||options.reuseAbortedAppArtifact))throw new Error('DEV070_CONTROLLED_TRANSITION_INPUT_INVALID')
   const dev060SmokeRotationContinuation = dev060Mode === 1 && options.toolRotationRef !== null && options.smokeRotationRef !== null && options.infraOption === null
   if (dev058Mode && (controlled || dev014Mode || dev057Mode || dev059Mode || dev060Mode)) throw new Error('DEV058_CONTROLLED_TRANSITION_INPUT_INVALID')
   if ((dev058Mode === 1) !== (options.infraOption === 'dev058')) throw new Error('DEV058_CONTROLLED_TRANSITION_INPUT_INCOMPLETE')
@@ -255,6 +265,28 @@ export function parseDeployProductionArgs(argv) {
 
 export const parseArgs = parseDeployProductionArgs
 
+// Capacity admission needs a verified source before a maintenance receipt exists.
+// This stage cannot create an intent, dispatch an owner workflow or change traffic.
+export async function freezeLoginMaintenanceSource({ profile, sourceLock, baselineBundle, bundle, verifySource, transport, check }) {
+  const { pendingMigrationCount } = assertLoginPerformanceAppend(baselineBundle, bundle)
+  if (bundle.sourceRevision !== sourceLock.sourceRevision || bundle.manifestSha256 !== sourceLock.migrationManifestSha256)
+    throw new Error('LOGIN_PERFORMANCE_SOURCE_MISMATCH')
+  await verifySource()
+  const bucket = profile.artifact.releaseBucket
+  const uri = `gs://${bucket}/receipts/releases/${sourceLock.releaseId}/source-lock.json`
+  const sourceLockRef = check ? null : (await transport.putJson(uri, sourceLock, { bucket, prefix: 'receipts' })).ref
+  return { status: check ? 'SOURCE_READY' : 'SOURCE_FROZEN', releaseAuthority: false, releaseId: sourceLock.releaseId,
+    sourceRevision: sourceLock.sourceRevision, sourceLockRef, pendingMigrationCount }
+}
+
+export function assertLoginMaintenanceSource(expected, frozen, ref, bucket) {
+  if (ref?.uri !== `gs://${bucket}/receipts/releases/${expected.releaseId}/source-lock.json`
+    || !Number.isFinite(Date.parse(frozen?.observedAt)) || Date.parse(frozen.observedAt) > Date.parse(expected.observedAt)
+    || canonicalize(frozen) !== canonicalize({ ...expected, observedAt: frozen.observedAt })
+    || ref.sha256 !== sha256(Buffer.from(`${canonicalize(frozen)}\n`))) throw new Error('LOGIN_PERFORMANCE_SOURCE_MISMATCH')
+  return frozen
+}
+
 export function selectDeployMigrationMode(options, profile, baselineBundle) {
   const baselineTail=baselineBundle?.entries?.at(-1)?.version
   const currentTail=profile.migrations.entries.at(-1)?.version
@@ -262,6 +294,7 @@ export function selectDeployMigrationMode(options, profile, baselineBundle) {
   // The ERP suffix is optional and is not in the ordinary login profile.
   // Explicit append must win even when the current login tail is already deployed.
   if(options.dev057ErpExpenseAppend || baselineTail===ERP_EXPENSE_ENTRIES.at(-1).version && !options.dev057LoginPerformanceAppend && !options.dev057GovernanceReadAppend) return ERP_EXPENSE_MODE
+  if(options.dev074AiConnectionAppend || adopted===AI_CONNECTION_ENTRY.version) return AI_CONNECTION_MODE
   if(options.dev057LoginPerformanceAppend || adopted===LOGIN_PERFORMANCE_ENTRIES.at(-1).version) return LOGIN_PERFORMANCE_MODE
   if(options.dev057GovernanceReadAppend || adopted===GOVERNANCE_READ_ENTRIES.at(-1).version) return GOVERNANCE_READ_MODE
   if(options.dev057ProjetSigninAppend) return PROJET_SIGNIN_MODE
@@ -387,11 +420,27 @@ async function main() {
   const observedAt = new Date().toISOString()
   const releaseId = options.dbFreeMaintenanceRef ? options.dbFreeMaintenanceRef.uri.split('/').at(-2) : `ORGMASTER-REL-${observedAt.replace(/[^0-9]/gu, '')}-${git.sourceRevision.slice(0, 7).toUpperCase()}`
   const deadlineAt = new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString()
-  const sourceLock = buildSourceFreeze({ profile, releaseId, observedAt, git, sourceIdentityBytes: createGitSourceIdentity(root, git.sourceRevision),
-    migrationBundle: await buildMigrationBundle(git.sourceRevision, {
+  const migrationBundle = await buildMigrationBundle(git.sourceRevision, {
       releaseMode: selectDeployMigrationMode(options,profile,baseline.bundle?.value),
       executionMode: options.migrationOnly ? 'migration_only' : 'full_release',
-    }) })
+    })
+  let sourceLock = buildSourceFreeze({ profile, releaseId, observedAt, git, sourceIdentityBytes: createGitSourceIdentity(root, git.sourceRevision), migrationBundle })
+  if (options.freezeMaintenanceSource) {
+    const result = await freezeLoginMaintenanceSource({ profile, sourceLock, baselineBundle: baseline.bundle.value,
+      bundle: migrationBundle.bundle, check: options.check, transport, verifySource: async () => {
+        await verifyOfficialMergedSource({ repository: profile.application.repository, branch: profile.application.branch,
+          revision: git.sourceRevision, sourceTree: git.sourceTree, token: process.env.GITHUB_TOKEN || command('gh', ['auth', 'token']), rulesetId: 24077876 })
+        assertRequiredToolSourceQc(JSON.parse(command('gh', ['api', `repos/${profile.application.repository}/commits/${git.sourceRevision}/check-runs?per_page=100`])), git.sourceRevision)
+      } })
+    process.stdout.write(`${JSON.stringify(result)}\n`)
+    return
+  }
+  const maintenanceProof = options.dbFreeMaintenanceRef
+    ? (await transport.readJson(options.dbFreeMaintenanceRef, profile.artifact.releaseBucket, ['receipts'])).value : null
+  if (options.dev057LoginPerformanceAppend) {
+    const frozen = await transport.readJson(maintenanceProof.sourceLockRef, profile.artifact.releaseBucket, ['receipts'])
+    sourceLock = assertLoginMaintenanceSource(sourceLock, frozen.value, maintenanceProof.sourceLockRef, profile.artifact.releaseBucket)
+  }
   let appArtifactReuse = null
   if (options.reuseAbortedAppArtifact) {
     if (control.result !== 'PRE_ACTIVATION_ABORTED') throw new Error('APP_ARTIFACT_REUSE_ABORT_REQUIRED')
@@ -408,6 +457,7 @@ async function main() {
   const previousRuntime = baseline.runtime.value.runtimeConfig ?? baseline.runtime.value
   const previousMode = previousRuntime.plainEnvironment?.ORGMASTER_JENFU_SSO_HANDOFF_MODE ?? null
   let plainEnvironment = options.dev014Activate || options.dev014PrincipalLifecycleV2Remediation ? resolvePlainEnvironment(profile, previousRuntime.plainEnvironment, {}) : previousRuntime.plainEnvironment
+  if (options.dev074AiConnectionAppend) plainEnvironment = { ...plainEnvironment, ...AI_PRODUCTION_ENV }
   if ((options.migrationOnly && options.dev057ProjedExternalAppend && options.schemaPredecessorRef)
     || appArtifactReuse?.appliedSchema) {
     // The capsule freezes the future candidate target. Provider readback still
@@ -522,7 +572,7 @@ async function main() {
   const dev059Authority = options.dev038GreaseTrapAppend ? {devId:'DEV-038',slice:GREASE_TRAP_SLICE,remediation:GREASE_TRAP_REMEDIATION} : options.dev059AdminScopeAppend ? { devId:'DEV-059', slice:ADMIN_SCOPE_SLICE, remediation:ADMIN_SCOPE_REMEDIATION } : options.dev059FmsAuthorityAppend ? { devId: 'DEV-059', slice: '059-FMS-AUTHORITY', remediation: DEV059_FMS_AUTHORITY_REMEDIATION } : {}
   const dev057ProjedAuthority = options.dev057ProjedUsersAppend ? {devId:'DEV-057',slice:'057-PROJED-USERS',remediation:DEV057_USERS_REMEDIATION} : options.dev057ProjedExternalAppend ? { devId: 'DEV-057', slice: '057-PROJED-EXTERNAL', remediation: DEV057_EXTERNAL_REMEDIATION,
     ...(options.schemaPredecessorRef ? { schemaPredecessorRef: options.schemaPredecessorRef } : {}) } : options.dev057ProjedPrincipalAppend ? { devId: 'DEV-057', slice: '057-PROJED-PRINCIPAL', remediation: DEV057_PROJED_REMEDIATION } : {}
-  const dev070Authority=options.dev057LoginPerformanceAppend ? {devId:'DEV-057',slice:LOGIN_PERFORMANCE_SLICE,remediation:LOGIN_PERFORMANCE_REMEDIATION} : options.dev057GovernanceReadAppend ? {devId:"DEV-057",slice:GOVERNANCE_READ_SLICE,remediation:GOVERNANCE_READ_REMEDIATION} : options.dev057ErpExpenseAppend ? {devId:"DEV-057",slice:ERP_EXPENSE_SLICE,remediation:ERP_EXPENSE_REMEDIATION} : options.dev057EmployeeDeadlineAppend ? {
+  const dev070Authority=options.dev074AiConnectionAppend ? {devId:'DEV-074',slice:AI_CONNECTION_SLICE,remediation:AI_CONNECTION_REMEDIATION} : options.dev057LoginPerformanceAppend ? {devId:'DEV-057',slice:LOGIN_PERFORMANCE_SLICE,remediation:LOGIN_PERFORMANCE_REMEDIATION} : options.dev057GovernanceReadAppend ? {devId:"DEV-057",slice:GOVERNANCE_READ_SLICE,remediation:GOVERNANCE_READ_REMEDIATION} : options.dev057ErpExpenseAppend ? {devId:"DEV-057",slice:ERP_EXPENSE_SLICE,remediation:ERP_EXPENSE_REMEDIATION} : options.dev057EmployeeDeadlineAppend ? {
     devId:'DEV-057',slice:EMPLOYEE_DEADLINE_SLICE,remediation:EMPLOYEE_DEADLINE_REMEDIATION,schemaPredecessorRef:options.schemaPredecessorRef,
   } : options.dev057ProjetSigninAppend?{devId:'DEV-057',slice:PROJET_SIGNIN_SLICE,remediation:PROJET_SIGNIN_REMEDIATION}:options.dev057UnifiedPdmAppend?{devId:'DEV-057',slice:UNIFIED_PDM_SLICE,remediation:UNIFIED_PDM_REMEDIATION}:options.dev057CentralEmployeeAppend?{devId:'DEV-057',slice:CENTRAL_EMPLOYEE_SLICE,remediation:CENTRAL_EMPLOYEE_REMEDIATION}:options.dev057ProjedEmployeeLinkAppend?{devId:'DEV-057',slice:EMPLOYEE_LINK_SLICE,remediation:EMPLOYEE_LINK_REMEDIATION}:options.dev070AppAdminFullAppend?{devId:'DEV-070',slice:APP_ADMIN_FULL_SLICE,remediation:APP_ADMIN_FULL_REMEDIATION}:options.dev070GovernanceUpdateAppend?{devId:'DEV-070',slice:GOVERNANCE_UPDATE_SLICE,remediation:GOVERNANCE_UPDATE_REMEDIATION}:options.dev038GreaseAdminAppend?{devId:'DEV-038',slice:GREASE_ADMIN_SLICE,remediation:GREASE_ADMIN_REMEDIATION}:options.dev070CanonicalWriteAppend?{devId:'DEV-070',slice:CANONICAL_WRITE_SLICE,remediation:CANONICAL_WRITE_REMEDIATION}:options.dev070FullAccessAppend?{devId:'DEV-070',slice:FULL_ACCESS_SLICE,remediation:FULL_ACCESS_REMEDIATION}:options.dev070FmsProjectionCurrentAppend?{devId:'DEV-070',slice:'070-FMS-PROJECTION-CURRENT',remediation:FMS_PROJECTION_CURRENT_REMEDIATION}:options.dev070AdministrationAppend?{devId:'DEV-070',slice:'070-ADMINISTRATION',remediation:DEV070_ADMINISTRATION_REMEDIATION}:{}
   const dev060Authority = options.dev060FmsCatalogActivationAppend ? { devId: 'DEV-060', slice: '060-FMS-CATALOG-ACTIVATION', remediation: DEV060_FMS_CATALOG_ACTIVATION_REMEDIATION } : {}
@@ -547,11 +597,13 @@ async function main() {
   }
   let dbFreeMaintenance=null
   if(options.dbFreeMaintenanceRef){
-    const proof=(await transport.readJson(options.dbFreeMaintenanceRef,profile.artifact.releaseBucket,['receipts'])).value
+    const proof=maintenanceProof
     dbFreeMaintenance={receiptRef:options.dbFreeMaintenanceRef,holdingRevision:proof.holdingRevision,holdingImageDigest:proof.holdingImageDigest,serviceUid:proof.serviceUid}
     const preparedIntent={releaseId,ownerApplicationId:profile.application.id,sourceRevision:git.sourceRevision,previousRevision,baselineIntentRef,dbFreeMaintenance}
     assertDbFreeMaintenanceBinding(preparedIntent,profile.artifact.releaseBucket)
-    await verifyDbFreeMaintenance({intent:preparedIntent,profile,transport,service,allowOriginal:true,verifyCapacityAdmission:transport.verifyDbFreeCapacityAdmission})
+    await verifyDbFreeMaintenance({intent:preparedIntent,profile,transport,service,
+      allowOriginal:!options.dev057LoginPerformanceAppend || options.migrationOnly || options.prepareOnly || options.check,
+      verifyCapacityAdmission:transport.verifyDbFreeCapacityAdmission})
   }
   const input = { ...(dbFreeMaintenance?{dbFreeMaintenance}:{}), ...(principalOnlyRecovery ? { principalOnlyRecovery } : {}), baselineIntentRef, previousRevision, deadlineAt, sourceLockRef: ref('source-lock', sourceLock), runtimeConfigRef: ref('runtime-config', runtimeConfig), authorizationPolicyRef: ref('owner-authorization', authorization), readinessReceiptRef: ref('owner-readiness', readiness), foundationReceiptRef: baseline.intent.foundationReceiptRef, infraReceiptRef }
   const intent = buildReleaseIntent({ profile, releaseId, input, sourceLock, prerequisiteValues: values, validateIntent: assertDev040ReleaseIntent })
@@ -572,6 +624,6 @@ async function main() {
   }
   const executionMode = options.migrationOnly ? 'migration_only' : 'full_release'
   if (!options.prepareOnly) command('gh', ownerWorkflowDispatchArgs(profile, releaseCapsuleRef, executionMode))
-  process.stdout.write(`${JSON.stringify({ status: options.prepareOnly ? 'PREPARED' : 'DISPATCHED', executionMode, releaseId, sourceRevision: git.sourceRevision, releaseCapsuleRef, databaseAction: verification.migrationDisposition, controlledTransition: (options.dev057LoginPerformanceAppend ? LOGIN_PERFORMANCE_REMEDIATION : null) ?? (options.dev057GovernanceReadAppend ? GOVERNANCE_READ_REMEDIATION : null) ?? (options.dev057ErpExpenseAppend ? ERP_EXPENSE_REMEDIATION : null) ?? (options.dev057EmployeeDeadlineAppend ? EMPLOYEE_DEADLINE_REMEDIATION : null) ?? (options.dev057ProjetSigninAppend?PROJET_SIGNIN_REMEDIATION:null) ?? (options.dev057UnifiedPdmAppend?UNIFIED_PDM_REMEDIATION:null) ?? (options.dev057CentralEmployeeAppend?CENTRAL_EMPLOYEE_REMEDIATION:null) ?? (options.dev057ProjedEmployeeLinkAppend?EMPLOYEE_LINK_REMEDIATION:null) ?? (options.dev070AppAdminFullAppend?APP_ADMIN_FULL_REMEDIATION:null) ?? (options.dev070GovernanceUpdateAppend?GOVERNANCE_UPDATE_REMEDIATION:null) ?? (options.dev038GreaseTrapAppend ? GREASE_TRAP_REMEDIATION : null) ?? (options.dev059AdminScopeAppend ? ADMIN_SCOPE_REMEDIATION : null) ?? (options.dev057ProjedUsersAppend ? DEV057_USERS_REMEDIATION : null) ?? (options.dev057ProjedExternalAppend ? DEV057_EXTERNAL_REMEDIATION : null) ?? (options.dev057ProjedPrincipalAppend ? DEV057_PROJED_REMEDIATION : null) ?? (options.dev058RolePolicyAppend ? DEV058_ROLE_POLICY_REMEDIATION : null) ?? (options.dev059FmsAuthorityAppend ? DEV059_FMS_AUTHORITY_REMEDIATION : null) ?? (options.dev060FmsCatalogActivationAppend ? DEV060_FMS_CATALOG_ACTIVATION_REMEDIATION : null) ?? (options.dev038GreaseAdminAppend?GREASE_ADMIN_REMEDIATION:null) ?? (options.dev070CanonicalWriteAppend?CANONICAL_WRITE_REMEDIATION:null) ?? (options.dev070FullAccessAppend?FULL_ACCESS_REMEDIATION:null) ?? (options.dev070FmsProjectionCurrentAppend?FMS_PROJECTION_CURRENT_REMEDIATION:null) ?? (options.dev070AdministrationAppend?DEV070_ADMINISTRATION_REMEDIATION:null) ?? transition ?? dev014PrincipalLifecycleV2Remediation ?? dev014Activation ?? dev014Remediation ?? dev014ApplicationRegistrationRemediation ?? dev014ActivationContractRemediation ?? dev014ProjectionContractRemediation ?? dev014ManagedPrincipalProjectionRemediation ?? dev014LoginFixtureCorrection ?? dev057WriterFenceRemediation ?? dev057PrincipalContractRemediation ?? dev057CutoverSourceRemediation ?? dev057PrincipalGrantsV3Remediation ?? dev057PrincipalGrantsV4Remediation ?? dev057EmployeeNumberCommandReceiptV2Remediation })}\n`)
+  process.stdout.write(`${JSON.stringify({ status: options.prepareOnly ? 'PREPARED' : 'DISPATCHED', executionMode, releaseId, sourceRevision: git.sourceRevision, releaseCapsuleRef, databaseAction: verification.migrationDisposition, controlledTransition: (options.dev074AiConnectionAppend ? AI_CONNECTION_REMEDIATION : null) ?? (options.dev057LoginPerformanceAppend ? LOGIN_PERFORMANCE_REMEDIATION : null) ?? (options.dev057GovernanceReadAppend ? GOVERNANCE_READ_REMEDIATION : null) ?? (options.dev057ErpExpenseAppend ? ERP_EXPENSE_REMEDIATION : null) ?? (options.dev057EmployeeDeadlineAppend ? EMPLOYEE_DEADLINE_REMEDIATION : null) ?? (options.dev057ProjetSigninAppend?PROJET_SIGNIN_REMEDIATION:null) ?? (options.dev057UnifiedPdmAppend?UNIFIED_PDM_REMEDIATION:null) ?? (options.dev057CentralEmployeeAppend?CENTRAL_EMPLOYEE_REMEDIATION:null) ?? (options.dev057ProjedEmployeeLinkAppend?EMPLOYEE_LINK_REMEDIATION:null) ?? (options.dev070AppAdminFullAppend?APP_ADMIN_FULL_REMEDIATION:null) ?? (options.dev070GovernanceUpdateAppend?GOVERNANCE_UPDATE_REMEDIATION:null) ?? (options.dev038GreaseTrapAppend ? GREASE_TRAP_REMEDIATION : null) ?? (options.dev059AdminScopeAppend ? ADMIN_SCOPE_REMEDIATION : null) ?? (options.dev057ProjedUsersAppend ? DEV057_USERS_REMEDIATION : null) ?? (options.dev057ProjedExternalAppend ? DEV057_EXTERNAL_REMEDIATION : null) ?? (options.dev057ProjedPrincipalAppend ? DEV057_PROJED_REMEDIATION : null) ?? (options.dev058RolePolicyAppend ? DEV058_ROLE_POLICY_REMEDIATION : null) ?? (options.dev059FmsAuthorityAppend ? DEV059_FMS_AUTHORITY_REMEDIATION : null) ?? (options.dev060FmsCatalogActivationAppend ? DEV060_FMS_CATALOG_ACTIVATION_REMEDIATION : null) ?? (options.dev038GreaseAdminAppend?GREASE_ADMIN_REMEDIATION:null) ?? (options.dev070CanonicalWriteAppend?CANONICAL_WRITE_REMEDIATION:null) ?? (options.dev070FullAccessAppend?FULL_ACCESS_REMEDIATION:null) ?? (options.dev070FmsProjectionCurrentAppend?FMS_PROJECTION_CURRENT_REMEDIATION:null) ?? (options.dev070AdministrationAppend?DEV070_ADMINISTRATION_REMEDIATION:null) ?? transition ?? dev014PrincipalLifecycleV2Remediation ?? dev014Activation ?? dev014Remediation ?? dev014ApplicationRegistrationRemediation ?? dev014ActivationContractRemediation ?? dev014ProjectionContractRemediation ?? dev014ManagedPrincipalProjectionRemediation ?? dev014LoginFixtureCorrection ?? dev057WriterFenceRemediation ?? dev057PrincipalContractRemediation ?? dev057CutoverSourceRemediation ?? dev057PrincipalGrantsV3Remediation ?? dev057PrincipalGrantsV4Remediation ?? dev057EmployeeNumberCommandReceiptV2Remediation })}\n`)
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) main().catch((error) => { process.stderr.write(`${error.code ?? error.message}\n`); process.exitCode = 1 })

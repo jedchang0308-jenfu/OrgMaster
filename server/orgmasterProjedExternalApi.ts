@@ -5,12 +5,15 @@ import type { ManagedLoginCallerVerifier } from './orgmasterManagedLoginApi'
 import { verifiedGovernanceActor } from './orgmasterRequestIdentity'
 import { ProjedExternalError, type ProjedExternalService } from './orgmasterProjedExternal'
 import type { createProjedUsersService } from './orgmasterProjedUsers'
+import { verifyLocalAiRequest } from '../contracts/ai-app/v1/local-workload.mjs'
+import { localAiWorkloadOrigin } from './orgmasterLocalAiWorkload'
 
 export const PROJED_EXTERNAL_NOTIFICATION_PATH = '/api/internal/projed-external-requests/v1'
+export const PROJED_EXTERNAL_READBACK_PATH = PROJED_EXTERNAL_NOTIFICATION_PATH+'/readback'
 export const PROJED_EXTERNAL_MANAGEMENT_PATH = '/api/orgmaster/projed-external-requests/v1'
 export const PROJED_USERS_MANAGEMENT_PATH = '/api/orgmaster/projed-users/v1'
 export const GREASE_TRAP_MANAGEMENT_PATH = '/api/orgmaster/grease-trap-qualifications/v1'
-async function body(request: IncomingMessage) {
+async function rawBody(request: IncomingMessage) {
   if (String(request.headers['content-type']).split(';')[0].trim() !== 'application/json') throw new ProjedExternalError(400, 'EXTERNAL_REQUEST_INVALID')
   let size = 0; const chunks: Buffer[] = []
   for await (const part of request) {
@@ -18,8 +21,20 @@ async function body(request: IncomingMessage) {
     if (size > 12_000) throw new ProjedExternalError(400, 'EXTERNAL_REQUEST_INVALID')
     chunks.push(chunk)
   }
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown }
+  return Buffer.concat(chunks).toString('utf8')
+}
+function parseBody(raw:string){
+  try { return JSON.parse(raw) as unknown }
   catch { throw new ProjedExternalError(400, 'EXTERNAL_REQUEST_INVALID') }
+}
+async function body(request:IncomingMessage){return parseBody(await rawBody(request))}
+function verifyLocalProjed(request:IncomingMessage,raw:string){
+  try{
+    if(!localAiWorkloadOrigin())throw Error()
+    const origin=process.env.ORGMASTER_AI_ORIGIN!,url=new URL(origin),key=JSON.parse(process.env.JENFU_AI_LOCAL_WORKLOAD_PUBLIC_KEYS_JSON??'{}').projed
+    if(url.origin!==origin||url.protocol!=='http:'||!['localhost','127.0.0.1','[::1]'].includes(url.hostname)||request.headers.host!==url.host||request.headers.forwarded||request.headers['x-forwarded-host']||!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(request.socket.remoteAddress??'')||typeof key!=='string')throw Error()
+    verifyLocalAiRequest({proof:request.headers.authorization!.slice(11),publicKey:key,subject:'projed',audience:origin,method:request.method??'GET',url:new URL(request.url??'/',origin).href,body:raw})
+  }catch{throw new ProjedExternalError(401,'EXTERNAL_CALLER_INVALID')}
 }
 function send(response: ServerResponse, status: number, value: unknown) {
   response.statusCode = status; response.setHeader('Content-Type', 'application/json; charset=utf-8')
@@ -48,18 +63,26 @@ export function createProjedExternalMiddleware(service?: ProjedExternalService |
   return (request, response, next) => {
     const url = new URL(request.url ?? '/', 'http://orgmaster.local')
     const history = mode === 'grease-trap' && url.pathname === GREASE_TRAP_MANAGEMENT_PATH + '/changes'
-    if (!history && url.pathname !== (mode === 'internal' ? PROJED_EXTERNAL_NOTIFICATION_PATH : mode === 'grease-trap' ? GREASE_TRAP_MANAGEMENT_PATH : mode === 'users' ? PROJED_USERS_MANAGEMENT_PATH : PROJED_EXTERNAL_MANAGEMENT_PATH)) return next()
+    const readback=mode==='internal'&&url.pathname===PROJED_EXTERNAL_READBACK_PATH
+    if (!history && !readback && url.pathname !== (mode === 'internal' ? PROJED_EXTERNAL_NOTIFICATION_PATH : mode === 'grease-trap' ? GREASE_TRAP_MANAGEMENT_PATH : mode === 'users' ? PROJED_USERS_MANAGEMENT_PATH : PROJED_EXTERNAL_MANAGEMENT_PATH)) return next()
     const handle = async () => {
       if (!service) throw new ProjedExternalError(503, 'EXTERNAL_QUALIFICATION_UNAVAILABLE')
       if (url.search && (!history || [...url.searchParams.keys()].some(key => key !== 'cursor') || url.searchParams.getAll('cursor').length !== 1 || !/^[0-9]{1,7}$/.test(url.searchParams.get('cursor') ?? ''))) throw new ProjedExternalError(400, 'EXTERNAL_REQUEST_INVALID')
-      if (url.pathname === PROJED_EXTERNAL_NOTIFICATION_PATH) {
+      if (mode==='internal') {
         if (request.method !== 'POST' || request.headers.cookie || request.headers.origin) throw new ProjedExternalError(400, 'EXTERNAL_REQUEST_INVALID')
-        if (!verifier) throw new ProjedExternalError(503, 'EXTERNAL_QUALIFICATION_UNAVAILABLE')
         const authorization = request.headers.authorization
-        if (!authorization?.startsWith('Bearer ') || authorization.length > 16384) throw new ProjedExternalError(401, 'EXTERNAL_CALLER_INVALID')
-        await verifier.verify(authorization.slice(7)).catch(() => { throw new ProjedExternalError(401, 'EXTERNAL_CALLER_INVALID') })
+        let value:unknown
+        if(authorization?.startsWith('JenfuLocal ')){
+          const raw=await rawBody(request);verifyLocalProjed(request,raw);value=parseBody(raw)
+        }else{
+          if (!verifier) throw new ProjedExternalError(503, 'EXTERNAL_QUALIFICATION_UNAVAILABLE')
+          if (!authorization?.startsWith('Bearer ') || authorization.length > 16384) throw new ProjedExternalError(401, 'EXTERNAL_CALLER_INVALID')
+          await verifier.verify(authorization.slice(7)).catch(() => { throw new ProjedExternalError(401, 'EXTERNAL_CALLER_INVALID') })
+          value=await body(request)
+        }
         if (!('notify' in service)) throw new ProjedExternalError(503, 'EXTERNAL_QUALIFICATION_UNAVAILABLE')
-        return service.notify(await body(request))
+        if(readback){if(!service.readback)throw new ProjedExternalError(503,'EXTERNAL_QUALIFICATION_UNAVAILABLE');return service.readback(value)}
+        return service.notify(value)
       }
       const actor = verifiedGovernanceActor(request)
       if (!actor) throw new ProjedExternalError(401, 'IDENTITY_CONTEXT_REQUIRED')

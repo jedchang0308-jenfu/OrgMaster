@@ -32,6 +32,7 @@ import {
   readPersistenceWorkspaceSnapshot,
   usesCloudSqlPersistence,
   writePersistenceArtifacts,
+  persistenceTransactionActive,
 } from './orgmasterPersistenceRepository'
 
 export class WorkspaceStoreError extends Error {
@@ -210,7 +211,12 @@ export async function getWorkspaceIndex(rootDirectory = process.cwd()): Promise<
     manifestRead = await readManifest(rootDirectory)
   }
   const manifest = manifestRead.manifest
-  const summaries = await Promise.all(manifest.entries.map(entry => readLocalEntrySummary(rootDirectory, entry)))
+  const summaries: OrgWorkspaceVersionSummary[] = []
+  // Keep the current transaction's native client sequential; retain main's
+  // cached local summaries outside that transaction.
+  if (persistenceTransactionActive()) {
+    for (const entry of manifest.entries) summaries.push(await readLocalEntrySummary(rootDirectory, entry))
+  } else summaries.push(...await Promise.all(manifest.entries.map(entry => readLocalEntrySummary(rootDirectory, entry))))
   return {
     app: 'OrgMaster',
     workspaceVersion: 1,

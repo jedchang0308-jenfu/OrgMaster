@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { LifecycleClaimV2, LifecycleCycleControl } from './orgmasterManagedIdentitySync'
-import { createOrgmasterPrincipalLifecycleClient, createOrgmasterLocalHostLifecycleClient, PLATFORM_PRINCIPAL_LIFECYCLE_ORIGIN, PrincipalLifecycleClientError } from './orgmasterPrincipalLifecycleClient'
+import { createOrgmasterPrincipalLifecycleClient, createOrgmasterLocalHostLifecycleClient, createOrgmasterLocalAiLifecycleClient, PLATFORM_PRINCIPAL_LIFECYCLE_ORIGIN, PrincipalLifecycleClientError } from './orgmasterPrincipalLifecycleClient'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createHash } from 'node:crypto'
+import { createHash, generateKeyPairSync } from 'node:crypto'
+import { verifyLocalAiRequest } from '../contracts/ai-app/v1/local-workload.mjs'
 
 const claim: LifecycleClaimV2 = {
   eventId: '123e4567-e89b-42d3-a456-426614174000',
@@ -21,6 +22,18 @@ const receipt = {
 const endpoint = `${PLATFORM_PRINCIPAL_LIFECYCLE_ORIGIN}/api/internal/principal-lifecycle/v2`
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
+
+it('dispatches the same native frozen claim with the common exact local workload proof',async()=>{
+  const pair=generateKeyPairSync('ed25519'),privateKey=pair.privateKey.export({type:'pkcs8',format:'pem'}).toString(),publicKey=pair.publicKey.export({type:'spki',format:'pem'}).toString()
+  const env={NODE_ENV:'development',PORTAL_AI_ENVIRONMENT:'local',ORGMASTER_AI_ENABLED:'1',ORGMASTER_AI_PLATFORM_ORIGIN:'http://localhost:12023',JENFU_AI_LOCAL_WORKLOAD_PRIVATE_KEY:privateKey}
+  const fetch=vi.fn(async()=>Response.json(receipt))
+  const {contractVersion:_wireVersion,...parsedReceipt}=receipt
+  await expect(createOrgmasterLocalAiLifecycleClient(env,{fetch}).dispatch(claim,control())).resolves.toEqual(parsedReceipt)
+  const [url,init]=fetch.mock.calls[0] as unknown as [string,RequestInit]
+  expect(JSON.parse(init.body as string)).toEqual({contractVersion:'orgmaster.principal-lifecycle.v2',eventId:claim.eventId,snapshotHash:claim.snapshotHash})
+  expect(()=>verifyLocalAiRequest({proof:(init.headers as Record<string,string>).Authorization.slice(11),publicKey,subject:'orgmaster',audience:env.ORGMASTER_AI_PLATFORM_ORIGIN,method:'POST',url,body:init.body as string})).not.toThrow()
+  expect(()=>createOrgmasterLocalAiLifecycleClient({...env,NODE_ENV:'production'},{fetch})).toThrow()
+})
 
 it('dispatches a typed local lifecycle claim through the pinned relay without OIDC substitution', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'orgmaster-lifecycle-relay-'))

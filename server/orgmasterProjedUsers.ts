@@ -1,6 +1,6 @@
 import type { GovernanceActorContext } from '../src/governance/types'
 import type { OrgmasterDatabase } from './orgmasterDatabase'
-import { persistenceActorContext, withOrgmasterPdmPublication } from './orgmasterPersistenceRepository'
+import { persistenceActorContext, persistenceTransactionDatabaseOr, withOrgmasterPdmPublication } from './orgmasterPersistenceRepository'
 import type { ManagedDirectoryPortV1 } from './orgmasterManagedDirectoryPort'
 import { manageProjedEmployeeLink, parseProjedEmployeeLinkCommand, ProjedUserError } from './orgmasterProjedEmployeeLinks'
 import { projectUserEmployeeRelationships } from './orgmasterUserEmployeeRelationships'
@@ -30,7 +30,7 @@ export function createProjedUsersService(database: Pick<OrgmasterDatabase, 'quer
       const command = value === undefined ? null : isEmployeeLink ? parseProjedEmployeeLinkCommand(value) : parseProjedUserCommand(value)
       try {
         await beforeQuery?.()
-        const target = typeof database === 'function' ? database() : database
+        const target = persistenceTransactionDatabaseOr(typeof database === 'function' ? database() : database)
         if (isEmployeeLink) {
           const linkCommand = parseProjedEmployeeLinkCommand(command)
           // The coordinated writer replays its SQL under savepoints. Reuse only

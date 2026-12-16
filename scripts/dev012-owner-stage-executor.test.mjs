@@ -64,7 +64,12 @@ test('DEV-057 principal-only grant v3 requires exact 28-row forward migration re
   }
 })
 
-function recordedHarness(ownerApplicationId = 'platform') {
+function recordedHarness(ownerApplicationId = 'platform', login = false) {
+  const serviceName = login ? 'orgmaster-prod' : 'jenfu-platform-prod'
+  const bucket = login ? 'jenfu-platform-prod-orgmaster-release' : 'jenfu-platform-prod-platform-release'
+  const previousRevision = serviceName+'-previous', candidateRevision = serviceName+'-candidate'
+  const canonicalOrigin = `https://${serviceName}-9536592944.asia-east1.run.app`
+  const candidateOrigin = canonicalOrigin.replace('https://',`https://${candidateTag}---`)
   const objects = new Map()
   let generation = 0
   let service = {
@@ -100,7 +105,7 @@ function recordedHarness(ownerApplicationId = 'platform') {
   const entrypointSnapshot = (value) => ({ ingress: value.ingress, defaultUriDisabled: value.defaultUriDisabled, invokerIamDisabled: value.invokerIamDisabled, uri: value.uri, urls: [...value.urls], serviceEtag: value.etag, generation: String(value.generation) })
   const transport = {
     now: () => '2026-09-08T00:00:00.000Z', readBytes, putBytes, putJson, readJson, effectiveRevision,
-    candidateOrigin: (_profile, tag) => { assert.match(tag, /^candidate-[a-f0-9]{12}$/u); return `https://${tag}---jenfu-platform-prod-9536592944.asia-east1.run.app` },
+    candidateOrigin: (_profile, tag) => { assert.match(tag, /^candidate-[a-f0-9]{12}$/u); return canonicalOrigin.replace('https://',`https://${tag}---`) },
     assertServiceSettled(value, code = 'RUN_SERVICE_NOT_SETTLED') { if (value.reconciling !== false || value.terminalCondition?.state !== 'CONDITION_SUCCEEDED' || String(value.generation) !== String(value.observedGeneration)) throw new Error(code); return value },
     entrypointSnapshot,
     assertCanonicalEntrypoint(_profile, value) { if (value.uri !== canonicalOrigin || !value.urls.includes(canonicalOrigin) || value.ingress !== 'INGRESS_TRAFFIC_ALL' || value.defaultUriDisabled === true || value.invokerIamDisabled !== true) throw new Error('ENTRYPOINT_READBACK_MISMATCH'); return value },
@@ -150,6 +155,12 @@ function recordedHarness(ownerApplicationId = 'platform') {
     artifact: { releaseBucket: bucket, repository: 'platform-release', uri: 'asia-east1-docker.pkg.dev/jenfu-platform-prod/platform-release/platform', migrationRunnerUri: 'asia-east1-docker.pkg.dev/jenfu-platform-prod/platform-release/platform-migration-runner', migrationBundlePrefix: 'source/migration-bundles' },
     identities: { builder: 'platform-prod-builder@jenfu-platform-prod.iam.gserviceaccount.com' }, build: { maximumAllowedSeverity: 'MEDIUM' }, workflow: { path: '.github/workflows/deploy.yml' }, environment: { requiredPlainEnvironmentNames: ['NODE_ENV'], requiredSecretNames: ['SESSION_SECRET'], allowedSecretIds: { SESSION_SECRET: 'platform-prod-session-pepper' }, candidateOriginEnvironmentName: 'PORTAL_RELEASE_CANDIDATE_ORIGIN' }, sideEffects: { notification: 'DISABLED' },
   }
+  if (login) {
+    Object.assign(profile.target,{serviceName,runtimeServiceAccount:'orgmaster-prod-runtime@jenfu-platform-prod.iam.gserviceaccount.com'})
+    profile.runtime.poolMax = 6
+    service.name = 'projects/jenfu-platform-prod/locations/asia-east1/services/'+serviceName
+    service.template.serviceAccount = profile.target.runtimeServiceAccount
+  }
   const sourceIdentityBytes = Buffer.from('recorded-source-tree-manifest')
   const sourceArchiveBytes = Buffer.from('recorded-source-archive')
   const migrationBytes = Buffer.from('{"recorded":"migration"}\n')
@@ -158,6 +169,8 @@ function recordedHarness(ownerApplicationId = 'platform') {
   return { objects, transport, profile, sourceIdentityBytes, sourceArchiveBytes, migrationBytes, migrationManifestSha256, environment, service: () => service }
 }
 async function authorizedRecordedInput(h, releaseId) {
+  const bucket = h.profile.artifact.releaseBucket, previousRevision=h.service().trafficStatuses[0].revision
+  const baselineRef = { uri: `gs://${bucket}/receipts/baseline.json`, sha256: 'e'.repeat(64) }
   const refFor = async (name, value) => (await h.transport.putJson(`gs://${bucket}/receipts/prerequisites/${releaseId}-${name}.json`, value, { bucket, prefix: 'receipts' })).ref
   const common = { releaseAuthority: true, evidenceScope: 'PROVIDER' }
   const sourceLockRef = await refFor('source-lock', { ...common, status: 'SOURCE_FROZEN', sourceRevision: H40, clean: true, migrationManifestSha256: h.migrationManifestSha256 })
@@ -1092,7 +1105,8 @@ test('DEV-057 ProJED principal append requires exact 64-row native receipt and f
 })
 
 async function projedInput(releaseId, remediation = DEV057_PROJED_REMEDIATION, actualBundle = false, external = false, login = false) {
-    const h = recordedHarness('orgmaster')
+    const h = recordedHarness('orgmaster',login)
+    const bucket=h.profile.artifact.releaseBucket
     let rebuild, guard
     if (actualBundle) {
       const read = name => JSON.parse(fs.readFileSync(name, 'utf8'))
@@ -1331,14 +1345,16 @@ test('external migration-only capsule retains the planned caller target and resu
  for(const [name,value]of Object.entries(DEV057_PROJED_CALLER_PINS))assert.equal(frozen.plainEnvironment[name],value)
 })
 
-async function recordedDbFreeMaintenanceInput(releaseId){
- const h=recordedHarness(),{input,intentResult}=await authorizedRecordedInput(h,releaseId)
- const intent=(await h.transport.readJson(intentResult.ref)).value,d=dbFreeDescriptor(h.profile)
- const uid='12345678-1234-1234-1234-123456789abc',holding='jenfu-platform-prod-dev038-hold-abcdef123456'
+async function recordedDbFreeMaintenanceInput(releaseId, login){
+ const h=login?.h??recordedHarness(),{input,intentResult}=login??await authorizedRecordedInput(h,releaseId)
+ const intent=login?.intent??(await h.transport.readJson(intentResult.ref)).value,d=dbFreeDescriptor(h.profile)
+ const bucket=h.profile.artifact.releaseBucket,previousRevision=intent.previousRevision,candidateRevision=d.serviceName+'-candidate'
+ if(login) intent.sourceLockRef=(await h.transport.putJson(`gs://${bucket}/receipts/releases/${releaseId}/source-lock.json`,(await h.transport.readJson(intent.sourceLockRef)).value)).ref
+ const uid='12345678-1234-1234-1234-123456789abc',holding=d.serviceName+'-dev038-hold-abcdef123456'
  Object.assign(h.service(),{uid});h.service().template.scaling={maxInstanceCount:1}
  const baseline=captureMaintenanceBaseline({descriptor:d,service:h.service(),sourceRevision:intent.sourceRevision})
- const image=`asia-east1-docker.pkg.dev/jenfu-platform-prod/platform-release/platform-migration-runner@sha256:${'b'.repeat(64)}`
- const core={schemaVersion:'jenfu.dev038.db-free-maintenance-receipt.v1',ownerApplicationId:'platform',releaseId,sourceRevision:intent.sourceRevision,sourceLockRef:intent.sourceLockRef,baselineIntentRef:intent.baselineIntentRef,runnerProvenanceRef:intent.infraReceiptRef,capacityAdmissionRef:intent.readinessReceiptRef,holdingRevision:holding,holdingImageDigest:image,serviceUid:uid,baseline,status:'PREPARED',releaseAuthority:false}
+ const image=`asia-east1-docker.pkg.dev/jenfu-platform-prod/${d.applicationId}-release/${d.applicationId}-migration-runner@sha256:${'b'.repeat(64)}`
+ const core={schemaVersion:'jenfu.dev038.db-free-maintenance-receipt.v1',ownerApplicationId:d.applicationId,releaseId,sourceRevision:intent.sourceRevision,sourceLockRef:intent.sourceLockRef,baselineIntentRef:intent.baselineIntentRef,runnerProvenanceRef:intent.infraReceiptRef,capacityAdmissionRef:intent.readinessReceiptRef,holdingRevision:holding,holdingImageDigest:image,serviceUid:uid,baseline,status:'PREPARED',releaseAuthority:false}
  const maintenance=await h.transport.putJson(`gs://${bucket}/receipts/releases/${releaseId}/db-free-maintenance.json`,{...core,receiptSha256:sha256(canonicalize(core))})
  intent.dbFreeMaintenance={receiptRef:maintenance.ref,holdingRevision:holding,holdingImageDigest:image,serviceUid:uid}
  const capsule=await h.transport.putJson(`gs://${bucket}/receipts/releases/${releaseId}/release-intent.json`,intent)
@@ -1380,6 +1396,8 @@ test('DB-free owner rollback returns to holding, removes tag and proves candidat
 
 for(const installed of [LOGIN_APPEND_START,LOGIN_PERFORMANCE_ENTRY.order])test(`login performance normal owner prepare/build/migrate carries exact mode and bounded ${installed}-row resume`,async()=>{
  const c=await projedInput('DEV057-LOGIN-PERFORMANCE-'+installed,LOGIN_PERFORMANCE_REMEDIATION,true,false,true),h=c.h
+ await assert.rejects(executeOwnerStage({...c.input,stage:'prepare'}),/BINDING_REQUIRED/)
+ const bound=await recordedDbFreeMaintenanceInput(c.intent.releaseId,c)
  let jobs=0
  h.transport.runMigrationJob=async({outputUri,migrationMode})=>{
   jobs++;assert.equal(migrationMode,LOGIN_PERFORMANCE_MODE)
@@ -1393,11 +1411,21 @@ for(const installed of [LOGIN_APPEND_START,LOGIN_PERFORMANCE_ENTRY.order])test(`
  for(const stage of ['prepare','build','migrate'])await executeOwnerStage({...input,stage})
  await executeOwnerStage({...input,stage:'migrate'})
  assert.equal(jobs,1,'sealed completed receipt prevents a second schema execution')
- if(installed===105) {
+ await assert.rejects(executeOwnerStage({...input,stage:'candidate'}),/HOLDING_NOT_ACTIVE/)
+ await bound.hold()
+ if(installed===LOGIN_APPEND_START) {
   let terminal
   for(const stage of ['candidate','entrypoint','verify','decision','activate','canonical','finalize']) terminal=await executeOwnerStage({...input,stage})
   const receipt=(await h.transport.readJson(terminal.ref)).value
   assert.equal(receipt.facts.result,'RELEASED')
+  assert.ok(bound.capacityChecks()>=4)
+  assert.equal(jobs,1)
+ } else {
+  for(const stage of ['candidate','entrypoint','verify','decision','activate'])await executeOwnerStage({...input,stage})
+  const rollback=await executeOwnerStage({...input,stage:'rollback'})
+  assert.equal((await h.transport.readJson(rollback.ref)).value.facts.result,'ROLLED_BACK')
+  assert.equal(h.transport.effectiveRevision(h.service()),bound.holding)
+  assert.equal(h.service().traffic.some(row=>row.tag),false)
   assert.equal(jobs,1)
  }
 })

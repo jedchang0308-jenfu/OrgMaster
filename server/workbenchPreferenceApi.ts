@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Connect, Plugin, PreviewServer, ViteDevServer } from 'vite'
 import { readVerifiedRequestIdentity } from './orgmasterRequestIdentity'
-import { createWorkbenchPreferenceRepository, isValidWorkbenchListWidth, isWorkbenchPreferenceModuleId, WORKBENCH_PREFERENCE_MODULES, type WorkbenchPreferenceRepository } from './workbenchPreferenceRepository'
+import { createWorkbenchPreferenceRepository, isValidWorkbenchListWidth, isWorkbenchPreferenceModuleId, isPreferenceCommandId, WorkbenchPreferenceCommandError, WORKBENCH_PREFERENCE_MODULES, type WorkbenchPreferenceRepository } from './workbenchPreferenceRepository'
 
 export const WORKBENCH_PREFERENCE_API_PATH = '/api/orgmaster/preferences/workbench'
 const MAX_BODY_BYTES = 4 * 1024
@@ -32,14 +32,22 @@ async function handle(request: IncomingMessage, response: ServerResponse, reposi
       return true
     }
     const moduleId = url.pathname.slice(`${base}/`.length)
+    if (moduleId.startsWith('commands/') && request.method === 'GET') {
+      const commandId = moduleId.slice('commands/'.length)
+      if (!isPreferenceCommandId(commandId)) throw new WorkbenchPreferenceApiError(400, 'PREFERENCE_COMMAND_INVALID')
+      const receipt = await repository.command?.(identity.principalId, commandId)
+      sendJson(response, 200, receipt ? { state: 'committed', receipt } : { state: 'not_found' }); return true
+    }
     if (!isWorkbenchPreferenceModuleId(moduleId)) throw new WorkbenchPreferenceApiError(404, 'PREFERENCE_MODULE_NOT_FOUND')
     if (request.method !== 'PUT') { sendJson(response, 405, { error: 'METHOD_NOT_ALLOWED' }); return true }
     const body = await readJsonBody(request)
     if (body.version !== 1 || !isValidWorkbenchListWidth(body.listWidthPx, moduleId)) throw new WorkbenchPreferenceApiError(400, 'PREFERENCE_VALUE_INVALID')
-    const projection = await repository.upsert(identity.principalId, moduleId, body.listWidthPx)
+    if (body.commandId !== undefined && (!isPreferenceCommandId(body.commandId) || !isPreferenceCommandId(body.requestId))) throw new WorkbenchPreferenceApiError(400, 'PREFERENCE_COMMAND_INVALID')
+    const projection = await repository.upsert(identity.principalId, moduleId, body.listWidthPx, body.commandId === undefined ? undefined : { commandId: body.commandId as string, requestId: body.requestId as string })
     sendJson(response, 200, { version: 1, moduleId, listWidth: projection })
     return true
   } catch (error) {
+    if (error instanceof WorkbenchPreferenceCommandError) { sendJson(response, error.code === 'PREFERENCE_COMMAND_CONFLICT' ? 409 : 400, { error: error.code }); return true }
     if (error instanceof WorkbenchPreferenceApiError) { sendJson(response, error.status, { error: error.code }); return true }
     const status = request.method === 'GET' ? 503 : 503
     sendJson(response, status, { error: request.method === 'GET' ? 'PREFERENCE_READ_FAILED' : 'PREFERENCE_WRITE_FAILED' })

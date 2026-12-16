@@ -1,11 +1,11 @@
 import { z } from 'zod'
 import type { GovernanceActorContext } from '../src/governance/types'
 import type { OrgmasterDatabase } from './orgmasterDatabase'
-import { persistenceActorContext } from './orgmasterPersistenceRepository'
+import { persistenceActorContext, persistenceTransactionDatabaseOr } from './orgmasterPersistenceRepository'
 import type { GreaseTrapQualifications } from '../src/governance/greaseTrap'
 import type { FirebaseIdentityProvider } from './orgmasterFirebaseIdentityProvider'
 
-const commandSchema = z
+export const greaseTrapCommandSchema = z
   .object({
     contractVersion: z.literal('orgmaster.grease-trap-command.v1'),
     assignmentRole: z.literal('administrator').optional(),
@@ -51,7 +51,7 @@ export function createGreaseTrapQualificationService(
     async history(actor: GovernanceActorContext, cursor = 0) {
       try {
         await beforeQuery?.()
-        const target = typeof database === 'function' ? database() : database
+        const target = persistenceTransactionDatabaseOr(typeof database === 'function' ? database() : database)
         const result = await target.query('SELECT orgmaster_core.read_grease_trap_changes_v1($1::jsonb,$2::integer) AS result', [
           JSON.stringify({ ...persistenceActorContext(actor), principalId: actor.principalId }), cursor,
         ])
@@ -64,7 +64,7 @@ export function createGreaseTrapQualificationService(
       }
     },
     async manage(actor: GovernanceActorContext, value?: unknown) {
-      const parsed = value === undefined ? null : commandSchema.safeParse(value)
+      const parsed = value === undefined ? null : greaseTrapCommandSchema.safeParse(value)
       if (parsed && !parsed.success)
         throw new GreaseTrapQualificationError(
           400,
@@ -72,7 +72,7 @@ export function createGreaseTrapQualificationService(
         )
       try {
         await beforeQuery?.()
-        const target = typeof database === 'function' ? database() : database
+        const target = persistenceTransactionDatabaseOr(typeof database === 'function' ? database() : database)
         const result = await target.query(
           'SELECT orgmaster_core.manage_grease_trap_qualification_v1($1::jsonb,$2::jsonb) AS result',
           [

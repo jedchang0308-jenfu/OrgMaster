@@ -1,4 +1,5 @@
 import { projedExternalApiPlugin } from './server/orgmasterProjedExternalApi'
+import { aiAppPlugin } from './server/aiAppRuntime'
 import { usersApiPlugin } from './server/orgmasterUsersApi'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -23,7 +24,7 @@ if (sandboxCache !== undefined && !/^\.codex-tmp\/vite-[a-z0-9-]+-(?:integrated|
 
 export default defineConfig({
   cacheDir: sandboxCache ?? '.codex-tmp/vite',
-  plugins: [orgmasterManagedLoginApiPlugin(() => {
+  plugins: [aiAppPlugin(runtime), orgmasterManagedLoginApiPlugin(() => {
     const value=runtime();return { service:value.managedLoginOwner,verifier:value.managedLoginCallerVerifier }
   }), orgmasterProjedPrincipalApiPlugin(() => {
     const value=runtime();return {service:value.projedPrincipalOwner,verifier:value.managedLoginCallerVerifier}

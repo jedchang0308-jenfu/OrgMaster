@@ -68,10 +68,10 @@ export async function verifyErpExpenseProduction({ admin, connect, handle, actor
   const drain = () => drainAdministrationFixtureEvents({ admin, connect, handle }, adapter.createAdministrationLifecycleFixtureDispatch({ database: platform, handle }))
   await drain()
   await check('ERP late admission preserves the complete reviewed login predecessor', async () => {
-    const { assertLoginPerformanceEntries } = await import('./dev057-login-performance-migration.mjs')
+    const { assertAiConnectionEntries } = await import('./dev074-ai-connection-migration.mjs')
     const profile = JSON.parse(await readFile('config/release/dev040-orgmaster-independent-production-v3.json','utf8'))
-    const prefix = assertLoginPerformanceEntries(profile.migrations.entries)
-    assert.equal(prefix.length,116)
+    const prefix = assertAiConnectionEntries(profile.migrations.entries)
+    assert.equal(prefix.length,118)
     for (const entry of prefix.slice(90)) {
       const sql = (await readFile(entry.path,'utf8')).replace(/\r\n/gu,'\n')
       assert.equal(createHash('sha256').update(sql).digest('hex'),entry.sourceSha256,entry.path)

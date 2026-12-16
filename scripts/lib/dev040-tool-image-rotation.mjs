@@ -1,3 +1,4 @@
+import { AI_CONNECTION_MODE, AI_CONNECTION_ENTRY, AI_PRODUCTION_ENV, assertAiConnectionAppend } from './dev074-ai-connection-migration.mjs'
 import { LOGIN_PERFORMANCE_ENTRY, LOGIN_PERFORMANCE_MODE, assertLoginPerformanceAppend } from './dev057-login-performance-migration.mjs'
 import { GOVERNANCE_READ_ENTRIES, GOVERNANCE_READ_ENTRY, GOVERNANCE_READ_MODE } from './dev057-governance-read-migration.mjs'
 import { assertErpExpenseAppend, ERP_EXPENSE_ENTRY, ERP_EXPENSE_MODE } from './dev057-erp-expense-migration.mjs'
@@ -395,6 +396,20 @@ export function assertToolInfrastructureTransition(root, beforeRevision, afterRe
     const withoutMigrations=({migrations,...rest})=>rest
     if (!same(withoutMigrations(beforeProfile),withoutMigrations(afterProfile)) || !same(nonRecipeInfrastructureEntries(root,beforeRevision),nonRecipeInfrastructureEntries(root,afterRevision))) fail('SOURCE_INPUT_DRIFT')
     return {disposition:ERP_EXPENSE_MODE,beforeFingerprint,afterFingerprint}
+  }
+  if (afterProfile.migrations?.entries?.at(-1)?.path === AI_CONNECTION_ENTRY.path
+    && !same(beforeProfile.migrations, afterProfile.migrations)) {
+    try { assertAiConnectionAppend(beforeProfile.migrations, afterProfile.migrations) } catch { fail('SOURCE_INPUT_DRIFT') }
+    const expected = structuredClone(beforeProfile)
+    expected.migrations.entries = afterProfile.migrations.entries
+    for (const [name, value] of Object.entries(AI_PRODUCTION_ENV)) {
+      if (Object.hasOwn(expected.environment.fixedValues, name) || expected.environment.requiredPlainEnvironmentNames.includes(name)) fail('SOURCE_INPUT_DRIFT')
+      expected.environment.requiredPlainEnvironmentNames.push(name)
+      expected.environment.fixedValues[name] = value
+    }
+    if (!same(expected, afterProfile)
+      || !same(nonRecipeInfrastructureEntries(root, beforeRevision), nonRecipeInfrastructureEntries(root, afterRevision))) fail('SOURCE_INPUT_DRIFT')
+    return { disposition: AI_CONNECTION_MODE, beforeFingerprint, afterFingerprint }
   }
   const callerProfileAppend = isDev057CallerProfileAppend(beforeProfile, afterProfile)
   let disposition

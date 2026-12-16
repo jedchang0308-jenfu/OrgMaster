@@ -26,7 +26,7 @@ async function handle(request: IncomingMessage, response: ServerResponse, root: 
   let current
   try { current = await readManagementMethodStore(root) }
   catch (error) {
-    if (!(error instanceof ManagementMethodStoreError) || error.code !== 'MANAGEMENT_METHOD_STORE_MISSING' || path !== '/' || request.method !== 'POST') throw error
+    if (!(error instanceof ManagementMethodStoreError) || error.code !== 'MANAGEMENT_METHOD_STORE_MISSING' || !['/','/manual'].includes(path) || request.method !== 'POST') throw error
     if (!await capabilityFor(root, actor, 'create')) throw new ManagementMethodStoreError('FORBIDDEN')
     current = await initializeManagementMethodStore(root, actor.principalId)
   }
@@ -34,6 +34,19 @@ async function handle(request: IncomingMessage, response: ServerResponse, root: 
   if (path === '/' && request.method === 'GET') {
     const view = url.searchParams.get('view') === 'readable' ? 'readable' : 'draft'; const capability = view === 'readable' ? 'readReadable' : 'readDraft'; if (!await capabilityFor(root, actor, capability)) throw new ManagementMethodStoreError('FORBIDDEN')
     const query = (url.searchParams.get('q') ?? '').trim().slice(0, 120).toLocaleLowerCase(); const summaries = current.store.methods.filter((method) => { if (view === 'readable' && !method.readableSnapshot) return false; const haystack = `${method.code} ${method.title}`.toLocaleLowerCase(); return !query || haystack.includes(query) }).map((method) => ({ id: method.id, code: method.code, title: method.title, ownerEmployeeId: method.ownerEmployeeId, status: deriveMethodStatus(method), updatedAt: method.updatedAt, methodRevision: method.methodRevision })); sendJson(response, 200, { summaries, revision: storeRevision(current.raw) }); return
+  }
+  if (path === '/manual' && request.method === 'POST') {
+    if (!await capabilityFor(root, actor, 'create')) throw new ManagementMethodStoreError('FORBIDDEN')
+    const body = await jsonBody(request)
+    const parsed = createInputSchema.safeParse(body.input)
+    if (!parsed.success || !body.body || typeof body.title !== 'string' || !body.title.trim() || body.title.length > 120) throw new ManagementMethodStoreError('VALIDATION_FAILED')
+    // Explicit supplied content is a native creation path for both human and
+    // delegated callers. It never constructs or calls a model client.
+    const input = { ...parsed.data, requestedTitle: body.title.trim(), existingContent: { format: 'editor-json-v1' as const, body: body.body as any } }
+    const at = new Date().toISOString()
+    const result = await createManagementMethod(root, input, input.requestedTitle, body.body as any,
+      { provider:'manual', model:'supplied-content', promptVersion:'management-method-draft-v1', providerRequestId:null, durationMs:0, inputTokens:null, outputTokens:null, generatedAt:at },actor.principalId)
+    sendJson(response,result.replayed?200:201,{method:result.method});return
   }
   if (path === '/' && request.method === 'POST') {
     if (!await capabilityFor(root, actor, 'create')) throw new ManagementMethodStoreError('FORBIDDEN')
