@@ -231,6 +231,51 @@ export async function verifyErpExpenseProduction({ admin, connect, handle, actor
       for(const alias of aliases) await assert.rejects(reader.readAuthority({principalId:principal,employeeId,identityIssuer:alias.principal_issuer,identitySubject:alias.principal_subject,assignmentVersion:1}),error=>error.status===403)
     })
   })
+  await check('ERP privileged employee needs explicit applicant and cannot inherit employee review or finance', async () => {
+    assert.equal(handle.targetClass,'task-owned-local')
+    const sql = "SELECT payload FROM orgmaster_core.persistence_artifacts WHERE batch_id=(SELECT active_batch_id FROM orgmaster_core.persistence_authority WHERE singleton) AND artifact_key='orgmaster-governance.v3.json'"
+    const original = (await admin.query(sql)).rows[0].payload
+    const doc = structuredClone(original)
+    const policy = doc.publishedVersions.find(v=>v.id===doc.activePolicyVersionId).policy
+    const principal='principal-erp-privileged', employeeId='employee-legacy'
+    await admin.query(`UPDATE orgmaster_core.persistence_artifacts artifact SET payload=jsonb_set(artifact.payload,'{state,employees}',
+      (SELECT jsonb_agg(person||CASE WHEN person->>'id'=$1 THEN jsonb_build_object('name','ERP Portal Employee') ELSE '{}'::jsonb END)
+        FROM jsonb_array_elements(artifact.payload#>'{state,employees}') person))
+      WHERE artifact.batch_id=(SELECT active_batch_id FROM orgmaster_core.persistence_authority WHERE singleton) AND artifact.artifact_key='orgmaster-versions/current.json'`,[employeeId])
+    const link={id:randomUUID(),principalId:principal,employeeId,issuer:'issuer-erp-special',subject:'subject-erp-special',status:'active',validFrom:'2020-01-01T00:00:00.000Z'}
+    // Independent privileged principal. Keep the personal account's immutable ownership.
+    await admin.query(`INSERT INTO orgmaster_core.principal_ownership_reservations
+      (principal_id,employee_id,account_type,first_seen_at,source_revision)
+      VALUES($1,$2,'human_privileged',now(),'erp-127-fixture')`,[principal,employeeId])
+    await admin.query(`INSERT INTO orgmaster_core.principal_identity_reservations
+      (principal_issuer,principal_subject,employee_id,first_seen_at,source_kind,source_revision,principal_id)
+      VALUES($1,$2,$3,now(),'legacy','erp-127-fixture',$4)`,[link.issuer,link.subject,employeeId,principal])
+    policy.identityLinks.push(link)
+    policy.principalAdmissions.push({identityLinkId:link.id,status:'active',accountType:'human_privileged'})
+    const alias = {principal_subject:link.subject,principal_issuer:link.issuer}
+    const readRoles=()=>authority(alias,principal,employeeId)
+    const visible=async()=> (await portal.listVisibleApps(link.issuer,link.subject,principal)).filter(r=>r.applicationId==='erp-hcm')
+    const publish = value => admin.query("UPDATE orgmaster_core.persistence_artifacts SET payload=$1::jsonb,canonical_sha256=orgmaster_core.administration_sha256_v1($1::jsonb) WHERE batch_id=(SELECT active_batch_id FROM orgmaster_core.persistence_authority WHERE singleton) AND artifact_key='orgmaster-governance.v3.json'",[JSON.stringify(value)])
+    const roles = ['applicant','reviewer','finance'].map(kind=>({id:randomUUID(),employeeId,applicationId:'erp-hcm',roleId:'role-erp-'+kind,roleCodeSnapshot:'ERP_'+kind.toUpperCase(),catalogVersion:'erp-hcm.expenses.v1',status:'active',validFrom:'2020-01-01T00:00:00.000Z',validTo:null,basis:'manual',sources:[],scope:{kind:'global'},subjectKind:'employee',targetPrincipalId:null}))
+    try {
+      policy.roleAssignments.push(...roles)
+      await publish(doc)
+      const legacy = await authority({principal_issuer:'issuer-legacy',principal_subject:'subject-legacy'},'principal-legacy',employeeId)
+      assert.deepEqual(legacy[0]?.role_codes,['ERP_APPLICANT','ERP_FINANCE','ERP_REVIEWER'])
+      const account = await admin.query('SELECT account_type FROM orgmaster_contract.v_active_principal_accounts_v1 WHERE principal_id=$1 AND principal_issuer=$2 AND principal_subject=$3',[principal,link.issuer,link.subject])
+      assert.deepEqual(account.rows,[{account_type:'human_privileged'}])
+      const row=(await readRoles())[0]
+      assert.deepEqual(row?.role_codes,['ERP_APPLICANT'])
+      assert.equal((await visible()).length,1)
+      const identity={principalId:principal,employeeId,identityIssuer:link.issuer,identitySubject:link.subject,assignmentVersion:Number(row.assignment_version)}
+      await withReader(async reader=>assert.deepEqual((await reader.readAuthority(identity)).permissions,['claim:submit']))
+      roles[0].validTo='2021-01-01T00:00:00.000Z'
+      await publish(doc)
+      assert.deepEqual(await readRoles(),[])
+      assert.deepEqual(await visible(),[])
+      await withReader(reader=>assert.rejects(reader.readAuthority(identity),error=>error.status===403))
+    } finally { await publish(original) }
+  })
   await check('Platform 029 real epoch hook revokes ERP sessions of every alias of the Principal', async () => {
     await commit(await grant()); await drain()
     await adapter.initializePrincipalForAdministrationFixture({database:platform,handle,principalId:principal})
