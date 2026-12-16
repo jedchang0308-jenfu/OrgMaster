@@ -41,7 +41,14 @@ export const ERP_EXPENSE_ENTRIES = Object.freeze([
     "path": "db/migrations/126_dev057_erp_authority_reader.sql",
     "sourceSha256": "c0925a387b3d3c04343a02a6593ac1c38ecfea8c9cb958fe1cfe80502fc74a1f",
     "appliedSha256": "4a76830c3cc3f096fa59a92a656a07ed7558828b10cf332415f8bdf4a3ab387a"
-  }
+  },
+  {
+    "order": 124,
+    "version": "dev057-orgmaster-127",
+    "path": "db/migrations/127_dev057_erp_explicit_applicant.sql",
+    "sourceSha256": "3053de48ad6fb4f66bb4eb9ef256eab2d5ae2e98e3d57f338d1d7b39a67709e4",
+    "appliedSha256": "96b08b8896ebbe1910f09bc93acbcc0bf266a8144a3e48abfecf080f3d00f41a"
+  },
 ].map(Object.freeze))
 export const ERP_EXPENSE_ENTRY = ERP_EXPENSE_ENTRIES.at(-1)
 export const ERP_EXPENSE_REMEDIATION = Object.freeze({
@@ -65,8 +72,8 @@ export function assertErpExpenseEntries(entries) {
 
 export function assertErpExpenseAppend(before, after) {
   const count = before?.entries?.length
-  if (count !== ERP_EXPENSE_BASELINE) fail('ERP_EXPENSE_APPEND_INVALID')
-  assertAiConnectionEntries(before.entries)
+  if (count !== 123) fail('ERP_EXPENSE_APPEND_INVALID')
+  assertAiConnectionEntries(before.entries.slice(0, ERP_EXPENSE_BASELINE))
   assertErpExpenseEntries(after?.entries)
   const inputs = ({ sourceRevision, manifestSha256, entries, ...rest }) => rest
   if (before.baselineCount !== 10 || !same(inputs(before), inputs(after)) ||

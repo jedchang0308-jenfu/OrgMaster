@@ -466,3 +466,9 @@ Source檢查：required Node組634例（633 PASS／1既有SKIP）、DEV070 57/57
 104 在沒有 ERP 時略過個人查詢的建立。只補 094/095 會造成 Portal 個人清單失敗。只補舊查詢又會沿用 095 之前的管理員目錄，導致有任命者看不到 ERP。拒絕自行補寫帳本或修改已發布 SQL。若中斷，保持 ERP 入口關閉，讀回每筆版本及雜湊，沿原核定發布流程從相符位置續行。其他站入口異常先停止發布，依 owner 流程恢復應用並用前向修正處理資料庫。
 
 合成驗證使用 `npm run test:dev-057:projed-employee-links:postgres -- --erp-after-login`，指定 DEV047_POSTGRES_BIN 與 ORGMASTER_DEV057_{PLATFORM,PROJED,PDM,ERP}_ROOT 對應的本機來源。隔離 PG 17.10 使用已核對的 ERP schema 與 lifecycle SQL、Portal 個人清單實作、實際 ERP authority reader。各階段保留原入口，任命與撤銷核對原生授權、兩個登入別名、錯誤身分、既有工作階段及 DDL 拒絕。這組測試不含正式雲端驗收、七站尖峰或完整 ProJED 回歸。
+
+### DEV-057 ERP 明示員工請款（127）
+
+正式帳本保留 118 筆共同基線與 124、094、095、125、126，ERP 後續追加只接受這 123 筆完整前綴，新增 127 一筆至 124 筆。沿用完整 ERP 發布與工具映像更新流程，核對原 SQL、目前帳本及工作階段撤銷，失敗關閉入口並回到等待版，不回退 DDL。
+
+對應有效員工且有明示、有效、全域、手動員工請款任命的 human_privileged 帳號，可在個人 Portal 清單和 ERP 工作階段讀取 ERP_APPLICANT。不得因此繼承審核或財務權，也不得由平台特權推定員工請款權。一般員工與獨立指定的 ERP 管理員維持原契約。ERP 後端持續按本人及員工識別拒絕自審。

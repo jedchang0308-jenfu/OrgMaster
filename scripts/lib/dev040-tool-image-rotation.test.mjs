@@ -669,11 +669,11 @@ test('093 tool transition validates the historical 091/092 profile before projec
   assertRotationCode(() => assertToolInfrastructureTransition(sourceFixture.root,drift,after),'SOURCE_INPUT_DRIFT')
 })
 
-for (const count of [88,89,90,118]) test(`ERP tool transition checks ${count} entries against the exact post-DEV074 predecessor`, () => {
+for (const count of [88,89,90,118,123]) test(`ERP tool transition checks ${count} entries against the exact post-126 predecessor`, () => {
   const entries = [...JSON.parse(fs.readFileSync(PRODUCTION_PROFILE_PATH, 'utf8')).migrations.entries.slice(0,118),...ERP_EXPENSE_ENTRIES]
   const before = commitProfileVariant(sourceFixture.rotationSourceRevision, profile => { profile.migrations.entries = entries.slice(0,count) }, 'reviewed ERP predecessor')
   const after = commitProfileVariant(before, profile => { profile.migrations.entries = entries }, 'append ERP authority and native catalog')
-  if(count!==118) return assertRotationCode(() => assertToolInfrastructureTransition(sourceFixture.root,before,after),'SOURCE_INPUT_DRIFT')
+  if(count!==123) return assertRotationCode(() => assertToolInfrastructureTransition(sourceFixture.root,before,after),'SOURCE_INPUT_DRIFT')
   assert.equal(assertToolInfrastructureTransition(sourceFixture.root,before,after).disposition,'DEV057_ERP_EXPENSE_APPEND')
   const drift = commitProfileVariant(after, profile => { profile.migrations.entries[118].appliedSha256 = '0'.repeat(64) }, 'altered ERP authority')
   assertRotationCode(() => assertToolInfrastructureTransition(sourceFixture.root,before,drift),'SOURCE_INPUT_DRIFT')
