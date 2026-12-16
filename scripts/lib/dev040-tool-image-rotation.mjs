@@ -300,6 +300,18 @@ export async function assertToolInfrastructureBasis({root,profile,transport,base
   }
   return {anchorRef:anchorRead.ref,stateSourceRevision:anchor.sourceRevision,sealedAfterStateRef:sealedState.ref}
 }
+// A released service can retain the earlier Job. The old tool is the
+// predecessor only. Build, plan, provider and after-state checks still
+// independently bind the replacement image to the exact release source.
+export function assertReleasedToolPredecessor(root, baseline, service, rotation, beforeSource, buildSource) {
+  if (baseline !== service && service === rotation && buildSource === rotation
+    && beforeSource === baseline && gitIsAncestor(root, baseline, service)
+    && same(infrastructureTreeEntries(root, baseline), infrastructureTreeEntries(root, service))
+    && same(readProductionProfile(root, baseline), readProductionProfile(root, service))) {
+    return { disposition: 'RETAINED_JOB_PREDECESSOR', stateRevision: beforeSource }
+  }
+  return assertToolStateSourceContinuation(root, baseline, service, rotation)
+}
 export function assertToolStateSourceContinuation(root, baselineRevision, stateRevision, currentRevision) {
   if (stateRevision === baselineRevision) return { disposition: 'EXACT_BASELINE', stateRevision }
   if (!gitIsAncestor(root, baselineRevision, stateRevision) || !gitIsAncestor(root, stateRevision, currentRevision)
@@ -745,7 +757,9 @@ export async function assertOrdinaryToolRotation({ root, profile, transport, int
       || controlCore.sourceRevision !== originalIntent.sourceRevision || controlCore.releaseId !== originalIntent.releaseId) fail('BASELINE_INVALID')
     if (same(originalIntent.infraReceiptRef, proof.baselineInfraRef)) {
       if (proof.appliedInfraBaseline != null) fail('BASELINE_INVALID')
-      assertToolStateSourceContinuation(root, proof.baselineSourceRevision, originalIntent.sourceRevision, receipt.sourceRevision)
+      assertReleasedToolPredecessor(root, proof.baselineSourceRevision, originalIntent.sourceRevision, receipt.sourceRevision,
+        beforeStateRead.value.stateJson?.values?.outputs?.app_release_infra_manifest?.value?.source_revision
+          ?? beforeStateRead.value.stateJson?.outputs?.app_release_infra_manifest?.value?.source_revision, build.sourceRevision)
     } else {
       if (proof.appliedInfraBaseline == null) fail('BASELINE_INVALID')
       await assertAppliedToolInfrastructureBaseline({ root, profile, transport,

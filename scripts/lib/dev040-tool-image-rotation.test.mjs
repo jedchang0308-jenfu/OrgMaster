@@ -26,6 +26,7 @@ import {
   assertOrdinaryToolRotation,
   assertAppliedToolInfrastructureBaseline,
   assertToolInfrastructureBasis,
+  assertReleasedToolPredecessor,
   assertToolInfrastructureTransition,
   assertToolReceiptSourceSuccessor,
   assertToolArtifactAssociation,
@@ -619,6 +620,28 @@ function rowFor(plan, address) {
 function assertRotationCode(run, code) {
   assert.throws(run, error => error?.code === `TOOL_ROTATION_${code}`)
 }
+
+test('released service retaining an old Job requires exact before-state and a new same-source build', () => {
+  const { root, rotationSourceRevision: before } = sourceFixture
+  const head = runGit(root, ['rev-parse', 'HEAD'])
+  try {
+    runGit(root, ['checkout', '--quiet', '--detach', before])
+    const input = 'scripts/lib/dev012-production-migration-runner.mjs'
+    fs.appendFileSync(path.join(root, input), '\n// changed runner input\n')
+    runGit(root, ['add', input])
+    runGit(root, ['commit', '--quiet', '-m', 'service released with new runner inputs'])
+    const next = runGit(root, ['rev-parse', 'HEAD'])
+    const check = (state, build, target = next) => assertReleasedToolPredecessor(root, before, next, target, state, build)
+    assert.equal(check(before, next).disposition, 'RETAINED_JOB_PREDECESSOR')
+    for (const args of [[next, next], [before, before], [before, next, before]]) {
+      assertRotationCode(() => check(...args), 'STATE_BASELINE_CHANGED')
+    }
+    const drift = commitProfileVariant(next, p => { p.migrations.entries.pop() }, 'unrelated profile drift')
+    assertRotationCode(() => assertReleasedToolPredecessor(root, before, drift, drift, before, drift), 'STATE_BASELINE_CHANGED')
+  } finally {
+    runGit(root, ['checkout', '--quiet', '--detach', head])
+  }
+})
 
 function commitProfileVariant(baseRevision, mutate, message) {
   const priorHead = runGit(sourceFixture.root, ['rev-parse', 'HEAD'])
