@@ -1,3 +1,4 @@
+import { isLinkedPortal, watchSignedOut } from './platformLogout'
 import { fromPlatformLaunch } from './platformLogout'
 import { requestPlatformLogout } from './platformLogout'
 import { InlineSpinner } from '../components/InlineSpinner'
@@ -56,6 +57,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const [state, setState] = useState<GateState>({ kind: 'loading' })
   const [busy, setBusy] = useState(false)
   const [busyProfileId, setBusyProfileId] = useState<DevelopmentAuthProfileView['id'] | null>(null)
+  useEffect(() => {
+    if (isLinkedPortal() && state.kind === 'authenticated') {
+      return watchSignedOut('/api/auth/me')
+    }
+  }, [state.kind])
   const recoveryFlight = useRef<Promise<void> | null>(null)
   const mounted = useRef(false)
 
