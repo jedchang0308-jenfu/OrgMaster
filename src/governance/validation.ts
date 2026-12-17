@@ -132,7 +132,7 @@ export function validatePolicyDataV2(data: GovernancePolicyDataV2, source?: Gove
   for (const [index, assignment] of data.roleAssignments.entries()) {
     const role = roles.get(assignment.roleId)
     if (assignment.applicationId === 'erp-hcm' && !validErpExpenseAssignment(assignment)) {
-      add('ERP_ROLE_ASSIGNMENT_INVALID', `roleAssignments[${index}]`, 'ERP 指派須使用已發布的一般請款角色及全域範圍')
+      add('ERP_ROLE_ASSIGNMENT_INVALID', `roleAssignments[${index}]`, 'ERP 指派須使用已發布的 ERP 一般角色及全域範圍')
     }
     const currentCatalog = assignment.applicationId === 'ai-pdm' || assignment.applicationId === 'financial-management-system' ? catalogByApp.get(assignment.applicationId) : undefined
     // Revoked FMS rows retain their original owner-published snapshot. They do

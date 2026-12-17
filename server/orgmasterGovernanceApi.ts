@@ -1,4 +1,4 @@
-import { erpExpenseCatalogReady } from './erpExpenseCatalog'
+import { erpCatalogState } from './erpExpenseCatalog'
 import { PdmPublicationError } from './orgmasterPdmPublication'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { readFinancialEmployeeDirectory } from './fmsEmployeeDirectory'
@@ -387,7 +387,7 @@ async function handle(request: IncomingMessage, response: ServerResponse, root: 
       sendJson(response, 200, { contractVersion: 'orgmaster.governance-user-links.v1', links, revision: current.revision }, current.revision)
       return
     }
-    sendJson(response, 200, { document: sanitizedDocument(document), catalogs: await displayRoleCatalogs(document, root), erpExpenseCatalogReady: await erpExpenseCatalogReady().catch(() => false), revision: current.revision, activeVersionId: document.activePolicyVersionId, versions: document.publishedVersions.map((version: any) => ({ id: version.id, kind: version.kind ?? 'legacy-policy-v1', versionNumber: version.versionNumber, publishedAt: version.publishedAt, publishedByPrincipalId: version.publishedByPrincipalId, publishReason: version.publishReason, snapshotHash: version.snapshotHash, organizationVersionId: version.organizationSnapshot?.workspaceVersionId ?? null, effectState: version.effectState ?? 'legacy' })) }, current.revision); return }
+    sendJson(response, 200, { document: sanitizedDocument(document), catalogs: await displayRoleCatalogs(document, root), ...(await erpCatalogState().catch(() => null) || { erpExpenseCatalogReady: false, erpOperationsReady: false }), revision: current.revision, activeVersionId: document.activePolicyVersionId, versions: document.publishedVersions.map((version: any) => ({ id: version.id, kind: version.kind ?? 'legacy-policy-v1', versionNumber: version.versionNumber, publishedAt: version.publishedAt, publishedByPrincipalId: version.publishedByPrincipalId, publishReason: version.publishReason, snapshotHash: version.snapshotHash, organizationVersionId: version.organizationSnapshot?.workspaceVersionId ?? null, effectState: version.effectState ?? 'legacy' })) }, current.revision); return }
   if (path === '/applications/financial-management-system/catalog/activation' && request.method === 'GET') {
     const workspace = await readFinancialCatalogActivationWorkspace(root, actor, { ...catalogOptions, handoffSource: readFinancialCatalogHandoffSource() ?? catalogOptions.handoffSource })
     sendJson(response, 200, workspace, workspace.governanceRevision); return

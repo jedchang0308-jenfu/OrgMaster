@@ -1,7 +1,7 @@
-import { erpExpenseCatalogVersion, erpExpenseRoles } from '../src/governance/erpExpenses'
+import { erpRoleVersion, erpExpenseRoles, legacyExpenses } from '../src/governance/erpExpenses'
 import { currentPersistenceTransactionDatabase, usesCloudSqlPersistence, withPersistenceTransaction } from './orgmasterPersistenceRepository'
 
-export async function erpExpenseCatalogReady() {
+export async function erpCatalogState() {
   if (!usesCloudSqlPersistence()) return false
   return withPersistenceTransaction(async () => {
     const db = currentPersistenceTransactionDatabase()
@@ -19,8 +19,14 @@ export async function erpExpenseCatalogReady() {
     const { rows } = await db.query(`
       SELECT application_id,catalog_version,stable_role_id,role_code,display_name
       FROM orgmaster_contract.v_erp_role_catalog_v1 ORDER BY stable_role_id`)
-    return rows.length === erpExpenseRoles.length && erpExpenseRoles.every(role =>
-      rows.some(row => row.application_id === 'erp-hcm' && row.catalog_version === erpExpenseCatalogVersion
+    const roles = rows.length === legacyExpenses.length ? legacyExpenses : erpExpenseRoles
+    const valid = rows.length === roles.length && roles.every(role =>
+      rows.some(row => row.application_id === 'erp-hcm' && row.catalog_version === erpRoleVersion(role.id)
         && row.stable_role_id === role.id && row.role_code === role.code && row.display_name === role.name))
+    return valid ? { erpExpenseCatalogReady: true, erpOperationsReady: roles === erpExpenseRoles } : false
   })
+}
+export async function erpExpenseCatalogReady(roleId?: string) {
+  const state = await erpCatalogState()
+  return !!state && (state.erpOperationsReady ? erpExpenseRoles : legacyExpenses).some(role => role.id === roleId)
 }

@@ -1,5 +1,5 @@
 import { erpExpenseCatalogReady } from './erpExpenseCatalog'
-import { erpExpenseCatalogVersion, erpExpenseRoles } from '../src/governance/erpExpenses'
+import { erpRoleVersion, erpExpenseRoles } from '../src/governance/erpExpenses'
 import { isRetiredAssignmentRole } from '../src/governance/assignmentSurface'
 import { isImmediateGovernanceCommand, type ImmediateGovernanceCommand } from '../src/governance/immediateChanges'
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -470,7 +470,7 @@ async function assertErpExpenseCommand(document: GovernanceDocumentV3, command: 
   if (upsert?.applicationId !== 'erp-hcm' && previous?.applicationId !== 'erp-hcm') return
   if (upsert && previous && upsert.applicationId !== previous.applicationId)
     throw new GovernanceStoreError('GOVERNANCE_VALIDATION_FAILED')
-  if (!await erpExpenseCatalogReady()) throw new GovernanceStoreError('EXTERNAL_CATALOG_UNAVAILABLE')
+  if (!await erpExpenseCatalogReady(upsert?.roleId ?? previous?.roleId)) throw new GovernanceStoreError('EXTERNAL_CATALOG_UNAVAILABLE')
   const target = upsert ?? (command.type === 'RESTORE_ROLE_ASSIGNMENT' ? previous : undefined)
   if (target && !source.state.employees.some(employee => employee.id === target.employeeId && employee.status === 'active'))
     throw new GovernanceStoreError('EMPLOYEE_NOT_ACTIVE')
@@ -616,7 +616,7 @@ export function validateAssignmentCandidateWithCatalogs(
       message: '新指派必須使用目前發布的 catalog version' })
   }
   return { status: issues.length ? 'invalid' as const : 'valid' as const, issues,
-    catalogVersion: candidate.applicationId === 'erp-hcm' ? erpExpenseCatalogVersion : catalog.catalogVersion,
+    catalogVersion: candidate.applicationId === 'erp-hcm' ? erpRoleVersion(candidate.roleId) : catalog.catalogVersion,
     payloadHash: candidate.applicationId === 'erp-hcm' ? publicationSnapshotHash(erpExpenseRoles) : catalog.payloadHash,
     effectState: candidate.effectState, checkedAt: new Date().toISOString() }
 }
@@ -624,7 +624,7 @@ export async function validateAssignmentCandidate(root: string, value: Partial<G
   const source = await loadOrganizationSource(root)
   const current = await readV3Raw(root)
   if (value.applicationId === 'erp-hcm') {
-    if (!await erpExpenseCatalogReady()) throw new GovernanceStoreError('EXTERNAL_CATALOG_UNAVAILABLE')
+    if (!await erpExpenseCatalogReady(value.roleId)) throw new GovernanceStoreError('EXTERNAL_CATALOG_UNAVAILABLE')
     if (!source.state.employees.some(employee => employee.id === value.employeeId && employee.status === 'active'))
       throw new GovernanceStoreError('EMPLOYEE_NOT_ACTIVE')
   }
