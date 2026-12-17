@@ -14,6 +14,6 @@ BEGIN
    ASSERT SQLERRM LIKE 'ERP ratification is immutable.%';
   END;
  END LOOP;
- ASSERT (SELECT count(*)=2 AND bool_and(valid_until IS NULL) FROM orgmaster_core.erp_admin_ratification_v1);
+ ASSERT (SELECT count(*)=3 AND bool_and(valid_until IS NULL) FROM orgmaster_core.erp_admin_ratification_v1);
 END $test$;
 RESET ROLE;

@@ -1,3 +1,16 @@
+-- Same role code, new appointment: both accounts must lose their prior session.
+CREATE TRIGGER capture_appointment BEFORE UPDATE ON orgmaster_contract.v_application_administrator_effective_grants_v2
+ FOR EACH STATEMENT EXECUTE FUNCTION orgmaster_core.capture_erp_publication_v1();
+CREATE TRIGGER queue_appointment AFTER UPDATE ON orgmaster_contract.v_application_administrator_effective_grants_v2
+ FOR EACH STATEMENT EXECUTE FUNCTION orgmaster_core.queue_erp_publication_v1();
+BEGIN;
+UPDATE orgmaster_contract.v_application_administrator_effective_grants_v2 SET grant_id=gen_random_uuid();
+SET CONSTRAINTS ALL IMMEDIATE;
+DO $$ BEGIN
+ ASSERT (SELECT count(*)=4 FROM orgmaster_core.events);
+ ASSERT NOT EXISTS(SELECT FROM orgmaster_core.events WHERE who='other');
+END $$;
+ROLLBACK;
 CREATE TRIGGER capture_test BEFORE UPDATE ON orgmaster_contract.v_active_principal_accounts_v1
  FOR EACH STATEMENT EXECUTE FUNCTION orgmaster_core.capture_erp_publication_v1();
 CREATE TRIGGER queue_test AFTER UPDATE ON orgmaster_contract.v_active_principal_accounts_v1
