@@ -7,7 +7,7 @@ import {compareAdmin,projectAdmin} from './dev057-erp149-contract.mjs'
 const bytes=readFileSync(new URL('./dev057-erp149-definition.json',import.meta.url))
 const now=1700000000000
 const grant={source:'application_system_admin',applicationId:'erp-hcm',role:'ERP_ADMINISTRATOR',
-  stableRoleId:'role-erp-administrator',version:'erp-hcm.admin.0.149.r3.1',
+  stableRoleId:'role-erp-administrator',version:'erp-hcm.admin.0.149.r3.2',
   sha256:createHash('sha256').update(bytes).digest('hex'),principalId:'p',employeeId:'e'}
 const identity={principal_issuer:'urn:test',principal_subject:'subject'}
 const row={...identity,contract_version:'proposal',application_id:'erp-hcm',principal_id:'p',

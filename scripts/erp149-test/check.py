@@ -7,7 +7,7 @@ try:
   time.sleep(.4)
  original=pathlib.Path('db/migrations/094_dev057_erp_expense_authority.sql').read_text(encoding="utf8")
  fence=original[original.index('CREATE TABLE orgmaster_core.erp_publication_before_v1'):original.index('DO $triggers$')]
- data='\n'.join(pathlib.Path(p).read_text(encoding="utf8") for p in ['scripts/erp149-test/setup.sql','db/migrations/128_dev057_erp_admin_authority.sql','db/migrations/129_dev057_erp_alias_revocation.sql','scripts/erp149-test/assert.sql'])
+ data='\n'.join(pathlib.Path(p).read_text(encoding="utf8") for p in ['scripts/erp149-test/setup.sql','db/migrations/128_dev057_erp_admin_authority.sql','db/migrations/129_dev057_erp_alias_revocation.sql','db/migrations/130_dev057_erp_sensitive_definition.sql','scripts/erp149-test/assert.sql'])
  data=data.replace('-- DB-CHANGE',pathlib.Path('scripts/erp149-test/lifecycle.sql').read_text(encoding="utf8")+'\n'+fence+'\nRESET ROLE;\n-- DB-CHANGE',1)
  data+='\n'+pathlib.Path('scripts/erp149-test/claims.sql').read_text(encoding="utf8")
  print(run('exec','-i',cid,'psql','-X','-v','ON_ERROR_STOP=1','-U','postgres',input=data.encode())[-140:])

@@ -2,7 +2,7 @@
 import {createHash} from 'node:crypto'
 import {isDeepStrictEqual as same} from 'node:util'
 
-const digest = 'a6aad6f0973d16bade0b72333552097dc7a99e4355ca7e311d2a9a54d3d96112'
+const digest = 'f9b12716df4c54c15fc11d1807d596e7dd4196a247701f79218d65bdf594b082'
 const admin = 'ERP_ADMINISTRATOR'
 const check = (ok, code) => { if (!ok) throw new Error(code) }
 const unique = list => Array.isArray(list) && list.every(c => typeof c === 'string' && /^ERP_[A-Z0-9_]+$/.test(c)) &&
