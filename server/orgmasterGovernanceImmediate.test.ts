@@ -1,3 +1,4 @@
+import { legacyExpenses, erpOperations, erpOperationsVersion, erpExpenseCatalogVersion } from '../src/governance/erpExpenses'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -75,14 +76,17 @@ it('returns the existing continuity refusal when native eligibility really remov
   expect((await readGovernanceStore(f.root)).revision).toBe(f.current.revision)
 })
 
-it('publishes an ERP applicant through the same immediate command as the role dialog', async () => {
+it.each([
+  ...legacyExpenses.map(role => ({role,version:erpExpenseCatalogVersion})),
+  ...erpOperations.map(role => ({role,version:erpOperationsVersion})),
+])('publishes ERP $role.code through native governance',async ({role,version}) => {
   const f = await fixture()
   const ready = vi.spyOn(erpCatalog, 'erpExpenseCatalogReady').mockResolvedValue(true)
   try {
     const command = {type:'UPSERT_ROLE_ASSIGNMENT' as const,commandId:'erp-applicant-immediate',reason:'建立角色指派',value:{
       id:'erp-applicant-assignment',employeeId:f.value.employeeId,applicationId:'erp-hcm' as const,
-      roleId:'role-erp-applicant',roleCodeSnapshot:'ERP_APPLICANT',roleNameSnapshot:'員工請款',
-      catalogVersion:'erp-hcm.expenses.v1',scope:{kind:'global' as const},status:'active' as const,
+      roleId:role.id,roleCodeSnapshot:role.code,roleNameSnapshot:role.name,
+      catalogVersion:version,scope:{kind:'global' as const},status:'active' as const,
       validFrom:'2026-01-01T00:00:00.000Z',validTo:null,effectState:'not-synchronized' as const,
     }}
     expect((await validateAssignmentCandidate(f.root, command.value)).status).toBe('valid')

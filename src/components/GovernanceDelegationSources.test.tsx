@@ -128,21 +128,33 @@ it.each([
   ['role-erp-applicant', 'ERP_APPLICANT', '員工請款'],
   ['role-erp-reviewer', 'ERP_REVIEWER', '管理部審核'],
   ['role-erp-finance', 'ERP_FINANCE', '財務收件'],
+  ['role-erp-rd', 'ERP_RD', 'RD'],
+  ['role-erp-rd-lead', 'ERP_RD_LEAD', 'RD 主管'],
+  ['role-erp-qa-qc', 'ERP_QA_QC', 'QA/QC'],
+  ['role-erp-production', 'ERP_PRODUCTION', '生產人員'],
+  ['role-erp-production-planner', 'ERP_PRODUCTION_PLANNER', '採購／生管'],
+  ['role-erp-sales', 'ERP_SALES', '業務人員'],
+  ['role-erp-finance-staff', 'ERP_FINANCE_STAFF', '財務人員'],
+  ['role-erp-repair-requester', 'ERP_REPAIR_REQUESTER', '報修填報'],
+  ['role-erp-repair-handler', 'ERP_REPAIR_HANDLER', '報修承辦'],
+  ['role-erp-attendance-reporter', 'ERP_ATTENDANCE_REPORTER', '出勤填報'],
+  ['role-erp-attendance-manager', 'ERP_ATTENDANCE_MANAGER', '出勤管理'],
 ])('publishes %s from the existing employee role matrix', async (roleId, code, name) => {
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value() { this.open = true } })
   Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value() { this.open = false } })
   mocks.validateGovernanceAssignment.mockResolvedValue({ payload: { status: 'valid' } })
-  await render({ ...fixture(), erpExpenseCatalogReady: true }, 'assignments')
-  const add = host.querySelector<HTMLButtonElement>(`[aria-label="新增 ${name} 指派"]`)!
+  await render({ ...fixture(), erpExpenseCatalogReady: true, erpOperationsReady: true }, 'assignments')
+  const add = host.querySelector<HTMLButtonElement>(`table[aria-label="ERP / HCM"] [aria-label="新增 ${name} 指派"]`)!
   expect(add.disabled).toBe(false)
   await act(async () => add.click())
   const form = host.querySelector<HTMLFormElement>('dialog form')!
+  expect(form.textContent).toContain('ERP / HCM')
   expect([...form.querySelector('select')!.options].map(option => option.value)).not.toContain('employee-inactive')
   await act(async () => change(form.querySelector('select')!, 'employee-source'))
   await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
   const row = { applicationId: 'erp-hcm', employeeId: 'employee-source', roleId,
     roleCodeSnapshot: code, roleNameSnapshot: name, scope: { kind: 'global' },
-    catalogVersion: 'erp-hcm.expenses.v1', status: 'active', effectState: 'not-synchronized' }
+    catalogVersion: ['ERP_APPLICANT','ERP_REVIEWER','ERP_FINANCE'].includes(code) ? 'erp-hcm.expenses.v1' : 'erp-hcm.operations.v2', status: 'active', effectState: 'not-synchronized' }
   expect(mocks.validateGovernanceAssignment).toHaveBeenCalledWith(expect.objectContaining(row))
   expect(mocks.publishGovernanceChange.mock.calls[0][1]).toMatchObject({ type: 'UPSERT_ROLE_ASSIGNMENT', value: row })
 })
