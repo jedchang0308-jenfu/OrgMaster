@@ -102,3 +102,7 @@ The installed-031 continuation must consume the native sealed `APP_INFRA_IMAGE_R
 ### 已發布服務沿用舊遷移 Job 的收據復原
 
 僅限 RELEASED 且原 intent 直接引用舊基礎設施收據。若 runner 輸入已變，更新前 state 必須符合舊來源，舊來源必須是服務來源祖先，完整基礎設施與正式 profile 不變，服務、rotation、建置來源三者相同。原映像只作為更新前證據。保留新映像建置、二進位計畫、前後 state、Job 與控制紀錄驗證。已有 apply fence 時只復核既有結果，禁止重送套用。
+
+### DEV-040 一般發布沿用既有清單（ProJet DEV-148）
+
+正式已採用 ERP 後，prepare 的空 transition 和 build 收據的 ROUTINE_UNCHANGED_RUNTIME 在 full_release 下須以同一封存的 migrationManifestSha256 重建相同 bundle。包含既已採用的 118 + 6 筆歷史項目。保留來源、逐項順序、校驗值與 baseline 一致性檢查，缺件或摘要不符即中止。此路徑不核准新增 migration、migration_only 或 ERP append。首次失敗 50009884906 於建置中止，流量未變。以 scripts/dev057-erp-expense-migration.test.mjs 重播。

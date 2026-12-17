@@ -69,3 +69,18 @@ test('ERP expense authority receipt requires the full 124-entry ledger and one e
  for(const applied of [0,1])assert.doesNotThrow(()=>check({...base,applied,replayed:124-applied}))
  for(const change of [{ledgerCount:122},{applied:2,replayed:122},{crossDatabaseDenials:[]},{database:'jenfu_dev'}])assert.throws(()=>check({...base,...change}),/MIGRATION_RECEIPT_INVALID/)
 })
+
+test('ordinary build reconstructs the sealed adopted ERP manifest without granting append authority',()=>{
+ const source=buildOrgmasterPackage(read('config/dev-010/n1c-orgmaster.json'))
+ const context={releaseMode:'ROUTINE_UNCHANGED_RUNTIME',executionMode:'full_release',expectedManifestSha256:complete.manifestSha256}
+ const build=(overrides={},inputs=files)=>buildDev040OwnerMigrationBundle(profile,source,inputs,complete.sourceRevision,{...context,...overrides})
+ const prepared=build({releaseMode:null})
+ assert.equal(build().bundleSha256,prepared.bundleSha256)
+ assert.equal(build().bundle.entries.length,complete.entries.length)
+ assert.throws(()=>build({expectedManifestSha256:'0'.repeat(64)}),/MIGRATION_MANIFEST_MISMATCH/)
+ assert.throws(()=>build({executionMode:'migration_only'}))
+ assert.throws(()=>build({releaseMode:'UNKNOWN'}))
+ const incomplete=new Map(files)
+ incomplete.delete(ERP_EXPENSE_ENTRIES.at(-1).path)
+ assert.throws(()=>build({},incomplete),/MIGRATION_MANIFEST_MISMATCH/)
+})

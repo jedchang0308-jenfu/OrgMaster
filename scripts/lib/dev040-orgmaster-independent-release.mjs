@@ -318,7 +318,10 @@ export function buildDev040OwnerMigrationBundle(profile, n1cPackage, files, sour
   // A later ordinary release keeps an already-adopted reviewed generation through
   // its sealed manifest. Routine admission still requires an unchanged baseline;
   // this reconstruction is never authority for an initial forward append.
-  if (!releaseMode && expectedManifestSha256 && executionMode !== 'migration_only') {
+  // Prepare uses null for an unchanged release. Build receives the explicit
+  // receipt label. Both must reconstruct the very same sealed generation.
+  const ordinaryBuild = releaseMode === 'ROUTINE_UNCHANGED_RUNTIME' && executionMode === 'full_release'
+  if ((!releaseMode || ordinaryBuild) && expectedManifestSha256 && executionMode !== 'migration_only') {
     const ordinary = buildDev040MigrationBundle(profile,n1cPackage,files,sourceRevision,{executionMode})
     if (ordinary.bundle.manifestSha256 === expectedManifestSha256) return ordinary
     for (const count of [...LOGIN_RELEASED_COUNTS,116].filter(n=>n<profile.migrations.entries.length)) {
