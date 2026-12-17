@@ -14,7 +14,13 @@ SET ROLE jenfu_orgmaster_migrator;
 CREATE TABLE orgmaster_core.events(who text,phase text);
 CREATE FUNCTION erp_hcm_contract.erp_lifecycle_prepare_v1(text,text,text,bigint,bigint)
 RETURNS TABLE(principal_id text,scope text,operation_id text,phase text,baseline bigint,target_version bigint)
-LANGUAGE sql AS $$ INSERT INTO orgmaster_core.events VALUES($1,'prepare'); SELECT $1,$2,$3,'prepared'::text,$4,$5 $$;
+LANGUAGE plpgsql AS $prepare$
+BEGIN
+ INSERT INTO orgmaster_core.events VALUES($1,'prepare');
+ IF current_setting('test.prepare',true)='error' THEN RAISE EXCEPTION 'prepare unavailable'; END IF;
+ RETURN QUERY SELECT $1,$2,$3,'prepared'::text,$4,
+  CASE WHEN current_setting('test.prepare',true)='mismatch' THEN $5+1 ELSE $5 END;
+END $prepare$;
 CREATE FUNCTION erp_hcm_contract.erp_lifecycle_publish_v1(text,text,text,bigint,bigint)
 RETURNS TABLE(principal_id text,scope text,operation_id text,phase text,baseline bigint,target_version bigint)
 LANGUAGE sql AS $$ INSERT INTO orgmaster_core.events VALUES($1,'publish');

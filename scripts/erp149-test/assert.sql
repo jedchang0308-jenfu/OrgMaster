@@ -21,6 +21,14 @@ BEGIN
  UPDATE orgmaster_contract.v_active_principal_accounts_v1 SET rev=44;
  ASSERT NOT EXISTS(SELECT FROM orgmaster_contract.read_erp_session_authority_v2('p','e','i','s'));
  ASSERT EXISTS(SELECT FROM orgmaster_contract.read_erp_claim_supervisor_v3('e') WHERE employee_id='z' AND next_boundary>now());
+-- UTC day boundary must not change with the caller's timezone.
+ PERFORM set_config('TimeZone','Asia/Taipei',true);
+ ASSERT EXISTS(SELECT FROM orgmaster_contract.read_erp_claim_supervisor_v3('e')
+   WHERE next_boundary=((now() AT TIME ZONE 'UTC')::date+1)::timestamp AT TIME ZONE 'UTC');
+ UPDATE orgmaster_core.test_current SET doc=jsonb_set(doc,'{assignments,1,validTo}',to_jsonb((now() AT TIME ZONE 'UTC')::date));
+ ASSERT NOT EXISTS(SELECT FROM orgmaster_contract.read_erp_claim_supervisor_v3('e'));
+ UPDATE orgmaster_core.test_current SET doc=jsonb_set(doc,'{assignments,1,validTo}','null');
+
  UPDATE orgmaster_contract.v_active_principal_accounts_v1 SET role_codes='{ERP_APPLICANT}' WHERE employee_id='z';
  ASSERT NOT EXISTS(SELECT FROM orgmaster_contract.read_erp_claim_supervisor_v3('e'));
  UPDATE orgmaster_contract.v_active_principal_accounts_v1 SET role_codes='{ERP_REVIEWER}' WHERE employee_id='z';
