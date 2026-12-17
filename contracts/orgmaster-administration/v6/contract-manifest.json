@@ -1,0 +1,17 @@
+{
+  "contractVersion": "orgmaster.administration-manifest.v6",
+  "predecessor": "orgmaster.administration-manifest.v5",
+  "owner": "orgmaster",
+  "status": "candidate",
+  "alias": {
+    "projet": "projed"
+  },
+  "automaticGrants": false,
+  "files": {
+    "contracts/orgmaster-administration/v6/command.schema.json": "ca7e88d33885291e79fe0664da3d92fb292c759d48c47cd8dd0177b7ac0cc9b5",
+    "contracts/orgmaster-administration/v6/batch-command.schema.json": "01f1827318e61b4955ae88c5cf961c179b6dc1396e54e753c0b914c66076c005",
+    "contracts/orgmaster-administration/v6/policy.schema.json": "592179a5cb7d9facc4d059f69a17c039ded60621c376b2739128b51f7cb9cbaa",
+    "contracts/orgmaster-administration/v6/projet-administrative-definition.json": "e0311c3a02fab0545c1d6a0a5057011b62db3afe924aacf76a7c0f2ee7e9a034",
+    "contracts/projet-principal/v2/publication.schema.json": "e26208d58be4453083b975e030ec841919918650795c1e2283630f7433298de4"
+  }
+}

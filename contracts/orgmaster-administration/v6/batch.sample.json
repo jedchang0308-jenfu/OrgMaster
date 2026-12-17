@@ -1,0 +1,30 @@
+{
+  "contractVersion": "orgmaster.administration-batch-command.v3",
+  "applications": [
+    "projet"
+  ],
+  "operation": "grant_application_administrators_batch",
+  "commandId": "00000000-0000-4000-8000-000000000007",
+  "target": {
+    "principalId": "p-a",
+    "employeeId": "e-a",
+    "applicationId": null,
+    "validFrom": "2026-11-05T01:00:00.000Z",
+    "validTo": null
+  },
+  "grantId": null,
+  "reason": "keep projed",
+  "catalogBindings": {
+    "projet": {
+      "catalogVersion": "projed.administration.2026-12-03.v1",
+      "contentSha256": "220d80443398909c4250e4d02e1b19ba7b4c6e03d06d11dd7daba6435a97f35c",
+      "stableRoleId": "projed-full-application-administration",
+      "roleDefinitionHash": "220d80443398909c4250e4d02e1b19ba7b4c6e03d06d11dd7daba6435a97f35c"
+    }
+  },
+  "expected": {
+    "governanceRevision": "g",
+    "organizationRevision": "o",
+    "administrationVersion": 1
+  }
+}

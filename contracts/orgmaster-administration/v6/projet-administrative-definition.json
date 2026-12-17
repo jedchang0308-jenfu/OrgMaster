@@ -1,0 +1,38 @@
+{
+  "applicationId": "projet",
+  "displayName": "ProJet",
+  "authority": {
+    "applicationId": "projed",
+    "definitionVersion": "projed.administration.2026-12-03.v1",
+    "definitionSha256": "220d80443398909c4250e4d02e1b19ba7b4c6e03d06d11dd7daba6435a97f35c",
+    "profileId": "projed-full-application-administration"
+  },
+  "source": {
+    "schemaVersion": "jenfu.administrative-capability-definition.v1",
+    "applicationId": "projed",
+    "definitionVersion": "projed.administration.2026-12-03.v1",
+    "profileId": "projed-full-application-administration",
+    "displayName": "本系統管理員",
+    "minimumAssuranceLevel": "aal1",
+    "subjectKind": "principal",
+    "scopeKind": "global",
+    "allApplicationCapabilities": true,
+    "protectedOperations": [
+      "workspaces.manage",
+      "boards.manage",
+      "permissions.manage",
+      "tasks.manage",
+      "records.manage",
+      "meetings.manage",
+      "rag.manage",
+      "calendar.manage",
+      "backup.manage",
+      "preferences.manage",
+      "quick.manage",
+      "audit.manage"
+    ],
+    "businessCapabilities": [
+      "*"
+    ]
+  }
+}

@@ -107,7 +107,7 @@ function validProof(identity: VerifiedFirebaseIdentity, nowMs: number): identity
     && authenticatedAtMs <= nowMs + 5 * 60_000
 }
 
-function validPublication(value: unknown): value is ProjedPrincipalPublication {
+export function validPublication(value: unknown): value is ProjedPrincipalPublication {
   if (!hasExactKeys(value, PUBLICATION_KEYS)) return false
   if (value.contractVersion !== PROJED_PRINCIPAL_CONTRACT_VERSION
     || !exactNonemptyString(value.principalId)

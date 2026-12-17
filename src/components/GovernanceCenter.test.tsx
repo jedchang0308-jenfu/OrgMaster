@@ -63,7 +63,7 @@ beforeEach(() => {
 })
 afterEach(() => { for (const { root, host } of mounted.splice(0)) { act(() => root.unmount()); host.remove() } vi.unstubAllGlobals() })
 
-describe('ProJED users management in a read-only organization workspace', () => {
+describe('ProJet users management in a read-only organization workspace', () => {
   async function renderUsers(manage = true, mobile = false) {
     const snapshot = fixture()
     mocks.loadGovernance.mockResolvedValue({ payload: snapshot, revision: snapshot.revision })
@@ -105,7 +105,7 @@ describe('ProJED users management in a read-only organization workspace', () => 
     expect(host.querySelector('#assignment-changes-panel')).not.toBeNull()
   })
 
-  it('keeps ProJED account disable and restore available to a governance manager while the organization is read-only', async () => {
+  it('keeps ProJet account disable and restore available to a governance manager while the organization is read-only', async () => {
     const host = await renderUsers()
     await act(async () => host.querySelector<HTMLButtonElement>('tbody button')!.click())
     expect([...host.querySelectorAll('dialog button')].some(button => button.textContent === '停用')).toBe(true)

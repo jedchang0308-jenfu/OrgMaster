@@ -18,3 +18,17 @@ describe('administration authenticated API',()=>{
  it.each([['PLATFORM_ADMIN_REQUIRED',403],['AUTH_RECENT_REQUIRED',401],['LAST_PLATFORM_ADMIN',422],['ADMINISTRATION_CONFLICT',409],['ADMINISTRATION_DEPENDENCY_UNAVAILABLE',503]])('maps %s without inventing a success receipt',async(code,status)=>{store.commitAdministrationCommand.mockRejectedValue(new AdministrationError(code as string));const {req,response,result}=request('POST');await handleAdministrationRequest(req,response,'root','/administrators/commands',async()=>({}));expect((response as {statusCode:number}).statusCode).toBe(status);expect(result().code).toBe(code)})
  it('keeps unknown command outcome distinguishable from committed',async()=>{store.readAdministrationCommand.mockRejectedValue(new AdministrationError('COMMAND_NOT_COMMITTED'));const {req,response,result}=request();await handleAdministrationRequest(req,response,'root','/administrators/commands/00000000-0000-4000-8000-000000000001',async()=>({}));expect((response as {statusCode:number}).statusCode).toBe(409);expect(result().code).toBe('COMMAND_NOT_COMMITTED')})
 })
+
+it('projects workspace and preview without renaming stored identifiers',async()=>{
+ const identity={id:'projed',applicationId:'projed'}
+ const binding={stableRoleId:'projed-full-application-administration'}
+ store.readAdministrationWorkspace.mockResolvedValue({grants:[identity],catalogBindings:{projed:binding}})
+ const read=request()
+ Object.assign((read.req as {headers:object}).headers,{'x-orgmaster-contract':'orgmaster.administration-workspace.v2'})
+ await handleAdministrationRequest(read.req,read.response,'root','/administrators',async()=>({}))
+ expect(read.result()).toMatchObject({grants:[{id:'projed',applicationId:'projet'}],catalogBindings:{projet:binding}})
+ const preview=request('POST')
+ store.previewAdministrationCommand.mockResolvedValue({catalogBindings:{projed:binding},diff:{applicationId:null,applicationIds:['projed']}})
+ await handleAdministrationRequest(preview.req,preview.response,'root','/administrators/preview',async()=>({contractVersion:'orgmaster.administration-batch-command.v3'}))
+ expect(preview.result()).toMatchObject({contractVersion:'orgmaster.administration-preview.v2',diff:{applicationIds:['projet']}})
+})

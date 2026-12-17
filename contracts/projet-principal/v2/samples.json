@@ -1,0 +1,89 @@
+{
+  "publication": {
+    "contractVersion": "orgmaster.projet-principal.v2",
+    "principalId": "p-a",
+    "principalKind": "employee",
+    "employeeId": "e-a",
+    "identityIssuer": "https://example.invalid",
+    "identitySubject": "subject-a",
+    "googleSubject": "google-a",
+    "mappingRevision": "9007199254740993",
+    "publishedAt": "2026-12-17T00:00:00.000Z"
+  },
+  "session": {
+    "principalId": "p-a",
+    "mappingRevision": "9007199254740993",
+    "authEpoch": "7"
+  },
+  "cases": [
+    {
+      "name": "employee",
+      "override": {},
+      "allow": true
+    },
+    {
+      "name": "private",
+      "override": {},
+      "allow": true
+    },
+    {
+      "name": "external-active",
+      "override": {},
+      "allow": true
+    },
+    {
+      "name": "administrator",
+      "override": {},
+      "allow": true
+    },
+    {
+      "name": "disabled",
+      "override": {
+        "admissionValid": false
+      },
+      "allow": false
+    },
+    {
+      "name": "revoked",
+      "override": {
+        "authEpoch": "8"
+      },
+      "allow": false
+    },
+    {
+      "name": "revoked-before",
+      "override": {
+        "sessionValid": false
+      },
+      "allow": false
+    },
+    {
+      "name": "external-withdrawn",
+      "override": {
+        "loginEligible": false
+      },
+      "allow": false
+    },
+    {
+      "name": "ineligible",
+      "override": {
+        "loginEligible": false
+      },
+      "allow": false
+    },
+    {
+      "name": "remapped",
+      "override": {
+        "mappingRevision": "9007199254740994"
+      },
+      "allow": false
+    },
+    {
+      "name": "other-principal",
+      "override": {
+        "principalId": "p-b"
+      },
+      "allow": false
+    }
+  ]
+}

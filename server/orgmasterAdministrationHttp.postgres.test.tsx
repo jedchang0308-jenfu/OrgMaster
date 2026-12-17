@@ -1,4 +1,5 @@
 /** @vitest-environment jsdom */
+import {readFile} from 'node:fs/promises'
 import {createServer} from 'node:http'
 import {createRequire} from 'node:module'
 import {resolve} from 'node:path'
@@ -10,18 +11,25 @@ import {createAdministrationRequestHandler} from './orgmasterAdministrationApi'
 import {setVerifiedRequestIdentity} from './orgmasterRequestIdentity'
 import {GovernanceAdministrators} from '../src/components/GovernanceAdministrators'
 // The disposable cluster and all owner SQL remain in the owner fixture module.
-const {withAdministrationPostgresFixture,prepareAdministrationInitializationFixture,drainAdministrationFixtureEvents,createAdministrativeHumanFixture,readAdministrationStoreFixtureSnapshot}=createRequire(import.meta.url)(resolve(process.cwd(),'scripts/lib/dev070-administration-postgres-fixture.mjs'))
+const {createAdditionalAdministrationTargetFixture,withAdministrationPostgresFixture,prepareAdministrationInitializationFixture,drainAdministrationFixtureEvents,createAdministrativeHumanFixture,readAdministrationStoreFixtureSnapshot}=createRequire(import.meta.url)(resolve(process.cwd(),'scripts/lib/dev070-administration-postgres-fixture.mjs'))
 
 it.skipIf(process.env.DEV070_RUN_POSTGRES!=='1')('runs the management component through real HTTP, production store and restricted PostgreSQL commands',async()=>{
  const modulePath=process.env.DEV070_PLATFORM_FIXTURE_MODULE
  if(!modulePath)throw new Error('DEV070_PLATFORM_OWNER_FIXTURE_MODULE_REQUIRED')
  const adapter=createRequire(import.meta.url)(modulePath)
  await withAdministrationPostgresFixture(async(fixture:any)=>{
+  // The production store's scoped target reader requires the runtime ACL from 106.
+  for (const name of [
+   '079_dev038_grease_trap_administrator.sql','080_dev070_administration_session_lifetime.sql',
+   '081_dev070_grease_trap_change_log.sql','082_dev070_application_admin_full_compatibility.sql',
+   '106_dev070_scoped_administration_identity.sql',
+  ]) await fixture.admin.query((await readFile(resolve('db/migrations',name),'utf8')).replaceAll('\r\n','\n'))
   const initialization=await prepareAdministrationInitializationFixture(fixture)
   await initialization.initialize()
   const platform=await fixture.connect('platform-prod-runtime@jenfu-platform-prod.iam')
   await drainAdministrationFixtureEvents(fixture,adapter.createAdministrationLifecycleFixtureDispatch({database:platform,handle:fixture.handle}))
   await adapter.initializePrincipalForAdministrationFixture({database:platform,handle:fixture.handle,principalId:'principal-legacy'})
+  const additional=await createAdditionalAdministrationTargetFixture(fixture)
   const human=await createAdministrativeHumanFixture(fixture)
   const store=createAdministrationStore({database:human.runtime,readSnapshot:async()=>{
    const snapshot=await readAdministrationStoreFixtureSnapshot(fixture)
@@ -54,6 +62,33 @@ it.skipIf(process.env.DEV070_RUN_POSTGRES!=='1')('runs the management component 
    expect((await nativeFetch(`${origin}/api/orgmaster/governance/administrators`)).status).toBe(401)
    expect((await nativeFetch(`${origin}/api/orgmaster/governance/administrators/commands`,{method:'POST',headers:{authorization:'Fixture dev070',origin:'http://other.invalid'}})).status).toBe(403)
    vi.stubGlobal('fetch',((path:RequestInfo|URL,init?:RequestInit)=>nativeFetch(new URL(String(path),origin),{...init,headers:{...init?.headers,authorization:'Fixture dev070',origin}})) as typeof fetch)
+   // Exercise both wire generations on one transaction, then restore the UI baseline.
+   for (const recipient of [additional,human]) {
+    await human.runtime.query('BEGIN')
+    try {
+     const path='/api/orgmaster/governance/administrators'
+     const workspace=await (await fetch(path,{headers:{'x-orgmaster-contract':'orgmaster.administration-workspace.v2'}})).json()
+     expect(workspace.catalogBindings.projet).toBeDefined()
+     expect(workspace.catalogBindings.projed).toBeUndefined()
+     const {governanceRevision,organizationRevision,administrationVersion}=workspace
+     const next={contractVersion:'orgmaster.administration-batch-command.v3',commandId:crypto.randomUUID(),
+      operation:'grant_application_administrators_batch',reason:'ProJet',grantId:null,applications:['projet'],
+      target:{principalId:recipient.principalId,employeeId:recipient.employeeId,applicationId:null,validFrom:new Date().toISOString(),validTo:null},
+      catalogBindings:{projet:workspace.catalogBindings.projet},expected:{governanceRevision,organizationRevision,administrationVersion}}
+     const post=async(route:string,body:unknown)=> (await fetch(path+route,{method:'POST',body:JSON.stringify(body)})).json()
+     expect((await post('/preview',{...next,applications:['projed','projet']})).code).toBe('ADMIN_TARGET_INVALID')
+     const preview=await post('/preview',next)
+     expect(preview.diff?.applicationIds).toEqual(['projet'])
+     const command={...next,previewHash:preview.previewHash}
+     const receipt=await post('/commands',command)
+     expect(receipt).toMatchObject({result:'applied',commandId:next.commandId})
+     const replay=await post('/commands',{...command,contractVersion:'orgmaster.administration-batch-command.v2',
+      applications:['projed'],catalogBindings:{projed:workspace.catalogBindings.projet}})
+     if (recipient===human) expect(replay.code).toBe('IDENTITY_CONTEXT_REQUIRED')
+     else expect(replay).toMatchObject({commandId:next.commandId,grantIds:receipt.grantIds})
+     expect(receipt.grantIds).toHaveLength(1)
+    } finally { await human.runtime.query('ROLLBACK') }
+   }
    ;(globalThis as Record<string,unknown>).IS_REACT_ACT_ENVIRONMENT=true
    await act(async()=>root.render(<GovernanceAdministrators employees={[{id:'employee-legacy',name:'張仕杰'}] as never}/>))
    await until(()=>host.textContent!.includes('升級為全權管理員'))

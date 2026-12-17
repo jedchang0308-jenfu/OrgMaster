@@ -1,9 +1,10 @@
+import { parseProjetCommand } from './projetCompatibility'
 import { randomUUID } from 'node:crypto'
 import type { OrgmasterDatabase } from './orgmasterDatabase'
 import { loadOrganizationSource, readExistingGovernanceStore } from './orgmasterGovernanceStore'
 import { currentPersistenceTransactionDatabase, persistenceActorContext, usesCloudSqlPersistence, withPersistenceTransaction, withOrgmasterPdmPublication } from './orgmasterPersistenceRepository'
 import { evaluateVerifiedPrincipalPermission } from '../src/governance/evaluatePermission'
-import { AdministrationError, administrationHash, administrationPolicy, administrationRequestHash, applyAdministrativeGrantBatchCommand, applyAdministrativeGrantCommand, assertPlatformAdministrator, parseAdministrationCommand, publishedAdministrationPolicy, type AdministrationCatalogBindings, type AdministrationCommand } from '../src/governance/administration'
+import { AdministrationError, administrationHash, administrationPolicy, administrationRequestHash, applyAdministrativeGrantBatchCommand, applyAdministrativeGrantCommand, assertPlatformAdministrator, publishedAdministrationPolicy, type AdministrationCatalogBindings, type AdministrationCommand } from '../src/governance/administration'
 import type { GovernanceActorContext, GovernanceDocumentV3, GovernanceOrgSource, GovernancePolicyDataV3 } from '../src/governance/types'
 import { administrativeDefinitionBindings, fullAccessDefinitionBindings } from '../src/governance/administrativeDefinitions'
 import {withAdministrativePrincipalSource} from './orgmasterAdministrationIdentity'
@@ -39,7 +40,7 @@ export function createAdministrationStore(input:{database:Database;readSnapshot:
   return result.rows[0]
  }
  async function preview(actor:GovernanceActorContext,value:unknown) {
-  const command=parseAdministrationCommand(value)
+  const command=parseProjetCommand(value)
   const snapshot=await input.readSnapshot();const policy=activePolicy(snapshot);const at=now()
   assertPlatformAdministrator(policy,snapshot.source,actor,at)
   const expected={governanceRevision:snapshot.revision,organizationRevision:snapshot.source.workspaceRevision,administrationVersion:administrationPolicy(policy).version}
@@ -54,7 +55,7 @@ export function createAdministrationStore(input:{database:Database;readSnapshot:
   return {contractVersion:'orgmaster.administration-preview.v1' as const,commandId:command.commandId,requestHash,previewHash,expiresAt:new Date(Date.parse(at)+300000).toISOString(),diff:{grantIds:change.grantIds,result:change.noChange?'no_change':'applied',operation:command.operation,employeeId:command.target?.employeeId??existing?.employeeId,applicationId:command.target?.applicationId??existing?.applicationId??null,applicationIds:command.operation==='grant_application_administrators_batch'?command.applications:undefined},expected,catalogBindings:command.catalogBindings,correlationId:randomUUID()}
  }
  async function commit(actor:GovernanceActorContext,value:unknown):Promise<AdministrationReceipt> {
-  const command=parseAdministrationCommand(value)
+  const command=parseProjetCommand(value)
   if(!command.previewHash) throw new AdministrationError('ADMINISTRATION_CONFLICT')
   try {
    const result=await input.database.query('SELECT orgmaster_core.apply_administration_command_v1($1::jsonb,$2::jsonb) AS receipt',[JSON.stringify(command),JSON.stringify(persistenceActorContext(actor))])
@@ -108,7 +109,7 @@ async function runStore<T>(root:string,run:(store:ReturnType<typeof createAdmini
 export const readAdministrationWorkspace=(root:string,actor:GovernanceActorContext)=>runStore(root,store=>store.workspace(actor))
 export const previewAdministrationCommand=(root:string,actor:GovernanceActorContext,value:unknown)=>runStore(root,store=>store.preview(actor,value))
 export function commitAdministrationCommand(root: string, actor: GovernanceActorContext, value: unknown) {
-  const command = parseAdministrationCommand(value)
+  const command = parseProjetCommand(value)
   return withOrgmasterPdmPublication(actor.principalId, command.commandId, command,
     () => runStore(root, store => store.commit(actor, command)))
 }
