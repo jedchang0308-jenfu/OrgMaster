@@ -107,11 +107,11 @@ export async function verifyDirectoryHttpAndBrowser({admin,runtime,connect,handl
     page.on('pageerror',error=>errors.push(error.message))
     const waitForList=async()=>{await page.locator('.governance-users').waitFor();await page.waitForFunction(()=>document.querySelector('.governance-users')?.getAttribute('aria-busy')==='false')}
     const clickTab=async name=>{await page.getByRole('tab',{name,exact:true}).click();await waitForList()}
-    await check('DEV-057 headless management component loads all, AI-PDM and ProJED through real HTTP/database readers',async()=>{
+    await check('DEV-057 headless management component loads all, AI-PDM and ProJet through real HTTP/database readers',async()=>{
       const started=performance.now();await page.goto(origin,{waitUntil:'networkidle'});await waitForList()
       assert.equal(await page.locator('tbody tr').count(),before.users.length)
       results.push({entry:'management-component',clickToUsableMs:performance.now()-started,rows:await page.locator('tbody tr').count()})
-      for(const name of ['AI-PDM','ProJED','全部']) {
+      for(const name of ['AI-PDM','ProJet','全部']) {
         const started=performance.now();await clickTab(name)
         assert.ok(await page.locator('tbody tr').count()>0)
         await Promise.all([page.waitForResponse(response=>response.url().includes('/api/orgmaster/')),

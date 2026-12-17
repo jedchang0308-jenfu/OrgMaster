@@ -66,8 +66,8 @@ try {
   await page.getByRole('button',{name:'查看 測試員工',exact:true}).click()
   const dialog=page.getByRole('dialog')
   await dialog.getByRole('button',{name:'確認員工關係',exact:true}).click()
-  const confirmation=dialog.getByRole('group',{name:'確認 ProJED 操作'})
-  await confirmation.getByText('原帳號、成員角色與資料保留；既有 ProJED 登入將失效，需重新登入。',{exact:true}).waitFor()
+  const confirmation=dialog.getByRole('group',{name:'確認 ProJet 操作'})
+  await confirmation.getByText('原帳號、成員角色與資料保留；既有 ProJet 登入將失效，需重新登入。',{exact:true}).waitFor()
   assert.equal(traffic.length,0)
   await page.screenshot({path:join(output,`confirmation-${viewport.width}.png`),fullPage:true})
   await confirmation.getByRole('button',{name:'確認連結員工關係',exact:true}).click()
@@ -83,24 +83,24 @@ try {
   await dialog.getByRole('button',{name:'關閉使用者明細',exact:true}).click()
   assert.ok(!(await page.locator('tbody').innerText()).includes('管理員確認連結'))
   await page.screenshot({path:join(output,`list-confirmed-${viewport.width}.png`),fullPage:true})
-  await page.getByRole('tab',{name:'ProJED',exact:true}).click()
+  await page.getByRole('tab',{name:'ProJet',exact:true}).click()
   await Promise.all([page.waitForResponse(response=>response.url().endsWith('/api/orgmaster/projed-users/v1')),
    page.getByRole('button',{name:'重新載入',exact:true}).click()])
   assert.deepEqual(await classification(),['員工','員工關係有效'])
   await page.getByRole('button',{name:'查看 測試員工',exact:true}).click()
   await dialog.getByRole('button',{name:'停用員工關係',exact:true}).click()
   await confirmation.getByRole('button',{name:'確認停用員工關係',exact:true}).click()
-  await dialog.getByText('ProJED 員工連結：測試員工 JFS0004 · 關係已停用',{exact:true}).waitFor()
+  await dialog.getByText('ProJet 員工連結：測試員工 JFS0004 · 關係已停用',{exact:true}).waitFor()
   assert.deepEqual(await classification(),['非員工','無有效員工關係'])
   assert.equal(traffic.length,2)
   results.push({viewport,confirmBeforeWrite:true,originalIdentifiersPreserved:true,linkAndUnlink:true,dialogWithinViewport:true,
    confirmedSourceInDetails:true,relationshipFollowsReadbackAfterTabReloadAndUnlink:true})
   current=structuredClone(account);current.employeeRelationship={status:'ACTIVE',employeeId:'employee-existing',observedAt:account.employeeRelationship.observedAt,source:'CENTRAL'};traffic=[]
   await page.goto(`http://127.0.0.1:${port}`,{waitUntil:'networkidle'})
-  for(const name of ['全部','ProJED','全部']){
+  for(const name of ['全部','ProJet','全部']){
    await page.getByRole('tab',{name,exact:true}).click()
    assert.deepEqual(await classification(),['員工','員工關係有效'])
-   await Promise.all([page.waitForResponse(response=>response.url().endsWith(name==='ProJED'?'/api/orgmaster/projed-users/v1':'/api/orgmaster/users/v1')),
+   await Promise.all([page.waitForResponse(response=>response.url().endsWith(name==='ProJet'?'/api/orgmaster/projed-users/v1':'/api/orgmaster/users/v1')),
     page.getByRole('button',{name:'重新載入',exact:true}).click()])
    assert.deepEqual(await classification(),['員工','員工關係有效'])
   }
@@ -108,7 +108,7 @@ try {
   await page.screenshot({path:join(output,`list-central-${viewport.width}.png`),fullPage:true})
   await page.getByRole('button',{name:'查看 測試員工',exact:true}).click()
   await dialog.getByText('員工關係來源：中央員工關係',{exact:true}).waitFor()
-  await dialog.getByText('ProJED 登入自動套用，無需重複確認。',{exact:true}).waitFor()
+  await dialog.getByText('ProJet 登入自動套用，無需重複確認。',{exact:true}).waitFor()
   assert.equal(await dialog.getByRole('button',{name:'確認員工關係',exact:true}).count(),0)
   assert.equal(await dialog.getByRole('button',{name:'停用員工關係',exact:true}).count(),0)
   assert.equal(traffic.length,0)

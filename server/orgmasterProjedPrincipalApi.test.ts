@@ -1,3 +1,4 @@
+import samples from '../contracts/projet-principal/v2/samples.json'
 import { createServer } from 'node:http'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createOrgmasterProjedPrincipalMiddleware, ORGMASTER_PROJED_PRINCIPAL_API_PATH, ORGMASTER_PROJED_PRINCIPAL_CONTRACT_VERSION, type OrgmasterProjedPrincipalApiService } from './orgmasterProjedPrincipalApi'
@@ -111,4 +112,23 @@ describe('DEV-057 ProJED principal API', () => {
     const verifierResponse = await post(noVerifier)
     expect(verifierResponse.status).toBe(503)
   })
+})
+
+it('negotiates v2 on the same authenticated endpoint and reverts to v1 without changing the enrollment key',async()=>{
+  const original = {...samples.publication,contractVersion:body.contractVersion}
+  const enroll = vi.fn(async()=>original)
+  const origin = await listen({enroll})
+  const v2 = {...body,contractVersion:samples.publication.contractVersion}
+  expect((await post(origin,v2,'')).status).toBe(401)
+  expect((await post(origin,{...v2,contractVersion:'orgmaster.projet-principal.v3'})).status).toBe(400)
+  expect(enroll).not.toHaveBeenCalled()
+  for (const [request,expected] of [[body,original],[v2,samples.publication],[body,original]]) {
+    expect(await (await post(origin,request)).json()).toEqual(expected)
+    expect(enroll).toHaveBeenLastCalledWith({requestId,idToken:body.idToken})
+  }
+  enroll.mockRejectedValueOnce({status:409,code:'principal_mapping_conflict'})
+  const failure = await post(origin,v2)
+  expect(failure.status).toBe(409)
+  expect(await failure.json()).toMatchObject({contractVersion:v2.contractVersion,requestId})
+  expect(enroll).toHaveBeenCalledTimes(4)
 })

@@ -3,7 +3,7 @@ import type { EmployeeRelationship } from './employeeRelationship'
 export const USERS_VERSION = 'orgmaster.users.v1' as const
 export const USER_SYSTEMS = [
   { id: 'orgmaster', name: 'OrgMaster' }, { id: 'ai-pdm', name: 'AI-PDM' },
-  { id: 'financial-management-system', name: 'JF-FMS' }, { id: 'projed', name: 'ProJED' },
+  { id: 'financial-management-system', name: 'JF-FMS' }, { id: 'projed', name: 'ProJet' },
 ] as const
 export type UserSystemId = typeof USER_SYSTEMS[number]['id']
 export type UserSystem = { applicationId: UserSystemId; status: 'ELIGIBLE' | 'INELIGIBLE' | 'DISABLED'; projed?: ProjedUserRecord }

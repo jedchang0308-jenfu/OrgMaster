@@ -72,6 +72,22 @@ await withAdministrationPostgresFixture(async fixture => {
   const { verifyGovernanceReaders } = await import('./lib/dev057-governance-reader-cases.mjs')
   return verifyGovernanceReaders({ ...fixture, runtime, platform, projed, actor, check, human, adapter })
  }
+ // Standalone link tests exercise the current directory service, which reads the
+ // batched relationship contract. The PDM upgrade suite stages its own predecessors.
+ if (!process.env.ORGMASTER_DEV057_PDM_ROOT) {
+  const { installPdmNativeFixture } = await import('./lib/dev057-pdm-native-fixture.mjs')
+  const pdmRoot = process.env.ORGMASTER_DEV148_PDM_ROOT ?? resolve(platformRoot,'../AI_PDM')
+  await installPdmNativeFixture({admin,handle,pdmRoot})
+  for (const name of [
+   '082_dev070_application_admin_full_compatibility.sql','083_dev070_scoped_administration_admission.sql',
+   '084_dev070_fms_scoped_lifecycle_targets.sql','085_dev070_platform_scoped_identity_reader_acl.sql',
+   '086_dev070_grease_admin_qualification_writer.sql','087_dev070_projed_owner_admission.sql',
+   '090_dev057_unified_pdm_qualification.sql','092_dev057_projet_scoped_principal_admission.sql',
+   '093_dev057_scoped_employee_relationship_deadlines.sql','097_dev057_scoped_user_directory.sql',
+  ]) {
+   await admin.query((await readFile(resolve('db/migrations',name),'utf8')).replaceAll('\r\n','\n'))
+  }
+ }
  const localId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', subject = 'synthetic-google-a'
  const principal = 'principal-personal:' + randomUUID(), employeeId = 'employee-two', identityId = randomUUID()
  await admin.query(`INSERT INTO orgmaster_core.principal_owners_v2 VALUES($1,'personal',NULL,'human_personal',clock_timestamp(),'isolated-employee-link-case')`,[principal])

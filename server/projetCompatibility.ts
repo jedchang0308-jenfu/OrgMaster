@@ -1,8 +1,8 @@
-// Candidate only. No HTTP registration, persistence, grant creation or alternate session reader.
+// Explicit wire negotiation only. Never create a second grant or session reader.
 import { z } from 'zod'
-import { administrationPolicySchema, parseAdministrationCommand } from '../src/governance/administration'
+import { AdministrationError, administrationPolicySchema, parseAdministrationCommand } from '../src/governance/administration'
 import type { UsersSnapshot, UserSystem } from '../src/governance/users'
-import { validPublication, type ProjedPrincipalPublication } from './orgmasterProjedPrincipalService'
+import { validPublication } from './orgmasterProjedPrincipalService'
 
 export const PROJET_PRINCIPAL_VERSION = 'orgmaster.projet-principal.v2' as const
 const commandVersions = new Map([
@@ -18,9 +18,18 @@ const envelope = z.looseObject({
 
 // Run before preview, request hashing, CAS and the original writer. Never rewrite opaque IDs.
 export function parseProjetCommand(input: unknown) {
+  try { return normalizeCommand(input) }
+  catch { throw new AdministrationError('ADMIN_TARGET_INVALID') }
+}
+
+function normalizeCommand(input: unknown) {
+  if (!input || typeof input !== 'object' || !('contractVersion' in input)
+    || typeof input.contractVersion !== 'string' || !commandVersions.has(input.contractVersion)) {
+    return parseAdministrationCommand(input)
+  }
   const wire = envelope.parse(input)
   const contractVersion = commandVersions.get(wire.contractVersion)
-  if (!contractVersion) return parseAdministrationCommand(input)
+  if (!contractVersion) throw Error('PROJET_VERSION_INVALID')
   function key(id: string) {
     if (id === 'projed') throw Error('PROJET_MIXED_APPLICATION_IDS')
     return id === 'projet' ? 'projed' : id
@@ -57,7 +66,7 @@ export function projetDirectory(snapshot: UsersSnapshot) {
 }
 
 // Input only from the verified enrollment service. Publications never prove session validity.
-export function projetPublication(row: ProjedPrincipalPublication) {
+export function projetPublication(row: unknown) {
   if (!validPublication(row)) throw Error('PROJET_PUBLICATION_INVALID')
   return {...row,contractVersion:PROJET_PRINCIPAL_VERSION}
 }
@@ -76,3 +85,11 @@ export async function checkProjetSession(app:string, session:SessionFence,
     && current.principalId === session.principalId && valid(session.authEpoch) && current.authEpoch === session.authEpoch
     && valid(session.mappingRevision) && session.mappingRevision !== '0' && current.mappingRevision === session.mappingRevision
 }
+
+export function projetBindings<T extends {projed?:unknown}>(bindings:T) {
+  if (Object.hasOwn(bindings,'projet')) throw new AdministrationError('ADMINISTRATION_DEPENDENCY_UNAVAILABLE')
+  const {projed,...others} = bindings
+  return projed ? {...others,projet:projed} : others
+}
+
+export const projetId = (id:string|null) => id === 'projed' ? 'projet' : id

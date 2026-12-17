@@ -1,6 +1,6 @@
 # ProJet DEV-148 · OrgMaster 候選契約
 
-尚未啟用。Platform 與 ProJet 協調後才可接入 server/projetCompatibility.ts。網址、資料庫、環境設定、既有名稱對應的 ID 與收據全部保留。新程式前綴 PROJET_。
+已接入原 HTTP 入口，預設維持舊版。Platform 與 ProJet 協調後才啟用新版請求。網址、資料庫、環境設定、既有名稱對應的 ID 與收據全部保留。新程式前綴 PROJET_。
 
 | 面向 | v4／v5 現行 | v6 候選 |
 |---|---|---|
@@ -21,6 +21,15 @@
 
 ## 隔離重播與回退
 
-由專案根目錄執行 node scripts/projet148-contracts.mjs --check 及 vitest run server/projetCompatibility server/orgmasterProjed src/governance/administration.test.ts。batch.sample.json 與 contracts/projet-principal/v2/samples.json 均為合成資料，案例 override 套在 session 加三個有效旗標的樣本上。測試驗證轉換、原授權邏輯及注入的狀態結果。跨站實際 epoch、交易撤權、正式工作階段及消費端版本仍待聯測。
+由專案根目錄執行 node scripts/projet148-contracts.mjs --check 及 vitest run server/projetCompatibility server/orgmasterProjed src/governance/administration.test.ts。batch.sample.json 與 contracts/projet-principal/v2/samples.json 均為合成資料，案例 override 套在 session 加三個有效旗標的樣本上。隔離 PostgreSQL 使用合成身分，正式工作階段與跨站切換仍待主控驗收。
 
 回退時停止候選輸出，沿原 v4／v5、Principal v1、users v1 與同一即時撤權來源。未知命令先查原 commandId，不重送、不複製授權、不還原舊 epoch 或資料。
+
+## 主控切換順序
+
+1. 先保留 ProJet 的 projed_contract 和原 runtime 身分。OrgMaster 直接依賴 0045 invalidate_google_sessions_v1(text)、0052 read_user_directory_v1() 與 set_user_active_v1(uuid,bigint,boolean)、0057／0058 invalidate_principal_sessions_v1(text)。不讀 sibling core。若另建 schema，應由 ProJet 先保留具同等限制與同一資料來源的相容入口。請勿先改名或移除舊契約。
+2. OrgMaster 先上雙版入口。Platform 尚未改設定時，POST /api/internal/projed-principals/v1 繼續使用 orgmaster.projed-principal.v1。新請求 body 的 contractVersion 改成 orgmaster.projet-principal.v2 才以新版回傳。兩版共用原驗證、requestId、寫入、稽核與 replay。Platform SQL 仍讀 orgmaster_contract.v_projed_principal_admissions_v1 的 v1 版本。
+3. Platform 確認雙版可讀後才設 PORTAL_SSO_PROJET_PRINCIPAL_VERSION=v2。先驗證主入口、Quick、私人及外部准入、停權後兩入口皆失效，再由主控決定後續。回退先還原 Platform v1，再考慮回退 OrgMaster。不可因 v2 失敗自動重送 v1。
+4. 管理端 GET 可選 X-Orgmaster-Contract 為 orgmaster.users.v2 或 orgmaster.administration-workspace.v2。目錄選取 applicationId=projet。新版命令依 body 版本辨識，預覽回 orgmaster.administration-preview.v2，commit 與 readback 仍使用原收據。舊 UI 保留既有 ID，顯示 ProJet。
+
+平台聯測指定 ORGMASTER_DEV057_PLATFORM_ROOT 後執行 tsx scripts/test-projet148-platform.mjs，使用真實 client 與本機 HTTP、合成驗證及 repository。隔離員工連結測試另指定 ORGMASTER_DEV057_PROJED_ROOT 及 ORGMASTER_DEV148_PDM_ROOT（AI_PDM 的 SQL 來源），執行 npm run test:dev-057:projed-employee-links:postgres。行政 HTTP PostgreSQL 測試以 DEV070_RUN_POSTGRES=1 及 DEV070_PLATFORM_FIXTURE_MODULE 指向 Platform 的 scripts/lib/dev022-administration-lifecycle-fixture.mjs。

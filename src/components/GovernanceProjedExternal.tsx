@@ -37,8 +37,8 @@ export function GovernanceProjedExternal({ canManage, principalId }: { canManage
     } catch (failure) { if (actor.current === expectedActor) { if (failure instanceof RequestFailure && failure.status < 500) setPending(null); setError((failure as Error).message) } }
     finally { if (actor.current === expectedActor) setBusy(false) }
   }
-  return <section className="governance-section" aria-label="ProJED 外部人員">
-    <h2>ProJED 外部人員</h2>
+  return <section className="governance-section" aria-label="ProJet 外部人員">
+    <h2>ProJet 外部人員</h2>
     <button className="button" disabled={busy} onClick={() => void load()}>重新載入</button>
     {error && <p role="alert">{error}</p>}
     {busy && loaded && <p role="status"><InlineSpinner />處理中…</p>}{pending && <p role="status">操作結果尚未確認。<button className="button" disabled={busy} onClick={() => void decide(pending)}>查詢並重送原操作</button></p>}
@@ -48,7 +48,7 @@ export function GovernanceProjedExternal({ canManage, principalId }: { canManage
       <th>登入識別／聯絡方式</th><th>邀請人／來源</th><th>狀態</th><th>核准人／時間</th><th>最近登入</th><th>公司／備註</th><th>操作</th>
     </tr></thead><tbody>{rows.map(row => <tr key={row.requestId}>
       <td>{row.principalId ?? '尚未驗證身分'}<br />{row.googleSubject ?? ''}<br />{row.contactEmail}</td>
-      <td>{row.inviterPrincipalId}<br />ProJED · {row.boardId}<br />{row.role}</td>
+      <td>{row.inviterPrincipalId}<br />ProJet · {row.boardId}<br />{row.role}</td>
       <td>{row.decision === 'APPROVED' && row.status === 'PENDING' ? '已核准，等待身分驗證' : labels[row.status]}</td>
       <td>{row.approvedBy ?? '—'}<br />{row.approvedAt ? new Date(row.approvedAt).toLocaleString('zh-TW') : ''}</td>
       <td>{row.lastLoginAt ? new Date(row.lastLoginAt).toLocaleString('zh-TW') : '—'}</td>

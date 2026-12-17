@@ -86,7 +86,7 @@ it.each([['CENTRAL','中央員工關係'],['CONFIRMED_LINK','管理員確認連�
  await render();expect(host.querySelector('tbody tr')?.children[2].textContent).toBe('員工關係有效')
  expect(host.querySelector('tbody')?.textContent).not.toContain(sourceLabel)
  await click('查看');expect(host.querySelector('dialog')?.textContent).toContain('員工關係來源：'+sourceLabel)
- expect(host.querySelector('.users-account-identifiers')?.textContent).toContain('ProJED UUID · '+account.accountId)
+ expect(host.querySelector('.users-account-identifiers')?.textContent).toContain('ProJet UUID · '+account.accountId)
  expect(host.querySelector('.users-account-identifiers')?.textContent).toContain('Principal · '+account.principalId)
  if(source==='CENTRAL')expect(host.querySelector('dialog')?.textContent).toContain('登入自動套用，無需重複確認')
  expect(host.querySelector('dialog')?.textContent).not.toContain('確認員工關係')
@@ -102,7 +102,7 @@ it('confirms the verified employee candidate and preserves the original account 
   .mockResolvedValueOnce({ok:true,json:async()=>({contractVersion:'orgmaster.projed-users.v1',users:[{...existing,employeeLink:{...existing.employeeLink,revision:'1',status:'ACTIVE'}}]})})
  vi.stubGlobal('fetch',fetcher)
  await render();await click('查看',host.querySelector('tbody tr')!)
- expect(host.querySelector('.users-account-identifiers')?.textContent).toContain('ProJED UUID · '+account.accountId)
+ expect(host.querySelector('.users-account-identifiers')?.textContent).toContain('ProJet UUID · '+account.accountId)
  await click('確認員工關係')
  expect(host.querySelector('.users-confirm')?.textContent).toContain('原帳號、成員角色與資料保留')
  const confirmButton=[...host.querySelectorAll('.users-confirm button')][0] as HTMLButtonElement
@@ -115,7 +115,7 @@ it('confirms the verified employee candidate and preserves the original account 
 })
 const response=(path?:string)=>Response.json(path==='/api/orgmaster/projed-users/v1'
  ? {contractVersion:'orgmaster.projed-users.v1',users:data().users.flatMap(user=>user.systems.flatMap(app=>app.projed?[app.projed]:[]))}:data())
-it('loads ProJED independently while the aggregate reader stalls and rejects its late response',async()=>{
+it('loads ProJet independently while the aggregate reader stalls and rejects its late response',async()=>{
  let finishAggregate!:(value:Response)=>void
  const linked={...account,employeeLink:{employeeId:'employee-existing',employeeName:'測試員工',employeeNumber:'JFS0004',revision:'1',status:'ACTIVE' as const}}
  const second={...account,googleSubject:'second',principalId:'person-2',accountId:'account-2',enabled:false,loginEligible:false}
@@ -123,21 +123,21 @@ it('loads ProJED independently while the aggregate reader stalls and rejects its
   .mockResolvedValueOnce(Response.json({contractVersion:'orgmaster.projed-users.v1',users:[linked,second]}))
   .mockResolvedValueOnce(new Response('{}',{status:503}))
  vi.stubGlobal('fetch',fetcher);await render()
- await click('ProJED',host.querySelector('[role=tablist]')!)
+ await click('ProJet',host.querySelector('[role=tablist]')!)
  expect(fetcher.mock.calls[1]).toEqual(['/api/orgmaster/projed-users/v1',{credentials:'same-origin',cache:'no-store'}])
  expect(host.querySelectorAll('tbody tr')).toHaveLength(2)
  expect(host.querySelector('tbody tr')!.children[2].textContent).toBe('員工關係有效')
  await act(async()=>finishAggregate(Response.json({...data(),users:[]})))
  expect(host.querySelectorAll('tbody tr')).toHaveLength(2)
  await click('查看',host.querySelector('tbody tr')!)
- expect(host.querySelector('.users-account-identifiers')!.textContent).toContain('ProJED UUID · account-1')
+ expect(host.querySelector('.users-account-identifiers')!.textContent).toContain('ProJet UUID · account-1')
  expect(host.querySelector('dialog')!.textContent).toContain('OrgMaster無法取得')
  await click('關閉');await click('全部',host.querySelector('[role=tablist]')!)
  expect(fetcher.mock.calls[2][0]).toBe('/api/orgmaster/users/v1')
  expect(host.querySelectorAll('tbody tr')).toHaveLength(0)
  expect(host.querySelector('[role=alert]')!.textContent).toContain('無法讀取清單')
 })
-it('uses only the existing ProJED reader for a direct ProJED entry and fails closed on denial',async()=>{
+it('uses only the existing ProJet reader for a direct ProJet entry and fails closed on denial',async()=>{
  const fetcher=vi.fn().mockResolvedValue(new Response('{}',{status:403}));vi.stubGlobal('fetch',fetcher)
  await act(async()=>root.render(<GovernanceUsers canManage principalId="admin" initialSystem="projed" {...callbacks}/>))
  expect(fetcher).toHaveBeenCalledOnce()
@@ -145,9 +145,9 @@ it('uses only the existing ProJED reader for a direct ProJED entry and fails clo
  expect(host.querySelectorAll('tbody tr')).toHaveLength(0)
  expect(host.querySelector('[role=alert]')!.textContent).toContain('管理員權限')
 })
-it('shows all systems and central classification filters without merging equal emails',async()=>{const fetch=vi.fn().mockImplementation(response);vi.stubGlobal('fetch',fetch);await render();expect(fetch).toHaveBeenCalledWith('/api/orgmaster/users/v1',{credentials:'same-origin',cache:'no-store',signal:expect.any(AbortSignal)});expect(host.querySelectorAll('tbody tr')).toHaveLength(2);expect([...host.querySelectorAll('[role=tab]')].map(node=>node.textContent)).toEqual(['全部','OrgMaster','AI-PDM','JF-FMS','ProJED']);expect([...host.querySelectorAll('select')[0].options].map(node=>node.textContent)).toEqual(['全部類型','員工','非員工','待確認']);await select(0,'nonemployee');expect(host.querySelectorAll('tbody tr')).toHaveLength(1);expect(host.querySelector('tbody')!.textContent).toContain('獨立非員工')})
+it('shows all systems and central classification filters without merging equal emails',async()=>{const fetch=vi.fn().mockImplementation(response);vi.stubGlobal('fetch',fetch);await render();expect(fetch).toHaveBeenCalledWith('/api/orgmaster/users/v1',{credentials:'same-origin',cache:'no-store',signal:expect.any(AbortSignal)});expect(host.querySelectorAll('tbody tr')).toHaveLength(2);expect([...host.querySelectorAll('[role=tab]')].map(node=>node.textContent)).toEqual(['全部','OrgMaster','AI-PDM','JF-FMS','ProJet']);expect([...host.querySelectorAll('select')[0].options].map(node=>node.textContent)).toEqual(['全部類型','員工','非員工','待確認']);await select(0,'nonemployee');expect(host.querySelectorAll('tbody tr')).toHaveLength(1);expect(host.querySelector('tbody')!.textContent).toContain('獨立非員工')})
 
-it('keeps Jed, Dani, Peter and Han classified by the same central relationship after tab changes and ProJED reload',async()=>{
+it('keeps Jed, Dani, Peter and Han classified by the same central relationship after tab changes and ProJet reload',async()=>{
  const accounts=['Jed','Dani','Peter','Han'].map((name,index)=>({...account,displayName:name,googleSubject:'google-'+name,
   principalId:'principal-'+name,accountId:'original-uuid-'+name,kind:'personal' as const,
   employeeRelationship:{...employeeRelationship,employeeId:'employee-'+name,source:index===3?'CONFIRMED_LINK' as const:'CENTRAL' as const},
@@ -159,7 +159,7 @@ it('keeps Jed, Dani, Peter and Han classified by the same central relationship a
  const classifications=()=>[...host.querySelectorAll('tbody tr')].map(row=>[row.children[1].textContent,row.children[2].textContent])
  const expected=accounts.map(()=>['員工','員工關係有效'])
  expect(classifications()).toEqual(expected)
- await click('ProJED',host.querySelector('[role=tablist]')!);expect(classifications()).toEqual(expected)
+ await click('ProJet',host.querySelector('[role=tablist]')!);expect(classifications()).toEqual(expected)
  await click('重新載入');expect(classifications()).toEqual(expected)
  await click('查看',host.querySelector('tbody tr')!)
  expect(host.querySelector('dialog')?.textContent).toContain('中央員工身分：員工')
@@ -168,7 +168,7 @@ it('keeps Jed, Dani, Peter and Han classified by the same central relationship a
  expect(fetcher.mock.calls.map(call=>call[0])).toEqual(['/api/orgmaster/users/v1','/api/orgmaster/projed-users/v1','/api/orgmaster/projed-users/v1'])
 })
 
-it('does not infer employment from a draft binding, a personal account kind or a stale active ProJED link',async()=>{
+it('does not infer employment from a draft binding, a personal account kind or a stale active ProJet link',async()=>{
  const centralNone={...account,employeeRelationship:noEmployeeRelationship,employeeLink:{employeeId:'employee-1',employeeName:'測試員工',employeeNumber:'JFS0001',revision:'1',status:'ACTIVE' as const}}
  vi.stubGlobal('fetch',vi.fn().mockResolvedValue(Response.json({contractVersion:'orgmaster.projed-users.v1',users:[centralNone]})))
  await act(async()=>root.render(<GovernanceUsers canManage principalId="admin" initialSystem="projed" {...callbacks} identityLinks={[link]}/>))
@@ -190,28 +190,28 @@ it('keeps unavailable and conflicting central relationships out of employee/none
  await select(0,'unknown');expect(host.querySelectorAll('tbody tr')).toHaveLength(2)
 })
 
-it('discards an independent ProJED response after switching back to another subsystem while it is still loading',async()=>{
+it('discards an independent ProJet response after switching back to another subsystem while it is still loading',async()=>{
  let oldAggregate!:(value:Response)=>void,oldProjed!:(value:Response)=>void
  const current=data();current.users[0].employeeRelationship=noEmployeeRelationship
  const fetcher=vi.fn().mockReturnValueOnce(new Promise<Response>(done=>{oldAggregate=done}))
   .mockReturnValueOnce(new Promise<Response>(done=>{oldProjed=done})).mockResolvedValueOnce(Response.json(current))
  vi.stubGlobal('fetch',fetcher);await render()
- await click('ProJED',host.querySelector('[role=tablist]')!)
+ await click('ProJet',host.querySelector('[role=tablist]')!)
  await click('AI-PDM',host.querySelector('[role=tablist]')!)
  expect(fetcher.mock.calls.map(call=>call[0])).toEqual(['/api/orgmaster/users/v1','/api/orgmaster/projed-users/v1','/api/orgmaster/users/v1?applicationId=ai-pdm'])
  await act(async()=>{oldProjed(Response.json({contractVersion:'orgmaster.projed-users.v1',users:[account]}));oldAggregate(Response.json(data()))})
  expect(host.querySelector('[role=tab][aria-selected=true]')?.textContent).toBe('AI-PDM')
  expect(host.querySelector('[role=alert]')).toBeNull()
 })
-it('filters by subsystem and status and retains the external qualification route',async()=>{vi.stubGlobal('fetch',vi.fn().mockImplementation(response));await render();await click('ProJED',host.querySelector('[role=tablist]')!);await select(1,'DISABLED');expect(host.querySelectorAll('tbody tr')).toHaveLength(1);await click('外部協作資格審核 →');expect(callbacks.onExternal).toHaveBeenCalledOnce();await select(1,'all');await click('OrgMaster',host.querySelector('[role=tablist]')!);expect(host.querySelectorAll('tbody tr')).toHaveLength(1)})
-it('distinguishes unavailable metadata from disabled accounts and retains other systems',async()=>{const value=data();value.systems.find(app=>app.applicationId==='projed')!.state='UNAVAILABLE';vi.stubGlobal('fetch',vi.fn().mockResolvedValue(Response.json(value)));await render();expect(host.textContent).toContain('ProJED：無法取得資格資料');expect(host.querySelector('tbody')!.textContent).not.toContain('已停用');await click('查看',host.querySelector('tbody tr')!);expect(host.querySelector('dialog')!.textContent).toContain('無法取得');expect(host.querySelector('dialog')!.textContent).not.toContain('外部協作資格')})
-it('keeps writes limited to the original ProJED CAS endpoint and updates the displayed current state',async()=>{const disabled={...account,enabled:false,loginEligible:false,revision:'4:2'};const fetch=vi.fn().mockResolvedValueOnce(response()).mockResolvedValueOnce(Response.json({contractVersion:'orgmaster.projed-users.v1',users:[disabled]}));vi.stubGlobal('fetch',fetch);await render();await click('查看',host.querySelector('tbody tr')!);await click('停用');expect(host.querySelector('[aria-label="確認 ProJED 操作"]')!.textContent).toContain('其他子系統不受影響');await click('確認停用');expect(fetch.mock.calls[1][0]).toBe('/api/orgmaster/projed-users/v1');expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({googleSubject:account.googleSubject,expectedRevision:'3:2',action:'disable'});expect(host.querySelector('dialog')!.textContent).toContain('ProJED 已停用');expect(host.querySelector('tbody')!.textContent).toContain('OrgMaster');expect(fetch.mock.calls.every(call=>!String(call[0]).includes('workspace'))).toBe(true)})
-it('reads unknown outcomes before replaying the same immutable command even after switching tabs',async()=>{const restored={...account,enabled:true,revision:'5:2'};const fetch=vi.fn().mockResolvedValueOnce(response()).mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce(response()).mockResolvedValueOnce(Response.json({contractVersion:'orgmaster.projed-users.v1',users:[restored]})).mockResolvedValueOnce(Response.json({contractVersion:'orgmaster.projed-users.v1',users:[restored]}));vi.stubGlobal('fetch',fetch);await render();await click('查看',host.querySelector('tbody tr')!);await click('停用');await click('確認停用');const sent=JSON.parse(fetch.mock.calls[1][1].body);await click('關閉');await click('AI-PDM',host.querySelector('[role=tablist]')!);await click('查詢並重送原操作');expect(fetch.mock.calls[2][0]).toBe('/api/orgmaster/users/v1?applicationId=ai-pdm');expect(fetch.mock.calls[3]).toEqual(['/api/orgmaster/projed-users/v1',{credentials:'same-origin',cache:'no-store'}]);expect(JSON.parse(fetch.mock.calls[4][1].body)).toEqual(sent);expect(host.textContent).not.toContain('已停用；其他');expect(host.textContent).toContain('ProJED 已啟用')})
-it('uses a fresh confirmation for restore and does not revive external qualification',async()=>{const fetch=vi.fn().mockImplementation(response);vi.stubGlobal('fetch',fetch);await render();await click('查看',host.querySelectorAll('tbody tr')[1]);await click('恢復');expect(fetch).toHaveBeenCalledTimes(1);expect(host.querySelector('[aria-label="確認 ProJED 操作"]')!.textContent).toContain('協作資格不會恢復');await click('取消');expect(fetch).toHaveBeenCalledTimes(1)})
-it('suppresses mutations after permission loss while preserving read-only details',async()=>{vi.stubGlobal('fetch',vi.fn().mockImplementation(response));await render();await click('查看',host.querySelector('tbody tr')!);await click('停用');await render(false);expect(host.querySelector('[aria-label="確認 ProJED 操作"]')).toBeNull();expect([...host.querySelectorAll('dialog button')].some(node=>node.textContent==='停用')).toBe(false);expect(host.querySelector('dialog')!.textContent).toContain('外部協作資格')})
+it('filters by subsystem and status and retains the external qualification route',async()=>{vi.stubGlobal('fetch',vi.fn().mockImplementation(response));await render();await click('ProJet',host.querySelector('[role=tablist]')!);await select(1,'DISABLED');expect(host.querySelectorAll('tbody tr')).toHaveLength(1);await click('外部協作資格審核 →');expect(callbacks.onExternal).toHaveBeenCalledOnce();await select(1,'all');await click('OrgMaster',host.querySelector('[role=tablist]')!);expect(host.querySelectorAll('tbody tr')).toHaveLength(1)})
+it('distinguishes unavailable metadata from disabled accounts and retains other systems',async()=>{const value=data();value.systems.find(app=>app.applicationId==='projed')!.state='UNAVAILABLE';vi.stubGlobal('fetch',vi.fn().mockResolvedValue(Response.json(value)));await render();expect(host.textContent).toContain('ProJet：無法取得資格資料');expect(host.querySelector('tbody')!.textContent).not.toContain('已停用');await click('查看',host.querySelector('tbody tr')!);expect(host.querySelector('dialog')!.textContent).toContain('無法取得');expect(host.querySelector('dialog')!.textContent).not.toContain('外部協作資格')})
+it('keeps writes limited to the original ProJet CAS endpoint and updates the displayed current state',async()=>{const disabled={...account,enabled:false,loginEligible:false,revision:'4:2'};const fetch=vi.fn().mockResolvedValueOnce(response()).mockResolvedValueOnce(Response.json({contractVersion:'orgmaster.projed-users.v1',users:[disabled]}));vi.stubGlobal('fetch',fetch);await render();await click('查看',host.querySelector('tbody tr')!);await click('停用');expect(host.querySelector('[aria-label="確認 ProJet 操作"]')!.textContent).toContain('其他子系統不受影響');await click('確認停用');expect(fetch.mock.calls[1][0]).toBe('/api/orgmaster/projed-users/v1');expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({googleSubject:account.googleSubject,expectedRevision:'3:2',action:'disable'});expect(host.querySelector('dialog')!.textContent).toContain('ProJet 已停用');expect(host.querySelector('tbody')!.textContent).toContain('OrgMaster');expect(fetch.mock.calls.every(call=>!String(call[0]).includes('workspace'))).toBe(true)})
+it('reads unknown outcomes before replaying the same immutable command even after switching tabs',async()=>{const restored={...account,enabled:true,revision:'5:2'};const fetch=vi.fn().mockResolvedValueOnce(response()).mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce(response()).mockResolvedValueOnce(Response.json({contractVersion:'orgmaster.projed-users.v1',users:[restored]})).mockResolvedValueOnce(Response.json({contractVersion:'orgmaster.projed-users.v1',users:[restored]}));vi.stubGlobal('fetch',fetch);await render();await click('查看',host.querySelector('tbody tr')!);await click('停用');await click('確認停用');const sent=JSON.parse(fetch.mock.calls[1][1].body);await click('關閉');await click('AI-PDM',host.querySelector('[role=tablist]')!);await click('查詢並重送原操作');expect(fetch.mock.calls[2][0]).toBe('/api/orgmaster/users/v1?applicationId=ai-pdm');expect(fetch.mock.calls[3]).toEqual(['/api/orgmaster/projed-users/v1',{credentials:'same-origin',cache:'no-store'}]);expect(JSON.parse(fetch.mock.calls[4][1].body)).toEqual(sent);expect(host.textContent).not.toContain('已停用；其他');expect(host.textContent).toContain('ProJet 已啟用')})
+it('uses a fresh confirmation for restore and does not revive external qualification',async()=>{const fetch=vi.fn().mockImplementation(response);vi.stubGlobal('fetch',fetch);await render();await click('查看',host.querySelectorAll('tbody tr')[1]);await click('恢復');expect(fetch).toHaveBeenCalledTimes(1);expect(host.querySelector('[aria-label="確認 ProJet 操作"]')!.textContent).toContain('協作資格不會恢復');await click('取消');expect(fetch).toHaveBeenCalledTimes(1)})
+it('suppresses mutations after permission loss while preserving read-only details',async()=>{vi.stubGlobal('fetch',vi.fn().mockImplementation(response));await render();await click('查看',host.querySelector('tbody tr')!);await click('停用');await render(false);expect(host.querySelector('[aria-label="確認 ProJet 操作"]')).toBeNull();expect([...host.querySelectorAll('dialog button')].some(node=>node.textContent==='停用')).toBe(false);expect(host.querySelector('dialog')!.textContent).toContain('外部協作資格')})
 it('discards delayed results and account details after a principal switch',async()=>{let resolve!:(value:Response)=>void;const fetch=vi.fn().mockReturnValueOnce(new Promise<Response>(done=>{resolve=done})).mockResolvedValueOnce(Response.json({...data(),users:[]}));vi.stubGlobal('fetch',fetch);await render();await render(true,'different-admin');await act(async()=>resolve(response()));expect(host.textContent).not.toContain('same@example.invalid');expect(host.querySelector('dialog')!.open).toBe(false);expect(host.textContent).toContain('尚無使用者')})
 it('clears stale directory rows when refresh fails',async()=>{const fetch=vi.fn().mockResolvedValueOnce(response()).mockResolvedValueOnce(new Response('{}',{status:403}));vi.stubGlobal('fetch',fetch);await render();await click('重新載入');expect(host.querySelectorAll('tbody tr')).toHaveLength(0);expect(host.querySelector('[role=alert]')!.textContent).toContain('管理員權限')})
-it('does not retry a rejected CAS conflict or report it as a successful disable',async()=>{const fetch=vi.fn().mockResolvedValueOnce(response()).mockResolvedValueOnce(new Response('{}',{status:409}));vi.stubGlobal('fetch',fetch);await render();await click('查看',host.querySelector('tbody tr')!);await click('停用');await click('確認停用');expect(host.querySelector('[role=alert]')!.textContent).toContain('資料已更新');expect(host.textContent).not.toContain('操作結果尚未確認');expect(host.textContent).not.toContain('ProJED 已停用；');expect(fetch).toHaveBeenCalledTimes(2)})
+it('does not retry a rejected CAS conflict or report it as a successful disable',async()=>{const fetch=vi.fn().mockResolvedValueOnce(response()).mockResolvedValueOnce(new Response('{}',{status:409}));vi.stubGlobal('fetch',fetch);await render();await click('查看',host.querySelector('tbody tr')!);await click('停用');await click('確認停用');expect(host.querySelector('[role=alert]')!.textContent).toContain('資料已更新');expect(host.textContent).not.toContain('操作結果尚未確認');expect(host.textContent).not.toContain('ProJet 已停用；');expect(fetch).toHaveBeenCalledTimes(2)})
 
 it('replays a lost employee-link response without claiming a subsequently revoked relation is active',async()=>{
  const initial=data(),existing={...account,employeeLink:{employeeId:'employee-existing',employeeName:'測試員工',employeeNumber:'JFS0004',revision:'0',status:'AVAILABLE' as const}}

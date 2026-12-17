@@ -1,3 +1,4 @@
+import { PROJET_PRINCIPAL_VERSION, projetPublication } from './projetCompatibility'
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Connect, Plugin, PreviewServer, ViteDevServer } from 'vite'
@@ -36,8 +37,8 @@ function sendJson(response: ServerResponse, status: number, payload: unknown) {
   response.end(JSON.stringify(payload))
 }
 
-function errorResponse(response: ServerResponse, error: ApiError, requestId: string) {
-  sendJson(response, error.status, { contractVersion: ORGMASTER_PROJED_PRINCIPAL_CONTRACT_VERSION, requestId, code: error.code })
+function errorResponse(response: ServerResponse, error: ApiError, requestId: string, contractVersion: string) {
+  sendJson(response, error.status, { contractVersion, requestId, code: error.code })
 }
 
 function callerBearer(request: IncomingMessage): string {
@@ -73,12 +74,12 @@ async function readJsonBody(request: IncomingMessage): Promise<unknown> {
   })
 }
 
-function parseRequest(value: unknown): { requestId: string; idToken: string } {
+function parseRequest(value: unknown, contractVersion: string): { requestId: string; idToken: string } {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new ApiError(400, 'request_invalid')
   const body = value as Record<string, unknown>
   const keys = Object.keys(body).sort()
   if (keys.length !== 3 || keys[0] !== 'contractVersion' || keys[1] !== 'idToken' || keys[2] !== 'requestId') throw new ApiError(400, 'request_invalid')
-  if (body.contractVersion !== ORGMASTER_PROJED_PRINCIPAL_CONTRACT_VERSION) throw new ApiError(400, 'request_invalid')
+  if (body.contractVersion !== contractVersion) throw new ApiError(400, 'request_invalid')
   if (typeof body.requestId !== 'string' || !UUID_PATTERN.test(body.requestId)) throw new ApiError(400, 'request_invalid')
   if (typeof body.idToken !== 'string' || body.idToken.length === 0 || Buffer.byteLength(body.idToken, 'utf8') > MAX_ID_TOKEN_BYTES) throw new ApiError(400, 'request_invalid')
   return { requestId: body.requestId, idToken: body.idToken }
@@ -103,18 +104,23 @@ export function createOrgmasterProjedPrincipalMiddleware(
     const pathname = new URL(request.url ?? '/', 'http://orgmaster.local').pathname
     if (pathname !== ORGMASTER_PROJED_PRINCIPAL_API_PATH) return next()
 
+    let version: string = ORGMASTER_PROJED_PRINCIPAL_CONTRACT_VERSION
     let responseRequestId: string = randomUUID()
     const handle = async () => {
       if (request.method !== 'POST') throw new ApiError(400, 'request_invalid')
       if (!service || !verifier) throw new ApiError(503, 'principal_enrollment_unavailable')
       const token = callerBearer(request)
       await verifier.verify(token).catch(() => { throw new ApiError(401, 'caller_or_token_invalid') })
-      const parsed = parseRequest(await readJsonBody(request))
+      const body = await readJsonBody(request)
+      if (body && typeof body === 'object' && 'contractVersion' in body && body.contractVersion === PROJET_PRINCIPAL_VERSION) {
+        version = PROJET_PRINCIPAL_VERSION
+      }
+      const parsed = parseRequest(body, version)
       responseRequestId = parsed.requestId
       const publication = await service.enroll(parsed)
-      sendJson(response, 200, publication)
+      sendJson(response, 200, version === PROJET_PRINCIPAL_VERSION ? projetPublication(publication) : publication)
     }
-    void handle().catch((error) => errorResponse(response, asApiError(error), responseRequestId))
+    void handle().catch((error) => errorResponse(response, asApiError(error), responseRequestId, version))
   }
 }
 

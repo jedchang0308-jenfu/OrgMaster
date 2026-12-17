@@ -1,3 +1,4 @@
+import { projetBindings, projetId } from './projetCompatibility'
 import { PdmPublicationError } from './orgmasterPdmPublication'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { randomUUID } from 'node:crypto'
@@ -23,8 +24,24 @@ return async function handleAdministrationRequest(request:IncomingMessage,respon
    try{if(new URL(origin).host!==request.headers.host||request.headers['sec-fetch-site']==='cross-site')throw new Error('origin')}catch{response.statusCode=403;response.end(JSON.stringify({code:'auth_origin_invalid',correlationId}));return true}
   }
   let result:unknown
-  if(path==='/administrators'&&request.method==='GET')result=await service.readAdministrationWorkspace(root,actor)
-  else if(path==='/administrators/preview'&&request.method==='POST')result=await service.previewAdministrationCommand(root,actor,await readBody())
+  if(path==='/administrators'&&request.method==='GET') {
+   const version = request.headers['x-orgmaster-contract']
+   if(version !== undefined && version !== 'orgmaster.administration-workspace.v1' && version !== 'orgmaster.administration-workspace.v2') throw new AdministrationError('ADMIN_TARGET_INVALID')
+   const workspace = await service.readAdministrationWorkspace(root,actor)
+   result = version === 'orgmaster.administration-workspace.v2' ? {
+    ...workspace, contractVersion:version, catalogBindings:projetBindings(workspace.catalogBindings),
+    grants:workspace.grants.map(g=>({...g,applicationId:projetId(g.applicationId)})),
+   } : workspace
+  }
+  else if(path==='/administrators/preview'&&request.method==='POST') {
+   const body = await readBody()
+   const preview = await service.previewAdministrationCommand(root,actor,body)
+   const version = body && typeof body === 'object' && 'contractVersion' in body ? body.contractVersion : null
+   result = version === 'orgmaster.administration-command.v2' || version === 'orgmaster.administration-batch-command.v3' ? {
+    ...preview, contractVersion:'orgmaster.administration-preview.v2', catalogBindings:projetBindings(preview.catalogBindings),
+    diff:{...preview.diff,applicationId:projetId(preview.diff.applicationId),applicationIds:preview.diff.applicationIds?.map(projetId)},
+   } : preview
+  }
   else if(path==='/administrators/commands'&&request.method==='POST')result=await service.commitAdministrationCommand(root,actor,await readBody())
   else {
    const match=path.match(/^\/administrators\/commands\/([^/]+)$/)

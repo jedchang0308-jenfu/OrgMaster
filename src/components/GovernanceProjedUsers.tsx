@@ -91,7 +91,7 @@ export function GovernanceProjedUsers({ canManage, principalId }: { canManage: b
       setRows(value.users); setLoaded(true); setPending(null)
       if (command.action === 'restore') {
         const current = value.users.find(row => row.googleSubject === command.googleSubject)
-        setNotice(current?.enabled ? '已恢復啟用；需重新登入 ProJED，舊登入不會恢復。'
+        setNotice(current?.enabled ? '已恢復啟用；需重新登入 ProJet，舊登入不會恢復。'
           : current ? '原操作已確認；此帳號目前已停用。' : '原操作已確認；目前清單已無此帳號。')
       }
     } catch (failure) {
@@ -111,8 +111,8 @@ export function GovernanceProjedUsers({ canManage, principalId }: { canManage: b
       .some(value => value?.toLocaleLowerCase().includes(query))))
   const start = (row: ProjedUserRecord, action: 'disable' | 'restore') => void decide({ commandId: crypto.randomUUID(), googleSubject: row.googleSubject, expectedRevision: row.revision, action })
 
-  return <section className="governance-section" aria-label="ProJED 使用者" aria-busy={busy}>
-    <div className="governance-section-heading"><h2>ProJED 使用者</h2><button className="button" disabled={busy} onClick={() => void load()}>重新載入</button></div>
+  return <section className="governance-section" aria-label="ProJet 使用者" aria-busy={busy}>
+    <div className="governance-section-heading"><h2>ProJet 使用者</h2><button className="button" disabled={busy} onClick={() => void load()}>重新載入</button></div>
     <div className="governance-inline-form">
       <label style={{ flex: 1 }}>搜尋<input style={{ minHeight: 36, minWidth: 0, width: '100%', border: '1px solid #d9dee7', borderRadius: 7, padding: '0 9px', font: 'inherit' }} type="search" placeholder="Email、顯示名稱或 Principal" value={search} onChange={event => setSearch(event.target.value)} /></label>
       <label>帳號類型<select value={kind} onChange={event => setKind(event.target.value)}><option value="all">全部類型</option><option value="personal">個人</option><option value="external">外部</option></select></label>
@@ -122,12 +122,12 @@ export function GovernanceProjedUsers({ canManage, principalId }: { canManage: b
     {notice && <p role="status">{notice}</p>}
     {busy && loaded && <p role="status"><InlineSpinner />處理中…</p>}{pending && !busy && <p role="status">操作結果尚未確認。{canManage && <button className="button" onClick={() => void decide(pending, true)}>查詢並重送原操作</button>}</p>}
     {canManage && confirmRow && <div role="group" aria-label="確認停用">
-      <p style={{ overflowWrap: 'anywhere' }}>確認停用 {userLabel(confirmRow)} 的 ProJED 登入資格？</p>
+      <p style={{ overflowWrap: 'anywhere' }}>確認停用 {userLabel(confirmRow)} 的 ProJet 登入資格？</p>
       <button className="button" autoFocus disabled={busy || !!pending} onClick={() => start(confirmRow, 'disable')}>確認停用</button>
       <button className="button" disabled={busy} onClick={() => setConfirmSubject(null)}>取消</button>
     </div>}
     {!loaded && !error && <p role="status"><InlineSpinner />載入中…</p>}
-    {loaded && !filtered.length && <p>{rows.length ? '沒有符合條件的使用者。' : '尚無 ProJED 使用者。'}</p>}
+    {loaded && !filtered.length && <p>{rows.length ? '沒有符合條件的使用者。' : '尚無 ProJet 使用者。'}</p>}
     {filtered.length > 0 && <div className="governance-table-wrap"><table className="governance-table"><thead><tr>
       <th scope="col">使用者</th><th scope="col">類型</th><th scope="col">啟用狀態</th><th scope="col">身分狀態</th><th scope="col">登入資格</th><th scope="col">外部資格</th>{canManage && <th scope="col">操作</th>}
     </tr></thead><tbody>{filtered.map(row => <tr key={row.googleSubject}>
