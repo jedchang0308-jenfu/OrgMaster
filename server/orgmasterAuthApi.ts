@@ -694,6 +694,11 @@ export function createOrgmasterAuthMiddleware(runtimeFactory: RuntimeFactory = (
         if (!development && devEnabled && isLoopback(request) && !runtime.configResult.configured) throw new OrgmasterAuthError(401, 'auth_session_invalid', true)
         const session = development?.session ?? await verifySession(request, runtime, id)
         if (development) setVerifiedRequestIdentity(request, session)
+        if (request.headers['x-jenfu-agent-status'] === 'v1' && !development) {
+          const {agentStatus} = await import('./agentStatus')
+          sendJson(response, 200, await agentStatus(session.principalId,session.employeeId), id)
+          return
+        }
         const payload = publicSession(session, id, development?.profile ?? undefined)
         // Display-only own email; optional directory metadata never decides session authority.
         const email = !development && session.identityIssuer !== 'urn:jenfu:local-principal-sandbox' && runtime.readSessionEmail
