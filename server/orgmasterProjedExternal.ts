@@ -67,4 +67,4 @@ export function createProjedExternalService(database: Pick<OrgmasterDatabase, 'q
     },
   }
 }
-export type ProjedExternalService = Omit<ReturnType<typeof createProjedExternalService>,'readback'> & Partial<Pick<ReturnType<typeof createProjedExternalService>,'readback'>>
+export type ProJetExternalService = Omit<ReturnType<typeof createProjedExternalService>,'readback'> & Partial<Pick<ReturnType<typeof createProjedExternalService>,'readback'>>

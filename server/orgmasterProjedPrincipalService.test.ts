@@ -3,8 +3,8 @@ import type { FirebaseIdentityProvider, VerifiedFirebaseIdentity } from './orgma
 import {
   createProjedPrincipalService,
   ProjedPrincipalServiceError,
-  type ProjedPrincipalPublication,
-  type ProjedPrincipalRepository,
+  type ProJetPrincipalPublication,
+  type ProJetPrincipalRepository,
 } from './orgmasterProjedPrincipalService'
 
 const now = new Date('2026-10-28T04:00:00.000Z')
@@ -20,7 +20,7 @@ const identity: VerifiedFirebaseIdentity = {
   googleUserId: 'google-subject-1',
 }
 
-function publication(overrides: Partial<ProjedPrincipalPublication> = {}): ProjedPrincipalPublication {
+function publication(overrides: Partial<ProJetPrincipalPublication> = {}): ProJetPrincipalPublication {
   return {
     contractVersion: 'orgmaster.projed-principal.v1',
     principalId: 'principal-1',
@@ -37,7 +37,7 @@ function publication(overrides: Partial<ProjedPrincipalPublication> = {}): Proje
 
 function setup(options: {
   identity?: VerifiedFirebaseIdentity
-  publication?: ProjedPrincipalPublication
+  publication?: ProJetPrincipalPublication
   verifyError?: Error
   enrollError?: Error
 } = {}) {
@@ -47,7 +47,7 @@ function setup(options: {
       return options.identity ?? identity
     }),
   }
-  const repository: ProjedPrincipalRepository = {
+  const repository: ProJetPrincipalRepository = {
     enroll: vi.fn(async () => {
       if (options.enrollError) throw options.enrollError
       return options.publication ?? publication()
@@ -141,7 +141,7 @@ describe('DEV-057 ProJED principal publication service', () => {
     ['invalid publication time', { publishedAt: 'not-a-time' }],
     ['extra publication field', { email: 'private@example.test' }],
   ])('fails closed on %s', async (_label, override) => {
-    const { service } = setup({ publication: publication(override as Partial<ProjedPrincipalPublication>) })
+    const { service } = setup({ publication: publication(override as Partial<ProJetPrincipalPublication>) })
     await expect(service.enroll(request)).rejects.toMatchObject<ProjedPrincipalServiceError>({ status: 503, code: 'principal_enrollment_unavailable' })
   })
 

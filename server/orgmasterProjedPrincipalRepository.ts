@@ -1,18 +1,18 @@
 import type { OrgmasterDatabase } from './orgmasterDatabase'
-import { ProjedPrincipalServiceError, type ProjedPrincipalPublication, type ProjedPrincipalRepository } from './orgmasterProjedPrincipalService'
+import { ProjedPrincipalServiceError, type ProJetPrincipalPublication, type ProJetPrincipalRepository } from './orgmasterProjedPrincipalService'
 
 const CONFLICTS = new Set([
   'PROJED_PRINCIPAL_CONFLICT', 'PROJED_PRINCIPAL_INACTIVE',
   'PROJED_PUBLICATION_REPLAY_CONFLICT', 'PRINCIPAL_OWNERSHIP_CONFLICT',
 ])
 
-export function createProjedPrincipalRepository(database: Pick<OrgmasterDatabase, 'query'>): ProjedPrincipalRepository {
+export function createProjedPrincipalRepository(database: Pick<OrgmasterDatabase, 'query'>): ProJetPrincipalRepository {
   return {
     async enroll(input) {
       try {
         // One statement owns publication, reservations, replay and audit in the
         // same transaction. The verified token itself never reaches the DB.
-        const result = await database.query<{ publication: ProjedPrincipalPublication }>(`
+        const result = await database.query<{ publication: ProJetPrincipalPublication }>(`
           SELECT orgmaster_core.enroll_projed_principal_v1($1::uuid,$2,$3,$4,$5::timestamptz) AS publication
         `, [input.requestId, input.issuer, input.subject, input.googleSubject, input.authenticatedAt])
         if (result.rows.length !== 1) throw new Error('publication_missing')

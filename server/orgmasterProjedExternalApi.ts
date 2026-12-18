@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Connect, Plugin } from 'vite'
 import type { ManagedLoginCallerVerifier } from './orgmasterManagedLoginApi'
 import { verifiedGovernanceActor } from './orgmasterRequestIdentity'
-import { ProjedExternalError, type ProjedExternalService } from './orgmasterProjedExternal'
+import { ProjedExternalError, type ProJetExternalService } from './orgmasterProjedExternal'
 import type { createProjedUsersService } from './orgmasterProjedUsers'
 import { verifyLocalAiRequest } from '../contracts/ai-app/v1/local-workload.mjs'
 import { localAiWorkloadOrigin } from './orgmasterLocalAiWorkload'
@@ -59,7 +59,7 @@ function ownerFailure(error: unknown) {
     && error.status === ownerErrorStatuses[error.code]) return { status: error.status, code: error.code }
   return { status: 503, code: 'EXTERNAL_QUALIFICATION_UNAVAILABLE' }
 }
-export function createProjedExternalMiddleware(service?: ProjedExternalService | ReturnType<typeof createProjedUsersService> | ReturnType<typeof createGreaseTrapQualificationService>, verifier?: ManagedLoginCallerVerifier, mode: 'internal' | 'management' | 'users' | 'grease-trap' = 'management'): Connect.NextHandleFunction {
+export function createProjedExternalMiddleware(service?: ProJetExternalService | ReturnType<typeof createProjedUsersService> | ReturnType<typeof createGreaseTrapQualificationService>, verifier?: ManagedLoginCallerVerifier, mode: 'internal' | 'management' | 'users' | 'grease-trap' = 'management'): Connect.NextHandleFunction {
   return (request, response, next) => {
     const url = new URL(request.url ?? '/', 'http://orgmaster.local')
     const history = mode === 'grease-trap' && url.pathname === GREASE_TRAP_MANAGEMENT_PATH + '/changes'
@@ -106,7 +106,7 @@ export function createProjedExternalMiddleware(service?: ProjedExternalService |
     })
   }
 }
-export function projedExternalApiPlugin(mode: 'internal' | 'management' | 'users' | 'grease-trap', runtime: () => { projedExternal?: ProjedExternalService; projedUsers?: ReturnType<typeof createProjedUsersService>; greaseTrapQualifications?: ReturnType<typeof createGreaseTrapQualificationService>; projedExternalCallerVerifier?: ManagedLoginCallerVerifier }): Plugin {
+export function projedExternalApiPlugin(mode: 'internal' | 'management' | 'users' | 'grease-trap', runtime: () => { projedExternal?: ProJetExternalService; projedUsers?: ReturnType<typeof createProjedUsersService>; greaseTrapQualifications?: ReturnType<typeof createGreaseTrapQualificationService>; projedExternalCallerVerifier?: ManagedLoginCallerVerifier }): Plugin {
   const use = (server: { middlewares: { use: (middleware: Connect.NextHandleFunction) => unknown } }) => {
     const value = runtime(); server.middlewares.use(createProjedExternalMiddleware(mode === 'grease-trap' ? value.greaseTrapQualifications : mode === 'users' ? value.projedUsers : value.projedExternal, value.projedExternalCallerVerifier, mode))
   }
