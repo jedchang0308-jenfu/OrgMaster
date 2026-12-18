@@ -2,7 +2,7 @@ import type { FirebaseIdentityProvider, VerifiedFirebaseIdentity } from './orgma
 
 export const PROJED_PRINCIPAL_CONTRACT_VERSION = 'orgmaster.projed-principal.v1' as const
 
-export type ProjedPrincipalPublication = {
+export type ProJetPrincipalPublication = {
   contractVersion: typeof PROJED_PRINCIPAL_CONTRACT_VERSION
   principalId: string
   principalKind: 'employee' | 'personal'
@@ -14,28 +14,28 @@ export type ProjedPrincipalPublication = {
   publishedAt: string
 }
 
-export type ProjedPrincipalRepository = {
+export type ProJetPrincipalRepository = {
   enroll(input: {
     requestId: string
     issuer: string
     subject: string
     googleSubject: string
     authenticatedAt: string
-  }): Promise<ProjedPrincipalPublication>
+  }): Promise<ProJetPrincipalPublication>
 }
 
-export type ProjedPrincipalService = {
-  enroll(request: { requestId: string; idToken: string }): Promise<ProjedPrincipalPublication>
+export type ProJetPrincipalService = {
+  enroll(request: { requestId: string; idToken: string }): Promise<ProJetPrincipalPublication>
 }
 
-export type ProjedPrincipalServiceErrorCode =
+export type ProJetPrincipalServiceErrorCode =
   | 'request_invalid'
   | 'principal_identity_invalid'
   | 'principal_mapping_conflict'
   | 'principal_enrollment_unavailable'
 
 export class ProjedPrincipalServiceError extends Error {
-  constructor(public readonly status: 400 | 401 | 409 | 503, public readonly code: ProjedPrincipalServiceErrorCode) {
+  constructor(public readonly status: 400 | 401 | 409 | 503, public readonly code: ProJetPrincipalServiceErrorCode) {
     super(code)
   }
 }
@@ -107,7 +107,7 @@ function validProof(identity: VerifiedFirebaseIdentity, nowMs: number): identity
     && authenticatedAtMs <= nowMs + 5 * 60_000
 }
 
-export function validPublication(value: unknown): value is ProjedPrincipalPublication {
+export function validPublication(value: unknown): value is ProJetPrincipalPublication {
   if (!hasExactKeys(value, PUBLICATION_KEYS)) return false
   if (value.contractVersion !== PROJED_PRINCIPAL_CONTRACT_VERSION
     || !exactNonemptyString(value.principalId)
@@ -124,9 +124,9 @@ export function validPublication(value: unknown): value is ProjedPrincipalPublic
 
 export function createProjedPrincipalService(input: {
   firebase: FirebaseIdentityProvider
-  repository: ProjedPrincipalRepository
+  repository: ProJetPrincipalRepository
   now?: () => Date
-}): ProjedPrincipalService {
+}): ProJetPrincipalService {
   const now = input.now ?? (() => new Date())
 
   return {
@@ -158,7 +158,7 @@ export function createProjedPrincipalService(input: {
         throw new ProjedPrincipalServiceError(401, 'principal_identity_invalid')
       }
 
-      let publication: ProjedPrincipalPublication
+      let publication: ProJetPrincipalPublication
       try {
         publication = await input.repository.enroll({
           requestId: request.requestId,

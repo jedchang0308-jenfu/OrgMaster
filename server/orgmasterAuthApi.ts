@@ -1,5 +1,5 @@
 import { createGreaseTrapQualificationService } from './orgmasterGreaseTrap'
-import { createProjedExternalService, type ProjedExternalService } from './orgmasterProjedExternal'
+import { createProjedExternalService, type ProJetExternalService } from './orgmasterProjedExternal'
 import { createProjedUsersService } from './orgmasterProjedUsers'
 import { createUsersService } from './orgmasterUsers'
 import { createOrgmasterPdmRevocationClient } from './orgmasterPdmRevocationClient'
@@ -36,7 +36,7 @@ import { handleOrgmasterSsoRequest, type OrgmasterSsoHandoffDependencies } from 
 import { createGoogleManagedLoginCallerVerifier, type ManagedLoginCallerVerifier } from './orgmasterManagedLoginApi'
 import { createManagedLoginOwnerService, type ManagedLoginOwnerServiceV1 } from './orgmasterManagedLoginService'
 import { createProjedPrincipalRepository } from './orgmasterProjedPrincipalRepository'
-import { createProjedPrincipalService, type ProjedPrincipalService } from './orgmasterProjedPrincipalService'
+import { createProjedPrincipalService, type ProJetPrincipalService } from './orgmasterProjedPrincipalService'
 import {createAdministrationEnrollment,type AdministrationEnrollmentService} from './orgmasterAdministrationEnrollment'
 import {createAdministrationLifecycleDispatcher,productionAdministrationLifecycle,stagingAdministrationLifecycle,type AdministrationLifecycleDispatcher} from './orgmasterAdministrationLifecycle'
 import {createOrgmasterLocalAdministrationRuntime,localAdministrationPeer,localAdministrationProviders,localAdministrationServiceToken} from './orgmasterLocalAdministrationRuntime'
@@ -88,12 +88,12 @@ export type OrgmasterAuthRuntime = {
   managedIdentity?: ManagedIdentityServiceV1
   managedLoginOwner?: ManagedLoginOwnerServiceV1
   managedLoginCallerVerifier?: ManagedLoginCallerVerifier
-  projedExternal?: ProjedExternalService
+  projedExternal?: ProJetExternalService
   projedUsers?: ReturnType<typeof createProjedUsersService>
   greaseTrapQualifications?: ReturnType<typeof createGreaseTrapQualificationService>
   users?: ReturnType<typeof createUsersService>
   projedExternalCallerVerifier?: ManagedLoginCallerVerifier
-  projedPrincipalOwner?: ProjedPrincipalService
+  projedPrincipalOwner?: ProJetPrincipalService
   administrationEnrollment?: AdministrationEnrollmentService
   administrationLifecycle?: AdministrationLifecycleDispatcher
   administrationLocalGuard?:()=>Promise<void>
