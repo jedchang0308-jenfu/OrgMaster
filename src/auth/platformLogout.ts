@@ -56,3 +56,11 @@ export function watchSignedOut(path: string) {
 }
 
 export function isLinkedPortal() { return pairedPortal()?.startsWith('https://') === true }
+
+export function agentSettingsUrls() {
+  const portal = typeof window === 'undefined' ? null : pairedPortal()
+  return portal ? {
+    manage: portal + '/ai-connections?app=orgmaster',
+    pet: portal + '/ai-connections/pet?app=orgmaster',
+  } : null
+}

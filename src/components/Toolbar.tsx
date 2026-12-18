@@ -1,3 +1,5 @@
+import { agentSettingsUrls } from '../auth/platformLogout'
+import { useAuthSession } from '../auth/AuthGate'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   GitFork,
@@ -35,6 +37,17 @@ interface ToolbarProps {
   onToggleCurrentMaintenance: () => void
   workspaceBusy?: boolean
   versionMutationAllowed?: boolean
+}
+
+function AgentSettings() {
+  const auth = useAuthSession()
+  const links = auth && !auth.session.developmentProfile && auth.phase !== 'processing' && agentSettingsUrls()
+  return links ? <span style={{ display: 'inline-flex', position: 'relative', flex: '0 0 40px', height: 40 }}>
+    <iframe src={links.pet} title="AI 代理人狀態" referrerPolicy="origin" width={40} height={40}
+      aria-hidden="true" tabIndex={-1} style={{ border: 0, pointerEvents: 'none' }} />
+    <a href={links.manage} target="_blank" rel="noopener noreferrer" aria-label="我的 AI 代理人"
+      title="我的 AI 代理人（另開分頁）" style={{ position: 'absolute', inset: 0, borderRadius: 8 }} />
+  </span> : null
 }
 
 export function Toolbar({
@@ -176,6 +189,7 @@ export function Toolbar({
             </div>
           )}
         </div>
+        <AgentSettings />
         <AccountMenu employees={employees} reloadBlocked={isDirty || autoSavePending || autoSaveError} />
       </div>
     </header>
