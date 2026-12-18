@@ -22,6 +22,20 @@ const financial={employeeId:'employee',scope:{kind:'workspace',value:'company-je
 const release={applicationId:'financial-management-system',version:'v',contentSha256:sha,artifactSha256:sha,artifactUtf8:'{}\n',sourceDraftId:'draft',sourceDraftRevision:1,createdBy:{principalId:'publisher',employeeId:'employee'},createdAt:when}
 
 describe('DEV074 describe native inputs',()=>{
+  it('distinguishes the media id from its parent method on read and upload',()=>{
+    for(const action of ['read','upload']){
+      const op=nativeOperations.find(item=>item.name==='methods.attachment.'+action)!
+      const fields=nativeInputJsonSchema(op).properties as Record<string,{description?:string}>
+      expect(fields.resourceId.description).toContain('method.id')
+      if(action==='read')expect(fields.id.description).toContain('附件')
+      const input=operationInput(op,action==='read'
+        ? {id:'media1',resourceId:'method1',view:'draft',action:'preview'}
+        : {resourceId:'method1',mimeType:'image/png',content:'YQ=='})
+      const path=op.route!(input).path
+      expect(path).toContain('methodId=method1')
+      if(action==='read')expect(path).toContain('/media/media1?')
+    }
+  })
   it('covers all 36 previously generic available inputs without changing runtime parsers',()=>{
     const generic=nativeOperations.filter(o=>!o.pending&&(o.input.type==='record'||('shape' in o.input&&(o.input as any).shape.body?.type==='record')))
     expect(generic).toHaveLength(36)
