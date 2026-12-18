@@ -422,6 +422,8 @@ async function main() {
   const deadlineAt = new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString()
   const migrationBundle = await buildMigrationBundle(git.sourceRevision, {
       releaseMode: selectDeployMigrationMode(options,profile,baseline.bundle?.value),
+      ...(!options.dev057ErpExpenseAppend&&baseline.bundle?.value?.entries?.at(-1)?.version==='dev057-orgmaster-127'
+        ? {expectedManifestSha256:baseline.bundle.value.manifestSha256} : {}),
       executionMode: options.migrationOnly ? 'migration_only' : 'full_release',
     })
   let sourceLock = buildSourceFreeze({ profile, releaseId, observedAt, git, sourceIdentityBytes: createGitSourceIdentity(root, git.sourceRevision), migrationBundle })

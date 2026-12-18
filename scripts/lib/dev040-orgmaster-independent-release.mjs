@@ -324,6 +324,12 @@ export function buildDev040OwnerMigrationBundle(profile, n1cPackage, files, sour
   if ((!releaseMode || ordinaryBuild) && expectedManifestSha256 && executionMode !== 'migration_only') {
     const ordinary = buildDev040MigrationBundle(profile,n1cPackage,files,sourceRevision,{executionMode})
     if (ordinary.bundle.manifestSha256 === expectedManifestSha256) return ordinary
+    // The sealed 124-entry release remains reconstructable but cannot authorize any forward work.
+    if (ERP_EXPENSE_ENTRIES.every(entry=>files.has(entry.path))) {
+      const full=buildDev040MigrationBundle(profile,n1cPackage,files,sourceRevision,{releaseMode:ERP_EXPENSE_MODE,executionMode:'full_release'})
+      const prefix=createMigrationBundle({target:{ownerApplicationId:'orgmaster',ledger:profile.migrations.ledger,baselineCount:profile.migrations.baselineCount},sourceRevision,entries:full.bundle.entries.slice(0,124)})
+      if (prefix.bundle.manifestSha256===expectedManifestSha256) return prefix
+    }
     for (const count of [...LOGIN_RELEASED_COUNTS,116].filter(n=>n<profile.migrations.entries.length)) {
       const prior = buildDev040MigrationBundle(priorLoginProfile(profile,count),n1cPackage,files,sourceRevision,{executionMode})
       if (prior.bundle.manifestSha256 === expectedManifestSha256) return prior
@@ -370,6 +376,10 @@ export function buildDev040MigrationBundleForIntent(profile, n1cPackage, files, 
   }
   if (ERP_EXPENSE_ENTRIES.every(entry => files.has(entry.path))) {
     const erp = buildDev040OwnerMigrationBundle(profile,n1cPackage,files,intent.sourceRevision,{releaseMode:ERP_EXPENSE_MODE,executionMode:'full_release'})
+    if (executionMode==='full_release') {
+      const prefix=createMigrationBundle({target:{ownerApplicationId:'orgmaster',ledger:profile.migrations.ledger,baselineCount:profile.migrations.baselineCount},sourceRevision:intent.sourceRevision,entries:erp.bundle.entries.slice(0,124)})
+      if(prefix.bundle.manifestSha256===intent.migrationManifestSha256)return prefix
+    }
     if (erp.bundle.manifestSha256 === intent.migrationManifestSha256) {
       if (executionMode !== 'full_release') fail('ERP_EXPENSE_FULL_RELEASE_REQUIRED')
       return erp
