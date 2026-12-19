@@ -40,3 +40,23 @@ test('diagnostic is read only, closed and returns only allowlisted steps',async(
   assert.equal(holdCode(),'ERP_CONTROL_HOLD_CARDINALITY_REJECTED')
  }
 })
+
+test('both managed and directory identities require the signed Firebase and Google pair in order',async()=>{
+ const rows=structuredClone(original)
+ let seen=false
+ const db=fixture(rows,['NOT_FOUND','NOT_FOUND'])
+ const query=db.query
+ db.query=async(q,args)=>{
+  if(q.startsWith('WITH managed')){
+   seen=true
+   assert.deepEqual(args[0],[a,b])
+   assert.equal(new Set(args[1]).size,2)
+   assert(args[1].every(x=>/^[a-f0-9]{64}$/.test(x)))
+   assert(q.includes("v.principal_issuer='https://securetoken.google.com/jenfu-platform-prod'"))
+   assert(q.includes('($2::text[])[array_position($1::text[],m.owner_hash)]'))
+  }
+  return query(q)
+ }
+ await verify(db,false)
+ assert(seen)
+})
