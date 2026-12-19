@@ -49,12 +49,76 @@ export const ERP_EXPENSE_ENTRIES = Object.freeze([
     "sourceSha256": "3053de48ad6fb4f66bb4eb9ef256eab2d5ae2e98e3d57f338d1d7b39a67709e4",
     "appliedSha256": "96b08b8896ebbe1910f09bc93acbcc0bf266a8144a3e48abfecf080f3d00f41a"
   },
+  {
+    "order": 125,
+    "version": "dev057-orgmaster-128",
+    "path": "db/migrations/128_dev057_erp_admin_authority.sql",
+    "sourceSha256": "be66990b3024b264823941499ff09e674102b86cb078198dceef97ac79084afa",
+    "appliedSha256": "44ffbd25b7e7a3f93e2ec6a20159eb897249c5f2379f57e5907e1259d12754fb"
+  },
+  {
+    "order": 126,
+    "version": "dev057-orgmaster-129",
+    "path": "db/migrations/129_dev057_erp_alias_revocation.sql",
+    "sourceSha256": "0b1c79d1bedc9a634a6f2fb1f3ccfe1e473a6eabb87ecdbb7da5170720b32603",
+    "appliedSha256": "5e74f0077395bbb1ac180c613772554574ab13f4b381f4067cfec3d393d38aca"
+  },
+  {
+    "order": 127,
+    "version": "dev057-orgmaster-130",
+    "path": "db/migrations/130_dev057_erp_sensitive_definition.sql",
+    "sourceSha256": "06da2c03aedb6c6287b7fc2e2a24156afbf728f1d15a5adf8c4ff586eff1f155",
+    "appliedSha256": "040e53566074c6ccb322dac154cc3130dee076e9a787a2b152d8a456f15da99a"
+  },
+  {
+    "order": 128,
+    "version": "dev057-orgmaster-131",
+    "path": "db/migrations/131_dev057_erp_ratification_immutable.sql",
+    "sourceSha256": "2b74e02cd4dc862ecaa6171471f86906cd27e90b8030e7fd20aee2a15e1d6ae3",
+    "appliedSha256": "4a047d9a7e6283cdef3772b2f8ff85a80271409be91ed061068a11f4139154af"
+  },
+  {
+    "order": 129,
+    "version": "dev057-orgmaster-132",
+    "path": "db/migrations/132_dev057_erp_employee_revocation.sql",
+    "sourceSha256": "36812c79252847af2a3ca274539585058e6023fb9ee74b3ab4df94aced893334",
+    "appliedSha256": "7edd9ae6c92fea9b587409c9776704240bc1b23a757ac71a645a7f4f3df724a6"
+  },
+  {
+    "order": 130,
+    "version": "dev057-orgmaster-133",
+    "path": "db/migrations/133_dev057_erp_appointment_binding.sql",
+    "sourceSha256": "8450ccf1ec73d57df6607df2c8daa0cc7c15cc06d53d8cc972b1cae60cfc0515",
+    "appliedSha256": "4d658d41dcee61e102fe6cf83bedad6e01d57f1e7764d977c73095c462c8b703"
+  },
+  {
+    "order": 131,
+    "version": "dev057-orgmaster-134",
+    "path": "db/migrations/134_dev057_erp_ordinary_roles.sql",
+    "sourceSha256": "7482deea6b96d3f1bf8305dfee2a3fc73a82fe71d24c4a8cdfb1eb5c916c81e0",
+    "appliedSha256": "a2d3dd7376b05ac224a4b26b501a71fed78786e30bae304cf49d292f2c80e257"
+  },
+  {
+    "order": 132,
+    "version": "dev057-orgmaster-135",
+    "path": "db/migrations/135_dev057_erp_admin_decision.sql",
+    "sourceSha256": "9ef7c578c0c5c829929d4b05a96727c19b02ee8f31cc0b462e4e846c3a3b042c",
+    "appliedSha256": "35b4445e24f56aa5e8f473c2844b998b1a5633b7e7847345a50b3f485af7afd9"
+  },
+  {
+    "order": 133,
+    "version": "dev057-orgmaster-136",
+    "path": "db/migrations/136_dev057_erp_r32_reader.sql",
+    "sourceSha256": "3fce965f10d5a600f6ef5d1e4ca9f1814f6db0b98971a5727ce3c2d448cc026f",
+    "appliedSha256": "3f5b7168bea2eb2b4168df63a66ff3d60e5553d74ceb389b84d012e3d7926387"
+  },
 ].map(Object.freeze))
 export const ERP_EXPENSE_ENTRY = ERP_EXPENSE_ENTRIES.at(-1)
 export const ERP_EXPENSE_REMEDIATION = Object.freeze({
   kind: 'ERP_EXPENSE_ASSIGNMENT_AUTHORITY',
   migrationEntries: ERP_EXPENSE_ENTRIES,
-  contractVersion: 'orgmaster.erp-session-authority.v1',
+  contractVersion: 'orgmaster.erp-session-authority.v2',
+  supervisor: 'orgmaster_contract.read_erp_claim_supervisor_v3(text)',
 })
 
 function fail(code) { throw Object.assign(new Error(code), { code }) }
@@ -72,7 +136,7 @@ export function assertErpExpenseEntries(entries) {
 
 export function assertErpExpenseAppend(before, after) {
   const count = before?.entries?.length
-  if (count !== 123) fail('ERP_EXPENSE_APPEND_INVALID')
+  if (count !== 124) fail('ERP_EXPENSE_APPEND_INVALID')
   assertAiConnectionEntries(before.entries.slice(0, ERP_EXPENSE_BASELINE))
   assertErpExpenseEntries(after?.entries)
   const inputs = ({ sourceRevision, manifestSha256, entries, ...rest }) => rest
