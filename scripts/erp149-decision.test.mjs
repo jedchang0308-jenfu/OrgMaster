@@ -30,7 +30,7 @@ test('diagnostic is read only, closed and returns only allowlisted steps',async(
  for(const [i,key] of ['DIRECTORY','LINK','ACCOUNT','APPOINTMENT','VISIBILITY'].entries()){
   const db={async query(q){
    assert.doesNotMatch(q,/INSERT|UPDATE|DELETE|apply_erp_admin_decision/)
-   if(q.startsWith('WITH candidates')) return {rows:[]}
+   if(q.startsWith('WITH managed')) return {rows:[]}
    return {rows:[{pair:i>0,linked:i>1,active:i>2,appointed:i>3}]}
   }}
   await assert.rejects(verify(db,false))
