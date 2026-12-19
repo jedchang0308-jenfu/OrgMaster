@@ -510,3 +510,5 @@ AC05／AC10 以 OrgMaster 原生任免、發布、稽核與 ERP 消費及拒絕�
 ### ERP R3.2 主備重核
 
 正式 136 與 RELEASED 查回後，限本次核准之兩個受管理身分及有效原任命。專用 orgmaster-prod-erp149-decision 單一工作、零重試，採原 OrgMaster migrator 私網設定及核對過的不可變映像。預設 inspect 僅讀。兩人均為 NOT_FOUND 且身分、原任命、授權版與核准一致時才可使用 record 加上該次 binding。以單筆 SERIALIZABLE 交易呼叫 135 既有決議介面及 v2 回讀。回覆不明先 inspect，禁止盲目重送。兩人均 RECORDED 且 v2 仍有效才完成。禁止新增任命、變更舊決議、擴大財務角色或更換目標。完成清除專用 Job。
+
+專用重核工具失敗時只輸出固定階段及允許清單內的錯誤代碼。唯讀 inspect 在候選數不符時僅判斷兩筆原目標的目錄、連結、有效帳號、任命和可見性，仍拒絕執行。record 不做替代查找，不放寬原綁定。

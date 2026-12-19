@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {verify} from './erp149-decision.mjs'
+import {verify,holdCode} from './erp149-decision.mjs'
 const code=readFileSync(new URL('./erp149-decision.mjs',import.meta.url),'utf8')
 const [a,b]=JSON.parse(code.match(/const owners = (.*)/)[1].replaceAll("'",'"'))
 const original=[a,b].map((owner_hash,i)=>({owner_hash,principal_id:'p'+i,employee_id:'e'+i,principal_subject:'s'+i,
@@ -24,4 +24,19 @@ test('only both existing, independent, exact appointments may be recorded',async
  await assert.rejects(verify(fixture(original,['APPLIED','APPLIED']),true,expected+'1'))
  await assert.rejects(verify(fixture(original,['APPLIED','RECORDED']),true,expected))
  await assert.rejects(verify(fixture(original,['RECORDED','RECORDED'],false),false))
+})
+
+test('diagnostic is read only, closed and returns only allowlisted steps',async()=>{
+ for(const [i,key] of ['DIRECTORY','LINK','ACCOUNT','APPOINTMENT','VISIBILITY'].entries()){
+  const db={async query(q){
+   assert.doesNotMatch(q,/INSERT|UPDATE|DELETE|apply_erp_admin_decision/)
+   if(q.startsWith('WITH candidates')) return {rows:[]}
+   return {rows:[{pair:i>0,linked:i>1,active:i>2,appointed:i>3}]}
+  }}
+  await assert.rejects(verify(db,false))
+  assert.equal(holdCode({message:'private',code:'private'}),'ERP_CONTROL_HOLD_'+key+'_REJECTED')
+  assert.equal(holdCode({code:'42501'}),'ERP_CONTROL_HOLD_'+key+'_42501')
+  await assert.rejects(verify(db,true,expected))
+  assert.equal(holdCode(),'ERP_CONTROL_HOLD_CARDINALITY_REJECTED')
+ }
 })
