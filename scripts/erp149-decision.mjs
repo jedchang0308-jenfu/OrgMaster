@@ -26,13 +26,19 @@ export async function verify(db, apply, expected) {
         WHERE encode(sha256(convert_to(lower(last_verified_primary_email),'UTF8')),'hex')=ANY($1::text[])
       )
       SELECT count(*)=2 AND count(DISTINCT lower(last_verified_primary_email))=2 AS pair,
-        count(*) FILTER(WHERE link_state='active')=2 AS linked,
+        count(*) FILTER(WHERE link_state IN ('active','directory_linked_pending_auth'))=2 AS linked,
+        count(*) FILTER(WHERE link_state='active' OR EXISTS(SELECT FROM orgmaster_core.managed_identity_observations o
+          WHERE o.identity_record_id=t.identity_record_id AND o.directory_state='present'
+          AND lower(o.primary_email)=lower(t.last_verified_primary_email)))=2 AS present,
+        count(*) FILTER(WHERE link_state='active' OR EXISTS(SELECT FROM orgmaster_contract.v_active_principal_accounts_v1 a
+          WHERE a.employee_id=t.employee_id AND a.principal_issuer='https://accounts.google.com'
+          AND a.principal_subject=t.directory_user_id))=2 AS google_pair,
         count(*) FILTER(WHERE EXISTS(SELECT FROM orgmaster_contract.v_active_principal_accounts_v1 a
           WHERE a.employee_id=t.employee_id AND a.principal_id=t.principal_id
           AND a.principal_issuer=t.auth_issuer AND a.principal_subject=t.auth_subject))=2 AS active,
         count(*) FILTER(WHERE orgmaster_core.erp_admin_appointment_v1(t.principal_id,t.employee_id) IS NOT NULL)=2 AS appointed
       FROM targets t`,[owners])
-      step = !state?.pair ? 'DIRECTORY' : !state.linked ? 'LINK' : !state.active ? 'ACCOUNT' :
+      step = !state?.pair ? 'DIRECTORY' : !state.linked ? 'LINK' : state.present===false ? 'OBSERVATION' : state.google_pair===false ? 'GOOGLE_PAIR' : !state.active ? 'ACCOUNT' :
         !state.appointed ? 'APPOINTMENT' : 'VISIBILITY'
     }
     requireValid(false)
