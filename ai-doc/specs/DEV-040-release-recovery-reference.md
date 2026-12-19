@@ -106,3 +106,7 @@ The installed-031 continuation must consume the native sealed `APP_INFRA_IMAGE_R
 ### DEV-040 一般發布沿用既有清單（ProJet DEV-148）
 
 正式已採用 ERP 後，prepare 的空 transition 和 build 收據的 ROUTINE_UNCHANGED_RUNTIME 在 full_release 下須以同一封存的 migrationManifestSha256 重建相同 bundle。包含既已採用的 118 + 6 筆歷史項目。保留來源、逐項順序、校驗值與 baseline 一致性檢查，缺件或摘要不符即中止。此路徑不核准新增 migration、migration_only 或 ERP append。首次失敗 50009884906 於建置中止，流量未變。以 scripts/dev057-erp-expense-migration.test.mjs 重播。
+
+### Retained Job across a released service and its successor
+
+For RELEASED control with the same recorded infra reference, the exact older Job may remain until a protected descendant of the live service builds its replacement. Require the sealed before-state source to equal the original infra source, Git ancestry across both transitions, identical infrastructure entries and production profiles at all three revisions, and a replacement built at the exact rotation SHA. Continue checking the saved plan, live Job, lineage and build independently. Resume an existing apply fence by readback only. No change to aborted releases or artifact reuse.

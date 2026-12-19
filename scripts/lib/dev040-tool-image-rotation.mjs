@@ -304,7 +304,10 @@ export async function assertToolInfrastructureBasis({root,profile,transport,base
 // predecessor only. Build, plan, provider and after-state checks still
 // independently bind the replacement image to the exact release source.
 export function assertReleasedToolPredecessor(root, baseline, service, rotation, beforeSource, buildSource) {
-  if (baseline !== service && service === rotation && buildSource === rotation
+  if (baseline !== service && buildSource === rotation
+    && (service === rotation || (gitIsAncestor(root, service, rotation)
+      && same(infrastructureTreeEntries(root, service), infrastructureTreeEntries(root, rotation))
+      && same(readProductionProfile(root, service), readProductionProfile(root, rotation))))
     && beforeSource === baseline && gitIsAncestor(root, baseline, service)
     && same(infrastructureTreeEntries(root, baseline), infrastructureTreeEntries(root, service))
     && same(readProductionProfile(root, baseline), readProductionProfile(root, service))) {
