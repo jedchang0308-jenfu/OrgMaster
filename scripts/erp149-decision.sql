@@ -8,13 +8,15 @@ WITH managed AS MATERIALIZED (
  FROM orgmaster_core.erp_visible_grants_v1() v
  JOIN managed m ON m.employee_id=v.employee_id
  WHERE 'ERP_ADMINISTRATOR'=ANY(v.role_codes) AND (SELECT count(*) FROM managed)=2
+ AND v.principal_issuer='https://securetoken.google.com/jenfu-platform-prod'
+ AND encode(sha256(convert_to(lower(m.last_verified_primary_email)||chr(31)||v.principal_issuer||
+    chr(31)||v.principal_subject||chr(31)||m.directory_user_id,'UTF8')),'hex')
+      =($2::text[])[array_position($1::text[],m.owner_hash)]
  AND (
    (m.link_state='active' AND m.principal_id=v.principal_id
     AND m.auth_issuer=v.principal_issuer AND m.auth_subject=v.principal_subject)
    OR
-   -- This is an already active login pair, never a pending account activation.
    (m.link_state='directory_linked_pending_auth' AND m.auth_issuer IS NULL AND m.auth_subject IS NULL
-    AND v.principal_issuer='https://accounts.google.com' AND v.principal_subject=m.directory_user_id
     AND EXISTS (SELECT FROM orgmaster_core.managed_identity_observations o
      WHERE o.identity_record_id=m.identity_record_id AND o.directory_state='present'
      AND lower(o.primary_email)=lower(m.last_verified_primary_email))

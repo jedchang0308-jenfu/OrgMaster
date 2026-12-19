@@ -514,3 +514,5 @@ AC05／AC10 以 OrgMaster 原生任免、發布、稽核與 ERP 消費及拒絕�
 專用重核工具失敗時只輸出固定階段及允許清單內的錯誤代碼。唯讀 inspect 在候選數不符時僅判斷兩筆原目標的目錄、連結、有效帳號、任命和可見性，仍拒絕執行。record 不做替代查找，不放寬原綁定。
 
 ERP R3.2 原任命重核依有效登入 Principal。日常帳號已連結時仍要求其原配對完全相同。若僅日常帳號尚未啟用，須由現役 ERP 管理員的 Google issuer／subject、不可轉移的 Principal 保留紀錄、唯一現役員工配對、目錄數字 ID 與 present 主信箱同時精確證明原身分。未啟用帳號本身沒有權限。衝突、別名、僅信箱或僅同員工均拒絕。將目錄紀錄及連結狀態一併綁定於交易，仍須原任命證據及 v2 讀回。不啟用、轉移或新增任何帳號或職務。
+
+正式 Platform 的登入配對使用 Firebase issuer 和 localId。上段 Google 身分以本人 Google provider 數字 ID 對應目錄，不將 Google issuer 誤用為 Platform 的登入 issuer。兩筆均要求正式 Firebase 已驗證且未停用、唯一 Google provider 主信箱一致、兩人 localId 與 Google ID 均不同。由主控在 inspect 與 record 前以正式專案唯讀重查配對摘要，與受保護版本一致才啟動。工具只存完整配對摘要，將主信箱、正式 issuer、登入 subject、目錄 ID 四者一併綁定。原有效任命與同一員工條件不變。

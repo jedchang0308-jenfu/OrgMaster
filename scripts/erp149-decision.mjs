@@ -5,6 +5,7 @@ import { TARGET, databaseOptions } from './lib/orgmaster-production-database.mjs
 
 // Approval is bound to two existing ERP appointments. This runner cannot appoint anyone.
 const owners = ['1a862900665a2ee596a426a5a842a79d5b661038ae34bb9840dfeba0abd1573b', 'e3477dba5ba8126eaacbedc5adb34cac6c5ff22afda0521b32f181ffb0e455a7']
+const providerPairs = ["4d82aef1927c12604f063ea474f3dcabf0b99d7a53ca0756d908ceac4bef30db", "6cdd33bca043f58ef5cbfef1aa4c7aadd0354661e02bd8752018ebae7bd6b478"]
 const job = 'orgmaster-prod-erp149-decision'
 const digest = 'f9b12716df4c54c15fc11d1807d596e7dd4196a247701f79218d65bdf594b082'
 const decisions = ['c816c45f-5091-4843-ae3c-971ec8c272a9','376d3233-1edc-4c02-a810-b96f121a7538']
@@ -17,7 +18,7 @@ export function holdCode(error) {
 }
 export async function verify(db, apply, expected) {
   step = 'CANDIDATES'
-  const { rows } = await db.query(readFileSync(new URL('./erp149-decision.sql', import.meta.url),'utf8'),[owners])
+  const { rows } = await db.query(readFileSync(new URL('./erp149-decision.sql', import.meta.url),'utf8'),[owners,providerPairs])
   if (rows.length !== 2) {
     step = 'CARDINALITY'
     if (!apply) {
@@ -30,15 +31,15 @@ export async function verify(db, apply, expected) {
         count(*) FILTER(WHERE link_state='active' OR EXISTS(SELECT FROM orgmaster_core.managed_identity_observations o
           WHERE o.identity_record_id=t.identity_record_id AND o.directory_state='present'
           AND lower(o.primary_email)=lower(t.last_verified_primary_email)))=2 AS present,
-        count(*) FILTER(WHERE link_state='active' OR EXISTS(SELECT FROM orgmaster_contract.v_active_principal_accounts_v1 a
-          WHERE a.employee_id=t.employee_id AND a.principal_issuer='https://accounts.google.com'
-          AND a.principal_subject=t.directory_user_id))=2 AS google_pair,
         count(*) FILTER(WHERE EXISTS(SELECT FROM orgmaster_contract.v_active_principal_accounts_v1 a
-          WHERE a.employee_id=t.employee_id AND a.principal_id=t.principal_id
-          AND a.principal_issuer=t.auth_issuer AND a.principal_subject=t.auth_subject))=2 AS active,
-        count(*) FILTER(WHERE orgmaster_core.erp_admin_appointment_v1(t.principal_id,t.employee_id) IS NOT NULL)=2 AS appointed
-      FROM targets t`,[owners])
-      step = !state?.pair ? 'DIRECTORY' : !state.linked ? 'LINK' : state.present===false ? 'OBSERVATION' : state.google_pair===false ? 'GOOGLE_PAIR' : !state.active ? 'ACCOUNT' :
+          WHERE a.employee_id=t.employee_id AND a.principal_issuer='https://securetoken.google.com/jenfu-platform-prod'
+          AND encode(sha256(convert_to(lower(t.last_verified_primary_email)||chr(31)||a.principal_issuer||
+            chr(31)||a.principal_subject||chr(31)||t.directory_user_id,'UTF8')),'hex')=ANY($2::text[])))=2 AS active,
+        count(*) FILTER(WHERE EXISTS(SELECT FROM orgmaster_core.erp_visible_grants_v1() a
+          WHERE a.employee_id=t.employee_id AND 'ERP_ADMINISTRATOR'=ANY(a.role_codes)
+          AND orgmaster_core.erp_admin_appointment_v1(a.principal_id,a.employee_id) IS NOT NULL))=2 AS appointed
+      FROM targets t`,[owners,providerPairs])
+      step = !state?.pair ? 'DIRECTORY' : !state.linked ? 'LINK' : state.present===false ? 'OBSERVATION' : !state.active ? 'ACCOUNT' :
         !state.appointed ? 'APPOINTMENT' : 'VISIBILITY'
     }
     requireValid(false)
