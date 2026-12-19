@@ -636,7 +636,17 @@ test('released service retaining an old Job requires exact before-state and a ne
     for (const args of [[next, next], [before, before], [before, next, before]]) {
       assertRotationCode(() => check(...args), 'STATE_BASELINE_CHANGED')
     }
+    fs.appendFileSync(path.join(root, input), '\n// exact new replacement build\n')
+    runGit(root, ['add', input])
+    runGit(root, ['commit', '--quiet', '-m', 'rotate from successor'])
+    const successor = runGit(root, ['rev-parse', 'HEAD'])
+    assert.equal(check(before, successor, successor).disposition, 'RETAINED_JOB_PREDECESSOR')
+    for (const args of [[next, successor, successor], [before, next, successor], [before, before, successor]]) {
+      assertRotationCode(() => check(...args), 'STATE_BASELINE_CHANGED')
+    }
     const drift = commitProfileVariant(next, p => { p.migrations.entries.pop() }, 'unrelated profile drift')
+    assertRotationCode(() => check(before, drift, drift), 'STATE_BASELINE_CHANGED')
+    assertRotationCode(() => check(before, drift, successor), 'STATE_BASELINE_CHANGED')
     assertRotationCode(() => assertReleasedToolPredecessor(root, before, drift, drift, before, drift), 'STATE_BASELINE_CHANGED')
   } finally {
     runGit(root, ['checkout', '--quiet', '--detach', head])
