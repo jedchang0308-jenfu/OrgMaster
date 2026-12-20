@@ -104,3 +104,10 @@ test('rollback targets the retained off-mode guard floor only', () => {
   assert.throws(() => createReleasePlan({ ...base, operation: 'rollback', rollbackFloor: { ...floor, preDev013Image: true } }, profile), /RELEASE_FLOOR_INVALID/u)
   assert.throws(() => createReleasePlan({ ...base, operation: 'rollback', siblingMutations: 1 }, profile), /RELEASE_BOUNDARY_INVALID/u)
 })
+
+test('staging plan refuses legacy execution before reading any input', async () => {
+  const { runRelease } = await import('./dev013-orgmaster-release.mjs')
+  for (const args of [['--execute'], ['--request', 'never-read', '--execute'], ['--execute', 'true']]) {
+    assert.throws(() => runRelease(args), /DEV013_PLAN_ONLY/)
+  }
+})
