@@ -2,6 +2,7 @@
 
 - 任務與契約由 [dev_task](ai-doc/dev_task.md)／[文件地圖](ai-doc/documentation_map.md) 進入；沿原隔離分支，保留既有修改與資料。
 - 新增或修改業務功能時，遵循 [Jenfu-Platform AI 操作設計原則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/contracts/ai-app/v1/README.md#design-principles-for-ai-operations)，確保資訊充分、結果可靠、設計精簡，沿用原生業務規則與權限，避免重複控制。
+- 遵循 [Platform 雲端原生維運規則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#雲端原生維運)，優先沿用原生工具，避免重複驗證及業務對發布工具的非必要依賴。
 - 人決定任用與例外，系統提醒；授權與資料完整性仍須系統把關。驗證按影響選用，結果只回填原 QA；重用有效證據，不因新 SHA／回合／文件重跑，不另建任務、簽核或證據格式。
 
 ## 資料與授權 — DEV010_DB_RULESET_V1
