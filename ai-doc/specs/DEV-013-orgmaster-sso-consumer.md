@@ -90,10 +90,14 @@ Owner commands:
 - `npm run receipt:dev-013:l3:owner -- bootstrap-receipt ...`
 - `npm run receipt:dev-013:l3:owner -- candidate-receipt ...`
 - `npm run receipt:dev-013:l3:owner -- owner-receipt ...`
-- `npm run release:dev-013:l3 -- --operation candidate|activate|rollback ...`（read-only plan unless a future separately authorized run passes `--execute`）
+- `npm run release:dev-013:l3 -- --request <file>`（只讀計畫）
 - `npm run bootstrap:dev-013:l3:secret`（固定target的read-only empty-version preflight）；只有另行nonprod授權後才可加`--execute --authorization=DEV013-L3-ORGMASTER-FIRST-SECRET-VERSION --output <new-path>`
 - `npm run test:dev-013:l3`
 
 Required Secret Manager object: `dev010-stg-orgmaster-runtime-config`, consumed only through a numeric version as `ORGMASTER_SESSION_HASH_PEPPER`. Manifest v2 defines `versionBootstrap.mode=OWNER_GENERATED_IF_EMPTY` and `minimumEntropyBytes=64`; the executor refuses any existing version and requires the exact execute capability plus a clean committed OrgMaster source. It encodes 64 bytes of entropy as UTF-8-safe base64url, streams the payload through stdin, zeroes the in-memory buffers after the provider call, and emits a self-hashed `jenfu.dev013.secret-version-bootstrap-receipt.v1 / FIRST_VERSION_CREATED` receipt bound to source revision/tree, exact target, version `1`, provider state and `secretPayloadCaptured=false`. `OWNER_RUNTIME_B` source freeze verifies this receipt, requires the same revision/tree, derives the numeric version from it and stores its SHA-256; caller-provided version input is forbidden. No secret value belongs in source, Terraform variables, plans, receipts, or logs.
 
 If an independently preserved governance-only `AGENTS.md` commit advances the same branch after version 1 is created, the first-version executor must not run again. The owner may instead use the exact `DEV013-L3-ORGMASTER-SECRET-CONTINUITY` capability to produce `jenfu.dev013.secret-version-continuity-receipt.v1`: the original source must be a Git ancestor; the changed paths must equal `AGENTS.md` plus this continuity specification, executor, verifier, and their two tests; the current worktree must be clean; and provider metadata must still report exact numeric version 1 as `ENABLED`. The fixed set is encoded as `ORGMASTER_SECRET_CONTINUITY_CHANGED_PATHS`; it contains no application runtime, dependency, image, Terraform, or release-target input. This receipt records zero mutations and no payload; any other path change fails closed and requires a new architecture decision.
+
+## L3 原生操作（取代舊 --execute）
+
+測試站只用 npm run release:dev-013:l3 -- --request <file> 檢查計畫。需要 PowerShell 指令時執行 `npm.cmd run --silent release:dev-013:l3 -- --request <file> --print-command`，僅列印通過檢查的 gcloud.cmd 指令，不執行。候選、啟用及回復均需在原受保護邊界核對目標及最新狀態後再使用，勿將輸出直接導入執行。維持候選零流量、啟用與回復前重讀現役版本，保留操作後查回。正式 DEV-040 不變。
