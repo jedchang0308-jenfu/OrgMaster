@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process'
+import { tmpdir } from 'node:os'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -110,4 +112,28 @@ test('staging plan refuses legacy execution before reading any input', async () 
   for (const args of [['--execute'], ['--request', 'never-read', '--execute'], ['--execute', 'true']]) {
     assert.throws(() => runRelease(args), /DEV013_PLAN_ONLY/)
   }
+})
+
+test('L3 CLI prints only validated native arguments on explicit request', t => {
+  const dir = fs.mkdtempSync(path.join(tmpdir(), 'org-plan-'))
+  const file = path.join(dir, 'request.json')
+  t.after(() => { fs.unlinkSync(file); fs.rmdirSync(dir) })
+  const call = (...args) => spawnSync(process.execPath,
+    [path.join(root, 'scripts/dev013-orgmaster-release.mjs'), '--request', file, ...args],
+    { encoding: 'utf8', windowsHide: true })
+  for (const req of [candidateRequest(), { ...base, operation: 'rollback' }]) {
+    fs.writeFileSync(file, JSON.stringify(req))
+    const summary = JSON.parse(call().stdout)
+    assert.equal(summary.executed, false)
+    assert.equal(summary.releaseAuthority, false)
+    const result = call('--print-command')
+    assert.equal(result.status, 0, result.stderr)
+    const expected = createReleasePlan(req, profile).gcloud.args
+    assert.equal(result.stdout.trim(), "gcloud.cmd '" + expected.join("' '") + "'")
+    assert.equal(call('--execute').status, 1)
+  }
+  fs.writeFileSync(file, JSON.stringify({ ...candidateRequest(), sourceRevision: 'bad;whoami' }))
+  const bad = call('--print-command')
+  assert.equal(bad.status, 1)
+  assert.equal(bad.stdout, '')
 })

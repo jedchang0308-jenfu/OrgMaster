@@ -100,4 +100,4 @@ If an independently preserved governance-only `AGENTS.md` commit advances the sa
 
 ## L3 原生操作（取代舊 --execute）
 
-測試站只用 npm run release:dev-013:l3 -- --request <file> 檢查計畫。受權操作者由 runRelease 的 plan.gcloud 取得指定參數，在原受保護邊界使用原生 gcloud。維持候選零流量、啟用與回復前重讀現役版本，保留操作後查回。正式 DEV-040 不變。
+測試站只用 npm run release:dev-013:l3 -- --request <file> 檢查計畫。需要 PowerShell 指令時執行 `npm.cmd run --silent release:dev-013:l3 -- --request <file> --print-command`，僅列印通過檢查的 gcloud.cmd 指令，不執行。候選、啟用及回復均需在原受保護邊界核對目標及最新狀態後再使用，勿將輸出直接導入執行。維持候選零流量、啟用與回復前重讀現役版本，保留操作後查回。正式 DEV-040 不變。
