@@ -2,6 +2,7 @@ import { InlineSpinner } from './InlineSpinner'
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { Ellipsis } from 'lucide-react'
 import { useAuthSession } from '../auth/AuthGate'
+import { writesBlocked } from '../continuity'
 import { checkAppUpdate } from '../appUpdate'
 import type { Employee } from '../types'
 
@@ -83,7 +84,7 @@ export function AccountMenu({ employees, reloadBlocked }: { employees: Employee[
     {open && <div ref={panelRef} id={panelId} className="account-menu__panel" role="menu" aria-label="帳號與更新" onKeyDown={navigateMenu}>
       <button type="button" role="menuitem" className="account-menu__update" aria-disabled={update === 'checking' || (update === 'available' && reloadBlocked)} onClick={() => {
         if (update === 'checking') return
-        if (update === 'available') { if (!reloadBlocked) window.location.reload(); return }
+        if (update === 'available') { if (!reloadBlocked && !writesBlocked()) window.location.reload(); return }
         void checkUpdate()
       }}>{update === 'checking' ? <><InlineSpinner />正在檢查更新…</> : update === 'available' ? '更新並重新載入' : '立即檢查更新'}</button>
       {update !== 'idle' && update !== 'checking' && <p className={`account-menu__feedback${update === 'failed' ? ' is-error' : ''}`} role={update === 'failed' ? 'alert' : 'status'}>

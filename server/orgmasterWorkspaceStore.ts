@@ -376,6 +376,14 @@ export async function createWorkspaceDraft(
 
 type WorkspaceSaveInput = OrgDocumentFile | ((current: WorkspaceDocumentResult) => Promise<OrgDocumentFile>)
 
+// Stored inside the same CAS artifact, stripped by parseOrgDocument before projection.
+export async function matchesSaveReceipt(root: string, result: WorkspaceDocumentResult, digest: string) {
+  const id = result.version.id
+  const stored = await readPersistenceArtifact({ localPath: versionPath(root, id),
+    artifactKey: `orgmaster-versions/${id}.json`, artifactKind: 'workspace-version' })
+  return stored.revision === result.version.revision && (stored.payload as Record<string, unknown>)?.saveReceipt === digest
+}
+
 export async function saveWorkspaceVersion(
   rootDirectory: string,
   versionId: string,
@@ -383,10 +391,11 @@ export async function saveWorkspaceVersion(
   expectedVersionRevision: string,
   mode: 'draft-edit' | 'current-maintenance',
   actorPrincipalId?: string,
+  receipt?: string,
 ) {
   const updatedBy = workspaceWriterPrincipal(actorPrincipalId)
   await assertMigrationWritesAllowed(rootDirectory)
-  const save = () => saveWorkspaceVersionUnlocked(rootDirectory, versionId, document, expectedVersionRevision, mode, updatedBy)
+  const save = () => saveWorkspaceVersionUnlocked(rootDirectory, versionId, document, expectedVersionRevision, mode, updatedBy, receipt)
   return orgmasterPdmPublicationEnabled() && mode === 'current-maintenance' ? save() : withOrgMasterRootLock(rootDirectory, save)
 }
 
@@ -397,6 +406,7 @@ export async function saveWorkspaceVersionUnlocked(
   expectedVersionRevision: string,
   mode: 'draft-edit' | 'current-maintenance',
   actorPrincipalId?: string,
+  receipt?: string,
 ) {
     const updatedBy = workspaceWriterPrincipal(actorPrincipalId)
     const manifest = await readManifest(rootDirectory)
@@ -414,9 +424,10 @@ export async function saveWorkspaceVersionUnlocked(
     if (!parsed.ok || parsed.document.kind !== (entry.kind === 'current' ? 'document' : 'draft')) throw new WorkspaceStoreError('VERSION_INVALID')
     await assertMigrationWritesAllowed(rootDirectory)
     try {
+      const payload = receipt ? { ...parsed.document, saveReceipt: receipt } : parsed.document
       await writePersistenceArtifacts([{
         artifactKey: `orgmaster-versions/${versionId}.json`, artifactKind: 'workspace-version', localPath: versionPath(rootDirectory, versionId),
-        payload: parsed.document as unknown as Record<string, unknown>, raw: `${JSON.stringify(parsed.document, null, 2)}\n`, expectedRevision: current.version.revision,
+        payload: payload as unknown as Record<string, unknown>, raw: `${JSON.stringify(payload, null, 2)}\n`, expectedRevision: current.version.revision,
       }], { updatedBy, reasonCode: 'workspace_version_save' })
     } catch (error) {
       if (error instanceof OrgmasterPersistenceError && error.code === 'PERSISTENCE_REVISION_CONFLICT') throw new WorkspaceStoreError('VERSION_CONFLICT')

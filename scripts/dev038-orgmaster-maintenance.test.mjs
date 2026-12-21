@@ -176,7 +176,7 @@ function fixture({
     fetchImpl: async () =>
       new Response(
         canonicalFailure ? "unexpected" : "系統維護中，請稍後重新整理。\n",
-        { status: 503, headers: { "retry-after": "60" } },
+        { status: 503, headers: { "retry-after": "60", "cache-control": "no-store" } },
       ),
   };
 }
@@ -289,4 +289,37 @@ test('unreferenced holding with an unreviewed native image cannot change traffic
 });
 test('a ready unreferenced restore uses its verified original template before changing traffic',async()=>{
  const f=fixture({restoreCreated:true,unreferencedRestore:true});await executeOrgmasterMaintenance({input:input('restore'),...f,sleep:async()=>{}});assert.equal(f.patches.length,1);assert.match(f.patches[0].url,/updateMask=traffic/);assert.equal(f.patches[0].body.traffic[0].revision,hold.replace('-hold-','-restore-'));assert.equal(f.outputs[0].value.status,'PASS');
+});
+
+test('OrgMaster actual holding service accepts navigation and API probes and rejects false maintenance', async () => {
+  const { probeMaintenance } = await import('./dev038-orgmaster-maintenance.mjs')
+  const { createHoldingServer } = await import('./dev038-platform-holding-server.mjs')
+  const server = createHoldingServer('orgmaster')
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const origin = 'http://127.0.0.1:' + server.address().port
+  try {
+    await probeMaintenance(origin)
+    await assert.rejects(probeMaintenance(origin, async () => Response.json({ code: 'OTHER' },
+      { status: 503, headers: { 'cache-control': 'no-store', 'retry-after': '60' } })), /CANONICAL_PROBE_FAILED/)
+  } finally { await new Promise(resolve => server.close(resolve)) }
+})
+
+test('release notice owner validates before writing and refuses stale generations', async () => {
+  const { changeNotice } = await import('./lib/release-notice-owner.mjs');
+  const release = 'a'.repeat(64);
+  const schedule = { action:'schedule', generation:0, eventId:'9aec7363-62c8-4b04-bca8-bcf31a2436e0',
+    scope:'writes', startsAt:'2030-01-01T03:00:00Z', expiresAt:'2030-01-01T03:10:00Z' };
+  let calls = 0;
+  const client = { async query(sql, args) {
+    calls++;
+    assert.match(sql,/generation = \$4/);
+    assert.equal(args[1],release);
+    return { rowCount:0 };
+  } };
+  for (const invalid of [{scope:'other'},{generation:-1},{action:'replace'},{eventId:release},{startsAt:'2030-02-30T03:00:00Z'}]) {
+    await assert.rejects(changeNotice(client,release,{...schedule,...invalid}),/INPUT_INVALID/);
+  }
+  assert.equal(calls,0);
+  await assert.rejects(changeNotice(client,release,schedule),/NOTICE_CONFLICT/);
+  assert.equal(calls,1);
 });

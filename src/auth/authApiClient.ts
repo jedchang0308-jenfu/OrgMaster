@@ -1,3 +1,5 @@
+import { maintenanceResponse } from '../continuity'
+
 export type AuthMode = {
   authMode: 'jenfu_firebase_bff'
   firebase: { apiKey: string; authDomain: string; projectId: string; appId: string }
@@ -51,8 +53,11 @@ export class AuthApiError extends Error {
 }
 
 async function json<T>(input: RequestInfo | URL, init?: RequestInit): Promise<T> {
-  const response = await fetch(input, { credentials: 'same-origin', ...init })
-  const body = await response.json().catch(() => ({})) as Record<string, unknown>
+  const response = await fetch(input, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(30000), ...init })
+  if (response.status === 503 && await maintenanceResponse(response.clone())) throw new AuthApiError(503, 'SERVICE_MAINTENANCE')
+  const body = await response.json().catch(() => null)
+  if (!body || typeof body !== 'object' || Array.isArray(body) ||
+      (response.ok && input === '/api/auth/me' && (!body.user?.principalId || !body.session))) throw new AuthApiError(502, 'auth_contract_mismatch')
   if (!response.ok) throw new AuthApiError(response.status, String(body.code ?? 'auth_request_invalid'), typeof body.correlationId === 'string' ? body.correlationId : undefined)
   return body as T
 }

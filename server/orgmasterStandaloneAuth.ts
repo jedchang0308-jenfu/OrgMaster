@@ -123,7 +123,7 @@ export function createStandaloneAuth(environment = process.env) {
  }
   return {
   middleware(request: IncomingMessage,response: ServerResponse,next: Connect.NextFunction) {
-   void handle(request,response,next).catch(error => json(response,error.status ?? 503,{ code: error.status ? error.message : 'auth_server_not_configured' }, error.status === 401 ? cookie('',0) : undefined))
+   void handle(request,response,next).catch(error => json(response,error.status ?? 503,{ code: error.status ? error.message : 'auth_server_not_configured' }))
   },
   close: () => pool.end(),
  }

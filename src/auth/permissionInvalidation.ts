@@ -1,3 +1,5 @@
+import { writesBlocked } from '../continuity'
+
 export type PermissionInvalidationReason = 'unauthenticated' | 'forbidden' | 'permissions-changed'
 type Subscription = { notify: (reason: PermissionInvalidationReason) => void }
 const listeners = new Set<Subscription>()
@@ -14,6 +16,9 @@ export function subscribeOrgMasterPermissionInvalidation(listener: (reason: Perm
   listeners.add(subscription); return () => { listeners.delete(subscription) }
 }
 export async function orgMasterPermissionFetch(input: RequestInfo | URL, init?: RequestInit) {
+  if (writesBlocked() && !['GET', 'HEAD'].includes((init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase())) {
+    return Response.json({ code: 'SERVICE_MAINTENANCE' }, { status: 503, headers: { 'Retry-After': '60' } })
+  }
   const invalidate = captureOrgMasterPermissionInvalidation()
   const response = await fetch(input, init)
   if (response.status === 401) invalidate('unauthenticated')

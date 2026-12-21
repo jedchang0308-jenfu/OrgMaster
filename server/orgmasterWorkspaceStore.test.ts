@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promise
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { openWorkspace, getCurrentWorkspaceSource, getWorkspacePaths, getWorkspaceVersionPath, getWorkspaceIndex, getWorkspaceVersion, readExistingWorkspaceVersion, createWorkspaceDraft, saveWorkspaceVersion, saveWorkspaceVersionUnlocked, updateWorkspaceEntry, WorkspaceStoreError } from './orgmasterWorkspaceStore'
+import { matchesSaveReceipt, openWorkspace, getCurrentWorkspaceSource, getWorkspacePaths, getWorkspaceVersionPath, getWorkspaceIndex, getWorkspaceVersion, readExistingWorkspaceVersion, createWorkspaceDraft, saveWorkspaceVersion, saveWorkspaceVersionUnlocked, updateWorkspaceEntry, WorkspaceStoreError } from './orgmasterWorkspaceStore'
 import * as migrationGate from './orgmasterMigrationGate'
 import * as persistenceRepository from './orgmasterPersistenceRepository'
 import { createOrgDocumentFile } from '../src/documentStorage'
@@ -30,6 +30,22 @@ async function withCloudSqlMode<T>(run: () => Promise<T>) {
 }
 
 describe('workspace disk store', () => {
+  it('binds the last save receipt to the committed version without projecting it', async () => {
+    const path = await root()
+    await mkdir(join(path, 'data'), { recursive: true })
+    await writeFile(join(path, 'data', 'orgmaster-document.v4.json'), JSON.stringify(createOrgDocumentFile(screenshotOrganizationState, 'document')))
+    const index = await getWorkspaceIndex(path)
+    const current = await getWorkspaceVersion(path, index.currentVersionId)
+    const receipt = 'a'.repeat(64)
+    await saveWorkspaceVersion(path, current.version.id, current.document, current.version.revision, 'current-maintenance', undefined, receipt)
+    const reopened = await getWorkspaceVersion(path, current.version.id)
+    expect(reopened.document).not.toHaveProperty('saveReceipt')
+    expect(await matchesSaveReceipt(path, reopened, receipt)).toBe(true)
+    expect(await matchesSaveReceipt(path, current, receipt)).toBe(false)
+    expect(await matchesSaveReceipt(path, reopened, 'b'.repeat(64))).toBe(false)
+    await expect(saveWorkspaceVersion(path, current.version.id, current.document, current.version.revision, 'current-maintenance')).rejects.toMatchObject({ code: 'VERSION_CONFLICT' })
+  })
+
   it('reuses unchanged summaries and notices a document save without a manifest change', async () => {
     const path = await root()
     await mkdir(join(path, 'data'), { recursive: true })

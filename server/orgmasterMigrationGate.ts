@@ -20,6 +20,8 @@ export function createOrgmasterMigrationGateMiddleware(root: string): Connect.Ne
     if (!request.url?.startsWith('/api/')) return next()
     if (existsSync(migrationSentinelPath(root))) {
       response.statusCode = 503
+      response.setHeader('Retry-After', '60')
+      response.setHeader('Cache-Control', 'no-store')
       response.setHeader('Content-Type', 'application/json; charset=utf-8')
       response.end(JSON.stringify({ error: EMPLOYEE_REKEY_IN_PROGRESS }))
       return
@@ -27,6 +29,8 @@ export function createOrgmasterMigrationGateMiddleware(root: string): Connect.Ne
     void isEmployeeRekeyInProgress(root).then((blocked) => {
       if (!blocked) return next()
       response.statusCode = 503
+      response.setHeader('Retry-After', '60')
+      response.setHeader('Cache-Control', 'no-store')
       response.setHeader('Content-Type', 'application/json; charset=utf-8')
       response.end(JSON.stringify({ error: EMPLOYEE_REKEY_IN_PROGRESS }))
     }).catch(() => next())

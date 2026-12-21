@@ -88,7 +88,14 @@ export function DutyMindMap({ versionId, revision, methodRefresh, comparisonTarg
   }, [positionState])
 
   const [loaded, setLoaded] = useState<{ requested: string | null; requestedRevision: string | null | undefined; projection: DutyMapProjection } | null>(null)
+  const [interrupted, setInterrupted] = useState(false)
   const [loadError, setLoadError] = useState(false), [retry, setRetry] = useState(0)
+  useEffect(() => {
+    if (!interrupted) return
+    const timer = setTimeout(() => setRetry(n => n + 1), 60000)
+    return () => clearTimeout(timer)
+  }, [interrupted, retry])
+
   const [result, setResult] = useState<DutyMapReviewResult | null>(null)
   const [reviewing, setReviewing] = useState(false), [reviewError, setReviewError] = useState(false)
   const [findingFilter, setFindingFilter] = useState<DutyMapFindingKind | ''>('')
@@ -323,12 +330,16 @@ export function DutyMindMap({ versionId, revision, methodRefresh, comparisonTarg
     const controller = new AbortController(), current = ++generation.current
     reviewController.current?.abort(); requestLock.current = false; restore.current = null
     if (loaded && loaded.requested !== versionId) { setLoaded(null); setPositionDutyId(null); setNavigationNotice(''); setCollapsedDepartments([]); setDetailOpen(false); setMenu(null); setCanvasSelection(null); selection.setSelection([]); setSelectionCount(0); pendingSelection.current = null; setClipboard(null); setRelationshipSource(undefined); setEditing(null); editSession.current = null; setEditError(null) }
-    setLoadError(false); setResult(null); setReviewing(false); setReviewError(false); setSelectedFinding(null); setFindingFilter(''); setCreateError(null)
+    setInterrupted(false); setLoadError(false); setResult(null); setReviewing(false); setReviewError(false); setSelectedFinding(null); setFindingFilter(''); setCreateError(null)
     dutyMapClient.get(versionId, controller.signal).then(value => {
       if (controller.signal.aborted || current !== generation.current) return
       if (versionId !== null && value.versionId !== versionId) { setLoadError(true); return }
       setLoaded({ requested: versionId, requestedRevision: revision, projection: value })
-    }).catch(() => { if (!controller.signal.aborted && current === generation.current) setLoadError(true) })
+    }).catch(error => {
+      if (controller.signal.aborted || current !== generation.current) return
+      if (error?.status === 401 || error?.status === 403) { setLoaded(null); setLoadError(true) }
+      else setInterrupted(true)
+    })
     return () => { controller.abort(); reviewController.current?.abort(); generation.current++ }
   }, [versionId, revision, retry, methodRefresh])
 
@@ -958,7 +969,8 @@ export function DutyMindMap({ versionId, revision, methodRefresh, comparisonTarg
       {projection?.map && !onEdit && onOpenDraftWorkspace && <button type="button" className="duty-mind-map__edit-draft" onClick={() => void openDraftWorkspace()}>草稿編輯</button>}
     </DutyPlanningTabs>
     {navigationNotice && <p role="status">{navigationNotice}</p>}
-    {loadError ? <div role="alert" className="duty-mind-map__empty">職掌關係圖讀取失敗<button type="button" onClick={() => setRetry(n => n + 1)}>重新載入</button></div> : !projection ? <p role="status"><InlineSpinner />正在載入職掌關係圖…</p> : !projection.map ? <div className="duty-mind-map__empty"><p>此版本尚未建立部門職掌對應</p>{!!projection.duties.length && directorySearch}{onCreateDraft && <button type="button" disabled={creating} onClick={async () => { setCreating(true); setCreateError(null); try { await onCreateDraft() } catch (error) { setCreateError(error instanceof DutyMapSeedConflict ? error.message : '草稿建立結果未確認，請重新載入版本清單') } finally { setCreating(false) } }}>{creating ? <><InlineSpinner />建立中…</> : '建立職掌規劃草稿'}</button>}{createError && <p role="alert">{createError}</p>}</div> : <>
+    {interrupted && <div role="alert">職掌圖暫時無法更新，請保留目前輸入。<button type="button" onClick={() => setRetry(n => n + 1)}>重試讀取</button></div>}
+    {loadError ? <div role="alert" className="duty-mind-map__empty">職掌關係圖讀取失敗<button type="button" onClick={() => setRetry(n => n + 1)}>重新載入</button></div> : !projection ? interrupted ? null : <p role="status"><InlineSpinner />正在載入職掌關係圖…</p> : !projection.map ? <div className="duty-mind-map__empty"><p>此版本尚未建立部門職掌對應</p>{!!projection.duties.length && directorySearch}{onCreateDraft && <button type="button" disabled={creating} onClick={async () => { setCreating(true); setCreateError(null); try { await onCreateDraft() } catch (error) { setCreateError(error instanceof DutyMapSeedConflict ? error.message : '草稿建立結果未確認，請重新載入版本清單') } finally { setCreating(false) } }}>{creating ? <><InlineSpinner />建立中…</> : '建立職掌規劃草稿'}</button>}{createError && <p role="alert">{createError}</p>}</div> : <>
       {errorBanner}
       {reviewError && <p role="alert" className="duty-mind-map__error">本次 AI 盤點未完成</p>}
       {reviewing && <p role="status" className="duty-mind-map__status"><InlineSpinner />正在盤點此版本的全公司職掌</p>}

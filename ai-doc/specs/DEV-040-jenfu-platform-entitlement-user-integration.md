@@ -1561,3 +1561,13 @@ PR217 合併後，normal tool rotation `--check` 在 build／Job／SQL 前因 `T
 未封存 candidate 的復原只在上述精確前提下以 fresh etag 恢復前一 revision 的 container template，traffic 與 routing 保持原樣；使用 recovery-only 最多15分鐘的 bounded provider deadline，但不改寫或延長原 capsule expiry。服務 settled 後再次讀回 recovery revision／舊 image／100% 舊 traffic，成功才封存 `PRE_ACTIVATION_ABORTED`。復原工作流只封存失敗 attempt，不建立新候選或取代 normal owner release；後續正式發布仍由原 owner workflow 建立新 source-bound release。
 
 若 provider 已回讀候選 callback 成功為303但超過原20秒 workflow deadline，修正仍需 immutable source、exact prior credential receipt、當前 finalized attempt 的 tool-rotation receipt及 Terraform state／75-address manifest共同證明。只允許 `candidate-smoke.tf` 從 managed-login source blob `1d5ee4a8bd0958ef59ebe8db05a19e24b1837851` 轉為 password-provider callback timeout 90秒 blob `e583b9eade69df39c415cd13c6686a2e5231f1e5`；保留數字 Secret version 22及原 credential evidence，僅更新同一候選 Workflow。不得重建憑證、改 IAM／service／traffic／資料／DDL或省略 callback、cookie/session、Principal、授權與 negative checks。完整 75-address plan與 provider Workflow／Terraform state readback仍是必要條件；此修正收據只可作原 owner release smoke rotation input，不能獨立視為發布完成。
+
+## JENFU/DEV-025 維護探測相容窗口
+
+DEV-038 的根網址預設請求保留舊版逐字回應。另以同一 canonical origin 探測狀態、本人 API 和 HTML 導覽，要求全部為原維護文字，或全部為 v1（狀態與 API 回 SERVICE_MAINTENANCE，畫面明示 OrgMaster 維護與重試時間）。各路徑必須 503、no-store、Retry-After 60、無 Cookie，禁止混用、重新導向或以健康檢查代替。保留容量、排空與回復程序。預告來源與實際切流待驗，不能用建置完成推定已通知。
+
+### JENFU/DEV-025 預告交接
+
+開發 migration 142_release_notice_v1.sql 建立本站單筆公告。runtime 只能讀公開欄位。scripts/lib/release-notice-owner.mjs 由核實來源及目標的 owner 以原 migrator 連線使用，在同一受控發布取得 noticeGeneration 後，使用 changeNotice 發布、延期或取消。releaseDigest 必須綁定本次不可變發布識別，禁止接收瀏覽器輸入。eventId 另用公開 UUID，延期與取消保留相同識別。競爭或不明結果先由 owner 讀回核對，不以新版本號盲重送。有效期最多 24 小時。過期只撤除提示，維護仍由流量與實際服務判斷。
+
+目前未接通正式 migration manifest、排程或執行器。需先按本站既有模式完成相容 migration、發布工具綁定與回復驗證，先部署可讀公告的版本後才可預告下一次發布。舊 schema 缺表時沿用原服務狀態。

@@ -509,6 +509,12 @@ function ProtectedApp() {
   serverReadyRef.current = serverReady
   serverRevisionRef.current = serverRevision
   const isDirty = savedSignature !== currentSignature
+  useEffect(() => {
+    if (!isDirty && !autoSavePending && !autoSaveError) return
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [isDirty, autoSavePending, autoSaveError])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [riskInteractionPositionId, setRiskInteractionPositionId] = useState<string | null>(null)
   const [directorySelection, setDirectorySelection] = useState<DirectorySelection | null>(null)
@@ -1400,16 +1406,21 @@ function ProtectedApp() {
       if (currentSignatureRef.current === savedSignatureRef.current) return true
       const submittedSignature = currentSignatureRef.current
       const document = workspaceSaveDocument(currentStateRef.current, version.kind === 'current' ? 'document' : 'draft')
+      const actor = workspaceIndexRef.current?.actorPrincipalId
+      const options: [WorkspaceDocumentResult?, string?] = actor
+        ? [sectionBase.current, actor] : sectionBase.current ? [sectionBase.current] : []
       const operation = saveWorkspaceDocument(
         targetId, document, serverRevisionRef.current ?? version.revision,
         version.kind === 'current' ? 'current-maintenance' : 'draft-edit',
-        ...(sectionBase.current ? [sectionBase.current] as const : []),
+        ...options,
       ).then(saved => {
         if (activeVersionIdRef.current !== targetId) return false
         setAutoSavePending(false)
         if (saved.status !== 'loaded') {
           setAutoSaveError(true)
-          if (saved.statusCode === 409) {
+          if (saved.code === 'SAVE_PENDING' || saved.code === 'WRITE_PAUSED') {
+            setAssignmentNotice(saved.message)
+          } else if (saved.statusCode === 409) {
             const message = '版本已被其他視窗更新，請先保留目前輸入再重新載入'
             setWorkspaceHydration({ kind: 'conflict', message })
             setAssignmentNotice(message)
@@ -1429,6 +1440,10 @@ function ProtectedApp() {
         setPersistenceKind(saved.value.document.kind)
         updateWorkspaceVersionSummary(saved.value.version)
         setAutoSaveError(false)
+        if (saved.recovered && signature !== currentSignatureRef.current) {
+          setAssignmentNotice('已確認上一筆儲存，目前的新輸入尚未儲存。')
+          return false
+        }
         return true
       })
       pendingWorkspaceSave.current = operation

@@ -2,6 +2,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { writesBlocked } from '../continuity'
 import { AuthGate, useAuthSession } from './AuthGate'
 import { OrgMasterPermissionProvider, useOrgMasterPermissions } from './OrgMasterPermissionProvider'
 import { AuthApiError } from './authApiClient'
@@ -60,4 +61,35 @@ describe('real AuthGate logout failure permission recovery', () => {
     expect(host.querySelector('button')?.textContent).toBe('使用 Google 登入')
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
+})
+
+it('keeps a known hold beyond 90 seconds through 404, expired signals and schedule until same-user readiness', async () => {
+  vi.useFakeTimers()
+  try {
+    api.getCurrentSession.mockResolvedValue(session)
+    const permissions = globalThis.fetch
+    let state = 'maintenance'
+    vi.stubGlobal('fetch', (path: string) => {
+      if (path !== '/api/service-status') return permissions(path)
+      if (state === 'missing') return new Response(null, { status: 404 })
+      const now = Date.now()
+      return Response.json({ version: 1, eventId: 'event', scope: 'all', code: 'SERVICE_MAINTENANCE',
+        updatedAt: new Date(now - 1000), expiresAt: new Date(now + (state === 'expired' ? -1 : 90000)),
+        startsAt: new Date(now + 10000), state: state === 'expired' ? 'ready' : state,
+      }, { status: state === 'maintenance' ? 503 : 200 })
+    })
+    await mount()
+    const advance = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
+    await advance(1010)
+    expect(writesBlocked()).toBe(true)
+    for (state of ['missing','expired','scheduled']) {
+      await advance(100000)
+      expect(writesBlocked()).toBe(true)
+    }
+    expect(api.getCurrentSession).toHaveBeenCalledTimes(1)
+    state = 'ready'
+    await advance(21000)
+    expect(api.getCurrentSession).toHaveBeenCalledTimes(2)
+    expect(writesBlocked()).toBe(false)
+  } finally { vi.useRealTimers() }
 })

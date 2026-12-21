@@ -23,6 +23,7 @@ import {
   openWorkspace,
   getWorkspaceVersion,
   saveWorkspaceVersion,
+  matchesSaveReceipt,
   updateWorkspaceEntry,
   WorkspaceStoreError,
   getWorkspacePaths,
@@ -240,6 +241,10 @@ async function authorizeWorkspace(root: string, request: IncomingMessage, write:
   return actor.principalId
 }
 
+function receiptDigest(actor: string, id: string, digest: string) {
+  return createHash('sha256').update(JSON.stringify([actor, id, digest])).digest('hex')
+}
+
 async function workspaceWrite<T>(root: string, request: IncomingMessage,
   run: (body: Record<string, unknown>, actor: string | undefined) => Promise<T>, publication?: { key: (body: Record<string, unknown>) => string | null; replay: () => Promise<T> }) {
   const actor = await authorizeWorkspace(root, request, true)
@@ -370,13 +375,26 @@ function handleWorkspaceRequest(root: string, request: IncomingMessage, response
   }
   const versionId = workspaceVersionId(pathname)
   if (versionId && request.method === 'GET') {
-    void authorizeWorkspace(root, request, false).then(() => getWorkspaceVersion(root, versionId))
+    const check = request.headers['x-orgmaster-save-check']
+    void authorizeWorkspace(root, request, !!check).then(async actor => {
+      const version = await getWorkspaceVersion(root, versionId)
+      if (actor && typeof check === 'string' && /^[a-f0-9]{64}$/.test(check) &&
+          await matchesSaveReceipt(root, version, receiptDigest(actor, versionId, check))) {
+        response.setHeader('X-OrgMaster-Save-Confirmed', check)
+      }
+      return version
+    })
       .then(result => workspaceProjection(root, request, result))
       .then((result) => sendJson(response, 200, sectionResponse(request, result), result.version.revision)).catch((error) => workspaceError(response, error))
     return
   }
   if (versionId && request.method === 'PUT') {
     void workspaceWrite(root, request, async (body, actorPrincipalId) => {
+      const digest = request.headers['x-orgmaster-save-digest']
+      if (digest && (!actorPrincipalId || request.headers['x-orgmaster-expected-actor'] !== encodeURIComponent(actorPrincipalId))) {
+        throw new WorkspaceAccessError(403, 'WORKSPACE_WRITE_FORBIDDEN')
+      }
+      if (digest && createHash('sha256').update(JSON.stringify(body)).digest('hex') !== digest) throw new WorkspaceStoreError('VERSION_INVALID')
       const revision = String(body.expectedVersionRevision ?? request.headers['x-orgmaster-revision'] ?? '')
       if (body.delta !== undefined && (body.partial !== 'v1' || body.document !== undefined)) throw new WorkspaceStoreError('VERSION_INVALID')
       return saveWorkspaceVersion(
@@ -393,6 +411,7 @@ function handleWorkspaceRequest(root: string, request: IncomingMessage, response
         revision,
         body.mode === 'current-maintenance' ? 'current-maintenance' : 'draft-edit',
         actorPrincipalId,
+        ...(actorPrincipalId && typeof digest === 'string' ? [receiptDigest(actorPrincipalId, versionId, digest)] as const : []),
       )
     }, {
       key: body => body.mode === 'current-maintenance' ? 'workspace:' + versionId + ':' +

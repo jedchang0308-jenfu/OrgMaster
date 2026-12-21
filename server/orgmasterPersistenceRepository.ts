@@ -200,6 +200,19 @@ function poolForRuntime(environment: NodeJS.ProcessEnv = process.env) {
   return createOrgmasterDatabase(url, environment)
 }
 
+export async function readReleaseNotice() {
+  if (!usesCloudSqlPersistence()) return null
+  try {
+    const result = await database().query(`SELECT event_id AS "eventId", scope, starts_at AS "startsAt", updated_at AS "updatedAt",
+      least(expires_at, statement_timestamp()+interval '90 seconds') AS "expiresAt"
+      FROM orgmaster_core.release_notice_v1 WHERE expires_at > statement_timestamp()`)
+    return result.rows[0] ?? null
+  } catch (error) {
+    if ((error as {code?: string}).code === '42P01') return null // Prior schema during rollout.
+    throw error
+  }
+}
+
 function database(input?: Queryable) {
   return input ?? transactionDatabase.getStore() ?? poolForRuntime()
 }
