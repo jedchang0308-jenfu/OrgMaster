@@ -9,7 +9,7 @@ import { readGitBlob } from './lib/dev012-owner-stage-executor.mjs'
 import { verifyOfficialMergedSource } from './lib/dev012-official-source-review.mjs'
 import { readRoutineBaseline, resolveRoutineControlBaseline } from './lib/dev040-routine-release.mjs'
 import { assertDev040ReleaseIntent } from './lib/dev040-orgmaster-independent-release.mjs'
-import { assertOrdinaryToolRotation } from './lib/dev040-tool-image-rotation.mjs'
+import { assertOrdinaryToolRotation, MIGRATION_JOB_ADDRESS } from './lib/dev040-tool-image-rotation.mjs'
 import { assertRequiredToolSourceQc } from './dev040-tool-image-rotation.mjs'
 import { createToolTerraform, terraformVariablesFromState } from './lib/dev040-tool-terraform.mjs'
 import { assertSmokeCredentialRotationPlan, expectedSmokeWorkflowSource, readSmokeReuseControl,
@@ -52,6 +52,30 @@ export function smokeRotationBaselineVersion({ toolVersion, baselineInfra = null
 
 export function smokeRotationToolAdmissionIntent({ baselineIntent, baselineIntentRef, sourceRevision, toolRotationRef }) {
   return { ...baselineIntent, sourceRevision, infraReceiptRef: toolRotationRef, baselineIntentRef }
+}
+
+// Join the already verified runner, released smoke and new credential evidence.
+// A replacement runner must preserve the old Workflow until its own rotation.
+export function assertSmokeToolSuccessor({ baselineInfraRef, baselineInfra, toolRotationRef, toolRead, toolEvidence,
+  baselineIntentRef, previousVersion, nextVersion, versionChain, sharedCredential, binding }) {
+  const tool = toolRead.value
+  const proof = tool.toolRotation
+  const historical = baselineInfraRef.sha256 === 'cb77dd001f6c3ed7365d1152cbf618ae11e458b2611a3565f791d3782ea649a2' &&
+    toolRotationRef.sha256 === '48eeb2ea1f1c6563f63311cf5d6678d406e4684f72ad2c498ba4d6f694443cf9' &&
+    previousVersion === '25' && nextVersion === '26'
+  const successor = sharedCredential && binding && same(versionChain, [previousVersion, nextVersion]) &&
+    /^[1-9][0-9]*$/u.test(previousVersion) && Number.isSafeInteger(Number(nextVersion)) &&
+    String(Number(previousVersion) + 1) === nextVersion && baselineInfra.candidateSmokeRefreshTokenSecretVersion === previousVersion &&
+    same(proof.baselineInfraRef, baselineInfraRef) && proof.baselineSourceRevision === baselineInfra.sourceRevision &&
+    proof.previousMigrationRunnerDigest === baselineInfra.migrationRunnerDigest &&
+    tool.controllerImageDigest === baselineInfra.controllerImageDigest && tool.foundationManifestSha256 === baselineInfra.foundationManifestSha256 &&
+    tool.stateLineage === baselineInfra.stateLineage && Number.isSafeInteger(tool.stateSerial) &&
+    Number.isSafeInteger(baselineInfra.stateSerial) && tool.stateSerial > baselineInfra.stateSerial &&
+    toolEvidence.liveJobReadback === 'VERIFIED' && toolEvidence.ddlExecuted === 0 &&
+    same(tool.imageRotation.updates.map(row => row.address), [MIGRATION_JOB_ADDRESS])
+  if ((!historical && !successor) || !same(toolRead.ref, toolRotationRef) || !same(proof.baselineIntentRef, baselineIntentRef) ||
+      toolEvidence.candidateSmokeRefreshTokenSecretVersion !== baselineInfra.candidateSmokeRefreshTokenSecretVersion)
+    fail('SMOKE_ROTATION_VERSION_BASELINE_INVALID')
 }
 
 export function assertReleasedSmokeRotationBaseline({ baselineInfra, baselineInfraRef, baselineIntent,
@@ -203,10 +227,8 @@ export async function executeSmokeCredentialRotation({ root, profile, git, sourc
     const priorRef = baselineInfra.smokeRotation?.toolRotationRef
     let prior = toolRead
     if (!same(priorRef, toolRotationRef)) {
-      if (baselineInfraRead.ref.sha256 !== 'cb77dd001f6c3ed7365d1152cbf618ae11e458b2611a3565f791d3782ea649a2' ||
-          toolRotationRef.sha256 !== '48eeb2ea1f1c6563f63311cf5d6678d406e4684f72ad2c498ba4d6f694443cf9' || previousVersion !== '25' || nextVersion !== '26' ||
-          !same(toolRead.value.toolRotation.baselineIntentRef, baselineIntentRef) ||
-          toolEvidence.candidateSmokeRefreshTokenSecretVersion !== baselineInfra.candidateSmokeRefreshTokenSecretVersion) fail('SMOKE_ROTATION_VERSION_BASELINE_INVALID')
+      assertSmokeToolSuccessor({ baselineInfraRef: baselineInfraRead.ref, baselineInfra, toolRotationRef, toolRead, toolEvidence,
+        baselineIntentRef, previousVersion, nextVersion, versionChain, sharedCredential, binding: credential.platformCredentialBinding })
       prior = await transport.readJson(priorRef, bucket, ['receipts/tool-rotations'])
       if (!same(prior.ref, priorRef)) fail('SMOKE_ROTATION_VERSION_BASELINE_INVALID')
     }
