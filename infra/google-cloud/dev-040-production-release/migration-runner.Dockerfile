@@ -53,6 +53,7 @@ COPY scripts/lib/dev057-governance-read-migration.mjs scripts/lib/dev057-governa
 COPY config/release/dev040-orgmaster-independent-production-v3.json config/release/dev040-orgmaster-independent-production-v3.json
 COPY scripts/lib/dev057-login-performance-migration.mjs scripts/lib/dev057-login-performance-migration.mjs
 COPY scripts/lib/dev057-erp-expense-migration.mjs scripts/lib/dev057-erp-expense-migration.mjs
+COPY scripts/lib/dev057-projet-name-migration.mjs scripts/lib/dev057-projet-name-migration.mjs
 COPY scripts/lib/dev057-unified-pdm-migration.mjs scripts/lib/dev057-unified-pdm-migration.mjs
 COPY scripts/lib/dev057-projet-signin-migration.mjs scripts/lib/dev057-projet-signin-migration.mjs
 COPY scripts/lib/dev060-local-session-policy-migration.mjs scripts/lib/dev060-local-session-policy-migration.mjs

@@ -2,6 +2,7 @@ import { assertAiConnectionEntries } from './dev074-ai-connection-migration.mjs'
 import { LOGIN_RELEASED_COUNTS, assertPriorLoginEntries, LOGIN_PERFORMANCE_ENTRY, assertLoginPerformanceEntries } from './dev057-login-performance-migration.mjs'
 import { GOVERNANCE_READ_ENTRY, assertGovernanceReadEntries } from './dev057-governance-read-migration.mjs'
 import { ERP_EXPENSE_ENTRY, assertErpExpenseEntries } from './dev057-erp-expense-migration.mjs'
+import { PROJET_NAME_ENTRY, assertProjetNameEntries } from './dev057-projet-name-migration.mjs'
 import { EMPLOYEE_DEADLINE_ENTRY, assertHistoricalLocalSigninEntries, PROJET_SIGNIN_ENTRY, assertCurrentOrgmasterMigrationEntries, assertProjetSigninEntries } from './dev057-projet-signin-migration.mjs'
 import { assertLocalSessionPolicyEntries } from './dev060-local-session-policy-migration.mjs'
 import { UNIFIED_PDM_ENTRY, assertUnifiedPdmEntries } from './dev057-unified-pdm-migration.mjs'
@@ -65,6 +66,7 @@ export function assertReviewedOrgmasterMigrationEntries(entries) {
   if (LOGIN_RELEASED_COUNTS.includes(entries?.length)) return assertPriorLoginEntries(entries)
   if (entries?.at(-1)?.path === LOGIN_PERFORMANCE_ENTRY.path) return assertLoginPerformanceEntries(entries)
   if (entries?.at(-1)?.path === GOVERNANCE_READ_ENTRY.path) return assertGovernanceReadEntries(entries)
+  if (entries?.at(-1)?.path === PROJET_NAME_ENTRY.path) return assertProjetNameEntries(entries)
   if (entries?.at(-1)?.path === ERP_EXPENSE_ENTRY.path) return assertErpExpenseEntries(entries)
   if (entries?.at(-1)?.version === EMPLOYEE_DEADLINE_ENTRY.version) return assertCurrentOrgmasterMigrationEntries(entries)
   if (entries?.at(-1)?.version === PROJET_SIGNIN_ENTRY.version) return entries.length === 89
