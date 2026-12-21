@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs'
 import {buildOrgmasterPackage} from './dev010-n1c-orgmaster-package.mjs'
 import {buildDev040MigrationBundle,buildDev040OwnerMigrationBundle,buildDev040MigrationBundleForIntent,sourceSha256,unwrapMigrationTransaction} from './lib/dev040-orgmaster-independent-release.mjs'
 import {assertMigrationReceipt} from './lib/dev012-owner-stage-executor.mjs'
-import {canonicalize,sha256,createMigrationBundle} from './lib/dev012-production-migration-runner.mjs'
+import {canonicalize,sha256,createMigrationBundle,executeProductionMigration} from './lib/dev012-production-migration-runner.mjs'
 import {parseDeployProductionArgs,selectDeployMigrationMode} from './dev040-deploy-production.mjs'
 import {ERP_EXPENSE_ENTRIES,ERP_EXPENSE_ENTRY,ERP_EXPENSE_MODE,ERP_EXPENSE_SLICE,ERP_EXPENSE_REMEDIATION,assertErpExpenseEntries,assertErpExpenseAppend,assertErpExpenseReleaseAuthority} from './lib/dev057-erp-expense-migration.mjs'
 import {ERP_EXPENSE_TARGET,parseOrgmasterRunnerArgs} from './dev040-production-migration-runner.mjs'
@@ -23,14 +23,27 @@ for(const entry of UNIFIED_ROOT_ENTRIES) files.set(entry.path,readFileSync(entry
 const pkg=buildOrgmasterPackage(read('config/dev-010/n1c-orgmaster.json'))
 const revision='a'.repeat(40)
 const current=buildDev040MigrationBundle(profile,pkg,files,revision,{releaseMode:UNIFIED_ROOT_MODE,executionMode:'full_release'}).bundle
-test('only 134 to 137 with exact immutable predecessor, no mixed modes',()=>{
-  assert.equal(assertUnifiedRootAppend(complete,current).pendingMigrationCount,3)
-  assert.deepEqual(UNIFIED_ROOT_TARGET.allowedExistingLedgerCounts,[134,135,136,137])
+test('failure creating activation event rolls back inherited projections and all new ledger rows',async()=>{
+ const statements=[]
+ const database={async query(sql){
+   statements.push(sql)
+   if(sql.startsWith('SELECT current_database'))return {rows:[{database:'jenfu_prod',user:UNIFIED_ROOT_TARGET.login,postgresMajor:17,migratorMember:true,runtimeCanCreateCore:false}]}
+   if(sql.startsWith('SELECT version,'))return {rows:complete.entries.map(e=>({...e,checksum_sha256:e.appliedSha256}))}
+   if(sql.includes('DO $activation$'))throw Error('event unavailable')
+   return {rows:[]}
+ }}
+ await assert.rejects(executeProductionMigration({database,target:UNIFIED_ROOT_TARGET,bundle:current,sourceRevision:revision}),/event unavailable/)
+ assert.deepEqual(statements.filter(s=>['BEGIN','COMMIT','ROLLBACK'].includes(s)),['BEGIN','ROLLBACK'])
+ assert.equal(statements.filter(s=>s.startsWith('INSERT INTO')).length,3)
+})
+test('only 134 to 138 with exact immutable predecessor, no mixed modes',()=>{
+  assert.equal(assertUnifiedRootAppend(complete,current).pendingMigrationCount,4)
+  assert.deepEqual(UNIFIED_ROOT_TARGET.allowedExistingLedgerCounts,[134,138])
   assert.throws(()=>assertUnifiedRootAppend(current,current))
   assert.throws(()=>assertUnifiedRootAppend({...complete,entries:complete.entries.slice(0,124)},current))
   assert.throws(()=>assertUnifiedRootAppend(complete,{...current,entries:current.entries.slice(0,135)}))
   assert.throws(()=>assertUnifiedRootAppend(complete,{...current,entries:current.entries.slice(0,136)}))
-  for(const index of [0,133,134,135,136]){
+  for(const index of [0,133,134,135,136,137]){
     const drift=structuredClone(current)
     drift.entries[index].sourceSha256='0'.repeat(64)
     assert.throws(()=>assertUnifiedRootAppend(complete,drift))
@@ -42,7 +55,7 @@ test('only 134 to 137 with exact immutable predecessor, no mixed modes',()=>{
 })
 test('140 preserves the DEV-006 owner writer except schema names and final publication order',()=>{
   const previous=readFileSync('db/migrations/003_dev006_orgmaster_runtime_repository.sql','utf8').replaceAll('\r\n','\n')
-  const updated=files.get(UNIFIED_ROOT_ENTRY.path).toString('utf8').replaceAll('\r\n','\n')
+  const updated=files.get(UNIFIED_ROOT_ENTRIES[2].path).toString('utf8').replaceAll('\r\n','\n')
   function writer(sql) {
     const block=sql.match(/CREATE OR REPLACE FUNCTION \w+\.write_active_persistence_artifacts_v1\([\s\S]*?\n\$function\$;/u)
     assert.ok(block)
@@ -71,8 +84,8 @@ test('only the scope-bound owner readiness and authorization permit an append',(
  assert.throws(()=>assertUnifiedRootReleaseAuthority(ready,{...auth,appArtifactReuse:true}))
 })
 
-test('138 through 140 require the complete ledger and exact planned append count and retained cross-database denials',()=>{
- const pendingCount=3,entryCount=137
+test('138 through 141 require the complete ledger and exact planned append count and retained cross-database denials',()=>{
+ const pendingCount=4,entryCount=138
  const intent={sourceRevision:'a'.repeat(40),migrationManifestSha256:current.manifestSha256}
  const base={schemaVersion:'jenfu.dev012.migration-receipt.v1',ownerApplicationId:'orgmaster',sourceRevision:intent.sourceRevision,manifestSha256:current.manifestSha256,status:'PASS',boundaryStatus:'PASS',database:'jenfu_prod',ledger:'orgmaster_core.schema_migrations',baselineCount:10,minimumLedgerCount:10,ledgerCount:entryCount,applied:pendingCount,replayed:134,crossDatabaseDenials:[{database:'jenfu_dev',denied:true},{database:'jenfu_stg',denied:true}]}
  const check=(core,pendingMigrationCount=pendingCount)=>assertMigrationReceipt({...core,receiptSha256:sha256(canonicalize(core))},{application:{id:'orgmaster'}},intent,{allowForward:true,forwardPlan:{releaseMode:UNIFIED_ROOT_MODE,pendingMigrationCount}})
