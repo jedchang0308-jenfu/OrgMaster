@@ -62,6 +62,30 @@ describe('first workspace read', () => {
   const document = createOrgDocumentFile(screenshotOrganizationState, 'document')
   const index = { app: 'OrgMaster', workspaceVersion: 1, currentVersionId: version.id, versions: [version], manifestRevision: 'rev-m' }
 
+  it('checks a lost acknowledgement without submitting new input or replaying the write', async () => {
+    const storage = new Map<string, string>()
+    vi.stubGlobal('sessionStorage', { getItem: storage.get.bind(storage), setItem: storage.set.bind(storage), removeItem: storage.delete.bind(storage) })
+    const calls: string[] = []
+    let digest = ''
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      calls.push(init.method ?? 'GET')
+      const headers = new Headers(init.headers)
+      if (init.method === 'PUT') {
+        digest = headers.get('X-OrgMaster-Save-Digest')!
+        throw new Error('lost response')
+      }
+      expect(headers.get('X-OrgMaster-Save-Check')).toBe(digest)
+      if (calls.length === 2) return new Response(null, { status: 404 })
+      return Response.json({ version, document }, { headers: { 'X-OrgMaster-Save-Confirmed': digest } })
+    })
+    const save = () => saveWorkspaceDocument(version.id, document, 'rev-0', 'current-maintenance', undefined, 'actor-a')
+    expect(await save()).toMatchObject({ status: 'failed', code: 'SAVE_PENDING' })
+    expect(storage.size).toBe(1)
+    expect(await save()).toMatchObject({ status: 'loaded' })
+    expect(calls).toEqual(['PUT', 'GET', 'GET'])
+    expect(storage.size).toBe(0)
+  })
+
   it('validates a bundled document without retaining a duplicate in the index', async () => {
     const fetcher = vi.fn(async () => Response.json({ ...index, opening: { document, version } }))
     vi.stubGlobal('fetch', fetcher)

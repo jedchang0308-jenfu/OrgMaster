@@ -11,14 +11,17 @@ export async function maintenanceResponse(response: Response) {
 export async function readStatus(signal: AbortSignal): Promise<{ state: string; retry?: number; startsAt?: string }> {
   const response = await fetch('/api/service-status', { cache: 'no-store', credentials: 'omit', redirect: 'error', signal })
   if (response.status === 404) return { state: 'legacy' }
-  if (response.status === 503 && await maintenanceResponse(response.clone())) {
-    return { state: 'maintenance', retry: Number(response.headers.get('retry-after')) || 60 }
-  }
-  if (response.status !== 200) throw Error('status unavailable')
-  const data = await response.json()
+  if (![200,503].includes(response.status)) throw Error('status unavailable')
+  const text = await response.text()
+  if (response.status === 503 && text === '系統維護中，請稍後重新整理。\n') return { state: 'maintenance', retry: 60 }
+  const data = JSON.parse(text)
   const now = Date.now()
   if (data.version !== 1 || !data.eventId || !(Date.parse(data.updatedAt) <= now && Date.parse(data.expiresAt) > now) ||
       !['all','writes'].includes(data.scope)) throw Error('invalid status')
+  if (response.status === 503) {
+    if (data.state !== 'maintenance' || data.scope !== 'all' || data.code !== 'SERVICE_MAINTENANCE') throw Error('invalid hold')
+    return { state: 'maintenance', retry: Number(response.headers.get('retry-after')) || data.retryAfterSeconds }
+  }
   if (data.state === 'ready' && data.scope === 'all') return { state: 'ready' }
   if (data.state === 'scheduled' && Number.isFinite(Date.parse(data.startsAt))) return { state: 'scheduled', startsAt: data.startsAt }
   if (data.state === 'degraded') return { state: data.scope, retry: data.retryAfterSeconds }

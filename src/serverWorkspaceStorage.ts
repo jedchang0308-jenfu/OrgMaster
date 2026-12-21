@@ -13,7 +13,7 @@ import { isValidWorkspaceId, validateWorkspaceVersionSummary } from './versionWo
 export const SERVER_WORKSPACE_API = '/api/orgmaster/workspace'
 
 export type WorkspaceClientResult<T> =
-  | { status: 'loaded'; value: T }
+  | { status: 'loaded'; value: T; recovered?: boolean }
   | { status: 'failed'; message: string; statusCode?: number; code?: string }
 
 async function readJson(response: Response) {
@@ -142,7 +142,7 @@ async function checkSave(id: string, key: string, digest: string): Promise<Works
       const result = versionResponse(await readJson(response), id)
       if (result.status === 'loaded') {
         sessionStorage.removeItem(key)
-        return result
+        return { ...result, recovered: true }
       }
     }
   } catch { /* An unavailable receipt cannot establish non-commit. */ }
@@ -187,7 +187,7 @@ export async function saveWorkspaceDocument(
     const response = await orgMasterPermissionFetch(`${SERVER_WORKSPACE_API}/versions/${encodeURIComponent(versionId)}`, {
       method: 'PUT', ...(key && { signal: AbortSignal.timeout(45000) }),
       headers: { 'Content-Type': 'application/json', 'X-OrgMaster-Revision': expectedVersionRevision,
-        ...(digest && { 'X-OrgMaster-Save-Digest': digest }),
+        ...(digest && actor && { 'X-OrgMaster-Save-Digest': digest, 'X-OrgMaster-Expected-Actor': encodeURIComponent(actor) }),
         ...(prior ? { [sectionHeader]: JSON.stringify(prior.sectionTags) } : {}),
         ...(typeof body === 'string' ? {} : { 'Content-Encoding': 'gzip' }) },
       body,

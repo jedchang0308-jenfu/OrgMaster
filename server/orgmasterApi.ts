@@ -391,6 +391,9 @@ function handleWorkspaceRequest(root: string, request: IncomingMessage, response
   if (versionId && request.method === 'PUT') {
     void workspaceWrite(root, request, async (body, actorPrincipalId) => {
       const digest = request.headers['x-orgmaster-save-digest']
+      if (digest && (!actorPrincipalId || request.headers['x-orgmaster-expected-actor'] !== encodeURIComponent(actorPrincipalId))) {
+        throw new WorkspaceAccessError(403, 'WORKSPACE_WRITE_FORBIDDEN')
+      }
       if (digest && createHash('sha256').update(JSON.stringify(body)).digest('hex') !== digest) throw new WorkspaceStoreError('VERSION_INVALID')
       const revision = String(body.expectedVersionRevision ?? request.headers['x-orgmaster-revision'] ?? '')
       if (body.delta !== undefined && (body.partial !== 'v1' || body.document !== undefined)) throw new WorkspaceStoreError('VERSION_INVALID')

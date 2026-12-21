@@ -1406,12 +1406,13 @@ function ProtectedApp() {
       if (currentSignatureRef.current === savedSignatureRef.current) return true
       const submittedSignature = currentSignatureRef.current
       const document = workspaceSaveDocument(currentStateRef.current, version.kind === 'current' ? 'document' : 'draft')
+      const actor = workspaceIndexRef.current?.actorPrincipalId
+      const options: [WorkspaceDocumentResult?, string?] = actor
+        ? [sectionBase.current, actor] : sectionBase.current ? [sectionBase.current] : []
       const operation = saveWorkspaceDocument(
         targetId, document, serverRevisionRef.current ?? version.revision,
         version.kind === 'current' ? 'current-maintenance' : 'draft-edit',
-        ...(workspaceIndexRef.current?.actorPrincipalId
-          ? [sectionBase.current, workspaceIndexRef.current.actorPrincipalId] as const
-          : sectionBase.current ? [sectionBase.current] as const : []),
+        ...options,
       ).then(saved => {
         if (activeVersionIdRef.current !== targetId) return false
         setAutoSavePending(false)
@@ -1439,6 +1440,10 @@ function ProtectedApp() {
         setPersistenceKind(saved.value.document.kind)
         updateWorkspaceVersionSummary(saved.value.version)
         setAutoSaveError(false)
+        if (saved.recovered && signature !== currentSignatureRef.current) {
+          setAssignmentNotice('已確認上一筆儲存，目前的新輸入尚未儲存。')
+          return false
+        }
         return true
       })
       pendingWorkspaceSave.current = operation

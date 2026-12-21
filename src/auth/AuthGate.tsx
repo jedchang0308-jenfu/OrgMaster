@@ -79,8 +79,15 @@ export function AuthGate({ children }: { children: ReactNode }) {
     if (!principal) return
     const controller = new AbortController()
     let timer: number | undefined, pending = false, restricted = false, after = 0
+    let recheck = false, paused = false
     async function check(identity: boolean) {
-      if (document.hidden || pending || controller.signal.aborted || Date.now() < after) return
+      if (document.hidden || controller.signal.aborted) return
+      if (pending) { recheck ||= identity; return }
+      if (Date.now() < after) {
+        window.clearTimeout(timer)
+        timer = window.setTimeout(() => check(identity), after - Date.now() + 10)
+        return
+      }
       if (identity) {
         setConcealed(true)
         blockWrites(true)
@@ -91,8 +98,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
       let seconds = 30
       try {
         const status = await readStatus(AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
+          .catch(() => ({ state: 'unknown', retry: undefined, startsAt: undefined }))
         if (controller.signal.aborted) return
-        if (['maintenance', 'all', 'writes'].includes(status.state)) {
+        if (status.state === 'unknown' && !identity && !restricted) throw Error('status unavailable')
+        const pause = status.state === 'writes'
+        if (['maintenance', 'all'].includes(status.state) || (pause && (!restricted || paused) && !identity)) {
+          paused = pause
           restricted = true
           blockWrites(true)
           setConcealed(status.state !== 'writes')
@@ -109,10 +120,19 @@ export function AuthGate({ children }: { children: ReactNode }) {
           if (controller.signal.aborted) return
           if (session.user.principalId !== principal) { setState({ kind: 'expired' }); return }
           invalidateOrgMasterPermissions('permissions-changed')
-          restricted = false
-          blockWrites(false)
+          if (status.state === 'unknown') {
+            setNotice('暫時無法確認服務狀態，請保留輸入。')
+            restricted = paused
+            blockWrites(paused)
+            setConcealed(false)
+            return
+          }
+          paused = pause
+          restricted = pause
+          blockWrites(pause)
           setConcealed(false)
         }
+        if (pause) { setNotice('暫停儲存，請保留輸入。'); return }
         setNotice(status.state === 'scheduled' ? '預計維護時間 ' + new Date(status.startsAt!).toLocaleString() : '')
       } catch (error) {
         if (controller.signal.aborted) return
@@ -126,7 +146,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
         pending = false
         if (!controller.signal.aborted) {
           after = Date.now() + (seconds === 30 ? 0 : seconds * 1000)
-          timer = window.setTimeout(() => check(false), seconds * 1000 + 10)
+          const verify = recheck
+          recheck = false
+          timer = window.setTimeout(() => check(verify), verify && after <= Date.now() ? 0 : seconds * 1000 + 10)
         }
       }
     }
