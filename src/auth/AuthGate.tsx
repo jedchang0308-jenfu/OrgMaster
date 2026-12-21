@@ -68,10 +68,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     mounted.current = true
     let active = true
-    // Public mode discovery is independent of session verification.
-    const discovery = import.meta.env.DEV ? null : getAuthMode()
-    const optionalMode = discovery?.catch(() => null)
-    void (async () => {
+    queueMicrotask(async () => {
+      if (!active) return
+      const discovery = import.meta.env.DEV ? null : getAuthMode()
+      const optionalMode = discovery?.catch(() => null)
       try {
         const session = await getCurrentSession()
         if (!active) return
@@ -115,7 +115,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
         }
         setState(blockedState(error))
       }
-    })()
+    })
     return () => { active = false; mounted.current = false }
   }, [])
 

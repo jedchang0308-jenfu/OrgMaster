@@ -155,7 +155,9 @@ test('view-derived readers deparse with the same search path they use at runtime
     path: 'db/migrations/057_dev057_pdm_session_publication.sql' }
   const unifiedPdm = { ...nativeEntry(), version: 'dev057-orgmaster-090',
     path: 'db/migrations/090_dev057_unified_pdm_qualification.sql' }
-  for (const entry of [administrationProjectionEntry(), pdmPublication, unifiedPdm]) {
+  const portal = { ...nativeEntry(), version: 'dev057-orgmaster-104',
+    path: 'db/migrations/104_dev057_principal_portal_visibility.sql' }
+  for (const entry of [administrationProjectionEntry(), pdmPublication, unifiedPdm, portal]) {
     const client = new FakeClient()
     const result = await executeMigration(client, entry, REVISION)
     assert.deepEqual(result, { reused: false })

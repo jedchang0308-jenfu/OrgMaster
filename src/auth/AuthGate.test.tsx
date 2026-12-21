@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { act } from 'react'
+import { act, StrictMode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthGate, useAuthSession } from './AuthGate'
@@ -46,7 +46,8 @@ describe('AuthGate', () => {
   it('keeps the refused login on the app and preserves the original destination for changing account', async () => {
     window.history.replaceState({}, '', '/login?auth_error=sso_access_denied&returnTo=%2Fpeople%3Ftab%3Dactive')
     api.getAuthMode.mockResolvedValue({ ssoHandoffEnabled: true })
-    await act(async () => { root.render(<AuthGate><div>protected data</div></AuthGate>) })
+    await act(async () => root.render(<StrictMode><AuthGate><div>protected data</div></AuthGate></StrictMode>))
+    expect(api.getCurrentSession).toHaveBeenCalledTimes(1)
     expect(container.textContent).toContain('登入未完成')
     expect(container.textContent).toContain('登入 OrgMaster')
     expect(container.querySelector('button')?.textContent).toBe('使用 Google 登入')
