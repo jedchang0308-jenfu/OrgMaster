@@ -243,7 +243,7 @@ export async function getWorkspaceIndex(rootDirectory = process.cwd()): Promise<
   await assertMigrationWritesAllowed(rootDirectory)
   if (usesCloudSqlPersistence()) return readCloudWorkspaceIndex()
   const { manifest, revision } = await ensureManifest(rootDirectory)
-  return indexFromManifest(rootDirectory, manifest, revision, persistenceTransactionActive() ? 1 : 2, undefined, true)
+  return indexFromManifest(rootDirectory, manifest, revision, persistenceTransactionActive() ? 1 : 2)
 }
 
 // Reuse the validated document for this request only. The API must still project
@@ -274,8 +274,9 @@ export async function getCurrentWorkspaceSource(root: string) {
 
 // A normal index request uses at most half of the four-client local PG pool.
 // Mutation responses already own a transaction client and read sequentially.
-async function indexFromManifest(rootDirectory: string, manifest: OrgWorkspaceManifest, revision: string, concurrency: 1 | 2, capture?: (result: WorkspaceDocumentResult) => void, cachedLocal = false): Promise<OrgWorkspaceIndex> {
+async function indexFromManifest(rootDirectory: string, manifest: OrgWorkspaceManifest, revision: string, concurrency: 1 | 2, capture?: (result: WorkspaceDocumentResult) => void): Promise<OrgWorkspaceIndex> {
   const summaries: OrgWorkspaceVersionSummary[] = []
+  const cachedLocal = !capture && !usesCloudSqlPersistence()
   for (let start = 0; start < manifest.entries.length; start += concurrency) {
     const batch = manifest.entries.slice(start, start + concurrency)
     summaries.push(...await Promise.all(batch.map(entry => cachedLocal ? readLocalEntrySummary(rootDirectory, entry) : readSummary(rootDirectory, entry, capture))))

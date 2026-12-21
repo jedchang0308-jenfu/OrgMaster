@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -153,7 +153,7 @@ describe('workspace disk store', () => {
     // Force a cold local summary read even if a previous request primed one.
     for (const version of index.versions) {
       const file = getWorkspaceVersionPath(path, version.id)
-      await writeFile(file, await readFile(file))
+      await utimes(file, 1, 1)
     }
     expect(await getWorkspaceIndex(path)).toEqual(index)
     expect(assertAllowed).toHaveBeenCalledTimes(1)
