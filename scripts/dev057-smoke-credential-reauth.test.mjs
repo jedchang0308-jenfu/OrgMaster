@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import { canonicalize } from './lib/dev012-owner-release-runtime.mjs'
 import { assertOwnerProfile, assertOwnerSourceFence, createdSecretVersion, firebaseApi, githubSecretMetadataCurrent, secretVersion, verifyOldPair } from './dev057-smoke-credential-reauth.mjs'
-import { assertReleasedSmokeRotationBaseline, assertSharedSmokeWorkflowBaseline, smokeRotationBaselineVersion, smokeRotationToolAdmissionIntent, validateSmokeCredentialChain } from './dev057-smoke-credential-rotation.mjs'
+import { assertSmokeToolSuccessor, assertReleasedSmokeRotationBaseline, assertSharedSmokeWorkflowBaseline, smokeRotationBaselineVersion, smokeRotationToolAdmissionIntent, validateSmokeCredentialChain } from './dev057-smoke-credential-rotation.mjs'
 import { validateSharedSmokeCredentialEvidence } from './lib/dev057-shared-smoke-credential-evidence.mjs'
 import { expectedSmokeWorkflowSource } from './lib/dev057-smoke-rotation-continuation.mjs'
 import {
@@ -249,6 +249,45 @@ test('smoke rotation joins the resolved service baseline instead of its older pr
   assert.deepEqual(intent.baselineIntentRef, resolved)
   assert.deepEqual(intent.infraReceiptRef, tool)
   assert.equal(intent.sourceRevision, 'e'.repeat(40))
+})
+
+test('replacement runner is pinned to the released smoke, state and adjacent shared credential pair', () => {
+  const ref = id => ({ uri: 'gs://bucket/' + id, sha256: id.repeat(64) })
+  const baselineInfraRef = ref('a'), baselineIntentRef = ref('b'), toolRotationRef = ref('c')
+  const baselineInfra = { candidateSmokeRefreshTokenSecretVersion: '26', stateLineage: 'state', stateSerial: 202,
+    sourceRevision: 'd'.repeat(40), migrationRunnerDigest: 'old', controllerImageDigest: 'controller', foundationManifestSha256: 'foundation' }
+  const proof = { baselineIntentRef, baselineInfraRef, baselineSourceRevision: baselineInfra.sourceRevision,
+    previousMigrationRunnerDigest: baselineInfra.migrationRunnerDigest }
+  const tool = { toolRotation: proof, stateLineage: 'state', stateSerial: 203, controllerImageDigest: 'controller',
+    foundationManifestSha256: 'foundation', imageRotation: { updates: [{ address: 'google_cloud_run_v2_job.migration[0]' }] } }
+  const toolEvidence = { candidateSmokeRefreshTokenSecretVersion: '26', liveJobReadback: 'VERIFIED', ddlExecuted: 0 }
+  const input = { baselineInfraRef, baselineIntentRef, baselineInfra, toolRotationRef, toolRead: { ref: toolRotationRef, value: tool },
+    toolEvidence, previousVersion: '26', nextVersion: '27', versionChain: ['26','27'], sharedCredential: true,
+    binding: { receiptSha256: 'e'.repeat(64), authTime: 1234567890 } }
+  assert.doesNotThrow(() => assertSmokeToolSuccessor(input))
+  for (const change of [
+    { baselineInfraRef: ref('f') }, { baselineIntentRef: ref('f') }, { toolRotationRef: ref('f') },
+    { sharedCredential: false }, { binding: null }, { nextVersion: '28', versionChain: ['26','28'] },
+    { versionChain: ['25','26','27'] }, { previousVersion: '25', nextVersion: '26', versionChain: ['25','26'] },
+    ...[{ liveJobReadback: 'REQUIRED_AT_DEPLOYER_MIGRATE' }, { ddlExecuted: 1 }, { candidateSmokeRefreshTokenSecretVersion: '25' }]
+      .map(delta => ({ toolEvidence: { ...toolEvidence, ...delta } })),
+    ...[{ stateLineage: 'other' }, { stateSerial: 202 }, { imageRotation: { updates: [] } },
+      { controllerImageDigest: 'other' }, { foundationManifestSha256: 'other' },
+      { toolRotation: { ...proof, previousMigrationRunnerDigest: 'other' } }, { toolRotation: { ...proof, baselineSourceRevision: 'other' } }]
+      .map(delta => ({ toolRead: { ref: toolRotationRef, value: { ...tool, ...delta } } })),
+  ]) assert.throws(() => assertSmokeToolSuccessor({ ...input, ...change }), /SMOKE_ROTATION_VERSION_BASELINE_INVALID/u)
+})
+
+test('historical locally authenticated successor remains restricted to the original receipt pair', () => {
+  const baselineIntentRef = { sha256: 'a'.repeat(64) }
+  const toolRotationRef = { sha256: '48eeb2ea1f1c6563f63311cf5d6678d406e4684f72ad2c498ba4d6f694443cf9' }
+  const input = { baselineInfraRef: { sha256: 'cb77dd001f6c3ed7365d1152cbf618ae11e458b2611a3565f791d3782ea649a2' },
+    baselineIntentRef, previousVersion: '25', nextVersion: '26', toolRotationRef,
+    toolRead: { ref: toolRotationRef, value: { toolRotation: { baselineIntentRef } } },
+    baselineInfra: { candidateSmokeRefreshTokenSecretVersion: '25' },
+    toolEvidence: { candidateSmokeRefreshTokenSecretVersion: '25' }, sharedCredential: false }
+  assert.doesNotThrow(() => assertSmokeToolSuccessor(input))
+  assert.throws(() => assertSmokeToolSuccessor({ ...input, nextVersion: '27' }), /SMOKE_ROTATION_VERSION_BASELINE_INVALID/u)
 })
 
 test('released smoke baseline requires its released ref, original tool proof and official ancestor source', () => {
