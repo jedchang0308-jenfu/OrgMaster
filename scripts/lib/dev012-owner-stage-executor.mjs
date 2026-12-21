@@ -1,5 +1,5 @@
 import { AI_CONNECTION_MODE, AI_CONNECTION_SLICE, AI_CONNECTION_ENTRY } from './dev074-ai-connection-migration.mjs'
-import { assertProjetNameDeploymentAuthority, assertAiDeploymentAuthority, verifyAiPredecessorJob, verifyProjetNamePredecessorJob } from './dev074-smoke-continuation.mjs'
+import { verifyPairedAuthority, assertProjetNameDeploymentAuthority, assertAiDeploymentAuthority, verifyPredecessorJob } from './dev074-smoke-continuation.mjs'
 import { LOGIN_PERFORMANCE_PENDING, LOGIN_PERFORMANCE_ENTRY, LOGIN_PERFORMANCE_MODE, LOGIN_PERFORMANCE_SLICE, assertLoginPerformanceEntries, assertLoginPerformanceAppend, assertLoginPerformanceReleaseAuthority } from './dev057-login-performance-migration.mjs'
 import { GOVERNANCE_READ_ENTRIES, GOVERNANCE_READ_ENTRY, GOVERNANCE_READ_MODE, GOVERNANCE_READ_SLICE, assertGovernanceReadReleaseAuthority } from './dev057-governance-read-migration.mjs'
 import { ERP_EXPENSE_ENTRY, ERP_EXPENSE_MODE, ERP_EXPENSE_SLICE, assertErpExpenseReleaseAuthority } from './dev057-erp-expense-migration.mjs'
@@ -137,7 +137,7 @@ function assertControlledEnvironmentAuthority({ intent, profile, values, runtime
       return authority
     }
     if (values.readiness?.devId === 'DEV-057' && values.readiness.slice === GOVERNANCE_READ_SLICE) return assertGovernanceReadReleaseAuthority(values.readiness,values.authorization,intent)
-    if (values.readiness?.devId === 'DEV-070' && values.readiness.slice === UNIFIED_ROOT_SLICE) return assertUnifiedRootReleaseAuthority(values.readiness,values.authorization,intent)
+    if (values.readiness?.devId === 'DEV-070' && values.readiness.slice === UNIFIED_ROOT_SLICE) return verifyPairedAuthority(values,intent,assertUnifiedRootReleaseAuthority)
     if (values.readiness?.devId === 'DEV-057' && values.readiness.slice === PROJET_NAME_SLICE) return assertProjetNameDeploymentAuthority(values,intent)
     if (values.readiness?.devId === 'DEV-057' && values.readiness.slice === ERP_EXPENSE_SLICE) return assertErpExpenseReleaseAuthority(values.readiness,values.authorization,intent)
     if (values.readiness?.devId === 'DEV-057' && values.readiness.slice === EMPLOYEE_DEADLINE_SLICE) return assertEmployeeDeadlineReleaseAuthority(values.readiness,values.authorization,intent)
@@ -833,11 +833,9 @@ export async function executeOwnerStage({ stage, capsuleRef, capsuleSha256, prof
     if (!allowForward && prepare.value.facts.routine.migrationDisposition !== 'UNCHANGED_VERIFIED') fail('ROUTINE_MIGRATION_DISPOSITION_INVALID')
     const infra = (await transport.readJson(intent.infraReceiptRef, profile.artifact.releaseBucket, ['receipts'])).value
     let toolImageLiveReadback = null
-    if (prepare.value.facts.routine.releaseMode === PROJET_NAME_MODE && infra.smokeRotation) {
-      await verifyProjetNamePredecessorJob({ profile, transport, intent, infra, routine: prepare.value.facts.routine, verifyToolJobReadback })
-    }
-    if (prepare.value.facts.routine.releaseMode === AI_CONNECTION_MODE && infra.smokeRotation) {
-      await verifyAiPredecessorJob({ profile, transport, intent, infra, routine: prepare.value.facts.routine, verifyToolJobReadback })
+    const routine = prepare.value.facts.routine
+    if (infra.smokeRotation && [UNIFIED_ROOT_MODE, PROJET_NAME_MODE, AI_CONNECTION_MODE].includes(routine.releaseMode)) {
+      await verifyPredecessorJob({ profile, transport, intent, infra, routine, verifyToolJobReadback }, routine.releaseMode)
     }
     if (infra.toolRotation) {
       const controlledToolMigrationAppend = [AI_CONNECTION_MODE,LOGIN_PERFORMANCE_MODE, DEV058_RELEASE_MODE, DEV059_RELEASE_MODE, DEV060_RELEASE_MODE,DEV070_RELEASE_MODE, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE, DEV057_USERS_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE,FULL_ACCESS_MODE,CANONICAL_WRITE_MODE,GREASE_ADMIN_MODE,EMPLOYEE_LINK_MODE,GOVERNANCE_UPDATE_MODE,APP_ADMIN_FULL_MODE,CENTRAL_EMPLOYEE_MODE,GOVERNANCE_READ_MODE,UNIFIED_ROOT_MODE,PROJET_NAME_MODE,ERP_EXPENSE_MODE,EMPLOYEE_DEADLINE_MODE,PROJET_SIGNIN_MODE,UNIFIED_PDM_MODE].includes(prepare.value.facts.routine.releaseMode)

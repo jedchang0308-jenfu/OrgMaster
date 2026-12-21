@@ -199,8 +199,19 @@ export async function executeSmokeCredentialRotation({ root, profile, git, sourc
   const baselineInfra = baselineInfraRead.value
   let continuation = null
   if (baselineInfra?.mutationProfile === 'APP_INFRA_SMOKE_CREDENTIAL_ROTATION') {
+    // A verified successor tool can preserve the released credential. Check the old pair against its own tool.
+    const priorRef = baselineInfra.smokeRotation?.toolRotationRef
+    let prior = toolRead
+    if (!same(priorRef, toolRotationRef)) {
+      if (baselineInfraRead.ref.sha256 !== 'cb77dd001f6c3ed7365d1152cbf618ae11e458b2611a3565f791d3782ea649a2' ||
+          toolRotationRef.sha256 !== '48eeb2ea1f1c6563f63311cf5d6678d406e4684f72ad2c498ba4d6f694443cf9' || previousVersion !== '25' || nextVersion !== '26' ||
+          !same(toolRead.value.toolRotation.baselineIntentRef, baselineIntentRef) ||
+          toolEvidence.candidateSmokeRefreshTokenSecretVersion !== baselineInfra.candidateSmokeRefreshTokenSecretVersion) fail('SMOKE_ROTATION_VERSION_BASELINE_INVALID')
+      prior = await transport.readJson(priorRef, bucket, ['receipts/tool-rotations'])
+      if (!same(prior.ref, priorRef)) fail('SMOKE_ROTATION_VERSION_BASELINE_INVALID')
+    }
     continuation = assertReleasedSmokeRotationBaseline({ baselineInfra, baselineInfraRef: baselineInfraRead.ref,
-      baselineIntent: baseline.intent, toolRotationRef, toolReceipt: toolRead.value, currentSourceRevision: git.sourceRevision,
+      baselineIntent: baseline.intent, toolRotationRef: prior.ref, toolReceipt: prior.value, currentSourceRevision: git.sourceRevision,
       isAncestor: (from, to) => {
         try { command('git', ['merge-base', '--is-ancestor', from, to]); return true } catch { return false }
       } })

@@ -1,3 +1,4 @@
+import { assertUnifiedRootReleaseAuthority } from './dev070-unified-root-migration.mjs'
 import { canonicalize } from './dev012-production-migration-runner.mjs'
 import { AI_CONNECTION_MODE, assertAiConnectionReleaseAuthority } from './dev074-ai-connection-migration.mjs'
 
@@ -28,18 +29,20 @@ export function assertProjetNameDeploymentAuthority(values, intent) {
   return verifyPairedAuthority(values, intent, assertProjetNameReleaseAuthority)
 }
 
-function verifyPairedAuthority({ readiness, authorization, infra }, intent, checkAuthority, receiptSource = intent?.sourceRevision) {
+export function verifyPairedAuthority({ readiness, authorization, infra }, intent, checkAuthority, receiptSource = intent?.sourceRevision) {
   if (infra?.mutationProfile !== 'APP_INFRA_SMOKE_CREDENTIAL_ROTATION') {
     return checkAuthority(readiness, authorization, intent)
   }
   const proof = infra.smokeRotation
   const ref = intent.infraReceiptRef
+  const unified = checkAuthority === assertUnifiedRootReleaseAuthority
+  if (unified && (proof?.previousVersion !== '25' || proof.nextVersion !== '26' || proof.toolRotationRef?.sha256 !== '48eeb2ea1f1c6563f63311cf5d6678d406e4684f72ad2c498ba4d6f694443cf9' || proof.platformCredentialRef !== undefined || infra.platformCredentialRef !== undefined)) deny('UNIFIED_ROOT_AUTHORITY_INVALID')
   if (proof?.schemaVersion !== 'orgmaster.smoke-credential-rotation.v1' || infra.toolRotation ||
       infra.sourceRevision !== receiptSource || !/^[a-f0-9]{40}$/u.test(intent.sourceRevision) ||
       !/^[1-9][0-9]*$/u.test(proof.nextVersion) || proof.nextVersion !== infra.candidateSmokeRefreshTokenSecretVersion ||
       ref?.uri !== `gs://jenfu-platform-prod-orgmaster-release/receipts/releases/ORGMASTER-SMOKE-V${proof.nextVersion}-${receiptSource.slice(0,12).toUpperCase()}/app-infra.json` ||
       !/^[a-f0-9]{64}$/u.test(ref.sha256) || !same(proof.baselineIntentRef, intent.baselineIntentRef) ||
-      !same(proof.platformCredentialRef, infra.platformCredentialRef) || !same(proof.credentialEvidenceRef, infra.credentialEvidenceRef) ||
+      (!unified && !same(proof.platformCredentialRef, infra.platformCredentialRef)) || !same(proof.credentialEvidenceRef, infra.credentialEvidenceRef) ||
       !same(proof.toolRotationRef, readiness.toolRotationRef)) deny()
   return checkAuthority(readiness, authorization, { ...intent, infraReceiptRef: proof.toolRotationRef })
 }
@@ -47,7 +50,7 @@ function verifyPairedAuthority({ readiness, authorization, infra }, intent, chec
 export const verifyAiPredecessorJob = input => verifyPredecessorJob(input, AI_CONNECTION_MODE)
 export const verifyProjetNamePredecessorJob = input => verifyPredecessorJob(input, PROJET_NAME_MODE)
 
-async function verifyPredecessorJob({ profile, transport, intent, infra, routine, verifyToolJobReadback }, requiredMode) {
+export async function verifyPredecessorJob({ profile, transport, intent, infra, routine, verifyToolJobReadback }, requiredMode) {
   const evidence = routine.toolImageRotationPredecessor
   const ref = routine.smokeRotationContinuation?.toolRotationRef
   if (!verifyToolJobReadback || routine.controlledTransition?.releaseMode !== requiredMode ||

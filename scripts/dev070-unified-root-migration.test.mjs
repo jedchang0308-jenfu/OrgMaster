@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import {verifyPairedAuthority} from './lib/dev074-smoke-continuation.mjs'
 import {readFileSync} from 'node:fs'
 import {buildOrgmasterPackage} from './dev010-n1c-orgmaster-package.mjs'
 import {buildDev040MigrationBundle,buildDev040OwnerMigrationBundle,buildDev040MigrationBundleForIntent,sourceSha256,unwrapMigrationTransaction} from './lib/dev040-orgmaster-independent-release.mjs'
@@ -80,6 +81,14 @@ test('only the scope-bound owner readiness and authorization permit an append',(
  const ready={...common,schemaVersion:'orgmaster.routine-release-readiness.v1'}
  const auth={...common,schemaVersion:'orgmaster.routine-release-authorization.v1',authorizationBasis:'OPERATOR_INVOKED_DEPLOY_PRODUCTION'}
  assert.equal(assertUnifiedRootReleaseAuthority(ready,auth).releaseMode,UNIFIED_ROOT_MODE)
+ const tool={uri:'gs://jenfu-platform-prod-orgmaster-release/receipts/tool-rotations/'+ '8ea0502f04e88d0c558987b6986f1ae27d366ca9/app-infra.json',sha256:'48eeb2ea1f1c6563f63311cf5d6678d406e4684f72ad2c498ba4d6f694443cf9'}
+ const ref={uri:'gs://jenfu-platform-prod-orgmaster-release/receipts/releases/ORGMASTER-SMOKE-V26-AAAAAAAAAAAA/app-infra.json',sha256:'b'.repeat(64)}
+ const proof={schemaVersion:'orgmaster.smoke-credential-rotation.v1',previousVersion:'25',nextVersion:'26',toolRotationRef:tool,baselineIntentRef:{uri:'baseline'},credentialEvidenceRef:{uri:'owner'}}
+ const infra={mutationProfile:'APP_INFRA_SMOKE_CREDENTIAL_ROTATION',sourceRevision:revision,candidateSmokeRefreshTokenSecretVersion:'26',credentialEvidenceRef:proof.credentialEvidenceRef}
+ const binding={sourceRevision:revision,baselineIntentRef:proof.baselineIntentRef,releaseId:"test",toolRotationRef:tool}
+ const check=change=>verifyPairedAuthority({readiness:{...ready,...binding},authorization:{...auth,...binding},infra:{...infra,smokeRotation:{...proof,...change}}},{...binding,infraReceiptRef:ref},assertUnifiedRootReleaseAuthority)
+ assert.equal(check({}).releaseMode,UNIFIED_ROOT_MODE)
+ for(const change of [{previousVersion:'24'},{nextVersion:'27'},{toolRotationRef:null},{credentialEvidenceRef:null},{platformCredentialRef:{}},{baselineIntentRef:null}])assert.throws(()=>check(change))
  assert.throws(()=>assertUnifiedRootReleaseAuthority(ready,{...auth,slice:ERP_EXPENSE_SLICE}))
  assert.throws(()=>assertUnifiedRootReleaseAuthority(ready,{...auth,appArtifactReuse:true}))
 })
