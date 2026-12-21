@@ -4,6 +4,17 @@ import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test, { before, after } from 'node:test'
+import { assertSameAbortedRotation } from './lib/dev040-tool-image-rotation.mjs'
+
+test('a consecutive tool update requires the exact abort and prior evidence without nesting',()=>{
+  const control={result:'PRE_ACTIVATION_ABORTED'}
+  const proof={controlGeneration:'21'}
+  for(const key of ['controlBaseline','baselineIntentRef','controlAttemptIntentRef','controlPrepareRef','controlRollbackRef','controlTerminalRef'])proof[key]={uri:key,sha256:'a'.repeat(64)}
+  assert.doesNotThrow(()=>assertSameAbortedRotation(control,proof,structuredClone(proof)))
+  for(const key of Object.keys(proof))assert.throws(()=>assertSameAbortedRotation(control,proof,{...proof,[key]:'changed'}))
+  assert.throws(()=>assertSameAbortedRotation(control,proof,{...proof,appliedInfraBaseline:{}}))
+  assert.throws(()=>assertSameAbortedRotation({result:'ROLLED_BACK'},proof,proof))
+})
 import { gzipSync } from 'node:zlib'
 import { executeToolImageRotation, assertAppliedRecoverySourceProof, assertRequiredToolSourceQc, assertReusableAfterStateEvidence, parseToolRotationArgs, readHistoricalToolBuildSource } from './dev040-tool-image-rotation.mjs'
 import { assertDeployToolRotationSelection, bindDeployToolRotationAuthority, parseDeployProductionArgs, selectDeployInfrastructureRef } from './dev040-deploy-production.mjs'

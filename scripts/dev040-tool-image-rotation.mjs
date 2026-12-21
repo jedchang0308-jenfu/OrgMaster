@@ -11,7 +11,7 @@ import { readRoutineBaseline, resolveRoutineControlBaseline } from './lib/dev040
 import { buildMigrationToolImage, reuseMigrationToolImage } from './lib/dev040-tool-image-build.mjs'
 import { createToolTerraform, terraformVariablesFromState } from './lib/dev040-tool-terraform.mjs'
 import { assertDev040ReleaseIntent } from './lib/dev040-orgmaster-independent-release.mjs'
-import { assertToolOwner, assertToolRotationPlan, assertToolRotationState, sealToolEvidence,
+import { assertSameAbortedRotation, assertToolOwner, assertToolRotationPlan, assertToolRotationState, sealToolEvidence,
   assertToolInfrastructureTransition, hasReviewedPrincipalSmokeTransition, rotationAddresses, assertOrdinaryToolRotation, assertToolSeal, assertToolBuildProof,
   assertToolArtifactAssociation, assertToolRecoveredControl, assertToolStateSourceContinuation, TOOL_ROTATION_FINAL_CONTROL_RESULTS,
   assertAppliedToolInfrastructureBaseline,assertReusableAfterStateEvidence,assertToolInfrastructureBasis,
@@ -134,10 +134,15 @@ export async function executeToolImageRotation({ root, profile, git, sourceProof
   const applyFenceRead = await optionalJson(transport, `${prefix}/apply-attempt.json`, bucket)
   let appliedInfraBaseline = null
   if (appliedInfraBaselineSource) {
-    if (controlAttemptIntent) fail('APPLIED_INFRA_BASELINE_CONTROL_INVALID')
+    if (controlAttemptIntent?.sourceRevision === appliedInfraBaselineSource) fail('APPLIED_INFRA_BASELINE_CONTROL_INVALID')
     const appliedRead = await optionalJson(transport,
       `gs://${bucket}/receipts/tool-rotations/${appliedInfraBaselineSource}/app-infra.json`, bucket)
     if (!appliedRead) fail('APPLIED_INFRA_BASELINE_MISSING')
+    if (controlAttemptIntent) assertSameAbortedRotation(controlCore,{
+      controlBaseline:head.ref,controlGeneration:String(head.metadata.generation),baselineIntentRef,
+      controlAttemptIntentRef:intentRead.ref,controlPrepareRef:controlPrepareRead.ref,
+      controlRollbackRef:controlRollbackRead.ref,controlTerminalRef:controlTerminalRead.ref
+    },appliedRead.value.toolRotation)
     appliedInfraBaseline = { schemaVersion: 'orgmaster.applied-tool-infra-baseline.v1',
       sourceRevision: appliedInfraBaselineSource, infraReceiptRef: appliedRead.ref,
       serviceDataBaselineIntentRef: baselineIntentRef }
@@ -147,14 +152,15 @@ export async function executeToolImageRotation({ root, profile, git, sourceProof
     previousInfraRef = validated.ref
     previousInfra = validated.receipt
   }
-  if (controlAttemptIntent && !same(controlAttemptIntent.infraReceiptRef, previousInfraRef)) {
+  if (controlAttemptIntent && !appliedInfraBaseline && !same(controlAttemptIntent.infraReceiptRef, previousInfraRef)) {
     const appliedRotation = await transport.readJson(controlAttemptIntent.infraReceiptRef, bucket, ['receipts'])
     await validateExistingRotation({ root, profile, transport, intent: controlAttemptIntent,
       receipt: appliedRotation.value, baseline, readLiveJob: !existing && !applyFenceRead,readHistoricalBaseline:readBaseline })
     previousInfraRef = appliedRotation.ref
     previousInfra = appliedRotation.value
   }
-  if (controlAttemptIntent) {
+  // An applied predecessor validates this same abort recursively against its original infra.
+  if (controlAttemptIntent && !appliedInfraBaseline) {
     const stageRead = read => ({ ...read, value: JSON.parse(read.bytes.toString('utf8')) })
     const rollbackStage = stageRead(controlRollbackRead)
     const recoveryEvidence = controlCore.result === 'PRE_ACTIVATION_ABORTED'
