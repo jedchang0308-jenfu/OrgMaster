@@ -83,6 +83,7 @@ async function loadFinancialCatalog() {
   } finally { await loader.close() }
 }
 
+const lifecycleContext=new WeakMap()
 export async function prepareUnifiedUsers(fixture) {
   const {admin,handle,connect,platformRoot}=fixture
   assert.equal(handle.targetClass,'task-owned-local')
@@ -106,10 +107,16 @@ export async function prepareUnifiedUsers(fixture) {
   for(const principalId of ['principal-legacy',second.principalId,third.principalId])
     await adapter.initializePrincipalForAdministrationFixture({database:platform,handle,principalId})
   const first=await createAdministrativeHumanFixture(fixture)
+  const deliveries=[]
+  const dispatchAndRecord=async input=>{
+    const receipt=await dispatch(input)
+    deliveries.push({input,receipt})
+    return receipt
+  }
   const run=async(operation,params)=>{
     const response=await first.commit(await first.command(operation,params))
     assert.equal(response.result,'applied')
-    await drain()
+    await drainAdministrationFixtureEvents(fixture,dispatchAndRecord)
   }
   await run('grant_platform_administrator',{target:{principalId:second.principalId,employeeId:second.employeeId,
     applicationId:null,validFrom:'2026-01-01T00:00:00.000Z',validTo:null}})
@@ -122,7 +129,116 @@ export async function prepareUnifiedUsers(fixture) {
   }
   const alpha=await user('principal-legacy'), beta=await user(second.principalId), ordinary=await user(third.principalId)
   const grantId=(await admin.query('SELECT grant_id FROM orgmaster_contract.v_platform_administrator_grants_v1 WHERE principal_id=$1',[second.principalId])).rows[0].grant_id
-  return {alpha,beta,ordinary,revokeBeta:()=>run('revoke_platform_administrator',{grantId})}
+  const users={alpha,beta,ordinary,revokeBeta:()=>run('revoke_platform_administrator',{grantId})}
+  lifecycleContext.set(users,{first,dispatch,drain,deliveries})
+  return users
+}
+
+// Run only after the original grant + revoke and all consumers' old-session probes.
+export async function verifyLifecycle(fixture,users) {
+  const {admin,handle}=fixture
+  assert.equal(handle.targetClass,'task-owned-local')
+  assert.equal(handle.host,'127.0.0.1')
+  assert.match(handle.databaseName,/^dev014_[a-f0-9]{20}$/)
+  const {alpha,beta,ordinary}=users
+  const {first,dispatch,drain,deliveries}=lifecycleContext.get(users)
+  const proof=async (user,app='orgmaster')=>(await admin.query(
+    'SELECT grant_id,administration_version FROM orgmaster_contract.read_platform_super_admin_v1($1,$2,$3)',
+    [user.principalId,user.employeeId,app])).rows
+  const direct=async ()=>(await admin.query(
+    "SELECT grant_id FROM orgmaster_contract.v_application_administrator_grants_v1 WHERE principal_id=$1 AND application_id='orgmaster'",
+    [alpha.principalId])).rows
+  const initialRoot=(await proof(alpha))[0]
+  assert.ok(initialRoot)
+  assert.deepEqual(await proof(beta),[])
+  // Re-deliver the newer revoke and then the old grant. A receipt is a record
+  // of the original delivery, never an instruction to publish a stale grant.
+  assert.equal(deliveries.length,2)
+  for(const {input,receipt} of [...deliveries].reverse()){
+    assert.equal((await dispatch(input)).receiptId,receipt.receiptId)
+    assert.deepEqual(await proof(beta),[])
+  }
+  const target=(user,applicationId=null)=>({principalId:user.principalId,employeeId:user.employeeId,
+    applicationId,validFrom:'2026-01-01T00:00:00.000Z',validTo:null})
+  const submit=async (human,operation,params)=>{
+    const command=await human.command(operation,params)
+    const receipt=await human.commit(command)
+    assert.equal(receipt.result,'applied')
+    return {command,receipt}
+  }
+  const normal=await createAdministrativeHumanFixture(fixture,{principalId:ordinary.principalId})
+  try {
+    const request=await normal.command('grant_platform_administrator',{target:target(ordinary)})
+    await assert.rejects(normal.commit(request),/PLATFORM_ADMIN_REQUIRED/)
+  } finally { await normal.runtime.end() }
+  // Simulate a missing consumer by withholding acknowledgment. The root is
+  // published only after the actual Platform consumer has committed its receipt.
+  const appointment=await submit(first,'grant_platform_administrator',{target:target(beta)})
+  assert.deepEqual(await proof(beta),[])
+  assert.equal((await proof(alpha))[0].grant_id,initialRoot.grant_id)
+  assert.deepEqual(await first.commit(appointment.command),appointment.receipt)
+  assert.equal((await drain()).length,1)
+  const secondRoot=(await proof(beta))[0]
+  assert.ok(secondRoot)
+  assert.notEqual(secondRoot.grant_id,initialRoot.grant_id)
+
+  // Register only a synthetic site definition, in a rolled-back transaction.
+  // No person or grant is added. Reuse the production projection and ACL logic.
+  const site='dev022-isolated-site'
+  assert.deepEqual(await proof(alpha,site),[])
+  await admin.query('BEGIN')
+  try {
+    const {rows:[{definition}]}=await admin.query(
+      "SELECT pg_get_functiondef('orgmaster_core.super_admin_apps_v1()'::regprocedure) definition")
+    const needle='FROM (VALUES'
+    assert.ok(definition.includes(needle))
+    await admin.query(definition.replace(needle,needle+
+      " ('dev022-isolated-site','catalog-v1',repeat('c',64),'site-admin','jenfu_orgmaster_runtime'),"))
+    // The uncommitted definition is intentionally visible to this connection
+    // only. Check both session_user and EXECUTE under the real fixture login.
+    await admin.query('SET LOCAL SESSION AUTHORIZATION "orgmaster-prod-runtime@jenfu-platform-prod.iam"')
+    for(const subject of [alpha,beta,ordinary]){
+      const scoped=await proof(subject,site)
+      assert.deepEqual(scoped,await proof(subject))
+      assert.equal(scoped.length,subject===ordinary?0:1)
+      assert.deepEqual(await proof(subject,'ai-pdm'),[])
+    }
+  } finally { await admin.query('ROLLBACK') }
+  assert.deepEqual(await proof(alpha,site),[])
+  const second=await createAdministrativeHumanFixture(fixture,{principalId:beta.principalId})
+  try {
+    const [seat]=await direct()
+    assert.ok(seat)
+    await submit(second,'revoke_application_administrator',{grantId:seat.grant_id})
+    await drain()
+    assert.deepEqual(await direct(),[])
+    assert.equal((await proof(alpha))[0].grant_id,initialRoot.grant_id)
+    const {rows:[{binding}]}=await admin.query("SELECT binding FROM orgmaster_core.super_admin_apps_v1() WHERE app='orgmaster'")
+    await submit(second,'grant_application_administrator',{target:target(alpha,'orgmaster'),catalogBindings:{orgmaster:binding}})
+    await drain()
+    const [retained]=await direct()
+    assert.ok(retained)
+    assert.notEqual(retained.grant_id,seat.grant_id)
+    const old=await createAdministrativeHumanFixture(fixture,{principalId:alpha.principalId})
+    try {
+      const stale=await old.command('grant_platform_administrator',{target:target(ordinary)})
+      await submit(second,'revoke_platform_administrator',{grantId:initialRoot.grant_id})
+      assert.deepEqual(await proof(alpha),[])
+      const revoked=await admin.query('SELECT revoked_at FROM orgmaster_core.app_sessions WHERE id=$1',[old.sessionId])
+      assert.ok(revoked.rows[0].revoked_at)
+      await assert.rejects(old.commit(stale),/IDENTITY_CONTEXT_REQUIRED/)
+      await drain()
+    } finally { await old.runtime.end() }
+    assert.deepEqual(await direct(),[retained])
+    assert.deepEqual(await proof(alpha),[])
+    assert.deepEqual(await proof(ordinary),[])
+    assert.equal((await proof(beta))[0].grant_id,secondRoot.grant_id)
+    const effective=await second.runtime.query(
+      'SELECT grant_id FROM orgmaster_contract.v_application_administrator_effective_grants_v2 WHERE principal_id=$1',
+      [alpha.principalId])
+    assert.deepEqual(effective.rows,[retained])
+    console.log('DEV-022 OrgMaster appointment, pending delivery, reordered replay, isolated site, overlap and downgrade passed')
+  } finally { await second.runtime.end() }
 }
 
 if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {

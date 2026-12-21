@@ -3,8 +3,39 @@ import {administrationPolicy,administrationPolicySchema,administrativeTargetElig
 import {administrativeDefinitionBindings} from './administrativeDefinitions'
 import type {GovernancePolicyDataV3} from './types'
 import {administrationFixture,adminAt} from './administration.fixtures'
+import {evaluateVerifiedPrincipalPermission} from './evaluatePermission'
+import type {GovernanceDocumentV3} from './types'
 
 describe('administration authoritative policy',()=>{
+ it('covers a newly registered protected operation for both roots with unchanged appointments',()=>{
+  const {policy,grant}=administrationFixture()
+  policy.administration!.grants=[policy.administration!.grants[0],grant('p-b','e-b',true,'00000000-0000-4000-8000-000000000004')]
+  const before=structuredClone(policy.administration)
+  const version={id:'published',kind:'assignment-governance-v3',organizationSnapshot:{},
+   policy:{...policy,applications:[{id:'orgmaster',status:'active'}],permissions:[] as {applicationId:string;code:string;status:string}[],
+     applicationRoles:[],rolePermissionGrants:[]}}
+  const document={schemaVersion:3,activePolicyVersionId:version.id,publishedVersions:[version]} as unknown as GovernanceDocumentV3
+  const code='orgmaster.synthetic.dev022'
+  const check=(id:string)=>evaluateVerifiedPrincipalPermission(document,{principalId:'p-'+id,employeeId:'e-'+id},code,{now:adminAt})
+  expect(check('a').reason).toBe('PERMISSION_UNKNOWN')
+  version.policy.permissions.push({applicationId:'orgmaster',code,status:'active'})
+  for(const id of ['a','b']) expect(check(id).status).toBe('allowed')
+  expect(check('c').status).toBe('denied')
+  version.policy.permissions[0].status='inactive'
+  for(const id of ['a','b']) expect(check(id).status).toBe('denied')
+  expect(policy.administration).toEqual(before)
+ })
+ it('rejects an inactive employee or changed canonical binding even with an unchanged root grant',()=>{
+  const {policy,source,actor}=administrationFixture()
+  const assertCurrent=()=>assertPlatformAdministrator(policy,source,actor,adminAt)
+  expect(assertCurrent).not.toThrow()
+  source.state.employees[0].status='inactive'
+  expect(assertCurrent).toThrow('PLATFORM_ADMIN_REQUIRED')
+  source.state.employees[0].status='active'
+  source.administrativePrincipals=[{principalId:'p-a',employeeId:'e-b',status:'active',accountType:'human_personal'}]
+  expect(assertCurrent).toThrow('PLATFORM_ADMIN_REQUIRED')
+  expect(()=>assertPlatformAdministrator(policy,source,{...actor,employeeId:'e-b'},adminAt)).toThrow('PLATFORM_ADMIN_REQUIRED')
+ })
  it('normalizes old snapshots without changing their bytes',()=>{const policy={} as GovernancePolicyDataV3;const before=JSON.stringify(policy);expect(administrationPolicy(policy).version).toBe(0);expect(JSON.stringify(policy)).toBe(before)})
  it('accepts an authenticated AAL1 or AAL2 session beyond five minutes',()=>{const {policy,source,actor}=administrationFixture();expect(administrativeTargetEligible(policy,source,'p-a','e-a',adminAt)).toBe(true);expect(()=>assertAdministrativeAuthentication(actor,adminAt)).not.toThrow();expect(()=>assertAdministrativeAuthentication({...actor,assuranceLevel:'aal2'},adminAt)).not.toThrow();expect(()=>assertAdministrativeAuthentication({...actor,authenticatedAt:'2026-11-04T00:00:00.000Z'},adminAt)).not.toThrow();expect(()=>assertAdministrativeAuthentication({...actor,authenticatedAt:'2026-11-05T01:00:00.001Z'},adminAt)).toThrow('IDENTITY_CONTEXT_REQUIRED')})
  it('keeps the direct seat after removing an overlapping platform appointment',()=>{
