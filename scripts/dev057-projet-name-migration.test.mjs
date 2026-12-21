@@ -73,6 +73,15 @@ test('137 accepts paired tool + smoke only with sealed, matching proof and live 
  for(const change of [{nextVersion:'24'},{toolRotationRef:null},{platformCredentialRef:null},{baselineIntentRef:null}]){
    assert.throws(()=>assertProjetNameDeploymentAuthority({readiness,authorization,infra:{...infra,smokeRotation:{...proof,...change}}},intent))
  }
+ const sealed='73ab0186c6fc7d58437901c8e19a6a5d7838fa89'
+ const appliedTool={uri:root+'tool-rotations/'+sealed+'/app-infra.json',sha256:'0da73348b708e5c78b6e14fb2759bcf4e03cb8358d7ab9fc139f157595ae0f71'}
+ const appliedSmoke={uri:root+'releases/ORGMASTER-SMOKE-V25-73AB0186C6FC/app-infra.json',sha256:'cb77dd001f6c3ed7365d1152cbf618ae11e458b2611a3565f791d3782ea649a2'}
+ const successor={readiness:{...readiness,toolRotationRef:appliedTool},authorization:{...authorization,toolRotationRef:appliedTool},infra:{...infra,sourceRevision:sealed,smokeRotation:{...proof,toolRotationRef:appliedTool}}}
+ const next={...intent,infraReceiptRef:appliedSmoke}
+ assert.equal(assertProjetNameDeploymentAuthority(successor,next).releaseMode,PROJET_NAME_MODE)
+ assert.throws(()=>assertProjetNameDeploymentAuthority(successor,{...next,infraReceiptRef:{...appliedSmoke,sha256:'0'.repeat(64)}}))
+ assert.throws(()=>assertProjetNameDeploymentAuthority(successor,{...next,sourceRevision:'b'.repeat(40)}))
+ assert.throws(()=>assertProjetNameDeploymentAuthority({...successor,infra:{...successor.infra,sourceRevision:'b'.repeat(40)}},next))
  const routine={controlledTransition:{releaseMode:PROJET_NAME_MODE},smokeRotationContinuation:{infraReceiptRef:smoke,toolRotationRef:tool},toolImageRotationPredecessor:{sourceRevision:revision,evidenceScope:'OWNER_SEALED_TOOL_IMAGE_ROTATION',ddlExecuted:0,migrationRunnerDigest:'runner'}}
  const input={routine,intent,infra,profile:{artifact:{}},transport:{readJson:async()=>({ref:tool,value:{sourceRevision:revision,migrationRunnerDigest:'runner'}})},verifyToolJobReadback:async()=>({migrationRunnerDigest:'runner'})}
  await verifyProjetNamePredecessorJob(input)

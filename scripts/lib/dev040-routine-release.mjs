@@ -1345,7 +1345,7 @@ export async function verifyRoutineRelease({ root, profile, transport, intent, v
     const toolSource = resolveMigrationInfraReceiptSource({
       controlledTransition, toolRotation, toolRotationPredecessor, intentSourceRevision: intent.sourceRevision,
     })
-    assertDev013MigrationInfraReceipt(values.infra, profile, (aiConnectionAppend || projetNameAppend) && controlledSmokeRotation ? intent.sourceRevision : toolSource)
+    assertDev013MigrationInfraReceipt(values.infra, profile, aiConnectionAppend && controlledSmokeRotation ? intent.sourceRevision : toolSource)
     if (migration.replayOnly) {
       const infraProfile = JSON.parse(readSourceFile(root, intent.sourceRevision, 'config/release/dev040-production-release-infra-plan.json'))
       const applied = await readAppliedAbortInfraBaseline({root,profile,transport,baseline,intent,values,infraProfile})
