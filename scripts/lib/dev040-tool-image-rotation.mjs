@@ -692,6 +692,15 @@ export function assertToolRotationState({ state, infraProfile, profile, sourceRe
  * its complete native proof and ancestry.  It never changes the RELEASED
  * service/data baseline or synthesizes an aborted release attempt.
  */
+// A second tool update can follow a sealed, unapplied application release.
+// The inner rotation must have validated precisely this same abort and service baseline.
+export function assertSameAbortedRotation(control, next, prior) {
+  if (control.result !== 'PRE_ACTIVATION_ABORTED' || !prior || prior.appliedInfraBaseline != null ||
+      !next.controlGeneration || next.controlGeneration !== prior.controlGeneration ||
+      ['controlBaseline','baselineIntentRef','controlAttemptIntentRef','controlPrepareRef','controlRollbackRef','controlTerminalRef']
+        .some(key => !next[key] || !prior[key] || !same(next[key],prior[key]))) fail('APPLIED_INFRA_BASELINE_CONTROL_INVALID')
+}
+
 export async function assertAppliedToolInfrastructureBaseline({ root, profile, transport, appliedBaseline,
   currentSourceRevision, baselineIntentRef, baseline, readLiveJob = true, rotationDepth = 0, receiptRead = null,readHistoricalBaseline }) {
   assertToolOwner(profile)
@@ -785,7 +794,15 @@ export async function assertOrdinaryToolRotation({ root, profile, transport, int
         rotationDepth, receiptRead: priorInfraRead,readHistoricalBaseline })
     }
   } else {
-    if (proof.appliedInfraBaseline != null || !proof.controlAttemptIntentRef || !proof.controlPrepareRef
+    if (proof.appliedInfraBaseline != null) {
+      assertSameAbortedRotation(controlCore,proof,priorInfra.toolRotation)
+      if (!same(proof.appliedInfraBaseline.infraReceiptRef,proof.baselineInfraRef)) fail('BASELINE_INVALID')
+      await assertAppliedToolInfrastructureBaseline({ root,profile,transport,
+        appliedBaseline:proof.appliedInfraBaseline,currentSourceRevision:receipt.sourceRevision,
+        baselineIntentRef:proof.baselineIntentRef,baseline,readLiveJob:false,
+        rotationDepth,receiptRead:priorInfraRead,readHistoricalBaseline })
+    } else {
+    if (!proof.controlAttemptIntentRef || !proof.controlPrepareRef
       || !proof.controlRollbackRef || !proof.controlTerminalRef) fail('BASELINE_INVALID')
     const [attemptRead, prepareRead, rollbackRead, terminalRead] = await Promise.all([
       read(proof.controlAttemptIntentRef), read(proof.controlPrepareRef), read(proof.controlRollbackRef), read(proof.controlTerminalRef),
@@ -823,6 +840,7 @@ export async function assertOrdinaryToolRotation({ root, profile, transport, int
       await assertOrdinaryToolRotation({ root, profile, transport, intent: attemptIntent, receipt: priorInfra,
         baseline, readLiveJob: false, rotationDepth: rotationDepth + 1,readHistoricalBaseline })
     }
+  }
   }
   const manifest = assertToolRotationState({ state: stateRead.value, infraProfile, profile, sourceRevision: receipt.sourceRevision,
     image: receipt.migrationRunnerDigest, controllerImage: receipt.controllerImageDigest, foundationHash: receipt.foundationManifestSha256 })
