@@ -3,13 +3,19 @@ import { assertProjetNameEntries } from './dev057-projet-name-migration.mjs'
 
 export const UNIFIED_ROOT_MODE = 'DEV070_UNIFIED_ROOT_APPEND'
 export const UNIFIED_ROOT_SLICE = '070-UNIFIED-ROOT'
-export const UNIFIED_ROOT_ENTRY = Object.freeze({
+const ROOT_BASE_ENTRY = Object.freeze({
   order: 135, version: 'dev070-orgmaster-138', path: 'db/migrations/138_dev070_unified_platform_super_admin.sql',
   sourceSha256: '2990fd32bbfa4f515ee8c87fddfa97a50dff4e783fc307aff3063d14ac3e3b9b',
   appliedSha256: '474e6da8092ff0abb0844e325762fbc1cce1944e031ec94b17c1d445b3c1e796',
 })
+export const UNIFIED_ROOT_ENTRY = Object.freeze({
+  order: 136, version: 'dev070-orgmaster-139', path: 'db/migrations/139_dev070_pdm_session_erp_handoff.sql',
+  sourceSha256: 'c22b20a1895516bc8dca681ab3912415d90c96277a694a66a41a64d48bdd7efa',
+  appliedSha256: 'b49c024a12b70c584cf0aedbbb6791c20bc703a33b1607c493c7db8a193a1217',
+})
+export const UNIFIED_ROOT_ENTRIES = Object.freeze([ROOT_BASE_ENTRY, UNIFIED_ROOT_ENTRY])
 export const UNIFIED_ROOT_REMEDIATION = Object.freeze({
-  kind: 'UNIFIED_ROOT', migrationEntries: [UNIFIED_ROOT_ENTRY],
+  kind: 'UNIFIED_ROOT', migrationEntries: UNIFIED_ROOT_ENTRIES,
   contractVersion: 'orgmaster.platform-super-admin.v1',
 })
 function fail(code) { throw Object.assign(new Error(code), { code }) }
@@ -20,7 +26,7 @@ function identity({ order, version, path, sourceSha256, appliedSha256 }) {
 
 
 export function assertUnifiedRootEntries(entries) {
-  if (entries?.length !== 135 || !same(identity(entries[134]), UNIFIED_ROOT_ENTRY)) fail('MIGRATION_SET_DRIFT')
+  if (entries?.length !== 136 || !same(entries.slice(134).map(identity), UNIFIED_ROOT_ENTRIES)) fail('MIGRATION_SET_DRIFT')
   assertProjetNameEntries(entries.slice(0,134))
 }
 

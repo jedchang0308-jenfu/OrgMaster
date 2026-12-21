@@ -2,7 +2,7 @@ import { AI_CONNECTION_MODE, AI_CONNECTION_ENTRIES, AI_PRODUCTION_ENV, assertAiC
 import { LOGIN_RELEASED_COUNTS, assertPriorLoginEntries, LOGIN_PERFORMANCE_ENTRIES, LOGIN_PERFORMANCE_ENTRY, LOGIN_PERFORMANCE_MODE, LOGIN_PERFORMANCE_SLICE, assertLoginPerformanceEntries, assertLoginPerformanceAppend, assertLoginPerformanceReleaseAuthority } from './dev057-login-performance-migration.mjs'
 import { GOVERNANCE_READ_ENTRIES, GOVERNANCE_READ_MODE, assertGovernanceReadEntries } from './dev057-governance-read-migration.mjs'
 import { ERP_EXPENSE_ENTRIES, ERP_EXPENSE_ENTRY, ERP_EXPENSE_MODE, assertErpExpenseEntries } from './dev057-erp-expense-migration.mjs'
-import { UNIFIED_ROOT_ENTRY, UNIFIED_ROOT_MODE, assertUnifiedRootEntries } from './dev070-unified-root-migration.mjs'
+import { UNIFIED_ROOT_ENTRY, UNIFIED_ROOT_ENTRIES, UNIFIED_ROOT_MODE, assertUnifiedRootEntries } from './dev070-unified-root-migration.mjs'
 import { PROJET_NAME_ENTRY, PROJET_NAME_MODE, assertProjetNameEntries } from './dev057-projet-name-migration.mjs'
 import { EMPLOYEE_DEADLINE_MODE, EMPLOYEE_DEADLINE_ENTRY, PROJET_SIGNIN_ENTRY, PROJET_SIGNIN_MODE, assertCurrentOrgmasterMigrationEntries, assertProjetSigninEntries } from './dev057-projet-signin-migration.mjs'
 import { UNIFIED_PDM_ENTRY, UNIFIED_PDM_MODE, assertUnifiedPdmEntries } from './dev057-unified-pdm-migration.mjs'
@@ -288,7 +288,7 @@ export function buildDev040MigrationBundle(profile, n1cPackage, files, sourceRev
   // Validate the entire current generation, including the deferred 069 SQL.
   // A selected release must never hide an unreviewed or corrupted suffix.
   assertProfileMigrationEntries(profile.migrations.entries)
-  const authorities = selection.releaseMode === LOGIN_PERFORMANCE_MODE ? [...profile.migrations.entries.slice(0,90),...GOVERNANCE_READ_ENTRIES,...LOGIN_PERFORMANCE_ENTRIES] : selection.releaseMode === GOVERNANCE_READ_MODE ? [...profile.migrations.entries.slice(0,90), ...GOVERNANCE_READ_ENTRIES] : selection.releaseMode === UNIFIED_ROOT_MODE ? [...profile.migrations.entries,...ERP_EXPENSE_ENTRIES,PROJET_NAME_ENTRY,UNIFIED_ROOT_ENTRY] : selection.releaseMode === PROJET_NAME_MODE ? [...profile.migrations.entries, ...ERP_EXPENSE_ENTRIES, PROJET_NAME_ENTRY] : selection.releaseMode === ERP_EXPENSE_MODE ? [...profile.migrations.entries, ...ERP_EXPENSE_ENTRIES] : profile.migrations.entries
+  const authorities = selection.releaseMode === LOGIN_PERFORMANCE_MODE ? [...profile.migrations.entries.slice(0,90),...GOVERNANCE_READ_ENTRIES,...LOGIN_PERFORMANCE_ENTRIES] : selection.releaseMode === GOVERNANCE_READ_MODE ? [...profile.migrations.entries.slice(0,90), ...GOVERNANCE_READ_ENTRIES] : selection.releaseMode === UNIFIED_ROOT_MODE ? [...profile.migrations.entries,...ERP_EXPENSE_ENTRIES,PROJET_NAME_ENTRY,...UNIFIED_ROOT_ENTRIES] : selection.releaseMode === PROJET_NAME_MODE ? [...profile.migrations.entries, ...ERP_EXPENSE_ENTRIES, PROJET_NAME_ENTRY] : selection.releaseMode === ERP_EXPENSE_MODE ? [...profile.migrations.entries, ...ERP_EXPENSE_ENTRIES] : profile.migrations.entries
   const selectedFiles = new Map(authorities.filter(entry => files.has(entry.path)).map(entry => [entry.path, files.get(entry.path)]))
   verifyDev040MigrationBytes({...profile,migrations:{...profile.migrations,entries:authorities}}, selectedFiles)
   if (!Array.isArray(n1cPackage?.entries) || n1cPackage.entries.length !== profile.migrations.baselineCount) fail('MIGRATION_PACKAGE_INVALID')
@@ -343,7 +343,7 @@ export function buildDev040OwnerMigrationBundle(profile, n1cPackage, files, sour
     const historicalProfile = {...profile,migrations:{...profile.migrations,entries:profile.migrations.entries.slice(0,90)}}
     const historical = buildDev040MigrationBundle(historicalProfile,n1cPackage,files,sourceRevision,{executionMode})
     if (historical.bundle.manifestSha256 === expectedManifestSha256) return historical
-    for (const [mode, suffix] of [[AI_CONNECTION_MODE,[...GOVERNANCE_READ_ENTRIES,...LOGIN_PERFORMANCE_ENTRIES,...AI_CONNECTION_ENTRIES]],[LOGIN_PERFORMANCE_MODE,[...GOVERNANCE_READ_ENTRIES,...LOGIN_PERFORMANCE_ENTRIES]],[GOVERNANCE_READ_MODE,GOVERNANCE_READ_ENTRIES],[ERP_EXPENSE_MODE,ERP_EXPENSE_ENTRIES],[UNIFIED_ROOT_MODE,[...ERP_EXPENSE_ENTRIES,PROJET_NAME_ENTRY,UNIFIED_ROOT_ENTRY]],[PROJET_NAME_MODE,[...ERP_EXPENSE_ENTRIES,PROJET_NAME_ENTRY]]]) {
+    for (const [mode, suffix] of [[AI_CONNECTION_MODE,[...GOVERNANCE_READ_ENTRIES,...LOGIN_PERFORMANCE_ENTRIES,...AI_CONNECTION_ENTRIES]],[LOGIN_PERFORMANCE_MODE,[...GOVERNANCE_READ_ENTRIES,...LOGIN_PERFORMANCE_ENTRIES]],[GOVERNANCE_READ_MODE,GOVERNANCE_READ_ENTRIES],[ERP_EXPENSE_MODE,ERP_EXPENSE_ENTRIES],[UNIFIED_ROOT_MODE,[...ERP_EXPENSE_ENTRIES,PROJET_NAME_ENTRY,...UNIFIED_ROOT_ENTRIES]],[PROJET_NAME_MODE,[...ERP_EXPENSE_ENTRIES,PROJET_NAME_ENTRY]]]) {
       if (!suffix.every(entry => files.has(entry.path))) continue
       const adopted = buildDev040MigrationBundle(profile,n1cPackage,files,sourceRevision,{releaseMode:mode,executionMode})
       if (adopted.bundle.manifestSha256 === expectedManifestSha256) return adopted
@@ -380,7 +380,7 @@ export function buildDev040MigrationBundleForIntent(profile, n1cPackage, files, 
     const governance = buildDev040OwnerMigrationBundle(profile,n1cPackage,files,intent.sourceRevision,{releaseMode:GOVERNANCE_READ_MODE,executionMode})
     if (governance.bundle.manifestSha256 === intent.migrationManifestSha256) return governance
   }
-  if (files.has(UNIFIED_ROOT_ENTRY.path)) {
+  if (UNIFIED_ROOT_ENTRIES.every(entry=>files.has(entry.path))) {
     const names = buildDev040OwnerMigrationBundle(profile,n1cPackage,files,intent.sourceRevision,{releaseMode:UNIFIED_ROOT_MODE,executionMode:'full_release'})
     if (names.bundle.manifestSha256 === intent.migrationManifestSha256) {
       if (executionMode !== 'full_release') fail('UNIFIED_ROOT_FULL_RELEASE_REQUIRED')

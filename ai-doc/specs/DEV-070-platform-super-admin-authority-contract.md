@@ -6,6 +6,10 @@
 
 登入時各應用由其 runtime 以 orgmaster_contract.read_platform_super_admin_v1(principal,employee,application) 交叉核對。回傳至多一筆，含平台任用 ID、任用版本與效期。站別採 orgmaster、ai-pdm、financial-management-system、projed、grease-trap、erp-hcm。Portal 讀取各站可見性。平台任免的 lifecycle 事件不指定 affectedApplicationIds，代表全部站點。本站在同交易撤銷本人舊工作階段，投影在交付完成前保持關閉。無新增正式任用、授予雲端權限或直接改寫其他站資料。
 
+AI-PDM 沿用 read_ai_pdm_session_authority_v1 的單次登入快照。只有繼承自有效平台任用、與來源任用編號相同的全域管理員項目附布林欄位 `platform_super_admin: true`，直接管理員及其他授權都省略。來源版本隨任免寫入更新，平台任用的未來生效與到期時間納入 next_boundary。不可由本站管理員角色反推平台身分。
+
+ERP 的交接候選查詢 read_erp_handoff_staff_v1() 僅授予 jenfu_erp_authority_reader，供交接業務選人。只列在職、當前 ERP 職務有效且身分唯一的人員，回傳 principal_id、employee_id、display_name、role_codes。員工同有普通及特權身分時優先使用普通業務身分，同級有歧義時排除。名冊不替代登入或交接操作判權。
+
 隔離驗證使用 scripts/dev070-unified-super-admin-postgres.mjs，由 Platform 的 DEV-022 驗收入口載入合成的兩名超管及一般員工。版本、各站結果與待驗範圍見 Platform DEV-022。發布前另依 db/migrations/README.md 核對不可變的遷移前綴。禁止用正式資料庫執行測試。
 
 ## 2026-12-02：本次治理介面發布準備

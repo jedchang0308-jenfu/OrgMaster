@@ -66,6 +66,7 @@ export async function withUnifiedAdministration(callback, {
     for(const entry of ERP_EXPENSE_ENTRIES) await apply('.',entry.path.slice('db/migrations/'.length))
     await apply('.','137_projed_employee_name.sql')
     await apply('.','138_dev070_unified_platform_super_admin.sql')
+    await apply('.','139_dev070_pdm_session_erp_handoff.sql')
     await callback({...fixture,platformRoot})
   },{platformRoot,maxConnections:24})
 }
@@ -150,6 +151,27 @@ export async function verifyLifecycle(fixture,users) {
     [alpha.principalId])).rows
   const initialRoot=(await proof(alpha))[0]
   assert.ok(initialRoot)
+  const pdmAuthority=async (user,inheritedId)=>{
+    const {rows:[snapshot]}=await admin.query(
+      'SELECT source_version,grants FROM orgmaster_contract.read_ai_pdm_session_authority_v1($1,$2)',
+      [user.principalId,user.employeeId])
+    const marked=snapshot.grants.filter(grant=>Object.hasOwn(grant,'platform_super_admin'))
+    assert.deepEqual(marked.map(grant=>[grant.platform_super_admin,grant.source_grant_id,grant.stable_role_id]),
+      inheritedId?[[true,inheritedId,'role-application-system-admin']]:[])
+    return BigInt(snapshot.source_version)
+  }
+  const alphaVersion=await pdmAuthority(alpha,initialRoot.grant_id)
+  const betaVersion=await pdmAuthority(beta)
+  await pdmAuthority(ordinary)
+  const {rows:[schedule]}=await admin.query(`
+    WITH bounds AS (SELECT CURRENT_TIMESTAMP+interval '1 day' at_time)
+    SELECT orgmaster_core.read_ai_pdm_next_session_boundary_v1($1,$2,
+      jsonb_build_object('policy',jsonb_build_object('administration',jsonb_build_object('grants',
+        jsonb_build_array(jsonb_build_object('principalId',$1::text,'employeeId',$2::text,
+          'roleCode','platform_super_admin','applicationId',NULL,'status','active',
+          'validFrom',CURRENT_TIMESTAMP,'validTo',at_time))))),'{}'::jsonb)=at_time AS exact
+    FROM bounds`,[alpha.principalId,alpha.employeeId])
+  assert.equal(schedule.exact,true)
   assert.deepEqual(await proof(beta),[])
   // Re-deliver the newer revoke and then the old grant. A receipt is a record
   // of the original delivery, never an instruction to publish a stale grant.
@@ -180,6 +202,7 @@ export async function verifyLifecycle(fixture,users) {
   assert.equal((await drain()).length,1)
   const secondRoot=(await proof(beta))[0]
   assert.ok(secondRoot)
+  assert.ok(await pdmAuthority(beta,secondRoot.grant_id)>betaVersion)
   assert.notEqual(secondRoot.grant_id,initialRoot.grant_id)
 
   // Register only a synthetic site definition, in a rolled-back transaction.
@@ -230,6 +253,8 @@ export async function verifyLifecycle(fixture,users) {
       await drain()
     } finally { await old.runtime.end() }
     assert.deepEqual(await direct(),[retained])
+    assert.ok(await pdmAuthority(alpha)>alphaVersion)
+    await pdmAuthority(beta,secondRoot.grant_id)
     assert.deepEqual(await proof(alpha),[])
     assert.deepEqual(await proof(ordinary),[])
     assert.equal((await proof(beta))[0].grant_id,secondRoot.grant_id)

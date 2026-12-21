@@ -3,7 +3,7 @@ import { AI_CONNECTION_MODE, AI_CONNECTION_SLICE, AI_CONNECTION_REMEDIATION, AI_
 import { LOGIN_PERFORMANCE_ENTRIES, LOGIN_PERFORMANCE_MODE, LOGIN_PERFORMANCE_SLICE, LOGIN_PERFORMANCE_REMEDIATION, assertLoginPerformanceAppend } from './lib/dev057-login-performance-migration.mjs'
 import { GOVERNANCE_READ_ENTRIES, GOVERNANCE_READ_MODE, GOVERNANCE_READ_SLICE, GOVERNANCE_READ_REMEDIATION } from './lib/dev057-governance-read-migration.mjs'
 import { ERP_EXPENSE_ENTRIES, ERP_EXPENSE_MODE } from './lib/dev057-erp-expense-migration.mjs'
-import { UNIFIED_ROOT_ENTRY, UNIFIED_ROOT_MODE } from './lib/dev070-unified-root-migration.mjs'
+import { UNIFIED_ROOT_ENTRY, UNIFIED_ROOT_ENTRIES, UNIFIED_ROOT_MODE } from './lib/dev070-unified-root-migration.mjs'
 import { PROJET_NAME_ENTRY, PROJET_NAME_MODE } from './lib/dev057-projet-name-migration.mjs'
 import { ERP_EXPENSE_SLICE, ERP_EXPENSE_REMEDIATION } from './lib/dev057-erp-expense-migration.mjs'
 import { UNIFIED_ROOT_SLICE, UNIFIED_ROOT_REMEDIATION } from './lib/dev070-unified-root-migration.mjs'
@@ -414,7 +414,7 @@ async function main() {
   if ((baseline.repair || principalPreActivation || options.dev014PrincipalLifecycleV2Remediation) && !options.principalOnlyRecoveryRef) throw new Error('PRINCIPAL_ONLY_RECOVERY_REQUIRED')
   const service = await transport.getService(profile)
   const buildMigrationBundle = async (revision, context = {}) => buildDev040OwnerMigrationBundle(profile, buildOrgmasterPackage(n1c),
-    new Map([...profile.migrations.entries,...ERP_EXPENSE_ENTRIES,...(revisionHasNameReader(root,revision)?[PROJET_NAME_ENTRY]:[]),...(revisionHasNameReader(root,revision,UNIFIED_ROOT_ENTRY)?[UNIFIED_ROOT_ENTRY]:[]),...GOVERNANCE_READ_ENTRIES,...LOGIN_PERFORMANCE_ENTRIES].map((entry) => [entry.path, readGitBlob(root, entry.path, revision)])), revision, context)
+    new Map([...profile.migrations.entries,...ERP_EXPENSE_ENTRIES,...(revisionHasNameReader(root,revision)?[PROJET_NAME_ENTRY]:[]),...(revisionHasNameReader(root,revision,UNIFIED_ROOT_ENTRY)?UNIFIED_ROOT_ENTRIES:[]),...GOVERNANCE_READ_ENTRIES,...LOGIN_PERFORMANCE_ENTRIES].map((entry) => [entry.path, readGitBlob(root, entry.path, revision)])), revision, context)
   if (options.resumeCapsuleRef) {
     const result = await resumeDeployProductionRelease({ options, git, profile, transport, service, baselineIntentRef,
       previousRevision, sourceIdentitySha256: sha256(createGitSourceIdentity(root, git.sourceRevision)), buildMigrationBundle,

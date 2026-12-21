@@ -17,18 +17,19 @@ import {PROJET_NAME_MODE,PROJET_NAME_ENTRY} from "./lib/dev057-projet-name-migra
 files.set(PROJET_NAME_ENTRY.path,readFileSync(PROJET_NAME_ENTRY.path))
 const complete=buildDev040MigrationBundle(profile,buildOrgmasterPackage(read('config/dev-010/n1c-orgmaster.json')),files,'a'.repeat(40),{releaseMode:PROJET_NAME_MODE,executionMode:'full_release'}).bundle
 
-import {UNIFIED_ROOT_MODE, UNIFIED_ROOT_ENTRY, assertUnifiedRootAppend, assertUnifiedRootReleaseAuthority, UNIFIED_ROOT_SLICE, UNIFIED_ROOT_REMEDIATION} from './lib/dev070-unified-root-migration.mjs'
+import {UNIFIED_ROOT_MODE, UNIFIED_ROOT_ENTRY, UNIFIED_ROOT_ENTRIES, assertUnifiedRootAppend, assertUnifiedRootReleaseAuthority, UNIFIED_ROOT_SLICE, UNIFIED_ROOT_REMEDIATION} from './lib/dev070-unified-root-migration.mjs'
 import {UNIFIED_ROOT_TARGET} from './dev040-production-migration-runner.mjs'
-files.set(UNIFIED_ROOT_ENTRY.path,readFileSync(UNIFIED_ROOT_ENTRY.path))
+for(const entry of UNIFIED_ROOT_ENTRIES) files.set(entry.path,readFileSync(entry.path))
 const pkg=buildOrgmasterPackage(read('config/dev-010/n1c-orgmaster.json'))
 const revision='a'.repeat(40)
 const current=buildDev040MigrationBundle(profile,pkg,files,revision,{releaseMode:UNIFIED_ROOT_MODE,executionMode:'full_release'}).bundle
-test('only 134 to 135 with exact immutable predecessor, no mixed modes',()=>{
-  assert.equal(assertUnifiedRootAppend(complete,current).pendingMigrationCount,1)
-  assert.deepEqual(UNIFIED_ROOT_TARGET.allowedExistingLedgerCounts,[134,135])
+test('only 134 to 136 with exact immutable predecessor, no mixed modes',()=>{
+  assert.equal(assertUnifiedRootAppend(complete,current).pendingMigrationCount,2)
+  assert.deepEqual(UNIFIED_ROOT_TARGET.allowedExistingLedgerCounts,[134,135,136])
   assert.throws(()=>assertUnifiedRootAppend(current,current))
   assert.throws(()=>assertUnifiedRootAppend({...complete,entries:complete.entries.slice(0,124)},current))
-  for(const index of [0,133,134]){
+  assert.throws(()=>assertUnifiedRootAppend(complete,{...current,entries:current.entries.slice(0,135)}))
+  for(const index of [0,133,134,135]){
     const drift=structuredClone(current)
     drift.entries[index].sourceSha256='0'.repeat(64)
     assert.throws(()=>assertUnifiedRootAppend(complete,drift))
@@ -53,4 +54,14 @@ test('only the scope-bound owner readiness and authorization permit an append',(
  assert.equal(assertUnifiedRootReleaseAuthority(ready,auth).releaseMode,UNIFIED_ROOT_MODE)
  assert.throws(()=>assertUnifiedRootReleaseAuthority(ready,{...auth,slice:ERP_EXPENSE_SLICE}))
  assert.throws(()=>assertUnifiedRootReleaseAuthority(ready,{...auth,appArtifactReuse:true}))
+})
+
+test('138 and 139 require the complete ledger and exact planned append count and retained cross-database denials',()=>{
+ const pendingCount=2,entryCount=136
+ const intent={sourceRevision:'a'.repeat(40),migrationManifestSha256:current.manifestSha256}
+ const base={schemaVersion:'jenfu.dev012.migration-receipt.v1',ownerApplicationId:'orgmaster',sourceRevision:intent.sourceRevision,manifestSha256:current.manifestSha256,status:'PASS',boundaryStatus:'PASS',database:'jenfu_prod',ledger:'orgmaster_core.schema_migrations',baselineCount:10,minimumLedgerCount:10,ledgerCount:entryCount,applied:pendingCount,replayed:134,crossDatabaseDenials:[{database:'jenfu_dev',denied:true},{database:'jenfu_stg',denied:true}]}
+ const check=(core,pendingMigrationCount=pendingCount)=>assertMigrationReceipt({...core,receiptSha256:sha256(canonicalize(core))},{application:{id:'orgmaster'}},intent,{allowForward:true,forwardPlan:{releaseMode:UNIFIED_ROOT_MODE,pendingMigrationCount}})
+ for(const applied of Array.from({length:pendingCount+1},(_,index)=>index))assert.doesNotThrow(()=>check({...base,applied,replayed:entryCount-applied}))
+ for(const change of [{ledgerCount:entryCount-1},{applied:pendingCount+1,replayed:133},{crossDatabaseDenials:[]},{database:'jenfu_dev'},{replayed:135}])assert.throws(()=>check({...base,...change}),/MIGRATION_RECEIPT_INVALID/)
+ for(const count of [0,1,pendingCount-1,pendingCount+1])assert.throws(()=>check(base,count),/MIGRATION_RECEIPT_INVALID/)
 })
