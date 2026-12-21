@@ -1,3 +1,5 @@
+import { writesBlocked } from './continuity'
+
 function entryScripts(document: Document, origin: string) {
   const entries = [...document.querySelectorAll<HTMLScriptElement>('script[type="module"][src]')]
     .map((script) => new URL(script.getAttribute('src')!, origin))
@@ -11,6 +13,7 @@ function entryScripts(document: Document, origin: string) {
 }
 
 export async function checkAppUpdate() {
+  if (writesBlocked()) throw new Error('APP_UPDATE_PAUSED')
   const origin = window.location.origin
   const current = entryScripts(document, origin)
   const response = await fetch(new URL('/', origin), {

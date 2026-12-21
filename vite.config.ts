@@ -1,3 +1,4 @@
+import { serviceStatus } from './server/serviceStatus'
 import { projedExternalApiPlugin } from './server/orgmasterProjedExternalApi'
 import { aiAppPlugin } from './server/aiAppRuntime'
 import { usersApiPlugin } from './server/orgmasterUsersApi'
@@ -24,7 +25,7 @@ if (sandboxCache !== undefined && !/^\.codex-tmp\/vite-[a-z0-9-]+-(?:integrated|
 
 export default defineConfig({
   cacheDir: sandboxCache ?? '.codex-tmp/vite',
-  plugins: [aiAppPlugin(runtime), orgmasterManagedLoginApiPlugin(() => {
+  plugins: [{ name: 'orgmaster-status', configureServer(server) { server.middlewares.use(serviceStatus(server.config.root)) } }, aiAppPlugin(runtime), orgmasterManagedLoginApiPlugin(() => {
     const value=runtime();return { service:value.managedLoginOwner,verifier:value.managedLoginCallerVerifier }
   }), orgmasterProjedPrincipalApiPlugin(() => {
     const value=runtime();return {service:value.projedPrincipalOwner,verifier:value.managedLoginCallerVerifier}

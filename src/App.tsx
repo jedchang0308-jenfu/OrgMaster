@@ -509,6 +509,12 @@ function ProtectedApp() {
   serverReadyRef.current = serverReady
   serverRevisionRef.current = serverRevision
   const isDirty = savedSignature !== currentSignature
+  useEffect(() => {
+    if (!isDirty && !autoSavePending && !autoSaveError) return
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [isDirty, autoSavePending, autoSaveError])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [riskInteractionPositionId, setRiskInteractionPositionId] = useState<string | null>(null)
   const [directorySelection, setDirectorySelection] = useState<DirectorySelection | null>(null)
@@ -1403,13 +1409,17 @@ function ProtectedApp() {
       const operation = saveWorkspaceDocument(
         targetId, document, serverRevisionRef.current ?? version.revision,
         version.kind === 'current' ? 'current-maintenance' : 'draft-edit',
-        ...(sectionBase.current ? [sectionBase.current] as const : []),
+        ...(workspaceIndexRef.current?.actorPrincipalId
+          ? [sectionBase.current, workspaceIndexRef.current.actorPrincipalId] as const
+          : sectionBase.current ? [sectionBase.current] as const : []),
       ).then(saved => {
         if (activeVersionIdRef.current !== targetId) return false
         setAutoSavePending(false)
         if (saved.status !== 'loaded') {
           setAutoSaveError(true)
-          if (saved.statusCode === 409) {
+          if (saved.code === 'SAVE_PENDING' || saved.code === 'WRITE_PAUSED') {
+            setAssignmentNotice(saved.message)
+          } else if (saved.statusCode === 409) {
             const message = '版本已被其他視窗更新，請先保留目前輸入再重新載入'
             setWorkspaceHydration({ kind: 'conflict', message })
             setAssignmentNotice(message)

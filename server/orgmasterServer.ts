@@ -4,6 +4,7 @@ import { createAiAppMiddleware } from './aiAppApi'
 import { createAiAppRuntime } from './aiAppRuntime'
 import { createUsersMiddleware } from './orgmasterUsersApi'
 import { access, readFile, stat } from 'node:fs/promises'
+import { serviceStatus } from './serviceStatus'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { extname, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -121,6 +122,7 @@ export function createOrgmasterServer(options: OrgmasterServerOptions = {}) {
   const employeeNumberManagementEnabled = runtime.employeeNumberManagementEnabled === true && Boolean(managedIdentityService)
   const accountRuntime = accountEnrollmentEnabled ? (options.accountEnrollmentRuntime ?? createOrgmasterAccountEnrollmentRuntime({ root, devEnabled: devIdentityEnabled })) : null
   const middlewares: Middleware[] = [
+    serviceStatus(root),
     createOrgmasterMigrationGateMiddleware(root),
     createAiAppMiddleware(createAiAppRuntime(root,runtime)),
     createOrgmasterManagedIdentityLifecycleMiddleware(options.managedIdentityLifecycleRuntime ?? createOrgmasterManagedIdentityLifecycleRuntime()),

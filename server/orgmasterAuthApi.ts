@@ -738,13 +738,9 @@ export function createOrgmasterAuthMiddleware(runtimeFactory: RuntimeFactory = (
     void handle().catch((unknownError) => {
       if (response.writableEnded) return
       const error = asAuthError(unknownError)
-      const secure = runtime.configResult.configured ? runtime.configResult.config.secureCookie : true
-      const cookie = error.clearCookie
-        ? runtime.localSandbox?.enabledCandidate
-          ? runtime.localSandbox.clearSessionCookie().catch(() => undefined)
-          : Promise.resolve(clearSessionCookie(secure,runtime.configResult.configured?runtime.configResult.config.publicBaseUrl:undefined))
-        : Promise.resolve(undefined)
-      void cookie.then((value) => sendJson(response, error.status, { code: error.code, correlationId: id }, id, value))
+      // A delayed refusal must never expire a newer session in a different tab.
+      // Only explicit logout clears the cookie. The server still rejects stale credentials.
+      sendJson(response, error.status, { code: error.code, correlationId: id }, id)
     })
   }
 }

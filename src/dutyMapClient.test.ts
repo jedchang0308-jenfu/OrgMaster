@@ -36,3 +36,8 @@ describe('duty map API client', () => {
     expect(() => validateDutyMapReview({ ...result, findings: [{ id: 'f1', kind: 'chapter-no-duty', chapterIds: ['99'], nodeRefs: [], relationshipIds: [], summary: '', observed: '', reason: '', suggestion: '' }] }, input, projection)).toThrow('DUTY_MAP_INVALID_REVIEW')
   })
 })
+
+it.each(['系統維護中，請稍後重新整理。\n', JSON.stringify({ code: 'SERVICE_MAINTENANCE' })])('recognizes legacy and current holding response %s', async body => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 503 })))
+  await expect(dutyMapClient.get('draft')).rejects.toMatchObject({ code: 'SERVICE_MAINTENANCE' })
+})

@@ -176,7 +176,7 @@ function fixture({
     fetchImpl: async () =>
       new Response(
         canonicalFailure ? "unexpected" : "系統維護中，請稍後重新整理。\n",
-        { status: 503, headers: { "retry-after": "60" } },
+        { status: 503, headers: { "retry-after": "60", "cache-control": "no-store" } },
       ),
   };
 }
@@ -290,3 +290,16 @@ test('unreferenced holding with an unreviewed native image cannot change traffic
 test('a ready unreferenced restore uses its verified original template before changing traffic',async()=>{
  const f=fixture({restoreCreated:true,unreferencedRestore:true});await executeOrgmasterMaintenance({input:input('restore'),...f,sleep:async()=>{}});assert.equal(f.patches.length,1);assert.match(f.patches[0].url,/updateMask=traffic/);assert.equal(f.patches[0].body.traffic[0].revision,hold.replace('-hold-','-restore-'));assert.equal(f.outputs[0].value.status,'PASS');
 });
+
+test('OrgMaster actual holding service accepts navigation and API probes and rejects false maintenance', async () => {
+  const { probeMaintenance } = await import('./dev038-orgmaster-maintenance.mjs')
+  const { createHoldingServer } = await import('./dev038-platform-holding-server.mjs')
+  const server = createHoldingServer('orgmaster')
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const origin = 'http://127.0.0.1:' + server.address().port
+  try {
+    await probeMaintenance(origin)
+    await assert.rejects(probeMaintenance(origin, async () => Response.json({ code: 'OTHER' },
+      { status: 503, headers: { 'cache-control': 'no-store', 'retry-after': '60' } })), /CANONICAL_PROBE_FAILED/)
+  } finally { await new Promise(resolve => server.close(resolve)) }
+})

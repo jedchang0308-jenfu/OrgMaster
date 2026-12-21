@@ -1,6 +1,8 @@
-import { isLinkedPortal, watchSignedOut } from './platformLogout'
+import { isLinkedPortal, watchAgentStatus } from './platformLogout'
 import { fromPlatformLaunch } from './platformLogout'
 import { requestPlatformLogout } from './platformLogout'
+import { readStatus, blockWrites } from '../continuity'
+import { invalidateOrgMasterPermissions } from './permissionInvalidation'
 import { InlineSpinner } from '../components/InlineSpinner'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { AuthApiError, getAuthMode, getCurrentSession, getDevelopmentAuthMode, loginDevelopmentProfile, logoutCurrentSession, type AuthModeResponse, type AuthSessionView, type DevelopmentAuthMode, type DevelopmentAuthProfileView } from './authApiClient'
@@ -41,13 +43,15 @@ type GateState =
   | { kind: 'login'; mode: AuthModeResponse; message?: string }
   | { kind: 'development-login'; mode: DevelopmentAuthMode; message?: string }
   | { kind: 'blocked'; code: string; correlationId?: string }
-  | { kind: 'unavailable'; correlationId?: string }
+  | { kind: 'unavailable'; correlationId?: string; maintenance?: boolean }
   | { kind: 'logout-processing'; session: AuthSessionView; mode: AuthModeResponse | null; employeeNumberManagementEnabled?: boolean }
   | { kind: 'logout-failed'; session: AuthSessionView; mode: AuthModeResponse | null; employeeNumberManagementEnabled?: boolean }
+  | { kind: 'expired' }
   | { kind: 'logout-complete' }
 
 function blockedState(error: unknown): GateState {
   if (!(error instanceof AuthApiError)) return { kind: 'unavailable' }
+  if (error.code === 'SERVICE_MAINTENANCE') return { kind: 'unavailable', maintenance: true }
   if (error.code === 'principal_not_active' || error.code === 'principal_ambiguous') return { kind: 'blocked', code: error.code, correlationId: error.correlationId }
   if (error.status === 503 || error.code === 'auth_contract_mismatch') return { kind: 'unavailable', correlationId: error.correlationId }
   return { kind: 'unavailable', correlationId: error.correlationId }
@@ -59,9 +63,92 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const [busyProfileId, setBusyProfileId] = useState<DevelopmentAuthProfileView['id'] | null>(null)
   useEffect(() => {
     if (isLinkedPortal() && state.kind === 'authenticated') {
-      return watchSignedOut('/api/auth/me')
+      return watchAgentStatus()
     }
   }, [state.kind])
+  const [attempt, setAttempt] = useState(0)
+  const [notice, setNotice] = useState('')
+  const [concealed, setConcealed] = useState(false)
+  const principal = state.kind === 'authenticated' ? state.session.user.principalId : undefined
+  useEffect(() => {
+    if (state.kind !== 'unavailable') return
+    const timer = setTimeout(() => setAttempt(n => n + 1), state.maintenance ? 60000 : 15000)
+    return () => clearTimeout(timer)
+  }, [state])
+  useEffect(() => {
+    if (!principal) return
+    const controller = new AbortController()
+    let timer: number | undefined, pending = false, restricted = false, after = 0
+    async function check(identity: boolean) {
+      if (document.hidden || pending || controller.signal.aborted || Date.now() < after) return
+      if (identity) {
+        setConcealed(true)
+        blockWrites(true)
+        restricted = true
+      }
+      pending = true
+      window.clearTimeout(timer)
+      let seconds = 30
+      try {
+        const status = await readStatus(AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
+        if (controller.signal.aborted) return
+        if (['maintenance', 'all', 'writes'].includes(status.state)) {
+          restricted = true
+          blockWrites(true)
+          setConcealed(status.state !== 'writes')
+          setNotice(status.state === 'writes' ? '暫停儲存，請保留輸入。' : 'OrgMaster 維護中，請保留此頁。')
+          seconds = Number.isSafeInteger(status.retry) && Number(status.retry) > 0 ? Number(status.retry) : 60
+          return
+        }
+        if (restricted || identity) {
+          setConcealed(true)
+          blockWrites(true)
+          restricted = true
+          setNotice('正在確認目前身分…')
+          const session = await getCurrentSession()
+          if (controller.signal.aborted) return
+          if (session.user.principalId !== principal) { setState({ kind: 'expired' }); return }
+          invalidateOrgMasterPermissions('permissions-changed')
+          restricted = false
+          blockWrites(false)
+          setConcealed(false)
+        }
+        setNotice(status.state === 'scheduled' ? '預計維護時間 ' + new Date(status.startsAt!).toLocaleString() : '')
+      } catch (error) {
+        if (controller.signal.aborted) return
+        if (error instanceof AuthApiError && [401,403].includes(error.status)) {
+          setState({ kind: 'expired' })
+          return
+        }
+        setNotice(restricted ? '目前無法確認身分，請保留此頁，稍後會再試。' : '暫時無法確認服務狀態。')
+        seconds = 15 + Math.random() * 5
+      } finally {
+        pending = false
+        if (!controller.signal.aborted) {
+          after = Date.now() + (seconds === 30 ? 0 : seconds * 1000)
+          timer = window.setTimeout(() => check(false), seconds * 1000 + 10)
+        }
+      }
+    }
+    const resume = () => { if (!document.hidden) void check(true) }
+    const restore = (event: PageTransitionEvent) => { if (event.persisted) resume() }
+    const assets = (event: Event) => {
+      event.preventDefault()
+      setNotice('版本已更新，請先保留未存變更，再從帳號選單檢查更新。')
+    }
+    timer = window.setTimeout(() => check(false), 1000)
+    document.addEventListener('visibilitychange', resume)
+    window.addEventListener('pageshow', restore)
+    window.addEventListener('vite:preloadError', assets)
+    return () => {
+      controller.abort()
+      blockWrites(false)
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', resume)
+      window.removeEventListener('pageshow', restore)
+      window.removeEventListener('vite:preloadError', assets)
+    }
+  }, [principal])
   const recoveryFlight = useRef<Promise<void> | null>(null)
   const mounted = useRef(false)
 
@@ -117,7 +204,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       }
     })
     return () => { active = false; mounted.current = false }
-  }, [])
+  }, [attempt])
 
   async function submitDevelopmentLogin(profileId: DevelopmentAuthProfileView['id']) {
     if (state.kind !== 'development-login' || busy) return
@@ -195,14 +282,16 @@ export function AuthGate({ children }: { children: ReactNode }) {
       logout,
       recoverSession,
     }}>
-      {children}
+      {notice && <div role="status" className="orgmaster-permission-feedback">{notice}</div>}
+      <div hidden={concealed} inert={concealed} style={{ display: concealed ? 'none' : 'contents' }}>{children}</div>
     </AuthSessionContext.Provider>
   }
 
   if (state.kind === 'loading') return <main className="auth-gate" aria-busy="true"><p><InlineSpinner />正在確認登入狀態…</p></main>
+  if (state.kind === 'expired') return <main className="auth-gate"><h1>登入已失效或帳號已變更</h1><button type="button" onClick={() => window.location.reload()}>返回登入</button></main>
   if (state.kind === 'logout-complete') return <main className="auth-gate"><h1>已安全登出</h1><p>重新整理頁面即可再次登入。</p><button type="button" onClick={() => window.location.reload()}>返回登入</button></main>
   if (state.kind === 'blocked') return <main className="auth-gate"><h1>目前無法進入 OrgMaster</h1><p>{state.code === 'principal_ambiguous' ? '帳號對應存在衝突，請聯絡管理員處理。' : '帳號尚未連結有效員工，請聯絡管理員。'}</p>{state.correlationId && <small>追蹤碼：{state.correlationId}</small>}</main>
-  if (state.kind === 'unavailable') return <main className="auth-gate"><h1>登入服務暫時無法使用</h1><p>系統採安全關閉，尚未載入任何組織資料。請稍後再試。</p>{state.correlationId && <small>追蹤碼：{state.correlationId}</small>}</main>
+  if (state.kind === 'unavailable') return <main className="auth-gate"><h1>{state.maintenance ? 'OrgMaster 維護中' : '登入服務暫時無法使用'}</h1><p>系統採安全關閉，尚未載入任何組織資料。請稍後再試。</p>{state.correlationId && <small>追蹤碼：{state.correlationId}</small>}</main>
   if (state.kind === 'development-login') return <main className="auth-gate">
     <section className="auth-login auth-login--development" aria-labelledby="development-login-title">
       <div><p className="auth-login__eyebrow">地端開發環境</p><h1 id="development-login-title">選擇測試角色</h1></div>

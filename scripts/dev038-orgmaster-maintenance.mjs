@@ -552,6 +552,7 @@ export async function executeOrgmasterMaintenance({
       (await response.text()) !== "系統維護中，請稍後重新整理。\n"
     )
       fail("DEV038_MAINTENANCE_CANONICAL_PROBE_FAILED");
+    await probeMaintenance(d.canonicalOrigin, fetchImpl)
     return observation(`${base}/db-free-maintenance-hold.json`, {
       schemaVersion: "jenfu.dev038.db-free-maintenance-observation.v1",
       maintenanceRef: input.maintenanceRef,
@@ -693,3 +694,25 @@ if (
     console.error(error.code ?? error.message);
     process.exitCode = 1;
   });
+
+export async function probeMaintenance(origin, read = fetch) {
+  let legacy
+  for (const [path, accept] of [['/api/service-status', 'application/json'], ['/api/auth/me', 'application/json'], ['/', 'text/html']]) {
+    const result = await read(new URL(path, origin), { redirect: 'manual', headers: { accept }, signal: AbortSignal.timeout(15000) })
+    const body = await result.text()
+    const type = result.headers.get('content-type')?.split(';')[0]
+    const old = type === 'text/plain' && body === '系統維護中，請稍後重新整理。\n'
+    legacy ??= old
+    let valid = old
+    if (!old && type === accept && path === '/') valid = body.includes('<h1>OrgMaster 維護中</h1>') && body.includes('60 秒')
+    if (!old && type === accept && path !== '/') {
+      const data = JSON.parse(body)
+      valid = data.code === 'SERVICE_MAINTENANCE' && data.retryAfterSeconds === 60 &&
+        (path !== '/api/service-status' || (data.version === 1 && data.scope === 'all' && data.state === 'maintenance' &&
+          data.eventId === 'orgmaster-hold' && Date.parse(data.updatedAt) < Date.parse(data.expiresAt) && Date.parse(data.expiresAt) > Date.now()))
+    }
+    if (!valid || old !== legacy || result.status !== 503 || result.headers.has('set-cookie') ||
+        result.headers.get('cache-control') !== 'no-store' || result.headers.get('retry-after') !== '60')
+      fail('DEV038_MAINTENANCE_CANONICAL_PROBE_FAILED')
+  }
+}

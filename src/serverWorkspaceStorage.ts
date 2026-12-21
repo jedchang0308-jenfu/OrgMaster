@@ -1,3 +1,5 @@
+import { writesBlocked } from './continuity'
+import { orgMasterPermissionFetch } from './auth/permissionInvalidation'
 import { validTags, sectionHeader, selectSections, restoreSections, type SectionDocument } from './workspace/sections'
 import { parseOrgDocument, type OrgDocumentFile } from './documentStorage'
 import type {
@@ -47,7 +49,7 @@ export async function loadWorkspaceIndex(signal?: AbortSignal, preferred?: strin
   if (worker) worker.onerror = () => { unavailable = true }
   try {
     const headers = preferred === undefined ? undefined : { [sectionHeader]: 'v1', 'X-OrgMaster-Open': preferred && isValidWorkspaceId(preferred) ? preferred : '*' }
-    const response = await fetch(SERVER_WORKSPACE_API, { cache: 'no-store', signal, headers })
+    const response = await orgMasterPermissionFetch(SERVER_WORKSPACE_API, { cache: 'no-store', signal, headers })
     if (!response.ok) return failure(response, await readJson(response), 'WORKSPACE_READ_FAILED')
     if (!worker) return parseOpening(await readJson(response))
     const text = await response.text()
@@ -90,7 +92,7 @@ function versionResponse(payload: Record<string, unknown>, id: string, base?: Wo
 
 export async function loadWorkspaceVersion(versionId: string, signal?: AbortSignal, base?: WorkspaceDocumentResult): Promise<WorkspaceClientResult<WorkspaceDocumentResult>> {
   try {
-    const response = await fetch(`${SERVER_WORKSPACE_API}/versions/${encodeURIComponent(versionId)}`, {
+    const response = await orgMasterPermissionFetch(`${SERVER_WORKSPACE_API}/versions/${encodeURIComponent(versionId)}`, {
       cache: 'no-store', signal,
       headers: { [sectionHeader]: base?.version.id === versionId && base.sectionTags ? JSON.stringify(base.sectionTags) : 'v1' },
     })
@@ -109,7 +111,7 @@ export async function createWorkspaceDraft(
   creationRequestId?: string,
 ): Promise<WorkspaceClientResult<{ workspace: OrgWorkspaceIndex; createdVersionId: string }>> {
   try {
-    const response = await fetch(`${SERVER_WORKSPACE_API}/versions`, {
+    const response = await orgMasterPermissionFetch(`${SERVER_WORKSPACE_API}/versions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-OrgMaster-Manifest-Revision': expectedManifestRevision },
       body: JSON.stringify({ sourceVersionId, name, expectedManifestRevision, ...(creationRequestId ? { creationRequestId } : {}) }),
@@ -122,14 +124,47 @@ export async function createWorkspaceDraft(
   }
 }
 
+async function sha256(text: string) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+function pendingSave(digest: string): WorkspaceClientResult<never> {
+  return { status: 'failed', code: 'SAVE_PENDING', message: '儲存結果待確認，請從儲存選單再次查詢。追蹤碼 ' + digest.slice(0, 12) }
+}
+
+async function checkSave(id: string, key: string, digest: string): Promise<WorkspaceClientResult<WorkspaceDocumentResult>> {
+  try {
+    const response = await orgMasterPermissionFetch(`${SERVER_WORKSPACE_API}/versions/${encodeURIComponent(id)}`, {
+      cache: 'no-store', headers: { 'X-OrgMaster-Save-Check': digest }, signal: AbortSignal.timeout(30000),
+    })
+    if (response.ok && response.headers.get('X-OrgMaster-Save-Confirmed') === digest) {
+      const result = versionResponse(await readJson(response), id)
+      if (result.status === 'loaded') {
+        sessionStorage.removeItem(key)
+        return result
+      }
+    }
+  } catch { /* An unavailable receipt cannot establish non-commit. */ }
+  return pendingSave(digest)
+}
+
 export async function saveWorkspaceDocument(
   versionId: string,
   document: OrgDocumentFile,
   expectedVersionRevision: string,
   mode: 'draft-edit' | 'current-maintenance',
   base?: WorkspaceDocumentResult,
+  actor?: string,
 ): Promise<WorkspaceClientResult<WorkspaceDocumentResult>> {
+  let key = '', digest = ''
   try {
+    if (writesBlocked()) return { status: 'failed', code: 'WRITE_PAUSED', message: '暫停儲存，請保留輸入。' }
+    if (actor) {
+      key = 'orgmaster.save.' + await sha256(JSON.stringify([actor, versionId]))
+      const pending = sessionStorage.getItem(key)
+      if (pending) return checkSave(versionId, key, pending)
+    }
     const prior = base?.version.id === versionId && base.version.revision === expectedVersionRevision && base.sectionTags ? base : undefined
     const json = JSON.stringify(prior ? {
       delta: selectSections(document, key => document.state[key] === prior.document.state[key] ||
@@ -144,17 +179,31 @@ export async function saveWorkspaceDocument(
         if (compressed.size < plain.size) body = compressed
       }
     }
-    const response = await fetch(`${SERVER_WORKSPACE_API}/versions/${encodeURIComponent(versionId)}`, {
-      method: 'PUT',
+    if (writesBlocked()) return { status: 'failed', code: 'WRITE_PAUSED', message: '暫停儲存，請保留輸入。' }
+    if (key) {
+      digest = await sha256(json)
+      sessionStorage.setItem(key, digest)
+    }
+    const response = await orgMasterPermissionFetch(`${SERVER_WORKSPACE_API}/versions/${encodeURIComponent(versionId)}`, {
+      method: 'PUT', ...(key && { signal: AbortSignal.timeout(45000) }),
       headers: { 'Content-Type': 'application/json', 'X-OrgMaster-Revision': expectedVersionRevision,
+        ...(digest && { 'X-OrgMaster-Save-Digest': digest }),
         ...(prior ? { [sectionHeader]: JSON.stringify(prior.sectionTags) } : {}),
         ...(typeof body === 'string' ? {} : { 'Content-Encoding': 'gzip' }) },
       body,
     })
     const payload = await readJson(response)
-    if (!response.ok) return failure(response, payload, 'VERSION_SAVE_FAILED')
-    return versionResponse(payload, versionId, prior)
+    const result = response.ok ? versionResponse(payload, versionId, prior) : failure(response, payload, 'VERSION_SAVE_FAILED')
+    if (digest) {
+      if (result.status === 'failed' && ![400,401,403,409].includes(response.status) &&
+          !['EMPLOYEE_REKEY_IN_PROGRESS', 'SERVICE_MAINTENANCE'].includes(String(payload.code ?? payload.error))) {
+        return checkSave(versionId, key, digest)
+      }
+      sessionStorage.removeItem(key)
+    }
+    return result
   } catch {
+    if (digest) return checkSave(versionId, key, digest)
     return { status: 'failed', message: '無法保存組織版本' }
   }
 }
@@ -166,7 +215,7 @@ export async function updateWorkspaceEntryClient(
   name?: string,
 ): Promise<WorkspaceClientResult<OrgWorkspaceIndex>> {
   try {
-    const response = await fetch(`${SERVER_WORKSPACE_API}/versions/${encodeURIComponent(versionId)}`, {
+    const response = await orgMasterPermissionFetch(`${SERVER_WORKSPACE_API}/versions/${encodeURIComponent(versionId)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', 'X-OrgMaster-Manifest-Revision': expectedManifestRevision },
       body: JSON.stringify({ action, name, expectedManifestRevision }),
