@@ -1,7 +1,6 @@
 /** @vitest-environment jsdom */
 import { act, type ComponentProps, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { ReactFlowProvider } from '@xyflow/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DutyMindMapProps } from './components/DutyMindMap'
 import type { Toolbar } from './components/Toolbar'
@@ -34,9 +33,8 @@ const capture = vi.hoisted(() => ({
   canWrite: true,
 }))
 const storage = vi.hoisted(() => ({ index: vi.fn(), load: vi.fn(), create: vi.fn(), save: vi.fn() }))
-vi.mock('./auth/AuthGate', () => ({ AuthGate: ({ children }: { children: ReactNode }) => children, useAuthSession: () => null }))
+vi.mock('./auth/AuthGate', () => ({ useAuthSession: () => null }))
 vi.mock('./auth/OrgMasterPermissionProvider', () => ({
-  OrgMasterPermissionProvider: ({ children }: { children: ReactNode }) => children,
   useOrgMasterPermissions: () => ({
     state: { kind: 'ready', projection: { management: { crossAppOverride: false, administrationAccess: false, workspaceAccess: true } } },
     allows: () => capture.canWrite,
@@ -72,7 +70,7 @@ let root: Root, host: HTMLDivElement
 async function render(url = '/?panels=duties&dutyView=map&duty=shared') {
   window.history.replaceState({}, '', url)
   host = document.createElement('div'); document.body.append(host); root = createRoot(host)
-  await act(async () => root.render(<ReactFlowProvider><App /></ReactFlowProvider>))
+  await act(async () => root.render(<App />))
 }
 async function selectVersion(id: string) { await act(async () => capture.toolbar!.onSelectVersion!(id)) }
 beforeEach(() => {

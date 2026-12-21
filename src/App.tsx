@@ -1,12 +1,11 @@
-import { InlineSpinner } from './components/InlineSpinner'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import {
   applyNodeChanges,
   Background,
   BackgroundVariant,
   Controls,
   MiniMap,
-  ReactFlow,
+  ReactFlow, ReactFlowProvider,
   ViewportPortal,
   useReactFlow,
   type EdgeTypes,
@@ -14,10 +13,9 @@ import {
   type NodeTypes,
   type OnNodeDrag,
 } from '@xyflow/react'
-import '@xyflow/react/dist/style.css'
 import { AlertTriangle, Check, MousePointerClick, Trash2, UserRoundPlus } from 'lucide-react'
-import { AuthGate, useAuthSession } from './auth/AuthGate'
-import { OrgMasterPermissionProvider, useOrgMasterPermissions } from './auth/OrgMasterPermissionProvider'
+import { useAuthSession } from './auth/AuthGate'
+import { useOrgMasterPermissions } from './auth/OrgMasterPermissionProvider'
 import { appEntryRoute } from './auth/appEntryRoute'
 import { FmsRoleAssignmentWorkspace } from './components/FmsRoleAssignmentWorkspace'
 import { FmsCatalogActivationWorkspace } from './components/FmsCatalogActivationWorkspace'
@@ -74,7 +72,6 @@ import {
 } from './positionDragInteraction'
 import { Toolbar } from './components/Toolbar'
 import { DutyCenter } from './components/DutyCenter'
-import { DutyMindMap } from './components/DutyMindMap'
 import { DutyPlanningTabs, type DutyWorkspaceView } from './components/DutyPlanningTabs'
 import { DEFAULT_DUTY_MAP_VIEW, type DutyMapViewState } from './dutyMap'
 import { dutyMapNavigationContext } from './workspace/dutyNavigation'
@@ -83,11 +80,9 @@ import { initializeDutyMapDraft } from './dutyMapDraft'
 import { DutyDetailDrawer } from './components/DutyDetailDrawer'
 import { DutyDeleteDialog, DutyEditDialog } from './components/DutyDialogs'
 import { startOpeningDirectory } from './components/GovernanceUsers'
-import { GovernanceCenter } from './components/GovernanceCenter'
 import { AdministrationPage } from './components/AdministrationPage'
 import { VersionWorkspacePanel } from './components/VersionWorkspacePanel'
 import { ManagementMethodListPage } from './components/managementMethods/ManagementMethodListPage'
-import { ManagementMethodDocumentPage } from './components/managementMethods/ManagementMethodDocumentPage'
 import {
   RoleCombinationRiskPanel,
   RoleRiskDetail,
@@ -158,6 +153,15 @@ import {
 } from './workspace/relationPlacement'
 import { getWorkspaceModule } from './workspace/moduleRegistry'
 import type { WorkspaceEnvironment, WorkspaceHydrationState, WorkspaceModuleContextMap, WorkspaceModuleId } from './workspace/types'
+
+function lazyPanel<P extends object>(load: () => Promise<(props: P) => ReactNode>) {
+  const Panel = lazy(() => load().then(component => ({ default: component }))
+    .catch(() => ({ default: () => <p role="alert">無法載入面板，請儲存其他工作後重新整理。</p> })))
+  return (props: P) => <Suspense fallback={<p role="status">載入中…</p>}><Panel {...props} /></Suspense>
+}
+const DutyMindMap = lazyPanel(async () => (await import('./components/DutyMindMap')).DutyMindMap)
+const GovernanceCenter = lazyPanel(async () => (await import('./components/GovernanceCenter')).GovernanceCenter)
+const ManagementMethodDocumentPage = lazyPanel(async () => (await import('./components/managementMethods/ManagementMethodDocumentPage')).ManagementMethodDocumentPage)
 
 const nodeTypes: NodeTypes = { org: OrgNode }
 const edgeTypes: EdgeTypes = { orthogonal: OrthogonalEdge }
@@ -2935,7 +2939,7 @@ function ProtectedApp() {
     )
   }
   const renderPanelMasterDataDetail = (moduleId: MasterDataModuleId) => {
-    const context = workspaceController.state.session.panels[moduleId]?.context
+    const { panels } = workspaceController.state.session
     const closePanelDetail = (selection: DirectorySelection | null) => {
       void workspaceController.requestWorkspaceDetailTransition(moduleId, { visible: false }).then((result) => {
         if (result.kind !== 'allow') return
@@ -2947,43 +2951,34 @@ function ProtectedApp() {
         })
       })
     }
-    if (moduleId === 'employees' && (context as WorkspaceModuleContextMap['employees'] | undefined)?.employeeId) return (
-      <DirectoryDetailPanel
-        selection={{ kind: 'employees', id: (context as WorkspaceModuleContextMap['employees']).employeeId! }}
-        employees={employees}
-        departments={departments}
-        organizationLevels={organizationLevels}
-        members={positionViews}
-        onSetPrimaryAssignment={changePrimaryAssignment}
-        editingEnabled={masterDataEditingEnabled}
-        identityMutationAllowed={workspaceMutationAllowed}
-        accountMutationEnvironmentAllowed={accountMutationEnvironmentAllowed}
-        governanceRefreshToken={governanceRefreshToken}
-        onGovernanceChanged={() => setGovernanceRefreshToken((value) => value + 1)}
-        onSelectPosition={selectPositionFromMasterDetail}
-        onSelectEntity={selectEntityFromMasterDetail}
-        onClose={() => closePanelDetail({ kind: 'employees', id: (context as WorkspaceModuleContextMap['employees']).employeeId! })}
-      />
-    )
-    if (moduleId === 'departments' && (context as WorkspaceModuleContextMap['departments'] | undefined)?.departmentId) return (
-      <DirectoryDetailPanel
-        selection={{ kind: 'departments', id: (context as WorkspaceModuleContextMap['departments']).departmentId! }}
-        employees={employees}
-        departments={departments}
-        organizationLevels={organizationLevels}
-        members={positionViews}
-        onSetPrimaryAssignment={changePrimaryAssignment}
-        editingEnabled={masterDataEditingEnabled}
-        onSelectPosition={selectPositionFromMasterDetail}
-        onSelectEntity={selectEntityFromMasterDetail}
-        onClose={() => closePanelDetail({ kind: 'departments', id: (context as WorkspaceModuleContextMap['departments']).departmentId! })}
-      />
-    )
-    if (moduleId === 'positions' && (context as WorkspaceModuleContextMap['positions'] | undefined)?.positionId) {
-      const positionId = (context as WorkspaceModuleContextMap['positions']).positionId!
-      return renderPositionInspector(positionId, () => closePanelDetail({ kind: 'positions', id: positionId }))
+    if (moduleId === 'positions') {
+      const id = panels.positions?.context.positionId
+      return id ? renderPositionInspector(id, () => closePanelDetail({ kind: 'positions', id })) : null
     }
-    return null
+    if (moduleId !== 'employees' && moduleId !== 'departments') return null
+    const id = moduleId === 'employees' ? panels.employees?.context.employeeId : panels.departments?.context.departmentId
+    if (!id) return null
+    const selection = { kind: moduleId, id }
+    return (
+      <DirectoryDetailPanel
+        selection={selection}
+        employees={employees}
+        departments={departments}
+        organizationLevels={organizationLevels}
+        members={positionViews}
+        onSetPrimaryAssignment={changePrimaryAssignment}
+        editingEnabled={masterDataEditingEnabled}
+        {...(moduleId === 'employees' && {
+          identityMutationAllowed: workspaceMutationAllowed,
+          accountMutationEnvironmentAllowed,
+          governanceRefreshToken,
+          onGovernanceChanged: () => setGovernanceRefreshToken(value => value + 1),
+        })}
+        onSelectPosition={selectPositionFromMasterDetail}
+        onSelectEntity={selectEntityFromMasterDetail}
+        onClose={() => closePanelDetail(selection)}
+      />
+    )
   }
   const closeDutyConfigurationDetail = () => {
     const dutyId = selectedDutyForConfiguration?.id ?? null
@@ -3582,18 +3577,13 @@ function ProtectedApp() {
   )
 }
 
-function AppEntry() {
+export default function App() {
   const { state } = useOrgMasterPermissions()
-  if (state.kind === 'loading') return <main role="status"><InlineSpinner />正在確認操作權限…</main>
   if (state.kind !== 'ready') return null
   const pathname = typeof window !== 'undefined' ? window.location.pathname : '/'
   const route = appEntryRoute(pathname, state.projection.management)
   if (route === 'administration') return <AdministrationPage />
   if (route === 'fms-role-assignments') return <FmsRoleAssignmentWorkspace />
   if (route === 'fms-catalog-activation') return <FmsCatalogActivationWorkspace />
-  return <ProtectedApp />
-}
-
-export default function App() {
-  return <AuthGate><OrgMasterPermissionProvider><AppEntry /></OrgMasterPermissionProvider></AuthGate>
+  return <ReactFlowProvider><ProtectedApp /></ReactFlowProvider>
 }
