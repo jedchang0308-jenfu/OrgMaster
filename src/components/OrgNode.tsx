@@ -1,11 +1,6 @@
 import { memo, useMemo, useState, type KeyboardEvent } from 'react'
 import { ChevronDown, GitBranch } from 'lucide-react'
-import {
-  Handle,
-  Position,
-  type Node,
-  type NodeProps,
-} from '@xyflow/react'
+import type { Node, NodeProps } from '@xyflow/react'
 import type { Assignment, Employee, Point, PositionView, RoleCombinationRiskLevel } from '../types'
 import type { RegisteredDropTarget, WorkspaceEntityDragPayloadV1 } from '../workspace/entityDrag'
 import type { RelationPlacementCandidate } from '../workspace/relationPlacement'
@@ -106,17 +101,6 @@ function OrgNodeComponent({ data, selected }: NodeProps<OrgFlowNode>) {
 
   return (
     <>
-      <Handle id="target-top" type="target" position={Position.Top} isConnectable={false} />
-      <Handle id="target-left" type="target" position={Position.Left} isConnectable={false} />
-      <Handle id="source-bottom" type="source" position={Position.Bottom} isConnectable={false} />
-      <Handle
-        id="source-bottom-right"
-        type="source"
-        position={Position.Bottom}
-        isConnectable={false}
-        style={{ left: '10%' }}
-      />
-
       {showDragPlaceholder && <div className="org-node__drag-placeholder" aria-hidden="true" />}
 
       <article
@@ -154,7 +138,7 @@ function OrgNodeComponent({ data, selected }: NodeProps<OrgFlowNode>) {
           <button
             type="button"
             className="org-node__title nodrag"
-            tabIndex={undefined}
+            title={member.title}
             onPointerDown={(event) => {
               event.stopPropagation()
             }}
@@ -204,12 +188,10 @@ function OrgNodeComponent({ data, selected }: NodeProps<OrgFlowNode>) {
                     })
                     : {})}
                 >
-                  <span>
-                    {employee.name}
-                    <small className={`org-node__employee-type${assignmentType === '兼' ? ' org-node__employee-type--secondary' : ''}`}>
-                      {assignmentType}
-                    </small>
-                  </span>
+                  <span>{employee.name}</span>
+                  <small className={`org-node__employee-type${assignmentType === '兼' ? ' org-node__employee-type--secondary' : ''}`}>
+                    {assignmentType}
+                  </small>
               </button>
             )
           }) : (

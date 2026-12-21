@@ -431,13 +431,12 @@ describe('DutyMindMap RD UI checks', () => {
     act(() => search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })))
     expect(host.querySelector('[aria-label="選定職掌明細"]')?.textContent).toContain(duty.description)
     if (writable) {
-      click(button(host, '編輯說明'))
       const textarea = host.querySelector<HTMLTextAreaElement>('[aria-label="編輯職掌說明"]')!
       act(() => {
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, '更新職掌說明')
         textarea.dispatchEvent(new Event('input', { bubbles: true }))
       })
-      act(() => textarea.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+      act(() => textarea.dispatchEvent(new FocusEvent('focusout', { bubbles: true })))
       expect(host.querySelector('[role="alert"]')).toBeNull()
       expect(host.querySelector('[aria-label="選定職掌明細"]')?.textContent).toContain('更新職掌說明')
       expect(latest).toEqual({ ...initial, duties: initial.duties.map(d => d.id === duty.id ? { ...d, description: '更新職掌說明' } : d) })

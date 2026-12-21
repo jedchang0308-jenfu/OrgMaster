@@ -12,6 +12,7 @@ interface VersionWorkspacePanelProps {
   onArchive: (versionId: string) => void
   onRestore: (versionId: string) => void
   onEnterCurrentMaintenance: () => void
+  onCompare?: () => void
   onClose: () => void
   busy?: boolean
   mutationAllowed?: boolean
@@ -27,6 +28,7 @@ export function VersionWorkspacePanel({
   onArchive,
   onRestore,
   onEnterCurrentMaintenance,
+  onCompare,
   onClose,
   busy = false,
   mutationAllowed = true,
@@ -42,7 +44,6 @@ export function VersionWorkspacePanel({
   const submitCreate = () => {
     if (!draftName.trim() || !sourceVersionId) return
     onCreate(sourceVersionId, draftName)
-    setDraftName('')
   }
 
   return (
@@ -56,11 +57,12 @@ export function VersionWorkspacePanel({
         {!mutationAllowed && <div className="workspace-mode-status" role="status">目前裝置僅提供唯讀；可切換版本查看內容</div>}
         {mutationAllowed && <section className="workspace-drawer__create">
           <label>
-            <span>從版本建立草稿</span>
+            <span>建立組織草稿</span>
             <select value={sourceVersionId} onChange={(event) => setSourceVersionId(event.target.value)}>
               {activeVersions.map((version) => <option key={version.id} value={version.id}>{version.name}</option>)}
             </select>
           </label>
+          <small>從選定版本複製所有部門的組織與分工，供獨立試排。</small>
           <form className="workspace-drawer__create-row" onSubmit={event => { event.preventDefault(); if (!busy) submitCreate() }}>
             <input autoFocus={focusDraftName} value={draftName} onChange={(event) => setDraftName(event.target.value)} placeholder="例如：管理部整併方案" maxLength={60} aria-label="草稿名稱" />
             <button type="submit" className="button-primary" disabled={busy || !draftName.trim()}><CopyPlus size={15} />建立</button>
@@ -81,6 +83,7 @@ export function VersionWorkspacePanel({
                     {selected && <Check size={15} aria-label="目前選取" />}
                   </button>
                   <div className="workspace-version-row__actions">
+                    {!isCurrent && selected && onCompare && <button className="button-secondary" onClick={onCompare}>比較</button>}
                     {isCurrent && selected && mutationAllowed && <button type="button" className="button-secondary workspace-version-row__maintain" onClick={onEnterCurrentMaintenance}>維護</button>}
                     {!isCurrent && mutationAllowed && <>
                       <button type="button" className="icon-button" onClick={() => { setRenameId(version.id); setRenameName(version.name) }} aria-label={`重新命名 ${version.name}`} title="重新命名">⋯</button>

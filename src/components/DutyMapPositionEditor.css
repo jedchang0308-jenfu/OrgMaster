@@ -17,6 +17,10 @@
 .duty-map-position-editor__header button { flex: 0 0 32px; }
 .duty-map-position-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin: 0; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .duty-map-position-summary dt { font-weight: 600; margin: 0 0 4px; }
+.duty-map-position-summary__lane-button { display: grid; width: 100%; min-height: 64px; align-content: start; gap: 4px; padding: 8px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.duty-map-position-summary__lane-button:hover { border-color: #dbe5df; background: #f6f9f7; }
+.duty-map-position-summary__lane-button:focus-visible { outline: 2px solid #b6cfc1; outline-offset: 1px; }
+.duty-map-position-summary__lane-button strong { font-weight: 600; }
 .duty-map-position-editor.duty-map-position-editor .duty-map-position-summary__lane-button[aria-pressed="true"] { background: #205f4e; color: #fff; border-color: #205f4e; }
 .duty-map-position-summary dd { margin: 0; }
 .duty-map-position-summary ul, .duty-map-position-editor__positions { list-style: none; margin: 0; padding: 0; }

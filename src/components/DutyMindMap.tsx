@@ -1,3 +1,4 @@
+import { dutyAuditForSnapshot } from '../dutyPlanningPresentation'
 import { InlineSpinner } from './InlineSpinner'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
@@ -12,6 +13,7 @@ import type { DutyMapEdit } from '../dutyMapEditing'
 import { dutyMapDropMode, planDutyMapDrop } from '../dutyMapDrop'
 import { DutyMapPositionEditor, DutyMapPositionSummary } from './DutyMapPositionEditor'
 import type { OrganizationCommand, OrganizationCommandResult } from '../organizationCommands'
+import type { DutyConfigurationExactLane } from '../dutyConfigurationRoute'
 import type { OrgDirectoryState } from '../types'
 import { DutyMapRelationshipLayer } from './DutyMapRelationshipLayer'
 import { DutyMapSelectableNode } from './DutyMapSelectableNode'
@@ -40,6 +42,10 @@ function toggleChoice(ids: string[], id: string) {
 export interface DutyMindMapProps {
   versionId: string | null
   revision?: string | null
+  methodRefresh?: number
+  comparisonTarget?: DutyMapNodeRef
+  onCompare?: () => void
+  onReturnToComparison?: () => void
   context: DutyMapViewState
   onContextChange: (state: DutyMapViewState) => void
   onOpenMethod: (methodId: string) => void
@@ -74,7 +80,13 @@ function nodePath(projection: DutyMapProjection, ref: DutyMapNodeRef) {
   return [dept?.name, ref.kind === 'duty' ? group?.title : null, ref.kind !== 'department' ? nodeTitle(projection, ref) : null].filter(Boolean).join(' › ')
 }
 
-export function DutyMindMap({ versionId, revision, context, onContextChange, onOpenMethod, onCreateDraft, onOpenDraftWorkspace, positionState, onPositionCommand, requestedDutyId, onRequestedDutyHandled, editableState, onEdit, hasUnsavedChanges = false, onSave, onNavigate = () => undefined }: DutyMindMapProps) {
+export function DutyMindMap({ versionId, revision, methodRefresh, comparisonTarget, onCompare, onReturnToComparison, context, onContextChange, onOpenMethod, onCreateDraft, onOpenDraftWorkspace, positionState, onPositionCommand, requestedDutyId, onRequestedDutyHandled, editableState, onEdit, hasUnsavedChanges = false, onSave, onNavigate = () => undefined }: DutyMindMapProps) {
+  useEffect(() => {
+    if (!positionState || positionState.duties.length < 300 || typeof requestIdleCallback === 'undefined') return
+    const id = requestIdleCallback(() => dutyAuditForSnapshot(positionState))
+    return () => cancelIdleCallback(id)
+  }, [positionState])
+
   const [loaded, setLoaded] = useState<{ requested: string | null; requestedRevision: string | null | undefined; projection: DutyMapProjection } | null>(null)
   const [loadError, setLoadError] = useState(false), [retry, setRetry] = useState(0)
   const [result, setResult] = useState<DutyMapReviewResult | null>(null)
@@ -85,14 +97,14 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
   const [nodeHeights, setNodeHeights] = useState<ReadonlyMap<string, number>>(() => new Map())
   const [collapsedDepartments, setCollapsedDepartments] = useState<string[]>([])
   const [positionDutyId, setPositionDutyId] = useState<string | null>(null)
+  const [positionLane, setPositionLane] = useState<DutyConfigurationExactLane | undefined>()
   const [navigationNotice, setNavigationNotice] = useState('')
   const handledDuty = useRef<string | null>(null)
+  const handledComparison = useRef<DutyMapNodeRef | undefined>(undefined)
   const [detailOpen, setDetailOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false), [query, setQuery] = useState(''), [searchIndex, setSearchIndex] = useState(-1)
   const [menu, setMenu] = useState<{ x: number; y: number; key: string } | null>(null)
   const [editing, setEditing] = useState<{ target: DutyMapNodeRef; value: string; selectAll?: boolean } | null>(null)
-  const [descriptionEdit, setDescriptionEdit] = useState<string | null>(null)
-  const descriptionDraft = useRef('')
   const editSession = useRef<string | null>(null)
   const pendingSave = useRef(false)
   const [editError, setEditError] = useState<string | null>(null)
@@ -134,11 +146,16 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
   const restore = useRef<{ versionId: string; context: DutyMapViewState; viewport: { scale: number; left: number; top: number }; collapsed: string[]; detailOpen: boolean } | null>(null)
   const namespace = useId().replace(/:/g, '')
   const serverProjection = loaded?.requested === versionId ? loaded.projection : null
-  const projection = useMemo(() => serverProjection && editableState && onEdit ? { ...serverProjection, map: editableState.dutyMap ?? null, departments: editableState.departments, duties: editableState.duties } : serverProjection, [serverProjection, editableState, !!onEdit])
+  const projection = useMemo(() => serverProjection && editableState && onEdit ? {
+    ...serverProjection,
+    map: editableState.dutyMap ? { ...editableState.dutyMap, methodLinks: serverProjection.map?.methodLinks ?? [] } : null,
+    departments: editableState.departments,
+    duties: editableState.duties,
+  } : serverProjection, [serverProjection, editableState, !!onEdit])
   const [positionAnchor, setPositionAnchor] = useState<HTMLElement | null>(null)
   const activeResult = !hasUnsavedChanges && result && result.versionId === projection?.versionId && result.revision === projection.revision ? result : null
   const findings = activeResult?.findings.filter(f => !findingFilter || f.kind === findingFilter) ?? []
-  const layout = useMemo(() => projection ? buildDutyMapLayout(projection, context, { collapsedDepartmentIds: collapsedDepartments, nodeHeights }) : null, [projection, context.departmentIds.join('|'), context.chapterIds.join('|'), context.methodIds.join('|'), context.flywheelIds.join('|'), context.level, context.showChapters, context.showMethods, context.expandedGroupIds.join('\0'), collapsedDepartments, nodeHeights])
+  const layout = useMemo(() => projection?.map ? buildDutyMapLayout(projection, context, { collapsedDepartmentIds: collapsedDepartments, nodeHeights }) : null, [projection, context.departmentIds.join('|'), context.chapterIds.join('|'), context.methodIds.join('|'), context.flywheelIds.join('|'), context.level, context.showChapters, context.showMethods, context.expandedGroupIds.join('\0'), collapsedDepartments, nodeHeights])
   useLayoutEffect(() => {
     const node = positionDutyId && [...(rootElement.current?.querySelectorAll<HTMLElement>('[data-duty-map-node]') ?? [])]
       .find(element => element.dataset.dutyMapNode === 'duty:' + positionDutyId)
@@ -172,6 +189,10 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
   // The company center is the origin before layout normalization. Keep that
   // reference fixed on screen so moving a selected topic cannot drag the camera.
   const companyCenter = layout && { x: layout.company.x + layout.company.width / 2, y: layout.company.y + layout.company.height / 2 }
+  const resizeAnchorNode = layout && selectedKey && selectedKey !== 'company' ? layout.nodes.find(node => node.key === selectedKey) : undefined
+  const resizeAnchorPoint = resizeAnchorNode
+    ? { x: resizeAnchorNode.x + resizeAnchorNode.width / 2, y: resizeAnchorNode.y + resizeAnchorNode.height / 2 }
+    : undefined
   const canvas = useMindMapViewport({
     scene: { width: layout?.width ?? 1, height: layout?.height ?? 1 },
     bounds: layout?.bounds ?? { x: 0, y: 0, width: 1, height: 1 },
@@ -179,6 +200,7 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
     resetKey: [projection?.versionId, context.departmentIds.join('|'), context.chapterIds.join('|'), context.methodIds.join('|'), context.flywheelIds.join('|'), context.level, viewReset].join('|'),
     anchorKey: 'company',
     anchorPoint: companyCenter ?? undefined,
+    resizeAnchorPoint,
   })
   const viewport = canvas.viewportRef
   useLayoutEffect(() => {
@@ -207,10 +229,14 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
     }
   }
   async function openMethod(methodId: string) {
-    if (rootElement.current && document.fullscreenElement === rootElement.current) {
+    if (projection?.versionKind !== 'draft' && rootElement.current && document.fullscreenElement === rootElement.current) {
       if (!await toggleFullscreen()) return
     }
     onOpenMethod(methodId)
+  }
+  async function openDraftWorkspace(dutyId?: string) {
+    if (isFullscreen && !await toggleFullscreen()) return
+    onOpenDraftWorkspace?.(dutyId)
   }
   useEffect(() => {
     if (!filterCategory && !(isFullscreen && filtersOpen)) return
@@ -272,9 +298,8 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
     window.addEventListener('keyup', releaseSpace); window.addEventListener('blur', blur)
     return () => { window.removeEventListener('keyup', releaseSpace); window.removeEventListener('blur', blur); if (marqueeFrame.current !== null) cancelAnimationFrame(marqueeFrame.current) }
   }, [])
-  useEffect(() => { if (!editing && !descriptionEdit && pendingSave.current) { pendingSave.current = false; onSave?.() } }, [editing, descriptionEdit, editableState, onSave])
+  useEffect(() => { if (!editing && pendingSave.current) { pendingSave.current = false; onSave?.() } }, [editing, editableState, onSave])
   useEffect(() => {
-    setDescriptionEdit(null)
     setDragging(null)
     dropPreview.set(null)
     dragForest.current = []
@@ -294,10 +319,10 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
     return () => window.removeEventListener('pointerdown', close)
   }, [menu])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const controller = new AbortController(), current = ++generation.current
     reviewController.current?.abort(); requestLock.current = false; restore.current = null
-    if (loaded?.requested !== versionId) { setLoaded(null); setPositionDutyId(null); setNavigationNotice(''); setCollapsedDepartments([]); setDetailOpen(false); setMenu(null); setCanvasSelection(null); selection.setSelection([]); setSelectionCount(0); pendingSelection.current = null; setClipboard(null); setRelationshipSource(undefined); setEditing(null); editSession.current = null; setEditError(null) }
+    if (loaded && loaded.requested !== versionId) { setLoaded(null); setPositionDutyId(null); setNavigationNotice(''); setCollapsedDepartments([]); setDetailOpen(false); setMenu(null); setCanvasSelection(null); selection.setSelection([]); setSelectionCount(0); pendingSelection.current = null; setClipboard(null); setRelationshipSource(undefined); setEditing(null); editSession.current = null; setEditError(null) }
     setLoadError(false); setResult(null); setReviewing(false); setReviewError(false); setSelectedFinding(null); setFindingFilter(''); setCreateError(null)
     dutyMapClient.get(versionId, controller.signal).then(value => {
       if (controller.signal.aborted || current !== generation.current) return
@@ -305,7 +330,7 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
       setLoaded({ requested: versionId, requestedRevision: revision, projection: value })
     }).catch(() => { if (!controller.signal.aborted && current === generation.current) setLoadError(true) })
     return () => { controller.abort(); reviewController.current?.abort(); generation.current++ }
-  }, [versionId, revision, retry])
+  }, [versionId, revision, retry, methodRefresh])
 
   useEffect(() => {
     if (!hasUnsavedChanges) return
@@ -477,6 +502,13 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
     if (onRequestedDutyHandled) onRequestedDutyHandled(next)
     else onContextChange(next)
   }, [requestedDutyId, projection, onPositionCommand, positionState, onRequestedDutyHandled])
+  useEffect(() => {
+    if (!comparisonTarget) { handledComparison.current = undefined; return }
+    if (!projection || handledComparison.current === comparisonTarget) return
+    handledComparison.current = comparisonTarget
+    onContextChange(revealTarget(comparisonTarget))
+    setDetailOpen(true)
+  }, [comparisonTarget, projection])
   const selectKey = (key: string) => {
     pendingFocus.current = key
     if (key === 'company') { setCanvasSelection('company'); change({ selectedNode: null }) }
@@ -763,18 +795,15 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
   const selected = context.selectedNode
   const selectedTitle = projection && selected ? nodeTitle(projection, selected) : null
   const selectedDuty = selected?.kind === 'duty' ? projection?.duties.find(d => d.id === selected.id) : null
-  const positionActions = selectedDuty && positionState && <>
-    <DutyMapPositionSummary state={positionState} dutyId={selectedDuty.id} />
-    {onPositionCommand
-      ? <button type="button" onClick={() => setPositionDutyId(selectedDuty.id)}>配置職位…</button>
-      : onOpenDraftWorkspace && <button type="button" onClick={() => onOpenDraftWorkspace(selectedDuty.id)}>在草稿中配置</button>}
-  </>
-  const commitDescription = (saveNow = false) => {
-    if (!descriptionEdit || descriptionEdit !== selectedDuty?.id) return
-    if (!applyEdit({ type: 'describe-duty', dutyId: descriptionEdit, description: descriptionDraft.current })) return
-    pendingSave.current = saveNow
-    setDescriptionEdit(null)
+  const openPositionEditor = (dutyId: string, lane?: DutyConfigurationExactLane) => {
+    setPositionLane(lane)
+    setPositionDutyId(dutyId)
   }
+  const positionActions = selectedDuty && positionState && <>
+    <DutyMapPositionSummary state={positionState} dutyId={selectedDuty.id}
+      onSelectLane={onPositionCommand ? lane => openPositionEditor(selectedDuty.id, lane) : undefined} />
+    {!onPositionCommand && onOpenDraftWorkspace && <button type="button" onClick={() => void openDraftWorkspace(selectedDuty.id)}>在草稿中配置</button>}
+  </>
   const membership = selectedDuty ? projection?.map?.memberships.find(m => m.dutyId === selectedDuty.id) : null
   const shownFinding = findings.find(f => f.id === selectedFinding)
   const flywheels = projection?.map?.flywheels.filter(f => context.flywheelIds.includes(f.id)) ?? []
@@ -888,6 +917,7 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
     } else void toggleFullscreen()
   }}>
     <DutyPlanningTabs view="map" onNavigate={onNavigate}>
+      {(onReturnToComparison || onCompare) && <button type="button" onClick={onReturnToComparison ?? onCompare}>{onReturnToComparison ? '返回差異清單' : '比較'}</button>}
       {projection?.map && <details ref={filtersRef} className="duty-mind-map__filters" open={!compactFilters || filtersOpen || filterCategory !== null} onToggle={event => { if (compactFilters) setFiltersOpen(event.currentTarget.open); if (!event.currentTarget.open) setFilterCategory(null) }}>
         <summary aria-label={activeFilterCount ? `關係圖篩選，已套用${activeFilterCount}項` : '關係圖篩選'}>篩選{activeFilterCount > 0 && <span className="duty-mind-map__filter-count" aria-hidden="true">{activeFilterCount}</span>}</summary>
         <div className="duty-mind-map__filter-content">
@@ -925,7 +955,7 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
         </div>
       </details>}
       {isFullscreen ? fullscreenButton : clearFiltersButton}
-      {!isFullscreen && projection?.map && !onEdit && onOpenDraftWorkspace && <button type="button" className="duty-mind-map__edit-draft" onClick={() => onOpenDraftWorkspace()}>草稿編輯</button>}
+      {projection?.map && !onEdit && onOpenDraftWorkspace && <button type="button" className="duty-mind-map__edit-draft" onClick={() => void openDraftWorkspace()}>草稿編輯</button>}
     </DutyPlanningTabs>
     {navigationNotice && <p role="status">{navigationNotice}</p>}
     {loadError ? <div role="alert" className="duty-mind-map__empty">職掌關係圖讀取失敗<button type="button" onClick={() => setRetry(n => n + 1)}>重新載入</button></div> : !projection ? <p role="status"><InlineSpinner />正在載入職掌關係圖…</p> : !projection.map ? <div className="duty-mind-map__empty"><p>此版本尚未建立部門職掌對應</p>{!!projection.duties.length && directorySearch}{onCreateDraft && <button type="button" disabled={creating} onClick={async () => { setCreating(true); setCreateError(null); try { await onCreateDraft() } catch (error) { setCreateError(error instanceof DutyMapSeedConflict ? error.message : '草稿建立結果未確認，請重新載入版本清單') } finally { setCreating(false) } }}>{creating ? <><InlineSpinner />建立中…</> : '建立職掌規劃草稿'}</button>}{createError && <p role="alert">{createError}</p>}</div> : <>
@@ -943,10 +973,14 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
               {layout.nodes.map(node => {
                 const marked = nodeFindings.get(node.key) ?? []
                 const emphasized = shownFinding && marked.some(f => f.id === shownFinding.id)
+                const dutyDescription = node.ref.kind === 'duty'
+                  ? projection.duties.find(duty => duty.id === node.ref.id)?.description?.trim()
+                  : undefined
+                const descriptionTooltipId = `${namespace}-duty-description-${node.ref.id}`
                 const expanded = node.ref.kind === 'department' ? context.level !== 'departments' && !collapsedDepartments.includes(node.ref.id) : node.expanded
                 const childCount = node.ref.kind === 'department' ? projection.map!.groups.filter(g => g.departmentId === node.ref.id).length : node.ref.kind === 'group' ? projection.map!.memberships.filter(m => m.groupId === node.ref.id).length : 0
                 const titleEdit = editing && dutyMapTargetKey(editing.target) === node.key ? editing : null
-                return <DutyMapSelectableNode key={node.key} selection={selection} preview={dropPreview} nodeKey={node.key} data-duty-map-node={node.key} data-parent-key={node.parentKey} data-side={node.side} className={`duty-mind-map__node duty-mind-map__node--${node.ref.kind}${emphasized ? ' is-finding' : ''}${cutKeys.includes(node.key) ? ' is-cut' : ''}${relationshipSource === node.ref.id ? ' is-relationship-source' : ''}${dragging && dutyMapTargetKey(dragging) === node.key ? ' is-dragging' : ''}${query.trim() && node.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()) ? ' is-search-match' : ''}`} style={rectStyle(node)} draggable={!!onEdit && !editing} onDragStart={event => startTopicDrag(event, node)} onDragEnd={clearDrag} onDragOver={event => previewTopicDrop(event, node)} onDragLeave={event => leaveTopicDrop(event, node.key)} onDrop={event => dropTopic(event, node)} onContextMenu={e => openMenu(e, node.key)}>{selected => <>
+                return <DutyMapSelectableNode key={node.key} selection={selection} preview={dropPreview} nodeKey={node.key} data-duty-map-node={node.key} data-parent-key={node.parentKey} data-side={node.side} className={`duty-mind-map__node duty-mind-map__node--${node.ref.kind}${dutyDescription ? ' has-description' : ''}${emphasized ? ' is-finding' : ''}${cutKeys.includes(node.key) ? ' is-cut' : ''}${relationshipSource === node.ref.id ? ' is-relationship-source' : ''}${dragging && dutyMapTargetKey(dragging) === node.key ? ' is-dragging' : ''}${query.trim() && node.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()) ? ' is-search-match' : ''}`} style={rectStyle(node)} draggable={!!onEdit && !editing} onDragStart={event => startTopicDrag(event, node)} onDragEnd={clearDrag} onDragOver={event => previewTopicDrop(event, node)} onDragLeave={event => leaveTopicDrop(event, node.key)} onDrop={event => dropTopic(event, node)} onContextMenu={e => openMenu(e, node.key)}>{selected => <>
                   <span className="duty-mind-map__title-slot" style={{ width: node.titleWidth }}>
                     <button
                       type="button"
@@ -992,6 +1026,17 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
                     />}
                   </span>
                   {node.ref.kind !== 'department' && tags(node.ref as DutyMapTarget)}
+                  {dutyDescription && <>
+                    <button
+                      type="button"
+                      className="duty-mind-map__description-help"
+                      aria-label={`查看職掌說明：${node.title}`}
+                      aria-describedby={descriptionTooltipId}
+                      onClick={event => event.stopPropagation()}
+                      onDoubleClick={event => event.stopPropagation()}
+                    >?</button>
+                    <span id={descriptionTooltipId} className="duty-mind-map__description-tooltip" role="tooltip">{dutyDescription}</span>
+                  </>}
                   {!!childCount && <button type="button" className="duty-mind-map__fold" aria-label={`${expanded ? '收合' : '展開'}${node.title}`} aria-expanded={expanded} onClick={() => toggleNode(node.ref)}>{expanded ? <Minus size={12} aria-hidden="true" /> : childCount}</button>}
                   {!!marked.length && <button type="button" className="duty-mind-map__ai-mark" aria-label={`AI 盤點：${node.title}`} onClick={() => showFinding(marked[0], node.ref)}>AI {marked.length}</button>}
                 </>}</DutyMapSelectableNode>
@@ -1024,7 +1069,7 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
           </div>}
           <div className="duty-mind-map__zoom" aria-label="畫布控制"><button type="button" title="全圖" aria-label="全圖" onClick={canvas.fit}><Maximize size={15} /></button><button type="button" title="聚焦選定主題" aria-label="聚焦選定主題" onClick={focusSelected}><Focus size={15} /></button><span className="duty-mind-map__control-separator" /><button type="button" aria-label="縮小關係圖" onClick={() => canvas.zoomBy(-ZOOM_BUTTON_STEP)}><Minus size={15} /></button><button type="button" aria-label="100%" title="實際大小（Ctrl+0）" onClick={() => canvas.zoomTo(1)}><output aria-label="縮放比例">{getZoomPercentText(canvas.scale)}</output></button><button type="button" aria-label="放大關係圖" onClick={() => canvas.zoomBy(ZOOM_BUTTON_STEP)}><Plus size={15} /></button></div>
           {menu && <div className="duty-mind-map__context-menu" role="menu" aria-label="心智圖操作" style={{ left: menu.x, top: menu.y }} onPointerDown={e => e.stopPropagation()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') { setMenu(null); viewport.current?.focus() } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) { e.preventDefault(); const items = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('[role=menuitem]')]; const i = items.indexOf(document.activeElement as HTMLButtonElement); items[e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus() } }}>
-            {menu.key.startsWith('duty:') && onPositionCommand && positionState && <button type="button" role="menuitem" onClick={() => { setPositionDutyId(menu.key.slice(5)); setMenu(null) }}>配置職位…</button>}
+            {menu.key.startsWith('duty:') && onPositionCommand && positionState && <button type="button" role="menuitem" onClick={() => { openPositionEditor(menu.key.slice(5)); setMenu(null) }}>配置職位…</button>}
             {(selected || selectedKey === 'company') && <button type="button" role="menuitem" onClick={() => captureClipboard('copy')}><Copy size={15} />複製<span>Ctrl+C</span></button>}
             {selected && onEdit && <button type="button" role="menuitem" onClick={() => captureClipboard('cut')}><Scissors size={15} />剪下<span>Ctrl+X</span></button>}
             {onEdit && <button type="button" role="menuitem" onClick={() => {void pasteFromMenu()}}><ClipboardPaste size={15} />貼上<span>Ctrl+V</span></button>}
@@ -1036,23 +1081,24 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
         </div>
         {((detailOpen && selectedTitle) || shownFinding) && <aside className="duty-mind-map__detail" aria-label="職掌與盤點明細">
           {shownFinding && <section aria-label="AI 盤點理由"><h3>AI 盤點 · {findingNames[shownFinding.kind]}</h3><strong>{shownFinding.summary}</strong><ul>{dutyMapFindingRefs(projection, shownFinding).map(ref => <li key={dutyMapTargetKey(ref)}>{nodePath(projection, ref)}{ref.kind !== 'department' && <ul aria-label="已登錄章節對應">{dutyMapChapterLinks(projection, ref as DutyMapTarget, ref.kind === 'group').map(link => <li key={link.id}>{link.kind === 'collaboration' ? '跨章交接' : '主要歸章'}：{projection.chapters.find(c => c.chapterId === link.chapterId)?.displayName}{link.explanation ? ` · ${link.explanation}` : ''}</li>)}</ul>}</li>)}{shownFinding.chapterIds.map(id => <li key={id}>{projection.chapters.find(c => c.chapterId === id)?.displayName}</li>)}</ul><dl><dt>已登錄事實</dt><dd>{shownFinding.observed}</dd><dt>建議</dt><dd>{shownFinding.suggestion}</dd><dt>理由</dt><dd>{shownFinding.reason}</dd></dl></section>}
-          {selected && selectedTitle && <section aria-label="選定職掌明細"><header><h3>{selectedTitle}</h3><button type="button" aria-label="關閉職掌明細" onClick={() => { setDescriptionEdit(null); setDetailOpen(false); setSelectedFinding(null); viewport.current?.focus() }}>×</button></header><p className="duty-mind-map__path">{nodePath(projection, selected)}</p>{membership?.planningStage === 'long-term' && <p className="duty-mind-map__planning">中長期規劃</p>}{selectedDuty && (onEdit && descriptionEdit === selectedDuty.id
-            ? <form className="duty-mind-map__description-editor" onSubmit={event => { event.preventDefault(); commitDescription() }}>
-              <textarea autoFocus aria-label="編輯職掌說明" defaultValue={descriptionDraft.current} maxLength={2000} onChange={event => { descriptionDraft.current = event.target.value }} onKeyDown={event => {
-                event.stopPropagation()
-                if (event.nativeEvent.isComposing) return
-                if (event.key === 'Escape') { event.preventDefault(); setDescriptionEdit(null) }
-                if ((event.ctrlKey || event.metaKey) && ['s', 'Enter'].includes(event.key === 'Enter' ? 'Enter' : event.key.toLowerCase())) {
-                  event.preventDefault()
-                  commitDescription(event.key !== 'Enter')
-                }
-              }} />
-              <div className="duty-mind-map__description-actions"><button type="submit">套用說明</button><button type="button" onClick={() => setDescriptionEdit(null)}>取消</button></div>
-            </form>
-            : <>
-              <p className="duty-mind-map__description">{selectedDuty.description || '尚未提供職掌說明'}</p>
-              {onEdit && <button type="button" onClick={() => { descriptionDraft.current = selectedDuty.description ?? ''; setDescriptionEdit(selectedDuty.id) }}>編輯說明</button>}
-            </>)}{positionActions}{selected.kind !== 'department' && <><dl>{dutyMapChapterLinks(projection, selected as DutyMapTarget).map(link => <div key={link.id}><dt>{link.kind === 'collaboration' ? '↗ 跨章交接' : '主要歸章'} · {projection.chapters.find(c => c.chapterId === link.chapterId)?.displayName}</dt>{link.explanation && <dd>{link.explanation}</dd>}</div>)}</dl>{methods(selected as DutyMapTarget, selected.kind === 'duty' ? '本細項辦法' : '本大項共通辦法')}{selected.kind === 'duty' && membership && methods({ kind: 'group', id: membership.groupId }, '所屬大項共通辦法')}</>}</section>}
+          {selected && selectedTitle && <section aria-label="選定職掌明細"><header>
+            {selectedDuty && onEdit
+              ? <textarea className="duty-mind-map__detail-title" aria-label="編輯職掌名稱" defaultValue={selectedTitle} key={selectedDuty.id + ':' + selectedTitle} rows={1}
+                  ref={element => { if (element) { element.style.height = 'auto'; element.style.height = element.scrollHeight + 'px' } }}
+                  onInput={event => { const element = event.currentTarget; element.style.height = 'auto'; element.style.height = element.scrollHeight + 'px' }}
+                  onBlur={event => { const title = event.currentTarget.value.trim(); if (title && title !== selectedTitle) { pendingSave.current = true; if (!applyEdit({ type: 'rename', target: selected, title })) pendingSave.current = false } }}
+                  onKeyDown={event => { event.stopPropagation(); if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } if (event.key === 'Escape') { event.currentTarget.value = selectedTitle; event.currentTarget.blur() } }} />
+              : <h3>{selectedTitle}</h3>}
+            <button type="button" aria-label="關閉職掌明細" onClick={() => { setDetailOpen(false); setSelectedFinding(null); viewport.current?.focus() }}>×</button>
+          </header>{membership?.planningStage === 'long-term' && <p className="duty-mind-map__planning">中長期規劃</p>}
+            {selectedDuty && (onEdit
+              ? <textarea className="duty-mind-map__detail-description-editor" aria-label="編輯職掌說明" defaultValue={selectedDuty.description ?? ''} key={selectedDuty.id + ':' + (selectedDuty.description ?? '')} maxLength={2000} rows={1}
+                  ref={element => { if (element) { element.style.height = 'auto'; element.style.height = Math.max(44, element.scrollHeight) + 'px' } }}
+                  onInput={event => { const element = event.currentTarget; element.style.height = 'auto'; element.style.height = Math.max(44, element.scrollHeight) + 'px' }}
+                  onBlur={event => { const description = event.currentTarget.value; if (description !== (selectedDuty.description ?? '')) { pendingSave.current = true; if (!applyEdit({ type: 'describe-duty', dutyId: selectedDuty.id, description })) pendingSave.current = false } }}
+                  onKeyDown={event => { event.stopPropagation(); if (event.key === 'Escape') { event.currentTarget.value = selectedDuty.description ?? ''; event.currentTarget.blur() } }}
+                />
+              : <p className="duty-mind-map__description">{selectedDuty.description || '尚未提供職掌說明'}</p>)}{positionActions}{selected.kind !== 'department' && <><dl>{dutyMapChapterLinks(projection, selected as DutyMapTarget).map(link => <div key={link.id}><dt>{link.kind === 'collaboration' ? '↗ 跨章交接' : '主要歸章'} · {projection.chapters.find(c => c.chapterId === link.chapterId)?.displayName}</dt>{link.explanation && <dd>{link.explanation}</dd>}</div>)}</dl>{methods(selected as DutyMapTarget, selected.kind === 'duty' ? '本細項辦法' : '本大項共通辦法')}{selected.kind === 'duty' && membership && methods({ kind: 'group', id: membership.groupId }, '所屬大項共通辦法')}</>}</section>}
         </aside>}
       </div>}
     </>}
@@ -1061,7 +1107,7 @@ export function DutyMindMap({ versionId, revision, context, onContextChange, onO
       <p>{selectedDuty.description || '尚未提供職掌說明'}</p>{positionActions}
     </aside>}
     {projection && !loadError && positionDutyId && positionState && onPositionCommand && rootElement.current && <DutyMapPositionEditor
-      state={positionState} dutyId={positionDutyId} onCommand={onPositionCommand} host={rootElement.current}
+      state={positionState} dutyId={positionDutyId} initialLane={positionLane} onCommand={onPositionCommand} host={rootElement.current}
       anchor={positionAnchor}
       onClose={() => setPositionDutyId(null)} />}
   </section>

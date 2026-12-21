@@ -257,6 +257,7 @@ export function isEditableWorkspaceMode(mode: 'current-view' | 'current-maintena
 export type WorkspaceMode = 'current-view' | 'current-maintenance' | 'draft-edit'
 
 export interface WorkspaceDocumentResult {
+  sectionTags?: import('./workspace/sections').SectionTags
   version: OrgWorkspaceVersionSummary
   document: OrgDocumentFile
 }

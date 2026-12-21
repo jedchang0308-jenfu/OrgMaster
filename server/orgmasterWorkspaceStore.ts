@@ -24,13 +24,14 @@ import {
 import { readStoredDocument } from './orgmasterApi'
 import { hashFileContent, withOrgMasterRootLock, writeVerifiedAtomicFile } from './orgmasterFileStore'
 import { assertMigrationWritesAllowed } from './orgmasterMigrationGate'
+import { scenarioArtifact, scenarioForNewDraft, withoutMethodLinks } from './scenarioMethodStore'
 import {
   OrgmasterPersistenceError,
-  persistenceArtifactExists,
   orgmasterPdmPublicationEnabled,
   readPersistenceArtifact,
   readPersistenceWorkspaceSnapshot,
   usesCloudSqlPersistence,
+  withPersistenceTransaction,
   writePersistenceArtifacts,
   persistenceTransactionActive,
 } from './orgmasterPersistenceRepository'
@@ -83,22 +84,46 @@ async function readManifest(rootDirectory: string) {
 
 const writeAtomic = writeVerifiedAtomicFile
 
+// Only cache validation of the exact bytes. Always re-read persistence, verify
+// access at the API and project links per reader. A private copy prevents one
+// caller's changes from leaking to the next. Bound retention to two large files.
+const validatedVersions = new Map<string, { revision: string; raw: string; document: string; kind: OrgDocumentFile['kind']; savedAt: string }>()
+
 async function readVersion(rootDirectory: string, entry: OrgWorkspaceEntry): Promise<WorkspaceDocumentResult> {
   const path = versionPath(rootDirectory, entry.id)
-  const stored = await readPersistenceArtifact({ localPath: path, artifactKey: `orgmaster-versions/${entry.id}.json`, artifactKind: 'workspace-version' })
+  const cached = validatedVersions.get(path)
+  const stored = await readPersistenceArtifact({
+    localPath: path, artifactKey: `orgmaster-versions/${entry.id}.json`, artifactKind: 'workspace-version',
+    deferLocalPayload: !!cached,
+  })
+  const expected = entry.kind === 'current' ? 'document' : 'draft'
+  if (cached && cached.revision === stored.revision && cached.raw === stored.raw) {
+    if (cached.kind !== expected) throw new WorkspaceStoreError('VERSION_INVALID')
+    // Summary polling needs only metadata. Materialize a private copy per reader on demand.
+    let copy: OrgDocumentFile | undefined
+    return {
+      version: { ...entry, updatedAt: cached.savedAt, revision: stored.revision, loadStatus: 'ready' },
+      get document(): OrgDocumentFile { return copy ??= JSON.parse(cached.document) }
+    }
+  }
   const parsed = parseOrgDocument(stored.payload)
   if (!parsed.ok) throw new WorkspaceStoreError('VERSION_INVALID', parsed.code)
-  if ((entry.kind === 'current' && parsed.document.kind !== 'document') || (entry.kind === 'draft' && parsed.document.kind !== 'draft')) {
-    throw new WorkspaceStoreError('VERSION_INVALID')
+  const document = parsed.document
+  if (document.kind !== expected) throw new WorkspaceStoreError('VERSION_INVALID')
+  if (stored.raw?.length >= 65536 && stored.raw.length <= 8388608) {
+    validatedVersions.delete(path)
+    if (validatedVersions.size >= 2) validatedVersions.delete(validatedVersions.keys().next().value!)
+    validatedVersions.set(path, { revision: stored.revision, raw: stored.raw, document: JSON.stringify(document),
+      kind: document.kind, savedAt: document.savedAt })
   }
   return {
     version: {
       ...entry,
-      updatedAt: parsed.document.savedAt,
+      updatedAt: document.savedAt,
       revision: stored.revision,
       loadStatus: 'ready',
     },
-    document: parsed.document,
+    document,
   }
 }
 
@@ -186,42 +211,80 @@ async function migrateWorkspace(rootDirectory: string) {
   const signature = hashBytes(JSON.stringify(normalized.state)).slice(0, 20)
   const currentVersionId = `current-${signature}`
   const manifest = createWorkspaceManifest(currentVersionId, normalized.savedAt)
+  const raw = `${JSON.stringify(manifest, null, 2)}\n`
+  await assertMigrationWritesAllowed(rootDirectory)
   await writeAtomic(versionPath(rootDirectory, currentVersionId), `${JSON.stringify(normalized, null, 2)}\n`)
-  await writeAtomic(paths.manifest, `${JSON.stringify(manifest, null, 2)}\n`)
-  return manifest
+  await writeAtomic(paths.manifest, raw)
+  return { manifest, raw, revision: hashBytes(raw) }
 }
 
 async function ensureManifest(rootDirectory: string) {
-  const paths = getWorkspacePaths(rootDirectory)
-  if (!(await persistenceArtifactExists(paths.manifest, 'orgmaster-workspace.v1.json'))) {
+  try {
+    return await readManifest(rootDirectory)
+  } catch (error) {
+    const code = (error as { code?: string })?.code
+    if (code !== 'ENOENT' && code !== 'PERSISTENCE_ARTIFACT_NOT_FOUND') throw error
     if (usesCloudSqlPersistence()) throw new WorkspaceStoreError('WORKSPACE_NOT_FOUND')
     return migrateWorkspace(rootDirectory)
   }
-  return (await readManifest(rootDirectory)).manifest
+}
+
+async function readSummary(rootDirectory: string, entry: OrgWorkspaceEntry, capture?: (result: WorkspaceDocumentResult) => void): Promise<OrgWorkspaceVersionSummary> {
+  try {
+    const result = await readVersion(rootDirectory, entry)
+    capture?.(result)
+    return result.version
+  } catch (error) {
+    return entryFailure(entry, error instanceof WorkspaceStoreError ? error.code : 'VERSION_INVALID')
+  }
 }
 
 export async function getWorkspaceIndex(rootDirectory = process.cwd()): Promise<OrgWorkspaceIndex> {
+  await assertMigrationWritesAllowed(rootDirectory)
   if (usesCloudSqlPersistence()) return readCloudWorkspaceIndex()
-  let manifestRead: Awaited<ReturnType<typeof readManifest>>
-  try {
-    manifestRead = await readManifest(rootDirectory)
-  } catch (error) {
-    if (!(error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT')) throw error
-    await migrateWorkspace(rootDirectory)
-    manifestRead = await readManifest(rootDirectory)
+  const { manifest, revision } = await ensureManifest(rootDirectory)
+  return indexFromManifest(rootDirectory, manifest, revision, persistenceTransactionActive() ? 1 : 2, undefined, true)
+}
+
+// Reuse the validated document for this request only. The API must still project
+// method links for the verified reader before including it in the response.
+export async function openWorkspace(root: string, preferredId: string) {
+  await assertMigrationWritesAllowed(root)
+  if (usesCloudSqlPersistence()) {
+    const index = await readCloudWorkspaceIndex()
+    const selected = index.versions.find(v => v.id === preferredId) ?? index.versions.find(v => v.id === index.currentVersionId)
+    const result = selected?.loadStatus === 'ready' ? await readVersion(root, selected) : undefined
+    return { index, opening: result && result.version.revision === selected?.revision ? result : undefined }
   }
-  const manifest = manifestRead.manifest
+  const { manifest, revision } = await ensureManifest(root)
+  const selectedId = manifest.entries.some(entry => entry.id === preferredId) ? preferredId : manifest.currentVersionId
+  let opening: WorkspaceDocumentResult | undefined
+  const index = await indexFromManifest(root, manifest, revision, 2, result => {
+    if (result.version.id === selectedId) opening = result
+  })
+  return { index, opening }
+}
+
+// Governance needs the authoritative current document, never draft summaries.
+export async function getCurrentWorkspaceSource(root: string) {
+  await assertMigrationWritesAllowed(root)
+  const { manifest } = await ensureManifest(root)
+  return versionFromManifest(root, manifest, manifest.currentVersionId)
+}
+
+// A normal index request uses at most half of the four-client local PG pool.
+// Mutation responses already own a transaction client and read sequentially.
+async function indexFromManifest(rootDirectory: string, manifest: OrgWorkspaceManifest, revision: string, concurrency: 1 | 2, capture?: (result: WorkspaceDocumentResult) => void, cachedLocal = false): Promise<OrgWorkspaceIndex> {
   const summaries: OrgWorkspaceVersionSummary[] = []
-  // Keep the current transaction's native client sequential; retain main's
-  // cached local summaries outside that transaction.
-  if (persistenceTransactionActive()) {
-    for (const entry of manifest.entries) summaries.push(await readLocalEntrySummary(rootDirectory, entry))
-  } else summaries.push(...await Promise.all(manifest.entries.map(entry => readLocalEntrySummary(rootDirectory, entry))))
+  for (let start = 0; start < manifest.entries.length; start += concurrency) {
+    const batch = manifest.entries.slice(start, start + concurrency)
+    summaries.push(...await Promise.all(batch.map(entry => cachedLocal ? readLocalEntrySummary(rootDirectory, entry) : readSummary(rootDirectory, entry, capture))))
+  }
   return {
     app: 'OrgMaster',
     workspaceVersion: 1,
     currentVersionId: manifest.currentVersionId,
-    manifestRevision: manifestRead.revision,
+    manifestRevision: revision,
     versions: sortWorkspaceEntries(summaries),
   }
 }
@@ -239,7 +302,16 @@ export async function readCurrentWorkspaceVersion(rootDirectory: string): Promis
 }
 
 export async function getWorkspaceVersionUnlocked(rootDirectory: string, versionId: string): Promise<WorkspaceDocumentResult> {
-  const manifest = await ensureManifest(rootDirectory)
+  const { manifest } = await ensureManifest(rootDirectory)
+  return versionFromManifest(rootDirectory, manifest, versionId)
+}
+
+export async function readExistingWorkspaceVersion(rootDirectory: string, versionId: string) {
+  const { manifest } = await readManifest(rootDirectory)
+  return versionFromManifest(rootDirectory, manifest, versionId)
+}
+
+function versionFromManifest(rootDirectory: string, manifest: OrgWorkspaceManifest, versionId: string) {
   const entry = manifest.entries.find((candidate) => candidate.id === versionId)
   if (!entry) throw new WorkspaceStoreError('WORKSPACE_ENTRY_NOT_FOUND')
   return readVersion(rootDirectory, entry)
@@ -256,42 +328,57 @@ export async function createWorkspaceDraft(
   const updatedBy = workspaceWriterPrincipal(actorPrincipalId)
   if (creationRequestId !== undefined && (typeof creationRequestId !== 'string'
     || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(creationRequestId))) throw new WorkspaceStoreError('WORKSPACE_ENTRY_INVALID')
-  return withOrgMasterRootLock(rootDirectory, async () => {
+  return withPersistenceTransaction(() => withOrgMasterRootLock(rootDirectory, async () => {
     await assertMigrationWritesAllowed(rootDirectory)
     const current = await readManifest(rootDirectory)
     if (current.revision !== expectedManifestRevision) throw new WorkspaceStoreError('MANIFEST_CONFLICT')
-    const source = await getWorkspaceVersion(rootDirectory, sourceVersionId)
+    const source = await versionFromManifest(rootDirectory, current.manifest, sourceVersionId)
     const requestId = typeof creationRequestId === 'string' ? creationRequestId : randomUUID()
     const id = `draft-${requestId}`
     const entryResult = createDraftEntry(current.manifest, sourceVersionId, name, id, new Date().toISOString())
     if (!entryResult.ok) throw new WorkspaceStoreError(entryResult.code)
-    const document = createOrgDocumentFile(source.document.state, 'draft')
+    const scenario = await scenarioForNewDraft(rootDirectory, source)
+    // Legacy descendants retain their source link IDs privately until explicit initialization.
+    const document = createOrgDocumentFile(scenario.baselineAt ? withoutMethodLinks(source.document.state) : source.document.state, 'draft')
     const createdEntry = updatedBy ? { ...entryResult.value, creationRequestId: requestId, createdByPrincipalId: updatedBy } : entryResult.value
     const nextManifest = { ...current.manifest, entries: [...current.manifest.entries, createdEntry] }
     await assertMigrationWritesAllowed(rootDirectory)
+    const manifestKey = 'orgmaster-workspace.v1.json'
+    let manifestRevision: string
     try {
-      await writePersistenceArtifacts([
+      const written = await writePersistenceArtifacts([
+        scenarioArtifact(rootDirectory, id, scenario, null),
         {
           artifactKey: `orgmaster-versions/${id}.json`, artifactKind: 'workspace-version', localPath: versionPath(rootDirectory, id),
           payload: document as unknown as Record<string, unknown>, raw: `${JSON.stringify(document, null, 2)}\n`, expectedRevision: null,
         },
         {
-          artifactKey: 'orgmaster-workspace.v1.json', artifactKind: 'workspace-manifest', localPath: getWorkspacePaths(rootDirectory).manifest,
+          artifactKey: manifestKey, artifactKind: 'workspace-manifest', localPath: getWorkspacePaths(rootDirectory).manifest,
           payload: nextManifest as unknown as Record<string, unknown>, raw: `${JSON.stringify(nextManifest, null, 2)}\n`, expectedRevision: current.revision,
         },
       ], { updatedBy, reasonCode: 'workspace_draft_create' })
+      manifestRevision = written.revisions[manifestKey]
+      if (usesCloudSqlPersistence()) {
+        // Capture the org and method baselines from one coherent source even
+        // when another process edits its organization while we are copying media.
+        const verified = await readExistingWorkspaceVersion(rootDirectory, sourceVersionId)
+        if (verified.version.revision !== source.version.revision) throw new WorkspaceStoreError('VERSION_CONFLICT')
+      }
     } catch (error) {
       if (error instanceof OrgmasterPersistenceError && error.code === 'PERSISTENCE_REVISION_CONFLICT') throw new WorkspaceStoreError('MANIFEST_CONFLICT')
       throw error
     }
-    return { workspace: await getWorkspaceIndex(rootDirectory), createdVersionId: id }
-  })
+    await assertMigrationWritesAllowed(rootDirectory)
+    return { workspace: await indexFromManifest(rootDirectory, nextManifest, manifestRevision, 1), createdVersionId: id }
+  }))
 }
+
+type WorkspaceSaveInput = OrgDocumentFile | ((current: WorkspaceDocumentResult) => Promise<OrgDocumentFile>)
 
 export async function saveWorkspaceVersion(
   rootDirectory: string,
   versionId: string,
-  document: OrgDocumentFile,
+  document: WorkspaceSaveInput,
   expectedVersionRevision: string,
   mode: 'draft-edit' | 'current-maintenance',
   actorPrincipalId?: string,
@@ -305,7 +392,7 @@ export async function saveWorkspaceVersion(
 export async function saveWorkspaceVersionUnlocked(
   rootDirectory: string,
   versionId: string,
-  document: OrgDocumentFile,
+  input: WorkspaceSaveInput,
   expectedVersionRevision: string,
   mode: 'draft-edit' | 'current-maintenance',
   actorPrincipalId?: string,
@@ -318,6 +405,7 @@ export async function saveWorkspaceVersionUnlocked(
     if ((entry.kind === 'current' && mode !== 'current-maintenance') || (entry.kind === 'draft' && mode !== 'draft-edit')) throw new WorkspaceStoreError('VERSION_INVALID')
     const current = await readVersion(rootDirectory, entry)
     if (current.version.revision !== expectedVersionRevision) throw new WorkspaceStoreError('VERSION_CONFLICT')
+    const document = typeof input === 'function' ? await input(current) : input
     const compatibleDocument = document?.state && document.state.dutyMap === undefined && current.document.state.dutyMap
       ? { ...document, state: { ...document.state, dutyMap: current.document.state.dutyMap } }
       : document
@@ -355,15 +443,19 @@ export async function updateWorkspaceEntry(
         : restoreDraftEntry(current.manifest, versionId)
     if (!result.ok) throw new WorkspaceStoreError(result.code)
     await assertMigrationWritesAllowed(rootDirectory)
+    const manifestKey = 'orgmaster-workspace.v1.json'
+    let manifestRevision: string
     try {
-      await writePersistenceArtifacts([{
-        artifactKey: 'orgmaster-workspace.v1.json', artifactKind: 'workspace-manifest', localPath: getWorkspacePaths(rootDirectory).manifest,
+      const written = await writePersistenceArtifacts([{
+        artifactKey: manifestKey, artifactKind: 'workspace-manifest', localPath: getWorkspacePaths(rootDirectory).manifest,
         payload: result.value as unknown as Record<string, unknown>, raw: `${JSON.stringify(result.value, null, 2)}\n`, expectedRevision: current.revision,
       }], { updatedBy, reasonCode: `workspace_${action}` })
+      manifestRevision = written.revisions[manifestKey]
     } catch (error) {
       if (error instanceof OrgmasterPersistenceError && error.code === 'PERSISTENCE_REVISION_CONFLICT') throw new WorkspaceStoreError('MANIFEST_CONFLICT')
       throw error
     }
-    return getWorkspaceIndex(rootDirectory)
+    await assertMigrationWritesAllowed(rootDirectory)
+    return indexFromManifest(rootDirectory, result.value, manifestRevision, 1)
   })
 }

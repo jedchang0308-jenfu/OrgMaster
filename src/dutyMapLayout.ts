@@ -177,11 +177,12 @@ function nodeSize(projection: DutyMapProjection, view: DutyMapViewState, ref: Du
   // Annotations follow the title in one horizontal row. Reserve their complete
   // width so branches, adjacent topics and fit-to-view include readable methods.
   const labels = [...tags, ...(!department && view.showMethods ? getDutyMapMethods(projection, ref as DutyMapTarget).map(dutyMapMethodLabel) : [])]
+  const hasDescription = ref.kind === 'duty' && !!projection.duties.find(duty => duty.id === ref.id)?.description?.trim()
   const titleWidth = Math.ceil(Math.max(18, Math.min(department ? 166 : 246, Math.max(...title.split('\n').map(line => textWidth(line, 14))))))
   const labelWidths = labels.map(label => Math.ceil(Math.min(246, textWidth(label, 11) + 10)))
   const annotationsWidth = labelWidths.reduce((sum, width) => sum + width, 0) + Math.max(0, labels.length - 1) * 2
   const annotationsHeight = Math.max(0, ...labels.map((label, i) => textLines(label, labelWidths[i] - 10, 11) * 18))
-  return { titleWidth, width: titleWidth + 14 + (labels.length ? annotationsWidth + 6 : 0), height: Math.max(30, 8 + Math.max(textLines(title, titleWidth, 14) * 22, annotationsHeight)) }
+  return { titleWidth, width: titleWidth + 14 + (hasDescription ? 20 : 0) + (labels.length ? annotationsWidth + 6 : 0), height: Math.max(30, 8 + Math.max(textLines(title, titleWidth, 14) * 22, annotationsHeight)) }
 }
 const stackHeight = (heights: number[], gap: number) => heights.reduce((sum, height) => sum + height, 0) + Math.max(0, heights.length - 1) * gap
 function unionRects(rects: DutyMapRect[]): DutyMapRect {

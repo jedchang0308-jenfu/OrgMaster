@@ -95,6 +95,15 @@ export async function initializeManagementMethodStore(root: string, principalId:
 
 export async function readManagementMethodStore(root = process.cwd()) { try { return await readRaw(root) } catch (error) { if (error instanceof ManagementMethodStoreError && error.code === 'MANAGEMENT_METHOD_STORE_MISSING') return ensureManagementMethodStore(root); throw error } }
 
+/** A historical capture must distinguish an absent catalog from an unreadable one. */
+export async function readExistingMethodCatalog(root: string) {
+  try { return (await readRaw(root)).store }
+  catch (error) {
+    if (error instanceof ManagementMethodStoreError && error.code === 'MANAGEMENT_METHOD_STORE_MISSING') return null
+    throw error
+  }
+}
+
 async function persist(root: string, current: { raw: string; revision: string }, next: ManagementMethodStoreV1) {
   await assertMigrationWritesAllowed(root)
   validateStore(next)

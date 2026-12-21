@@ -1,6 +1,7 @@
+import { firstById } from './collections'
 import { assignEmployee, currentDateKey, getActiveAssignments, isAssignmentActive, unassignEmployee } from './assignments'
 import { resolveAdministrativeApprover } from './administrativeApproval'
-import type { Assignment, Employee, OrgDirectoryState } from './types'
+import type { OrgDirectoryState } from './types'
 
 export type EmployeeResponsibilityValidationCode =
   | 'PRIMARY_ASSIGNMENT_UNKNOWN'
@@ -39,20 +40,6 @@ export type EmployeeResponsibilityValidationResult =
 
 function rejected(state: OrgDirectoryState, code: EmployeeResponsibilityMutationCode): EmployeeResponsibilityMutationResult {
   return { status: 'rejected', code, state }
-}
-
-function getAssignmentById(assignments: Assignment[], assignmentId: string) {
-  return assignments.find((assignment) => assignment.id === assignmentId)
-}
-
-function isCurrentRegularAssignment(
-  assignment: Assignment,
-  state: OrgDirectoryState,
-  asOf?: string,
-) {
-  const position = state.positions.find((candidate) => candidate.id === assignment.positionId)
-  const current = asOf ? isAssignmentActive(assignment, asOf) : assignment.validTo === null
-  return current && assignment.assignmentType === 'regular' && position?.status === 'active'
 }
 
 export function validateEmployeeResponsibilities(
@@ -108,7 +95,7 @@ export function setPrimaryAssignment(
   const employee = state.employees.find((candidate) => candidate.id === employeeId)
   if (!employee) return rejected(state, 'UNKNOWN_EMPLOYEE')
 
-  const assignment = getAssignmentById(state.assignments, assignmentId)
+  const assignment = state.assignments.find(item => item.id === assignmentId)
   if (!assignment) return rejected(state, 'UNKNOWN_ASSIGNMENT')
   if (assignment.employeeId !== employeeId) return rejected(state, 'ASSIGNMENT_NOT_OWNED')
   if (!isAssignmentActive(assignment, asOf)) return rejected(state, 'ASSIGNMENT_NOT_CURRENT')
@@ -176,13 +163,16 @@ export function reconcileEmployeeResponsibilities(
 ): OrgDirectoryState {
   const employeeIds = new Set(state.employees.map((employee) => employee.id))
   const assignmentById = new Map(state.assignments.map((assignment) => [assignment.id, assignment]))
+  const positions = firstById(state.positions)
   let changed = false
 
   const employees = state.employees.map((employee) => {
     let primaryAssignmentId = employee.primaryAssignmentId
     if (primaryAssignmentId) {
       const assignment = assignmentById.get(primaryAssignmentId)
-      if (!assignment || assignment.employeeId !== employee.id || !isCurrentRegularAssignment(assignment, state, asOf)) {
+      if (!assignment || assignment.employeeId !== employee.id || assignment.assignmentType !== 'regular'
+        || !(asOf ? isAssignmentActive(assignment, asOf) : assignment.validTo === null)
+        || positions.get(assignment.positionId)?.status !== 'active') {
         primaryAssignmentId = null
       }
     }

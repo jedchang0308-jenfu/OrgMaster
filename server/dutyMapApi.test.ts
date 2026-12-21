@@ -19,6 +19,7 @@ import { createOrgmasterDutyMapMiddleware, mapDutyMapError, type DutyMapApiDepen
 import * as governance from './orgmasterGovernanceStore'
 import { setVerifiedRequestIdentity, readVerifiedRequestIdentity, setTrustedRequestIdentityRevalidator } from './orgmasterRequestIdentity'
 import { createWorkspaceManifest } from '../src/versionWorkspace'
+import { mockMapScenario } from './scenarioMethod.testFixture'
 
 const timestamp = '2026-01-01T00:00:00.000Z'
 function version(id = 'draft-1', kind: 'current' | 'draft' = 'draft'): WorkspaceDocumentResult {
@@ -88,6 +89,7 @@ function invoke(dependencies: DutyMapApiDependencies, input: { root?: string; pa
 }
 function setup() {
   const selected = version()
+  mockMapScenario(selected, [method('readable'), method('restricted')])
   const readVersion = vi.fn(async () => structuredClone(selected))
   const generate = vi.fn(async () => ({ findings: [] }))
   const dependencies: DutyMapApiDependencies = {
@@ -138,6 +140,7 @@ describe('DEV-071 duty map API RD self-check', () => {
     expect(new Set(reply.body.links.map((link: any) => link.departmentId)).size).toBe(2)
     expect(reply.body.links.every((link: any) => link.departmentName && link.groupTitle && link.title)).toBe(true)
     f.selected.document.state.dutyMap!.methodLinks.shift()
+    mockMapScenario(f.selected, [method('readable'), method('restricted')])
     expect((await invoke(f.dependencies, { path: '/api/orgmaster/duty-map/method-links?versionId=draft-1&methodId=readable' }).finished).body.links).toHaveLength(1)
     const updatedMap = (await invoke(f.dependencies).finished).body
     expect(updatedMap.map.methodLinks).toHaveLength(1)
@@ -311,6 +314,7 @@ describe('DEV-071 duty map API RD self-check', () => {
     roots.push(root)
     const draft = version()
     draft.version.status = 'archived'
+    mockMapScenario(draft, [method('readable')])
     draft.version.archivedAt = timestamp
     const current = version('current-1', 'current')
     const manifest = createWorkspaceManifest(current.version.id, timestamp)

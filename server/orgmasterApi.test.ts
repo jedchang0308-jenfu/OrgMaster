@@ -1,3 +1,4 @@
+import { gzipSync } from 'node:zlib'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -74,11 +75,11 @@ async function withPersistenceMode<T>(mode: 'local-json' | 'cloud-sql', run: () 
   }
 }
 
-async function dispatchWorkspaceRequest(method: string, url: string, body: Record<string, unknown>, session?: OrgmasterSession) {
+async function dispatchWorkspaceRequest(method: string, url: string, body: Record<string, unknown>, session?: OrgmasterSession, compressed?: Buffer, root?: string) {
   const request = new PassThrough() as PassThrough & IncomingMessage
   request.method = method
   request.url = url
-  request.headers = {}
+  request.headers = compressed ? { 'content-encoding': 'gzip' } : {}
   if (session) setVerifiedRequestIdentity(request, session)
   let complete!: (result: { statusCode: number; body: string }) => void
   const completed = new Promise<{ statusCode: number; body: string }>((resolve) => { complete = resolve })
@@ -91,8 +92,8 @@ async function dispatchWorkspaceRequest(method: string, url: string, body: Recor
       complete({ statusCode: this.statusCode, body: String(body ?? '') })
     },
   } as unknown as ServerResponse
-  createOrgmasterApiMiddleware()(request, response, () => { throw new Error('Unexpected middleware continuation') })
-  request.end(JSON.stringify(body))
+  createOrgmasterApiMiddleware(root)(request, response, () => { throw new Error('Unexpected middleware continuation') })
+  request.end(compressed ?? JSON.stringify(body))
   return completed
 }
 
@@ -166,7 +167,7 @@ describe('workspace writer actor plumbing', () => {
     vi.spyOn(governanceStore, 'readStoredGovernanceDocument').mockResolvedValue(publishedWorkspaceRole({ write: true }))
     vi.spyOn(persistence, 'withPersistenceTransaction').mockImplementation(run => run())
     const create = vi.spyOn(workspaceStore, 'createWorkspaceDraft').mockResolvedValue({ workspace: {} as never, createdVersionId: 'draft-1' })
-    const save = vi.spyOn(workspaceStore, 'saveWorkspaceVersion').mockResolvedValue({ version: { revision: 'revision-next' } } as never)
+    const save = vi.spyOn(workspaceStore, 'saveWorkspaceVersion').mockResolvedValue({ version: { revision: 'revision-next' }, document: createOrgDocumentFile(screenshotOrganizationState, 'document') } as never)
     const update = vi.spyOn(workspaceStore, 'updateWorkspaceEntry').mockResolvedValue({} as never)
 
     await withPersistenceMode('cloud-sql', async () => {
@@ -200,7 +201,7 @@ describe('workspace writer actor plumbing', () => {
       payload: { ...fixture.document }, revision: 'a'.repeat(64),
     })
     const index = vi.spyOn(workspaceStore, 'getWorkspaceIndex').mockResolvedValue({ currentVersionId: 'current-1' } as never)
-    const read = vi.spyOn(workspaceStore, 'getWorkspaceVersion').mockResolvedValue({ version: { revision: 'current' } } as never)
+    const read = vi.spyOn(workspaceStore, 'getWorkspaceVersion').mockResolvedValue({ version: { revision: 'current' }, document: createOrgDocumentFile(screenshotOrganizationState, 'document') } as never)
     const create = vi.spyOn(workspaceStore, 'createWorkspaceDraft')
     const save = vi.spyOn(workspaceStore, 'saveWorkspaceVersion')
     const update = vi.spyOn(workspaceStore, 'updateWorkspaceEntry')
@@ -292,5 +293,51 @@ describe('workspace writer actor plumbing', () => {
     })
 
     expect(create).toHaveBeenCalledWith(process.cwd(), 'current-1', 'Draft A', 'manifest-1', undefined)
+  })
+})
+
+it('checks gzip decoding, revision conflicts and authorization on the ordinary workspace PUT path', async () => {
+  const path = await temporaryRoot()
+  const api = '/api/orgmaster/workspace'
+  const version = api + '/versions/'
+  await withPersistenceMode('local-json', async () => {
+    await mkdir(join(path, 'data'))
+    await writeFile(getOrgMasterDocumentPaths(path).v7, JSON.stringify(createOrgDocumentFile(screenshotOrganizationState, 'document')))
+    const index = JSON.parse((await dispatchWorkspaceRequest('GET', api, {}, undefined, undefined, path)).body)
+    const url = version + index.currentVersionId
+    const current = JSON.parse((await dispatchWorkspaceRequest('GET', url, {}, undefined, undefined, path)).body)
+    expect(current.version.id).toBe(index.currentVersionId)
+    const invalid = await dispatchWorkspaceRequest('PUT', url, {}, undefined, Buffer.from('bad'), path)
+    expect(invalid.statusCode).toBe(400)
+    const encoded = gzipSync(JSON.stringify({ document: current.document, mode: 'current-maintenance', expectedVersionRevision: 'stale' }))
+    const conflict = await dispatchWorkspaceRequest('PUT', url, {}, undefined, encoded, path)
+    expect(conflict.statusCode).toBe(409)
+    expect(JSON.parse(conflict.body).error).toBe('VERSION_CONFLICT')
+  })
+  await withPersistenceMode('cloud-sql', async () => {
+    const blocked = await dispatchWorkspaceRequest('PUT', version + 'current', {}, undefined, Buffer.from('bad'), path)
+    expect(blocked.statusCode).toBe(401)
+  })
+})
+
+it('reconstructs only under the expected revision and validates the complete workspace before saving a delta', async () => {
+  const root = await temporaryRoot()
+  await withPersistenceMode('local-json', async () => {
+    await mkdir(join(root, 'data'))
+    const api = '/api/orgmaster/workspace'
+    await writeFile(getOrgMasterDocumentPaths(root).v7, JSON.stringify(createOrgDocumentFile(screenshotOrganizationState, 'document')))
+    const read = async (path: string) => JSON.parse((await dispatchWorkspaceRequest('GET', path, {}, undefined, undefined, root)).body)
+    const url = api + '/versions/' + (await read(api)).currentVersionId
+    const before = await read(url)
+    const put = (state: object) => dispatchWorkspaceRequest('PUT', url, {
+      mode: 'current-maintenance', partial: 'v1', expectedVersionRevision: before.version.revision,
+      delta: { ...before.document, state, savedAt: '2026-12-01T08:00:00.000Z' },
+    }, undefined, undefined, root)
+    expect((await put({ employees: null })).statusCode).toBe(422)
+    expect((await read(url)).version.revision).toBe(before.version.revision)
+    const organizationLayout = { ...before.document.state.organizationLayout, showLevelGuides: !before.document.state.organizationLayout.showLevelGuides }
+    expect((await put({ organizationLayout })).statusCode).toBe(200)
+    expect((await read(url)).document.state).toEqual({ ...before.document.state, organizationLayout })
+    expect((await put({})).statusCode).toBe(409)
   })
 })

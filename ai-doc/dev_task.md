@@ -17,6 +17,14 @@
 
 - **2026-12-07 / DEV-057 中央有效員工登入修復**：088 共用 authoritative relationship 供治理分類及 ProJED Main／Quick／Calendar 登入；中央有效者自動套用，不再逐人確認。保留 082 Han 關係、immutable owner／provider pair、原 UUID／membership／角色與資料。來源變動同交易撤權，失敗整筆回復，已知下一生效／到期時間限制 Session。完整 85→86 遷移與工具封裝沿正常受控入口，無手動正式資料改寫。契約見[中央員工關係](specs/DEV-057-identity-and-grant-contract-boundary.md#central-employee-classification)。三人原 UUID、五個可見看板角色的 Main／Quick 真 Session／RLS／重登入與完整性等 32 項 task-owned PostgreSQL 通過；Google／SSO 證明為合成，不是本人正式登入。交付 [OrgMaster #316](https://github.com/jedchang0308-jenfu/OrgMaster/pull/316) 與 [ProJED #93](https://github.com/jedchang0308-jenfu/ProJED/pull/93)，精確 head CI 及證據見主專案 `output/central-employee-login-20261207/`；新版本尚未正式發布。保留本機 full QC 工具測試75項通過後於暫存 Git fixture 清理的 Windows EPERM，未宣稱本機整輪 PASS；遠端同版 required QC 成功，效期邊界修正後再驗最新來源。保留 future-boundary 首敗後，普通／remembered Session 皆受下一已發布關係生效時間限制。
 
+<a id="governance-read-performance"></a>
+
+## DEV-020／DEV-057　工作區同步、治理清單與身分刷新
+
+- 2026-12-11　[開發切片與原始案例](specs/DEV-057-governance-read-performance.md)已交接。優先修 [DEV-057 超管治理清單 503](specs/DEV-057-governance-read-performance.md#governance-503)，與 [DEV-070 ProJED 管理員查詢逾時](specs/DEV-070-platform-super-admin-authority-contract.md#projed-admin-timeout) 並行。工作區摘要、背景刷新與一般請求減負可獨立交付。僅普通 PDM 改權切換相依 JENFU/DEV-015、AIPDM/DEV-121。各切片實作與正式成效分別記錄。
+
+- 2026-12-09 / Platform DEV-021 入口退場：無參數 `dev:local` 統一原生 solo，BAT 明示模式；移除 `local-sandbox-client.mjs` 及工程入口對相鄰 Platform 的隱性回退。新增本工作樹／模式／精確程序指紋的正常停止與狀態通道、同時啟動互斥及登入模式就緒檢查；舊 sandbox HTTP 200 不再視為 solo 就緒。沿既有共用資料，無 schema／業務資料變更。12 項入口／控制／模式回歸、20 項 Windows 程序與工程啟動回歸通過；首次受限沙盒的 CIM／socket 失敗保留，改於原生允許環境通過，不宣稱原失敗為產品通過。1011 在 1000／1001 關閉時正常登入、116 職掌／34 大項／6 部門讀取、重整一致、登出及舊會話 401 均通過；同模式狀態／停止／重啟通過。中央結果沿 Platform DEV-021 統整。
+
 - 2026-12-07 DEV-021：新增 `npm run dev:local solo`／`joint` 直達既有 local:host；無模式沿舊入口。模式與私有設定分開驗證，不啟動 DB／runtime、不發布。
 
 - **2026-12-06 / DEV-057 #313 發布必要安全修補**：#313 已合併為 `784ef73`，首次正常發布 `ORGMASTER-REL-20261206153529273-784EF73` 在 build 的 `ARTIFACT_POLICY_FAILED` 啟用前中止；terminal 為 `PRE_ACTIVATION_ABORTED`／DB `NOT_APPLIED`，未建立 candidate 或切流，原 `orgmaster-prod-84fc04c00ee6` 保留。provider 掃描定位既有 Firebase 傳遞依賴 websocket-driver 0.8.2 的 CVE-2026-144302／144303，依[上游公告一](https://github.com/advisories/GHSA-pgmr-8h6h-x8vv)／[公告二](https://github.com/advisories/GHSA-mxfr-rg9v-vp3c)及 npm registry SHA-512，只將既有 override／lock 固定到 0.8.3；依賴、Node 範圍及授權條款未改。未調整安全門檻、員工判定、帳號／UUID、App 授權、schema 或資料。原中止與掃描證據保存於本次發布證據，後續正常 CI、映像掃描與正式驗證仍須通過。
@@ -31,6 +39,14 @@
   - #307 已合併；正式 `ORGMASTER-REL-20261204061634250-52FD89E` terminal PASS／RELEASED，082 applied 1、replayed 78、ledger 79。個案連結前，整合使用者清單在既有 FMS admission／authority 查詢發生 statement timeout（HTTP 503），尚未送出連結命令。本輪讓 ProJED 分頁可獨立使用既有 verified 管理讀取端點；其他子系統仍標示未知，不推定資格，不改 writer／CAS／DB。30 項介面回歸與型別檢查通過；正式個案驗證仍待完成，han 本人登入依使用者選擇稍後驗收。
   - #308 已合併但兩次正常候選發布均在 SSO callback 的 20 秒 smoke 期限前失敗，已封存 `PRE_ACTIVATION_ABORTED`，正式流量未切換。根因修復：Directory 單筆 refresh 在既有全域鎖內進行全公司 PDM／FMS impact 計算，資料庫反覆 30 秒逾時；改以 owner immutable Directory key 解析員工、原生 Principal、全部別名及未來／遞迴委派收受者，沿既有 SQL scope 參數，在各交易鎖內固定 before／after 範圍。無法證明範圍仍完整檢查，其他 writer 保持原路徑；不停用 publication、撤權、CAS 或 audit。60 項 focused 回歸、既有真實 PG publication／Directory 撤權與委派範圍案例、型別／build／DB boundary 通過。正式只讀預檢的兩筆 metadata 查詢約 0.1–0.2 秒，PDM impact 約 0.01–1 秒；這不是已部署或本人登入驗收。
   - 本機 RD 自查：npm ci、82 項 owner／介面／登入回歸（含遺失回應重送後依現行關係回饋）、最新 073–081 owner 前綴加 082 的 15 項跨系統 PG、1440px／390px 實際元件互動、build 與 DB boundary 均通過；consumer 601 項與 server build 通過。原始失敗與環境／fixture 修正紀錄保留於本任務本機 logs；不是正式使用者或獨立 QC 驗收。
+
+<a id="dev-073-organization-scenario-drafts"></a>
+
+## DEV-073：組織草稿與管理辦法聯合試排
+
+- **狀態**　2026-12-02 已完成本機開發，1010 草稿試排與比較走讀通過。交付範圍為本機測試環境。
+- **交付**　現行版可直接維護。建立具名草稿後可一起試排組織分工、辦法正文與職掌連結。既有辦法可標示或取消擬停用，在比較清單查看剩餘引用並定位到關係圖。
+- **驗證**　[DEV-073 開發規格與驗收紀錄](specs/DEV-073-organization-scenario-drafts.md)記錄 1A、2B、3A、4B、5A 的操作、隔離測試與本機 1010 驗證範圍。
 
 - **2026-12-01 Grease-Trap DEV-038 owner 已發布**：076 正式 ledger73／applied1／replayed72、跨DB拒絕雙PASS；normal full workflow 46494989215 已 RELEASED，source `8a35e55`／image `b3385472`／revision `orgmaster-prod-50789d4af12d` 100%無tag。canonical SSO、重載、DB read及未登入／撤銷拒絕均PASS，原DB revisions全退役；未授予實際人員資格。metadata-only IAM reader與holding CPU／零流量Ready provider修正留原task紀錄；此後續ops-only來源不改已發布app或076。詳 [DEV-057 接入段落](specs/DEV-057-identity-and-grant-contract-boundary.md#grease-trap-dev038)。
 
@@ -147,6 +163,8 @@
 <a id="dev-070-platform-administration"></a>
 
 ## DEV-070：平台超級管理員權威與首次初始化
+
+- 12/11 健檢：[ProJED 登入的 11 筆管理員查詢逾時](specs/DEV-070-platform-super-admin-authority-contract.md#projed-admin-timeout)。先驗單人查詢計畫及相容性，回到 ProJED 登入讀看板驗收。
 
 - **2026-12-04 DEV-021 ProJED owner admission 候選**：087 新增 exact-Principal／固定 ProJED 的只讀 pending metadata；合法別 App pending 不阻 bind，global／ProJED／未知 scope 拒絕，僅既有 owner migrator 可執行，runtime 無新上游權限。沿原 PR306、DEV012 精確六筆 append 與原生 nonce PG 回歸；不改已套用 082～086、原 hook 或 catalog hash。契約與實際收據位置見 [DEV-070 owner bind](specs/DEV-070-platform-super-admin-authority-contract.md#dev-021projed-owner-bind-的-pending-admission087發布前候選)。共用庫／CI 仍須讀各自結果，正式發布暫停。
 - **2026-12-04 DEV-021 正常實鏈／base 同步**：ProJED policy20撤回／21恢復、Grease R2 policy22撤回／23恢復，typed ACK／pending0及獨立來源舊intent、舊session拒絕／新登入讀寫成功均有兩側收據。PDM合法caller對R3取消receipt讀回200／2269ms後，R4正常RD撤回／恢復policy24→25、prepare／terminal ACK閉合、pending0／舊intent及session拒絕／恢復新登入讀寫PASS；原失敗與取消收據保留。同步master的獨立dev057-082與候選dev070-082～087原bytes全部保留，profile79→85；真task nonce副本驗候選84→85＋replay、原84ledger與業務artifact不變並已清理。現役12010仍f401312，正式發布與PR merge暫停。詳[同DEV070紀錄](specs/DEV-070-platform-super-admin-authority-contract.md)。

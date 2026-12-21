@@ -130,7 +130,7 @@ OrgMaster runtime 只使用 disposable／task-owned data；不得把 production 
 | 檔案／模組 | 修改目的 |
 |---|---|
 | .env.example | 預設 origin 改為 1010，補 local SSO／impersonation 說明但不放真實 identity |
-| package.json、啟動本系統.bat、停止本系統.bat、scripts/local-sandbox-client.mjs | 單機 1011 與 Platform 整合 1010 入口；scripts/dev-local.mjs／dev-local-processes.mjs 保留工程呼叫與 PID ownership |
+| package.json、啟動本系統.bat、停止本系統.bat、本系統狀態.bat、scripts/dev-local-entry.mjs | 無參數及 solo 走自有 1011 本機登入，joint 走 1010 中央交接。2026-12-09 舊 local-sandbox-client wrapper 已退場；工程 dev-local.mjs 不再載入相鄰 Platform。原生 local-host 提供同工作樹／模式狀態及正常停止，沿 PID／啟動指紋及 runId 拒絕錯誤 owner；舊登入模式不算 solo 就緒。 |
 | server/orgmasterGovernanceApi.ts | 將既有 /session 回應升級為 typed app projection；沿現行 actor／published permission evaluator |
 | src/governance/apiClient.ts | 定義 v1 contract、runtime shape validation 與錯誤分類 |
 | src/auth/OrgMasterPermissionProvider.tsx | provider、selector、dedupe、invalidation、late-response guard |

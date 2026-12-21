@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url'
 import { readBinding, acquireDataService, releaseDataService } from '@jenfu/local-data-service'
 import pg from 'pg'
 import { resolveLocalHostMode } from './lib/local-host-mode.mjs'
+import { createHostControl } from './lib/local-host-control.mjs'
+import { checkHostAuth } from './lib/local-host-health.mjs'
 const shutdown = new AbortController()
 // This channel exists only on the ChildProcess handle retained by its launcher.
 // No HTTP endpoint, port lookup or listener adoption can request this shutdown.
@@ -24,7 +26,7 @@ for (let index = 0; index < args.length; index++) {
  if (args[index] === '--config') {
   if (!args[index + 1] || args[index + 1].startsWith('--')) throw new Error('--config requires a JSON path')
   index++
- } else if (!['--integrated', '--standalone', '--help', '--no-browser', '--check-only'].includes(args[index])) {
+ } else if (!['--integrated', '--standalone', '--help', '--no-browser', '--status', '--stop', '--check-only'].includes(args[index])) {
   throw new Error('Unknown local:host option ' + args[index])
  }
 }
@@ -33,7 +35,8 @@ if (args.includes('--integrated') && args.includes('--standalone')) throw new Er
 const integrated = args.includes('--integrated')
 const filename = path.resolve(configIndex >= 0 ? args[configIndex+1] : process.env.ORGMASTER_LOCAL_HOST_CONFIG ||
  path.join(root, integrated ? '.local-host.integrated.local.json' : '.local-host.local.json'))
-if (args.includes('--help')) { console.log('npm run local:host -- [--integrated] [--config absolute-json] [--check-only] [--no-browser]'); process.exit(0) }
+if (args.includes('--help')) { console.log('npm run dev:local [solo|joint] -- [--config absolute-json] [--status|--stop] [--check-only] [--no-browser]'); process.exit(0) }
+if (args.includes('--status') && args.includes('--stop')) throw new Error('Choose --status or --stop')
 const config = JSON.parse(readFileSync(filename,'utf8'))
 const mode = resolveLocalHostMode(args, config.mode)
 const origin = new URL(config.origin)
@@ -55,12 +58,18 @@ if (args.includes('--check-only')) {
  console.log(JSON.stringify({ configured: true, mode, origin: origin.origin, database: runtimeDatabase.pathname.slice(1) }))
  process.exit(0)
 }
+const control = await createHostControl({ root, mode, origin: config.origin, signal: shutdown.signal, abort: () => shutdown.abort(),
+ command: args.includes('--status') ? 'status' : args.includes('--stop') ? 'stop' : null })
+if (!control) process.exit(0)
+process.once('SIGINT', () => shutdown.abort())
+process.once('SIGTERM', () => shutdown.abort())
+try {
 for (const name of Object.keys(process.env)) {
  if (!Object.hasOwn(environment,name)) delete process.env[name]
 }
 Object.assign(process.env,environment)
 const { run } = await import('./dev-local.mjs')
-const { inspectPortOwnership, checkLoopbackHealth } = await import('./dev-local-processes.mjs')
+const { inspectPortOwnership } = await import('./dev-local-processes.mjs')
 const worktreeHash = createHash('sha256').update(root.toLowerCase()).digest('hex').slice(0, 16)
 const consumer = 'orgmaster:' + mode + ':' + worktreeHash
 let binding
@@ -95,7 +104,7 @@ try {
  process.exitCode = shutdown.signal.aborted ? 0 : await run(['--port',origin.port,'--no-browser'], {
   shutdownSignal: shutdown.signal,
   inspectPortOwnership: input => inspectPortOwnership({
-   ...input, health: port => checkLoopbackHealth(port, { timeoutMs: 15000 }),
+   ...input, health: () => checkHostAuth(config.origin, mode),
   }),
  })
 } finally {
@@ -109,3 +118,4 @@ try {
   }
  }
 }
+} finally { await control() }

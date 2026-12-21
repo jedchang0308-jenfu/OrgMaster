@@ -1,5 +1,10 @@
+import { useBlockHeights } from './useBlockHeights'
 import {
+  cloneElement,
+  memo,
+  type ReactElement,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -18,8 +23,7 @@ import {
   Trash2,
   UserPlus,
 } from 'lucide-react'
-import { summarizeDepartments } from '../directories'
-import { getDepartmentLabel, getDepartmentPath } from '../organization'
+import { getDepartmentPath } from '../organization'
 import { groupByDepartmentAndLevel } from '../positionGrouping'
 import type { Assignment, Department, Duty, DutyPositionRelation, Employee, Position, PositionView } from '../types'
 import type { OrganizationLevel } from '../types'
@@ -65,7 +69,7 @@ interface DirectoryDockProps {
   departments: Department[]
   members: PositionView[]
   positions: Position[]
-  assignments: Assignment[]
+  assignments?: Assignment[]
   organizationLevels: OrganizationLevel[]
   levelIssue: string | null
   editingEnabled: boolean
@@ -126,7 +130,6 @@ export function DirectoryDock({
   departments,
   members,
   positions,
-  assignments,
   organizationLevels,
   levelIssue,
   editingEnabled,
@@ -169,8 +172,7 @@ export function DirectoryDock({
   initialQuery = '',
   onQueryChange,
 }: DirectoryDockProps) {
-  const [employeeQuery, setEmployeeQuery] = useState('')
-  const [positionQuery, setPositionQuery] = useState('')
+  const [employeeQuery, setEmployeeQuery] = useState(initialQuery)
   const [dutyQuery, setDutyQuery] = useState('')
   const [contextMenu, setContextMenu] = useState<DirectoryContextMenuState | null>(null)
   const [newLevelName, setNewLevelName] = useState('')
@@ -185,7 +187,6 @@ export function DirectoryDock({
 
   useEffect(() => {
     if (activeDirectory === 'employees') setEmployeeQuery(initialQuery)
-    else if (activeDirectory === 'positions') setPositionQuery(initialQuery)
     else if (activeDirectory === 'duties') setDutyQuery(initialQuery)
   }, [activeDirectory, initialQuery])
 
@@ -196,20 +197,19 @@ export function DirectoryDock({
     setDraftLevelIds(null)
   }, [editingEnabled])
 
+  const needsEmployees = contextMenu?.kind === 'employees' || (activeDirectory === 'positions' && !!initialQuery.trim())
   const employeeById = useMemo(
-    () => new Map(employees.map((employee) => [employee.id, employee])),
-    [employees],
+    () => new Map((needsEmployees ? employees : []).map(e => [e.id, e])),
+    [needsEmployees, employees],
   )
   const departmentById = useMemo(
-    () => new Map(departments.map((department) => [department.id, department])),
-    [departments],
+    () => new Map((activeDirectory === 'levels' ? [] : departments).map(d => [d.id, d])),
+    [activeDirectory, departments],
   )
-  const departmentSummaries = useMemo(
-    () => summarizeDepartments(departments, employees, positions, assignments),
-    [assignments, departments, employees, positions],
-  )
+  const visibleDepartments = useMemo(() => activeDirectory === 'departments' ? departments : [], [activeDirectory, departments])
 
   const visibleEmployees = useMemo(() => {
+    if (activeDirectory !== 'employees') return []
     const keyword = normalizeQuery(employeeQuery)
     if (!keyword) return employees
     return employees.filter((employee) => normalizeQuery([
@@ -217,10 +217,11 @@ export function DirectoryDock({
       ...employee.departmentIds.map((departmentId) => departmentById.get(departmentId)?.name ?? ''),
       ...(employee.departmentIds.length === 0 ? ['未設定部門'] : []),
     ].join(' ')).includes(keyword))
-  }, [departmentById, employeeQuery, employees])
+  }, [activeDirectory, departmentById, employeeQuery, employees])
 
   const visiblePositions = useMemo(() => {
-    const keyword = normalizeQuery(positionQuery)
+    if (activeDirectory !== 'positions') return []
+    const keyword = normalizeQuery(initialQuery)
     if (!keyword) return members
     return members.filter((member) => {
       const employeeNames = member.activeAssignments
@@ -228,58 +229,34 @@ export function DirectoryDock({
         .join(' ')
       return normalizeQuery(`${member.title} ${employeeNames} ${member.departmentId ? departmentById.get(member.departmentId)?.name ?? '' : '未設定部門'}`).includes(keyword)
     })
-  }, [departmentById, employeeById, members, positionQuery])
+  }, [activeDirectory, departmentById, employeeById, members, initialQuery])
 
-  const visiblePositionGroups = useMemo(
-    () => groupByDepartmentAndLevel(visiblePositions, departments, organizationLevels, (position) => position),
-    [departments, organizationLevels, visiblePositions],
-  )
   const visibleDepartmentGroups = useMemo(() => {
-    const groups: Array<{
-      key: string
-      departmentId: string | null
-      departmentLabel: string
-      groups: typeof visiblePositionGroups
-    }> = []
-
-    for (const group of visiblePositionGroups) {
-      const current = groups[groups.length - 1]
-      if (current && current.departmentId === group.departmentId) {
-        current.groups.push(group)
-        continue
-      }
-      groups.push({
-        key: group.departmentId ?? 'unassigned-department',
-        departmentId: group.departmentId,
-        departmentLabel: group.departmentLabel,
-        groups: [group],
-      })
+    if (!visiblePositions.length) return []
+    const groups = groupByDepartmentAndLevel(visiblePositions, departments, organizationLevels, position => position)
+    const result: Pick<typeof groups[number], 'departmentId' | 'departmentLabel' | 'items'>[] = []
+    for (const group of groups) {
+      const last = result.at(-1)
+      if (last && last.departmentId === group.departmentId) {
+        for (const member of group.items) last.items.push(member)
+      } else result.push(group)
     }
+    return result
+  }, [departments, organizationLevels, visiblePositions])
 
-    return groups
-  }, [visiblePositionGroups])
-
-  const visibleDepartments = departmentSummaries
   const visibleDuties = useMemo(() => {
+    if (activeDirectory !== 'duties') return []
     const keyword = normalizeQuery(dutyQuery)
     if (!keyword) return duties
     return duties.filter((duty) => normalizeQuery(`${duty.title} ${duty.description ?? ''}`).includes(keyword))
-  }, [duties, dutyQuery])
+  }, [activeDirectory, duties, dutyQuery])
 
-  const sortedLevels = useMemo(
-    () => [...organizationLevels].sort((first, second) => first.order - second.order || first.id.localeCompare(second.id)),
-    [organizationLevels],
-  )
   const displayedLevels = useMemo(() => {
-    const byId = new Map(sortedLevels.map((level) => [level.id, level]))
-    return (draftLevelIds ?? sortedLevels.map((level) => level.id)).flatMap((id, order) => {
-      const level = byId.get(id)
-      return level ? [{ ...level, order }] : []
-    })
-  }, [draftLevelIds, sortedLevels])
-  const activePositions = positions.filter((position) => position.status === 'active')
-  const assignedLevelCount = activePositions.filter((position) => position.organizationLevelId !== null).length
-  const levelConfigurationComplete = assignedLevelCount === activePositions.length
+    if (activeDirectory !== 'levels') return []
+    if (!draftLevelIds) return [...organizationLevels].sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
+    const byId = new Map(organizationLevels.map(level => [level.id, level]))
+    return draftLevelIds.flatMap(id => byId.get(id) ?? [])
+  }, [activeDirectory, draftLevelIds, organizationLevels])
 
   useEffect(() => {
     if (activeDirectory === 'levels') return
@@ -288,17 +265,13 @@ export function DirectoryDock({
   }, [activeDirectory, onPreviewOrganizationLevels])
 
   const moveLevel = (levelId: string, delta: -1 | 1) => {
-    const ids = displayedLevels.map((level) => level.id)
-    const index = ids.indexOf(levelId)
+    const next = [...displayedLevels]
+    const index = next.findIndex(level => level.id === levelId)
     const target = index + delta
-    if (index < 0 || target < 0 || target >= ids.length) return
-    ;[ids[index], ids[target]] = [ids[target], ids[index]]
-    setDraftLevelIds(ids)
-    const byId = new Map(organizationLevels.map((level) => [level.id, level]))
-    onPreviewOrganizationLevels(ids.flatMap((id, order) => {
-      const level = byId.get(id)
-      return level ? [{ ...level, order }] : []
-    }))
+    if (index < 0 || target < 0 || target >= next.length) return
+    ;[next[index], next[target]] = [next[target], next[index]]
+    setDraftLevelIds(next.map(level => level.id))
+    onPreviewOrganizationLevels(next.map((level, order) => ({ ...level, order })))
   }
 
   const cancelLevelOrder = () => {
@@ -314,10 +287,6 @@ export function DirectoryDock({
   const toggleDirectory = (kind: DirectoryKind) => {
     onActiveDirectoryChange(activeDirectory === kind ? null : kind)
     setContextMenu(null)
-  }
-
-  const openLevelAddForm = () => {
-    setShowLevelAddForm(true)
   }
 
   const openDepartmentEmployees = (departmentName: string) => {
@@ -355,18 +324,149 @@ export function DirectoryDock({
     return true
   }
 
+  const actions = {
+    employees: { select: (id: string) => onSelectEntity({ kind: 'employees', id }), edit: onEditEmployee, remove: onDeleteEmployee },
+    positions: { select: onSelectPosition, edit: onEditPosition, remove: onDeletePosition },
+    departments: { select: (id: string) => onSelectEntity({ kind: 'departments', id }), edit: onEditDepartment, remove: onDeleteDepartment },
+    openContextMenuFromEvent, openContextMenuFromKeyboard, onRelationBegin,
+  }
+  // Keep cached rows bound to the latest committed panel and editing permissions.
+  const handlers = useRef(actions)
+  useLayoutEffect(() => { handlers.current = actions })
+  const rowEvents = (kind: 'employees' | 'positions' | 'departments', id: string, payload?: EmployeeRelationPlacementPayload | null) => ({
+    onClick: () => handlers.current[kind].select(id),
+    onContextMenu: (event: ReactMouseEvent<HTMLElement>) => handlers.current.openContextMenuFromEvent(kind, id, event),
+    onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => {
+      const current = handlers.current
+      if (event.target !== event.currentTarget || current.openContextMenuFromKeyboard(kind, id, event)) return
+      const action = current[kind]
+      if (!['Enter', ' ', 'F2', 'Delete'].includes(event.key)) return
+      event.preventDefault()
+      if (event.key === ' ' && payload && current.onRelationBegin) current.onRelationBegin(payload, 'keyboard', event.currentTarget)
+      else if (event.key === 'F2') action.edit(id)
+      else if (event.key === 'Delete') action.remove(id)
+      else action.select(id)
+    },
+  })
+
+  const employeeSelection = directorySelection?.kind === 'employees' ? directorySelection.id : null
+  const employeeRelationBegin = editingEnabled && workspaceEntityDragSource === 'employees' && onRelationCancel ? onRelationBegin : undefined
+  const employeeRows = useMemo(() => directoryRows(visibleEmployees, employeeSelection, (employee, index) => {
+    const employeeRelationPayload = employeeRelationBegin && workspaceEntityDragSource
+      ? createEmployeeRelationPlacementPayload(workspaceEntityDragSource, employee.id)
+      : null
+    return (
+      <article
+        key={employee.id}
+        className="directory-card directory-card--employee directory-card--master"
+        aria-setsize={visibleEmployees.length} aria-posinset={index + 1}
+        data-employee-id={employee.id}
+        data-workbench-row-id={employee.id}
+        {...(employeeRelationPayload && employeeRelationBegin && onRelationCancel ? createRelationDragSourceProps({
+          enabled: true,
+          payload: employeeRelationPayload,
+          onBegin: employeeRelationBegin,
+          onCancel: onRelationCancel,
+        }) : {})}
+        {...rowEvents('employees', employee.id, employeeRelationPayload)}
+        tabIndex={0}
+        aria-label={`${employee.name}，員工主檔${employeeRelationBegin ? '，可拖曳至組織職位' : ''}`}
+      >
+        <strong className="directory-card__title">{employee.name}</strong>
+      </article>
+    )
+  }), [visibleEmployees, employeeSelection, employeeRelationBegin, onRelationCancel, workspaceEntityDragSource])
+
+  const positionSelection = directorySelection?.kind === 'positions' ? directorySelection.id : null
+  const positionRows = useMemo(() => {
+    let number = 0
+    const offsets = visibleDepartmentGroups.map(group => {
+      const offset = number
+      number += group.items.length
+      return offset
+    })
+    return {
+      length: visibleDepartmentGroups.length,
+      selected: positionSelection ? visibleDepartmentGroups.findIndex(group => group.items.some(item => item.id === positionSelection)) : -1,
+      slice: (start = 0, end?: number) => visibleDepartmentGroups.slice(start, end).map((departmentGroup, i) => {
+        const cards = departmentGroup.items.map((member, j) => (
+          <article
+            key={member.id}
+            className="directory-card directory-card--selectable directory-card--master"
+            aria-setsize={visiblePositions.length} aria-posinset={offsets[start + i] + j + 1}
+            data-directory-position-id={member.id}
+            data-workbench-row-id={member.id}
+            tabIndex={0}
+            aria-label={`${member.title}，職位主檔`}
+            {...rowEvents('positions', member.id)}
+          >
+            <strong className="directory-card__title">{member.title}</strong>
+          </article>
+        ))
+        const rows = highlight(cards, positionSelection)
+        return <section
+          className="directory-list__department"
+          data-current={rows !== cards || undefined}
+          key={departmentGroup.departmentId ?? 'unassigned-department'}
+          aria-label={`${departmentGroup.departmentLabel} 部門`}
+        >
+          <div className="directory-list__group-header">
+            <strong className="directory-list__department-label">{departmentGroup.departmentLabel}</strong>
+          </div>
+          {rows}
+        </section>
+      }),
+    }
+  }, [visibleDepartmentGroups, visiblePositions.length, positionSelection])
+
+  const departmentSelection = directorySelection?.kind === 'departments' ? directorySelection.id : null
+  const departmentRows = useMemo(() => directoryRows(visibleDepartments, departmentSelection, (department, index) => {
+    const path = getDepartmentPath(departmentById, department.id)
+    const depth = Math.max(0, path.length - 1)
+    return (
+      <article
+        key={department.id}
+        className="directory-card directory-card--department directory-card--master"
+        aria-setsize={visibleDepartments.length} aria-posinset={index + 1}
+        data-department-id={department.id}
+        data-workbench-row-id={department.id}
+        tabIndex={0}
+        aria-label={`${path.map(item => item.name).join(' / ') || '未設定部門'}，部門主檔`}
+        {...rowEvents('departments', department.id)}
+      >
+        <div className="directory-card__copy directory-card__copy--hierarchy">
+          {depth > 0 && <span className="directory-card__depth-guide" style={{ width: `${depth * 12}px` }} aria-hidden="true" />}
+          <strong>{department.name}</strong>
+        </div>
+      </article>
+    )
+  }), [visibleDepartments, departmentById, departmentSelection])
+
   const closeAnd = (action: () => void) => {
     setContextMenu(null)
     action()
   }
 
+  const [showAll, setShowAll] = useState(false)
+  const master = activeDirectory === 'employees'
+    ? { label: '員工', count: employees.length, add: onAddEmployee, rows: employeeRows }
+    : activeDirectory === 'positions'
+      ? { label: '職位', count: members.length, add: onAddPosition, rows: positionRows }
+      : activeDirectory === 'departments'
+        ? { label: '部門', count: departments.length, add: onAddDepartment, rows: departmentRows }
+        : null
+  const rows = master?.rows
+  const longList = (activeDirectory === 'employees' && visibleEmployees.length > 300)
+    || (activeDirectory === 'positions' && positionRows.length > 20 && visiblePositions.length > 300)
+    || (activeDirectory === 'departments' && departmentRows.length > 128)
+  const fullList = useMemo(() => !longList || showAll ? rows?.slice() : null, [longList, rows, showAll])
   const contextMenuItems: DirectoryContextMenuItem[] = contextMenu
     ? (() => {
         const { kind, entityId } = contextMenu
         const employee = kind === 'employees' && entityId ? employeeById.get(entityId) : null
         const position = kind === 'positions' && entityId ? members.find((member) => member.id === entityId) : null
         const department = kind === 'departments' && entityId
-          ? departmentSummaries.find((item) => item.id === entityId)
+          ? departmentById.get(entityId)
           : null
         const addItem: DirectoryContextMenuItem = {
           id: `add-${kind}`,
@@ -378,7 +478,7 @@ export function DirectoryDock({
               ? onAddPosition
               : kind === 'departments'
               ? onAddDepartment
-              : kind === 'levels' ? openLevelAddForm : (() => undefined)),
+              : kind === 'levels' ? () => setShowLevelAddForm(true) : (() => undefined)),
         }
         if (!entityId) return kind === 'duties' ? [] : [addItem]
 
@@ -519,7 +619,7 @@ export function DirectoryDock({
       : contextMenu.kind === 'positions'
         ? members.find((member) => member.id === contextMenu.entityId)?.title ?? '職位清單'
           : contextMenu.kind === 'departments'
-          ? departmentSummaries.find((item) => item.id === contextMenu.entityId)?.name ?? '部門清單'
+          ? departmentById.get(contextMenu.entityId ?? '')?.name ?? '部門清單'
           : contextMenu.kind === 'levels' ? '層級清單' : '工作執掌清單'}操作選單`
     : ''
 
@@ -564,192 +664,23 @@ export function DirectoryDock({
         })}
       </nav>}
 
-      {activeDirectory === 'employees' && (
+      {master && activeDirectory && (
         <DirectoryPanel
-          id="directory-employees"
-          title="員工清單"
-          count={`${employees.length} 人`}
-          addLabel="新增員工"
-          onAdd={onAddEmployee}
+          id={`directory-${activeDirectory}`}
+          title={`${master.label}清單`}
+          headerAction={longList && <button type="button" className="directory-panel__add" onClick={() => setShowAll(!showAll)}>
+            {showAll ? '分段顯示' : '顯示全部'}
+          </button>}
+          count={`${master.count} ${activeDirectory === 'employees' ? '人' : '個'}`}
+          addLabel={`新增${master.label}`}
+          onAdd={master.add}
           showAdd={editingEnabled}
-           onCollapse={() => onActiveDirectoryChange(null)}
-          onContextMenu={(event) => openContextMenuFromEvent('employees', undefined, event)}
+          onCollapse={() => onActiveDirectoryChange(null)}
+          onContextMenu={event => openContextMenuFromEvent(activeDirectory, undefined, event)}
         >
-          {visibleEmployees.map((employee) => {
-            const employeeRelationBegin = editingEnabled
-              && workspaceEntityDragSource === 'employees'
-              && onRelationCancel
-              ? onRelationBegin
-              : undefined
-            const employeePlacementEnabled = Boolean(employeeRelationBegin)
-            const employeeRelationPayload = employeeRelationBegin && workspaceEntityDragSource
-              ? createEmployeeRelationPlacementPayload(workspaceEntityDragSource, employee.id)
-              : null
-            return (
-              <article
-                key={employee.id}
-                className={[
-                  'directory-card directory-card--employee directory-card--master',
-                  directorySelection?.kind === 'employees' && directorySelection.id === employee.id ? 'is-selected' : '',
-                ].filter(Boolean).join(' ')}
-                data-employee-id={employee.id}
-                data-workbench-row-id={employee.id}
-                {...(employeeRelationPayload && employeeRelationBegin && onRelationCancel ? createRelationDragSourceProps({
-                  enabled: true,
-                  payload: employeeRelationPayload,
-                  onBegin: employeeRelationBegin,
-                  onCancel: onRelationCancel,
-                }) : {})}
-                onClick={() => onSelectEntity({ kind: 'employees', id: employee.id })}
-                onContextMenu={(event) => openContextMenuFromEvent('employees', employee.id, event)}
-                onKeyDown={(event) => {
-                  if (event.target !== event.currentTarget) return
-                  if (openContextMenuFromKeyboard('employees', employee.id, event)) return
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault()
-                    if (event.key === ' ' && employeeRelationPayload && onRelationBegin) {
-                      onRelationBegin(employeeRelationPayload, 'keyboard', event.currentTarget)
-                      return
-                    }
-                    onSelectEntity({ kind: 'employees', id: employee.id })
-                  }
-                  if (event.key === 'F2') {
-                    event.preventDefault()
-                    onEditEmployee(employee.id)
-                  }
-                  if (event.key === 'Delete') {
-                    event.preventDefault()
-                    onDeleteEmployee(employee.id)
-                  }
-                }}
-                tabIndex={0}
-                data-selected={directorySelection?.kind === 'employees' && directorySelection.id === employee.id ? 'true' : undefined}
-                aria-label={`${employee.name}，員工主檔${employeePlacementEnabled ? '，可拖曳至組織職位' : ''}`}
-              >
-                <div className="directory-card__copy">
-                  <strong>{employee.name}</strong>
-                </div>
-              </article>
-            )
-          })}
-          {visibleEmployees.length === 0 && <DirectoryEmpty>找不到符合的員工</DirectoryEmpty>}
-        </DirectoryPanel>
-      )}
-
-      {activeDirectory === 'positions' && (
-        <DirectoryPanel
-          id="directory-positions"
-          title="職位清單"
-          count={`${members.length} 個`}
-          addLabel="新增職位"
-          onAdd={onAddPosition}
-          showAdd={editingEnabled}
-           onCollapse={() => onActiveDirectoryChange(null)}
-          onContextMenu={(event) => openContextMenuFromEvent('positions', undefined, event)}
-        >
-          {visibleDepartmentGroups.map((departmentGroup) => (
-            <section
-              className="directory-list__department"
-              key={departmentGroup.key}
-              aria-label={`${departmentGroup.departmentLabel} 部門`}
-            >
-              <div className="directory-list__group-header">
-                <strong className="directory-list__department-label">{departmentGroup.departmentLabel}</strong>
-              </div>
-              {departmentGroup.groups.flatMap((group) => group.items).map((member) => (
-                <article
-                  key={member.id}
-                  className={directorySelection?.kind === 'positions' && directorySelection.id === member.id
-                    ? 'directory-card directory-card--selectable directory-card--master is-selected'
-                    : 'directory-card directory-card--selectable directory-card--master'}
-                  data-directory-position-id={member.id}
-                  data-workbench-row-id={member.id}
-                  tabIndex={0}
-                  aria-label={`${member.title}，職位主檔`}
-                  onClick={() => onSelectPosition(member.id)}
-                  onContextMenu={(event) => openContextMenuFromEvent('positions', member.id, event)}
-                  onKeyDown={(event) => {
-                    if (event.target !== event.currentTarget) return
-                    if (openContextMenuFromKeyboard('positions', member.id, event)) return
-                    if (event.key === 'Enter' || event.key === ' ') {
-                      event.preventDefault()
-                      onSelectPosition(member.id)
-                    }
-                    if (event.key === 'F2') {
-                      event.preventDefault()
-                      onEditPosition(member.id)
-                    }
-                    if (event.key === 'Delete') {
-                      event.preventDefault()
-                      onDeletePosition(member.id)
-                    }
-                  }}
-                >
-                  <div className="directory-card__copy">
-                    <strong>{member.title}</strong>
-                  </div>
-                </article>
-              ))}
-            </section>
-          ))}
-          {visiblePositions.length === 0 && <DirectoryEmpty>找不到符合的職位</DirectoryEmpty>}
-        </DirectoryPanel>
-      )}
-
-      {activeDirectory === 'departments' && (
-        <DirectoryPanel
-          id="directory-departments"
-          title="部門清單"
-          count={`${departments.length} 個`}
-          addLabel="新增部門"
-          onAdd={onAddDepartment}
-          showAdd={editingEnabled}
-          searchLabel=""
-          query=""
-          onQueryChange={() => undefined}
-           onCollapse={() => onActiveDirectoryChange(null)}
-          onContextMenu={(event) => openContextMenuFromEvent('departments', undefined, event)}
-        >
-          {visibleDepartments.map((department) => {
-            const depth = Math.max(0, getDepartmentPath(departments, department.id).length - 1)
-            return (
-            <article
-              key={department.id}
-              className={directorySelection?.kind === 'departments' && directorySelection.id === department.id
-                ? 'directory-card directory-card--department directory-card--master is-selected'
-                : 'directory-card directory-card--department directory-card--master'}
-              data-department-id={department.id}
-              data-workbench-row-id={department.id}
-              data-selected={directorySelection?.kind === 'departments' && directorySelection.id === department.id ? 'true' : undefined}
-              tabIndex={0}
-              aria-label={`${getDepartmentLabel(departments, department.id)}，部門主檔`}
-              onClick={() => onSelectEntity({ kind: 'departments', id: department.id })}
-              onContextMenu={(event) => openContextMenuFromEvent('departments', department.id, event)}
-              onKeyDown={(event) => {
-                if (event.target !== event.currentTarget) return
-                if (openContextMenuFromKeyboard('departments', department.id, event)) return
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault()
-                  onSelectEntity({ kind: 'departments', id: department.id })
-                }
-                if (event.key === 'F2') {
-                  event.preventDefault()
-                  onEditDepartment(department.id)
-                }
-                if (event.key === 'Delete') {
-                  event.preventDefault()
-                  onDeleteDepartment(department.id)
-                }
-              }}
-            >
-              <div className="directory-card__copy directory-card__copy--hierarchy">
-                {depth > 0 && <span className="directory-card__depth-guide" style={{ width: `${depth * 12}px` }} aria-hidden="true" />}
-                <strong>{department.name}</strong>
-              </div>
-            </article>
-            )
-          })}
-          {visibleDepartments.length === 0 && <DirectoryEmpty>找不到符合的部門</DirectoryEmpty>}
+          {longList && !showAll ? <DirectoryBlocks key={activeDirectory} rows={master.rows}
+            grouped={activeDirectory === 'positions'} />
+            : master.rows.length ? fullList : <DirectoryEmpty>找不到符合的{master.label}</DirectoryEmpty>}
         </DirectoryPanel>
       )}
       {activeDirectory === 'levels' && (
@@ -758,11 +689,8 @@ export function DirectoryDock({
           title="組織層級"
           count=""
           addLabel="新增層級"
-          onAdd={openLevelAddForm}
+          onAdd={() => setShowLevelAddForm(true)}
           showAdd={editingEnabled}
-          searchLabel=""
-          query=""
-          onQueryChange={() => undefined}
           onCollapse={() => onActiveDirectoryChange(null)}
           onContextMenu={(event) => openContextMenuFromEvent('levels', undefined, event)}
         >
@@ -896,6 +824,47 @@ export function DirectoryDock({
       )}
     </div>
   )
+}
+
+// Defer JSX and interaction handlers until the containing block is visible.
+type DirectoryRows = { length: number; selected: number; slice: (start?: number, end?: number) => ReactNode }
+
+function directoryRows<T extends { id: string }>(items: T[], selected: string | null,
+  render: (item: T, index: number) => ReactElement<{ className: string }>): DirectoryRows {
+  return {
+    length: items.length,
+    selected: selected ? items.findIndex(item => item.id === selected) : -1,
+    slice: (start = 0, end) => highlight(items.slice(start, end).map((item, i) => render(item, start + i)), selected),
+  }
+}
+
+// A height measurement changes the gaps, not the contents of visible blocks.
+const DirectoryBlock = memo(function DirectoryBlock({ rows, start, size }: {
+  rows: DirectoryRows; start: number; size: number
+}) {
+  return <>{rows.slice(start, start + size)}</>
+})
+
+const DirectoryBlocks = memo(function DirectoryBlocks({ rows, grouped }: { rows: DirectoryRows; grouped: boolean }) {
+  const size = grouped ? 1 : 20
+  const index = rows.selected
+  const pinned = Math.floor(index / size) * size
+  const { first, blocks } = useBlockHeights<HTMLDivElement>(rows.length, size, grouped ? 400 : 22, pinned)
+  return blocks.map(({ start, gap }, i) => (
+    <div key={start} ref={i ? undefined : first} data-start={gap ? undefined : start} style={{ display: 'flow-root', height: gap || undefined }}>
+      {gap ? null : <DirectoryBlock rows={rows} start={start} size={size} />}
+    </div>
+  ))
+})
+
+// Keep event handlers and unselected cards intact when only the selection changes.
+function highlight(cards: ReactElement<{ className: string; 'data-selected'?: string }>[], id: string | null) {
+  const index = id === null ? -1 : cards.findIndex(card => card.key === id)
+  if (index < 0) return cards
+  const card = cards[index]
+  const result = cards.slice()
+  result[index] = cloneElement(card, { className: card.props.className + ' is-selected', 'data-selected': 'true' })
+  return result
 }
 
 interface DirectoryPanelProps {

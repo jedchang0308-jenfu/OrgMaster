@@ -12,6 +12,7 @@ import { ManagementMethodImageNodeView } from '../components/managementMethods/M
 interface MethodImageOptions {
   methodId: string
   previewFor: (mediaId: string) => string | null
+  snapshotImageUrl?: (mediaId: string) => string
 }
 
 export const MethodImage = Node.create<MethodImageOptions>({
@@ -23,7 +24,25 @@ export const MethodImage = Node.create<MethodImageOptions>({
   addAttributes() { return { mediaId: { default: null }, altText: { default: '' }, caption: { default: '' }, width: { default: null } } },
   parseHTML() { return [{ tag: 'figure[data-method-image]' }] },
   renderHTML({ HTMLAttributes }) { return ['figure', mergeAttributes(HTMLAttributes, { 'data-method-image': 'true' }), ['img', { alt: HTMLAttributes.altText ?? '' }], ['figcaption', {}, HTMLAttributes.caption ?? '']] },
-  addNodeView() { return ReactNodeViewRenderer(ManagementMethodImageNodeView) },
+  addNodeView() {
+    const snapshotUrl = this.options.snapshotImageUrl
+    if (!snapshotUrl) return ReactNodeViewRenderer(ManagementMethodImageNodeView)
+    return ({ node }) => {
+      const dom = document.createElement('figure')
+      const image = document.createElement('img')
+      image.src = snapshotUrl(String(node.attrs.mediaId))
+      image.alt = String(node.attrs.altText ?? '')
+      image.style.maxWidth = '100%'
+      if (typeof node.attrs.width === 'number') image.width = node.attrs.width
+      dom.appendChild(image)
+      if (node.attrs.caption) {
+        const caption = document.createElement('figcaption')
+        caption.textContent = String(node.attrs.caption)
+        dom.appendChild(caption)
+      }
+      return { dom }
+    }
+  },
 })
 
 export function createManagementMethodExtensions(onFile?: (editor: Editor, files: File[], position: number) => void, imageOptions?: Partial<MethodImageOptions>) {
@@ -34,7 +53,7 @@ export function createManagementMethodExtensions(onFile?: (editor: Editor, files
     Color,
     Link.configure({ openOnClick: false, protocols: ['http', 'https', 'mailto'] }),
     TableKit.configure({ table: { resizable: false } }),
-    MethodImage.configure({ methodId: imageOptions?.methodId ?? '', previewFor: imageOptions?.previewFor ?? (() => null) }),
+    MethodImage.configure(imageOptions ?? {}),
     FileHandler.configure({ onPaste: onFile ? (editor, files) => onFile(editor, files, editor.state.selection.from) : undefined, onDrop: onFile ? (editor, files, position) => onFile(editor, files, position) : undefined }),
   ]
 }

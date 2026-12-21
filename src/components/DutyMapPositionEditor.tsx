@@ -10,6 +10,7 @@ import './DutyMapPositionEditor.css'
 export interface DutyMapPositionSummaryProps {
   state: OrgDirectoryState
   dutyId: string
+  onSelectLane?: (lane: DutyConfigurationExactLane) => void
 }
 
 export interface DutyMapPositionEditorProps extends DutyMapPositionSummaryProps {
@@ -18,6 +19,7 @@ export interface DutyMapPositionEditorProps extends DutyMapPositionSummaryProps 
   anchor: HTMLElement | null
   /** The untransformed relationship-map section, including its fullscreen surface. */
   host: HTMLElement
+  initialLane?: DutyConfigurationExactLane
 }
 
 const lanes: DutyConfigurationExactLane[] = ['primary-execute', 'collaborate', 'review', 'countersign']
@@ -52,17 +54,25 @@ function RelationLanes({ state, dutyId, onRemove, onReassign, selectedLane, onSe
       const grouped = relations.filter(item => laneOf(item) === lane)
       const configured = grouped.some(item => item.target.kind === 'position')
       return <div key={lane} className="duty-map-position-summary__lane">
-        <dt>{onSelectLane ? <button type="button" className="duty-map-position-summary__lane-button" aria-pressed={selectedLane === lane} aria-controls={searchInputId} onClick={() => onSelectLane(lane)}>{dutyConfigurationLaneLabels[lane]}</button> : dutyConfigurationLaneLabels[lane]}</dt>
-        <dd>
-          {!configured && <span className="duty-map-position-summary__empty">未設定</span>}
-          {grouped.length > 0 && <ul>{grouped.map(relation => <li key={relation.id}>
-            <span>{relationLabel(state, relation)}</span>
-            {(onRemove || (onReassign && relation.target.kind === 'pending-reassignment')) && <span className="duty-map-position-summary__actions">
-              {onReassign && relation.target.kind === 'pending-reassignment' && <button type="button" onClick={() => onReassign(relation)} aria-label={`重新分配${relationLabel(state, relation)}的${dutyConfigurationLaneLabels[lane]}`}>重新分配</button>}
-              {onRemove && <button type="button" onClick={() => onRemove(relation)} aria-label={`移除${relationLabel(state, relation)}的${dutyConfigurationLaneLabels[lane]}關係`}>移除</button>}
-            </span>}
-          </li>)}</ul>}
-        </dd>
+        {onSelectLane && !onRemove
+          ? <dd><button type="button" className="duty-map-position-summary__lane-button" aria-pressed={selectedLane === lane} aria-controls={searchInputId} onClick={() => onSelectLane(lane)}>
+              <strong>{dutyConfigurationLaneLabels[lane]}</strong>
+              {!configured && <span className="duty-map-position-summary__empty">＋ 選擇職位</span>}
+              {grouped.map(relation => <span key={relation.id}>{relationLabel(state, relation)}</span>)}
+            </button></dd>
+          : <>
+              <dt>{onSelectLane ? <button type="button" aria-pressed={selectedLane === lane} aria-controls={searchInputId} onClick={() => onSelectLane(lane)}>{dutyConfigurationLaneLabels[lane]}</button> : dutyConfigurationLaneLabels[lane]}</dt>
+              <dd>
+                {!configured && <span className="duty-map-position-summary__empty">未設定</span>}
+                {grouped.length > 0 && <ul>{grouped.map(relation => <li key={relation.id}>
+                  <span>{relationLabel(state, relation)}</span>
+                  {(onRemove || (onReassign && relation.target.kind === 'pending-reassignment')) && <span className="duty-map-position-summary__actions">
+                    {onReassign && relation.target.kind === 'pending-reassignment' && <button type="button" onClick={() => onReassign(relation)} aria-label={`重新分配${relationLabel(state, relation)}的${dutyConfigurationLaneLabels[lane]}`}>重新分配</button>}
+                    {onRemove && <button type="button" onClick={() => onRemove(relation)} aria-label={`移除${relationLabel(state, relation)}的${dutyConfigurationLaneLabels[lane]}關係`}>移除</button>}
+                  </span>}
+                </li>)}</ul>}
+              </dd>
+            </>}
       </div>
     })}
   </dl>
@@ -70,7 +80,7 @@ function RelationLanes({ state, dutyId, onRemove, onReassign, selectedLane, onSe
 
 export function DutyMapPositionSummary(props: DutyMapPositionSummaryProps) {
   if (!props.state.duties.some(item => item.id === props.dutyId)) return <p className="duty-map-position-summary__empty">找不到此工作事項</p>
-  return <RelationLanes {...props} />
+  return <RelationLanes {...props} onSelectLane={props.onSelectLane} />
 }
 
 type Confirmation = { command: OrganizationCommand; signature: string; from: string; to: string; pending: boolean }
@@ -91,7 +101,7 @@ export function DutyMapPositionEditor(props: DutyMapPositionEditorProps) {
   return <EditorSession key={props.dutyId} {...props} />
 }
 
-function EditorSession({ state, dutyId, onCommand, onClose, anchor, host }: DutyMapPositionEditorProps) {
+function EditorSession({ state, dutyId, onCommand, onClose, anchor, host, initialLane }: DutyMapPositionEditorProps) {
   const titleId = useId()
   const searchInputId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
@@ -101,7 +111,7 @@ function EditorSession({ state, dutyId, onCommand, onClose, anchor, host }: Duty
   const latest = useRef({ onClose, anchor })
   latest.current = { onClose, anchor }
   const [query, setQuery] = useState('')
-  const [lane, setLane] = useState<DutyConfigurationExactLane>('primary-execute')
+  const [lane, setLane] = useState<DutyConfigurationExactLane>(initialLane ?? 'primary-execute')
   const [sourceId, setSourceId] = useState<string | null>(null)
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null)
   const [error, setError] = useState<string | null>(null)
