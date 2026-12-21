@@ -52,3 +52,29 @@ test('only the scope-bound owner readiness and authorization permit an append',(
  assert.throws(()=>assertProjetNameReleaseAuthority(ready,{...auth,slice:ERP_EXPENSE_SLICE}))
  assert.throws(()=>assertProjetNameReleaseAuthority(ready,{...auth,appArtifactReuse:true}))
 })
+import {assertProjetNameDeploymentAuthority,verifyProjetNamePredecessorJob} from './lib/dev074-smoke-continuation.mjs'
+
+test('137 accepts paired tool + smoke only with sealed, matching proof and live runner',async()=>{
+ const root='gs://jenfu-platform-prod-orgmaster-release/receipts/'
+ const tool={uri:root+'tool-rotations/'+revision+'/app-infra.json',sha256:'1'.repeat(64)}
+ const smoke={uri:root+'releases/ORGMASTER-SMOKE-V25-AAAAAAAAAAAA/app-infra.json',sha256:'2'.repeat(64)}
+ const arg=(name,ref)=>'--'+name+'='+ref.uri+'#sha256='+ref.sha256
+ const flag='--dev057-projet-name-append', sm=arg('smoke-rotation-ref',smoke), tr=arg('tool-image-rotation-ref',tool)
+ assert.throws(()=>parseDeployProductionArgs([flag,sm]))
+ assert.throws(()=>parseDeployProductionArgs(['--dev057-erp-expense-append',tr,sm]))
+ assert.equal(parseDeployProductionArgs([flag,tr,sm]).dev057ProjetNameAppend,true)
+ const intent={sourceRevision:revision,releaseId:'release',baselineIntentRef:{uri:'base'},infraReceiptRef:smoke}
+ const common={sourceRevision:revision,releaseId:intent.releaseId,baselineIntentRef:intent.baselineIntentRef,ownerApplicationId:'orgmaster',devId:'DEV-057',slice:PROJET_NAME_SLICE,remediation:PROJET_NAME_REMEDIATION,toolRotationRef:tool}
+ const readiness={...common,schemaVersion:'orgmaster.routine-release-readiness.v1'}
+ const authorization={...common,schemaVersion:'orgmaster.routine-release-authorization.v1',authorizationBasis:'OPERATOR_INVOKED_DEPLOY_PRODUCTION'}
+ const proof={schemaVersion:'orgmaster.smoke-credential-rotation.v1',nextVersion:'25',toolRotationRef:tool,baselineIntentRef:intent.baselineIntentRef,platformCredentialRef:{uri:'platform'},credentialEvidenceRef:{uri:'evidence'}}
+ const infra={mutationProfile:'APP_INFRA_SMOKE_CREDENTIAL_ROTATION',sourceRevision:revision,smokeRotation:proof,candidateSmokeRefreshTokenSecretVersion:'25',platformCredentialRef:proof.platformCredentialRef,credentialEvidenceRef:proof.credentialEvidenceRef,migrationRunnerDigest:'runner'}
+ assert.equal(assertProjetNameDeploymentAuthority({readiness,authorization,infra},intent).releaseMode,PROJET_NAME_MODE)
+ for(const change of [{nextVersion:'24'},{toolRotationRef:null},{platformCredentialRef:null},{baselineIntentRef:null}]){
+   assert.throws(()=>assertProjetNameDeploymentAuthority({readiness,authorization,infra:{...infra,smokeRotation:{...proof,...change}}},intent))
+ }
+ const routine={controlledTransition:{releaseMode:PROJET_NAME_MODE},smokeRotationContinuation:{infraReceiptRef:smoke,toolRotationRef:tool},toolImageRotationPredecessor:{sourceRevision:revision,evidenceScope:'OWNER_SEALED_TOOL_IMAGE_ROTATION',ddlExecuted:0,migrationRunnerDigest:'runner'}}
+ const input={routine,intent,infra,profile:{artifact:{}},transport:{readJson:async()=>({ref:tool,value:{sourceRevision:revision,migrationRunnerDigest:'runner'}})},verifyToolJobReadback:async()=>({migrationRunnerDigest:'runner'})}
+ await verifyProjetNamePredecessorJob(input)
+ await assert.rejects(verifyProjetNamePredecessorJob({...input,verifyToolJobReadback:async()=>({migrationRunnerDigest:'other'})}))
+})

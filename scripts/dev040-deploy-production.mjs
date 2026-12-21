@@ -235,8 +235,8 @@ export function parseDeployProductionArgs(argv) {
   if (options.dev057ProjetNameAppend && (options.migrationOnly || options.dbFreeMaintenanceRef)) throw new Error('PROJET_NAME_FULL_RELEASE_REQUIRED')
   if (options.dev057ErpExpenseAppend && (options.migrationOnly || options.dbFreeMaintenanceRef)) throw new Error('ERP_EXPENSE_FULL_RELEASE_REQUIRED')
   if(dev070Mode>1)throw new Error('DEV070_CONTROLLED_TRANSITION_INPUT_INVALID')
-  const aiSmokePair = options.dev074AiConnectionAppend && options.toolRotationRef && options.smokeRotationRef
-  if(dev070Mode&&(controlled||dev014Mode||dev057Mode||dev058Mode||dev059Mode||dev060Mode||(options.smokeRotationRef&&!aiSmokePair)||options.infraReceiptRef||options.infraReuseRef||options.principalOnlyRecoveryRef||options.reuseAbortedAppArtifact))throw new Error('DEV070_CONTROLLED_TRANSITION_INPUT_INVALID')
+  const pairedSmoke = (options.dev074AiConnectionAppend || options.dev057ProjetNameAppend) && options.toolRotationRef && options.smokeRotationRef
+  if(dev070Mode&&(controlled||dev014Mode||dev057Mode||dev058Mode||dev059Mode||dev060Mode||(options.smokeRotationRef&&!pairedSmoke)||options.infraReceiptRef||options.infraReuseRef||options.principalOnlyRecoveryRef||options.reuseAbortedAppArtifact))throw new Error('DEV070_CONTROLLED_TRANSITION_INPUT_INVALID')
   const dev060SmokeRotationContinuation = dev060Mode === 1 && options.toolRotationRef !== null && options.smokeRotationRef !== null && options.infraOption === null
   if (dev058Mode && (controlled || dev014Mode || dev057Mode || dev059Mode || dev060Mode)) throw new Error('DEV058_CONTROLLED_TRANSITION_INPUT_INVALID')
   if ((dev058Mode === 1) !== (options.infraOption === 'dev058')) throw new Error('DEV058_CONTROLLED_TRANSITION_INPUT_INCOMPLETE')

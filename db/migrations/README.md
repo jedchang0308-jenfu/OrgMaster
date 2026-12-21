@@ -77,3 +77,5 @@ ERP late admission (2026-12-14) supersedes the 12/11 prefix above. After the exa
 `orgmaster_contract.read_projed_employee_name_v1(text,text)` 僅回傳有效的 Principal、Google subject 及員工連結一致的顯示資料。不得作為授權依據。既有查詢與授權保留。ProJet 只在建立工作階段時讀取，無中文姓名時維持原暱稱。
 
 `npm run deploy:production -- --dev057-projet-name-append` 限完整發布，沿用保護分支、來源 QC、工具映像輪替、既有權限與收據檢查。只接受已封存的 133 筆至 136 號基線，追加指定來源與執行雜湊的 137 號一筆。拒絕混合模式、截短或篡改前綴、錯誤授權與單獨遷移。後續一般發布沿用已核對的 134 筆，禁止重送。回復應用流量不回退資料庫。測試見 scripts/dev057-projet-name-migration.test.mjs。
+
+若正式登入驗證憑證已由負責人另行輪替，137 僅接受同一發布同時指定已封存的工具與驗證收據。檢查來源、前版、版本、憑證證據、工具摘要及即時 Job 讀回，缺少配對或漂移即停止。此情境不沿用 AI 接線既有兩筆遷移的重播權限，仍僅允許從 133 筆追加 137 一筆。
