@@ -1,9 +1,9 @@
 import { AI_CONNECTION_MODE, AI_CONNECTION_SLICE, AI_CONNECTION_ENTRY } from './dev074-ai-connection-migration.mjs'
-import { assertAiDeploymentAuthority, verifyAiPredecessorJob } from './dev074-smoke-continuation.mjs'
+import { assertProjetNameDeploymentAuthority, assertAiDeploymentAuthority, verifyAiPredecessorJob, verifyProjetNamePredecessorJob } from './dev074-smoke-continuation.mjs'
 import { LOGIN_PERFORMANCE_PENDING, LOGIN_PERFORMANCE_ENTRY, LOGIN_PERFORMANCE_MODE, LOGIN_PERFORMANCE_SLICE, assertLoginPerformanceEntries, assertLoginPerformanceAppend, assertLoginPerformanceReleaseAuthority } from './dev057-login-performance-migration.mjs'
 import { GOVERNANCE_READ_ENTRIES, GOVERNANCE_READ_ENTRY, GOVERNANCE_READ_MODE, GOVERNANCE_READ_SLICE, assertGovernanceReadReleaseAuthority } from './dev057-governance-read-migration.mjs'
 import { ERP_EXPENSE_ENTRY, ERP_EXPENSE_MODE, ERP_EXPENSE_SLICE, assertErpExpenseReleaseAuthority } from './dev057-erp-expense-migration.mjs'
-import { PROJET_NAME_ENTRY, PROJET_NAME_MODE, PROJET_NAME_SLICE, assertProjetNameReleaseAuthority } from './dev057-projet-name-migration.mjs'
+import { PROJET_NAME_ENTRY, PROJET_NAME_MODE, PROJET_NAME_SLICE } from './dev057-projet-name-migration.mjs'
 import { EMPLOYEE_DEADLINE_MODE, EMPLOYEE_DEADLINE_SLICE, EMPLOYEE_DEADLINE_ENTRY, assertEmployeeDeadlineReleaseAuthority, PROJET_SIGNIN_MODE, PROJET_SIGNIN_SLICE, PROJET_SIGNIN_ENTRY, assertProjetSigninReleaseAuthority } from './dev057-projet-signin-migration.mjs'
 import { UNIFIED_PDM_MODE, UNIFIED_PDM_SLICE, assertUnifiedPdmReleaseAuthority } from './dev057-unified-pdm-migration.mjs'
 import { CENTRAL_EMPLOYEE_MODE, CENTRAL_EMPLOYEE_088_REPLAY_MODE, CENTRAL_EMPLOYEE_SLICE, assertCentralEmployeeReleaseAuthority } from "./dev057-central-employee-migration.mjs"
@@ -136,7 +136,7 @@ function assertControlledEnvironmentAuthority({ intent, profile, values, runtime
       return authority
     }
     if (values.readiness?.devId === 'DEV-057' && values.readiness.slice === GOVERNANCE_READ_SLICE) return assertGovernanceReadReleaseAuthority(values.readiness,values.authorization,intent)
-    if (values.readiness?.devId === 'DEV-057' && values.readiness.slice === PROJET_NAME_SLICE) return assertProjetNameReleaseAuthority(values.readiness,values.authorization,intent)
+    if (values.readiness?.devId === 'DEV-057' && values.readiness.slice === PROJET_NAME_SLICE) return assertProjetNameDeploymentAuthority(values,intent)
     if (values.readiness?.devId === 'DEV-057' && values.readiness.slice === ERP_EXPENSE_SLICE) return assertErpExpenseReleaseAuthority(values.readiness,values.authorization,intent)
     if (values.readiness?.devId === 'DEV-057' && values.readiness.slice === EMPLOYEE_DEADLINE_SLICE) return assertEmployeeDeadlineReleaseAuthority(values.readiness,values.authorization,intent)
     if (values.readiness?.devId === 'DEV-057' && values.readiness.slice === PROJET_SIGNIN_SLICE) return assertProjetSigninReleaseAuthority(values.readiness,values.authorization,intent)
@@ -829,6 +829,9 @@ export async function executeOwnerStage({ stage, capsuleRef, capsuleSha256, prof
     if (!allowForward && prepare.value.facts.routine.migrationDisposition !== 'UNCHANGED_VERIFIED') fail('ROUTINE_MIGRATION_DISPOSITION_INVALID')
     const infra = (await transport.readJson(intent.infraReceiptRef, profile.artifact.releaseBucket, ['receipts'])).value
     let toolImageLiveReadback = null
+    if (prepare.value.facts.routine.releaseMode === PROJET_NAME_MODE && infra.smokeRotation) {
+      await verifyProjetNamePredecessorJob({ profile, transport, intent, infra, routine: prepare.value.facts.routine, verifyToolJobReadback })
+    }
     if (prepare.value.facts.routine.releaseMode === AI_CONNECTION_MODE && infra.smokeRotation) {
       await verifyAiPredecessorJob({ profile, transport, intent, infra, routine: prepare.value.facts.routine, verifyToolJobReadback })
     }

@@ -1,9 +1,9 @@
 import { AI_CONNECTION_MODE, AI_CONNECTION_SLICE, AI_PRODUCTION_ENV, assertAiConnectionAppend, assertAiRuntimeAppend } from './dev074-ai-connection-migration.mjs'
-import { assertAiDeploymentAuthority } from './dev074-smoke-continuation.mjs'
+import { assertProjetNameDeploymentAuthority, assertAiDeploymentAuthority } from './dev074-smoke-continuation.mjs'
 import { LOGIN_PERFORMANCE_ENTRIES, LOGIN_PERFORMANCE_ENTRY, LOGIN_PERFORMANCE_MODE, LOGIN_PERFORMANCE_SLICE, assertLoginPerformanceEntries, assertLoginPerformanceAppend, assertLoginPerformanceReleaseAuthority } from './dev057-login-performance-migration.mjs'
 import { GOVERNANCE_READ_MODE, GOVERNANCE_READ_SLICE, assertGovernanceReadAppend, assertGovernanceReadReleaseAuthority } from './dev057-governance-read-migration.mjs'
 import { ERP_EXPENSE_MODE, ERP_EXPENSE_SLICE, assertErpExpenseAppend, assertErpExpenseReleaseAuthority } from './dev057-erp-expense-migration.mjs'
-import { PROJET_NAME_MODE, PROJET_NAME_SLICE, assertProjetNameAppend, assertProjetNameReleaseAuthority } from './dev057-projet-name-migration.mjs'
+import { PROJET_NAME_MODE, PROJET_NAME_SLICE, assertProjetNameAppend } from './dev057-projet-name-migration.mjs'
 import { EMPLOYEE_DEADLINE_MODE, EMPLOYEE_DEADLINE_SLICE, assertCurrentOrgmasterMigrationEntries, assertEmployeeDeadlineAppend, assertEmployeeDeadlineReleaseAuthority, PROJET_SIGNIN_MODE, PROJET_SIGNIN_SLICE, assertProjetSigninAppend, assertProjetSigninReleaseAuthority } from './dev057-projet-signin-migration.mjs'
 import { UNIFIED_PDM_MODE, UNIFIED_PDM_SLICE, assertUnifiedPdmAppend, assertUnifiedPdmReleaseAuthority } from './dev057-unified-pdm-migration.mjs'
 import { CENTRAL_EMPLOYEE_MODE, CENTRAL_EMPLOYEE_SLICE, assertCentralEmployeeAppend, assertCentralEmployeeReleaseAuthority } from "./dev057-central-employee-migration.mjs"
@@ -1043,7 +1043,7 @@ export function resolveToolRotationPredecessorBaselineRef(receipt) {
 export function assertToolRotationReleaseCompatibility({ toolRotation, toolRotationPredecessor, controlledTransition, repair, runtimeChanged, allowControlledSmokeRotation = false }) {
   if (!toolRotation && !toolRotationPredecessor) return
   const controlledSmokeRotation = (controlledTransition?.releaseMode === DEV060_RELEASE_MODE ||
-    (controlledTransition?.releaseMode === AI_CONNECTION_MODE && !toolRotation && toolRotationPredecessor)) && allowControlledSmokeRotation === true
+    ([AI_CONNECTION_MODE, PROJET_NAME_MODE].includes(controlledTransition?.releaseMode) && !toolRotation && toolRotationPredecessor)) && allowControlledSmokeRotation === true
   if (repair || runtimeChanged || (controlledTransition
     && ((toolRotationPredecessor && !controlledSmokeRotation) || ![AI_CONNECTION_MODE,LOGIN_PERFORMANCE_MODE,DEV058_RELEASE_MODE, DEV059_RELEASE_MODE, DEV060_RELEASE_MODE,DEV070_RELEASE_MODE, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE, DEV057_USERS_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE,FULL_ACCESS_MODE,CANONICAL_WRITE_MODE,GREASE_ADMIN_MODE,EMPLOYEE_LINK_MODE,GOVERNANCE_UPDATE_MODE,APP_ADMIN_FULL_MODE,CENTRAL_EMPLOYEE_MODE,GOVERNANCE_READ_MODE,PROJET_NAME_MODE,ERP_EXPENSE_MODE,EMPLOYEE_DEADLINE_MODE,PROJET_SIGNIN_MODE,UNIFIED_PDM_MODE].includes(controlledTransition.releaseMode)))) fail('TOOL_ROTATION_ORDINARY_ONLY')
 }
@@ -1131,7 +1131,7 @@ export async function verifyRoutineRelease({ root, profile, transport, intent, v
   const lifecycleGuard = values.readiness?.devId === 'DEV-014' && values.readiness?.slice === '014-PRINCIPAL-LIFECYCLE-V2'
   const lifecycleEnable = values.readiness?.devId === 'DEV-014' && values.readiness?.slice === '014-PRINCIPAL-LIFECYCLE-ENABLE'
   if (lifecycleGuard) assertDev014PrincipalLifecycleRuntimeGuard(profile, baselineRuntime, runtimeConfig)
-  const controlledTransition = aiConnectionAppend ? assertAiDeploymentAuthority(values,intent) : loginPerformanceAppend ? assertLoginPerformanceReleaseAuthority(values.readiness,values.authorization,intent) : governanceReadAppend ? assertGovernanceReadReleaseAuthority(values.readiness,values.authorization,intent) : projetNameAppend ? assertProjetNameReleaseAuthority(values.readiness,values.authorization,intent) : erpExpenseAppend ? assertErpExpenseReleaseAuthority(values.readiness,values.authorization,intent) : employeeDeadlineAppend ? assertEmployeeDeadlineReleaseAuthority(values.readiness,values.authorization,intent) : projetSigninAppend ? assertProjetSigninReleaseAuthority(values.readiness,values.authorization,intent) : unifiedPdmAppend ? assertUnifiedPdmReleaseAuthority(values.readiness,values.authorization,intent) : centralEmployeeAppend ? assertCentralEmployeeReleaseAuthority(values.readiness,values.authorization,intent) : employeeLinkAppend ? assertEmployeeLinkReleaseAuthority(values.readiness,values.authorization,intent) : appAdminFullAppend ? assertAppAdminFullReleaseAuthority(values.readiness,values.authorization,intent) : governanceUpdateAppend ? assertGovernanceUpdateReleaseAuthority(values.readiness,values.authorization,intent) : greaseAdminAppend ? assertGreaseAdminReleaseAuthority(values.readiness,values.authorization,intent) : canonicalWriteAppend ? assertCanonicalWriteReleaseAuthority(values.readiness,values.authorization,intent) : fullAccessAppend ? assertFullAccessReleaseAuthority(values.readiness,values.authorization,intent) : greaseTrapAppend ? assertGreaseTrapReleaseAuthority(values.readiness,values.authorization,intent) : fmsAuthorityAppend && values.readiness.slice === ADMIN_SCOPE_SLICE
+  const controlledTransition = aiConnectionAppend ? assertAiDeploymentAuthority(values,intent) : loginPerformanceAppend ? assertLoginPerformanceReleaseAuthority(values.readiness,values.authorization,intent) : governanceReadAppend ? assertGovernanceReadReleaseAuthority(values.readiness,values.authorization,intent) : projetNameAppend ? assertProjetNameDeploymentAuthority(values,intent) : erpExpenseAppend ? assertErpExpenseReleaseAuthority(values.readiness,values.authorization,intent) : employeeDeadlineAppend ? assertEmployeeDeadlineReleaseAuthority(values.readiness,values.authorization,intent) : projetSigninAppend ? assertProjetSigninReleaseAuthority(values.readiness,values.authorization,intent) : unifiedPdmAppend ? assertUnifiedPdmReleaseAuthority(values.readiness,values.authorization,intent) : centralEmployeeAppend ? assertCentralEmployeeReleaseAuthority(values.readiness,values.authorization,intent) : employeeLinkAppend ? assertEmployeeLinkReleaseAuthority(values.readiness,values.authorization,intent) : appAdminFullAppend ? assertAppAdminFullReleaseAuthority(values.readiness,values.authorization,intent) : governanceUpdateAppend ? assertGovernanceUpdateReleaseAuthority(values.readiness,values.authorization,intent) : greaseAdminAppend ? assertGreaseAdminReleaseAuthority(values.readiness,values.authorization,intent) : canonicalWriteAppend ? assertCanonicalWriteReleaseAuthority(values.readiness,values.authorization,intent) : fullAccessAppend ? assertFullAccessReleaseAuthority(values.readiness,values.authorization,intent) : greaseTrapAppend ? assertGreaseTrapReleaseAuthority(values.readiness,values.authorization,intent) : fmsAuthorityAppend && values.readiness.slice === ADMIN_SCOPE_SLICE
     ? assertAdminScopeReleaseAuthority(values.readiness,values.authorization,intent) : fmsProjectionAppend ? assertFmsProjectionCurrentReleaseAuthority(values.readiness,values.authorization,intent) : projedUsersAppend ? assertDev057UsersReleaseAuthority(values.readiness,values.authorization,intent) : projedExternalAppend
     ? assertDev057ExternalReleaseAuthority(values.readiness, values.authorization, intent)
     : projedPrincipalAppend
@@ -1205,7 +1205,8 @@ export async function verifyRoutineRelease({ root, profile, transport, intent, v
         infraReceiptRef: toolRotationRef }, receipt: read.value, baseline: predecessorBaseline, readLiveJob: readLiveToolJob,readHistoricalBaseline:readRoutineBaseline })
     toolRotationPredecessor = { receipt: read.value, continuationEvidence: toolRotationPredecessor, receiptRef: toolRotationRef }
   }
-  const controlledSmokeRotation = [DEV060_RELEASE_MODE, AI_CONNECTION_MODE].includes(controlledTransition?.releaseMode) && values.infra?.mutationProfile === 'APP_INFRA_SMOKE_CREDENTIAL_ROTATION'
+  const controlledSmokeRotation = [DEV060_RELEASE_MODE, AI_CONNECTION_MODE, PROJET_NAME_MODE].includes(controlledTransition?.releaseMode) && values.infra?.mutationProfile === 'APP_INFRA_SMOKE_CREDENTIAL_ROTATION'
+  if (projetNameAppend && controlledSmokeRotation && (!toolRotationPredecessor || toolRotation)) fail('PROJET_NAME_AUTHORITY_INVALID')
   if (aiConnectionAppend && controlledSmokeRotation && (!toolRotationPredecessor || toolRotation)) fail('AI_CONNECTION_AUTHORITY_INVALID')
   assertToolRotationReleaseCompatibility({ toolRotation, toolRotationPredecessor, controlledTransition,
     repair: Boolean(baseline.repair), runtimeChanged, allowControlledSmokeRotation: controlledSmokeRotation })
@@ -1344,7 +1345,7 @@ export async function verifyRoutineRelease({ root, profile, transport, intent, v
     const toolSource = resolveMigrationInfraReceiptSource({
       controlledTransition, toolRotation, toolRotationPredecessor, intentSourceRevision: intent.sourceRevision,
     })
-    assertDev013MigrationInfraReceipt(values.infra, profile, aiConnectionAppend && controlledSmokeRotation ? intent.sourceRevision : toolSource)
+    assertDev013MigrationInfraReceipt(values.infra, profile, (aiConnectionAppend || projetNameAppend) && controlledSmokeRotation ? intent.sourceRevision : toolSource)
     if (migration.replayOnly) {
       const infraProfile = JSON.parse(readSourceFile(root, intent.sourceRevision, 'config/release/dev040-production-release-infra-plan.json'))
       const applied = await readAppliedAbortInfraBaseline({root,profile,transport,baseline,intent,values,infraProfile})
@@ -1387,6 +1388,7 @@ export async function verifyRoutineRelease({ root, profile, transport, intent, v
       predecessor: toolRotationPredecessor, readSourceFile, readInfrastructureTree,
       sourceReuse: smokeRotationSourceReuse })
   }
+  if (projetNameAppend && controlledSmokeRotation && !smokeRotationContinuation) fail('SMOKE_ROTATION_CONTINUATION_MISSING')
   if (aiConnectionAppend && controlledSmokeRotation) {
     if (!smokeRotationContinuation) fail('SMOKE_ROTATION_CONTINUATION_MISSING')
     migration.abortedMigrationRef = await verifyAiAbortedMigration({ profile, transport, intent, proof: values.infra.smokeRotation, migration })
