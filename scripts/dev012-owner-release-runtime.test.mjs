@@ -180,31 +180,19 @@ test('controller OCI resolution rejects wrong size, ambiguous or foreign platfor
 
 test('production runner removes the exact unused OS libraries and probes the final application as non-root', () => {
   const dockerfile = fs.readFileSync(new URL('../Dockerfile', import.meta.url), 'utf8')
-  const runtimeImage = 'gcr.io/distroless/nodejs24-debian13:nonroot-amd64@sha256:6bbd086c34ff57d3ab3cfa860cec7da9f92da7ace05129aee319f34d217e3a1d'
-  const sanitizerImage = 'alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce'
-  assert.ok(dockerfile.includes(`ARG RUNTIME_NODE_IMAGE=${runtimeImage}`))
-  assert.ok(dockerfile.includes(`ARG RUNTIME_SANITIZER_IMAGE=${sanitizerImage}`))
-  assert.match(dockerfile, /FROM \$\{RUNTIME_NODE_IMAGE\} AS runtime-base/u)
-  assert.match(dockerfile, /FROM \$\{RUNTIME_SANITIZER_IMAGE\} AS runtime-sanitizer/u)
-  assert.match(dockerfile, /\/rootfs\/usr\/lib\/x86_64-linux-gnu\/libz\.so\.1\.3\.1/u)
-  assert.match(dockerfile, /\/rootfs\/var\/lib\/dpkg\/status\.d\/zlib1g\.md5sums/u)
-  assert.match(dockerfile, /COPY --from=runtime-sanitizer \/rootfs \//u)
+  const runtimeImage = 'node:24.24.0-alpine3.25@sha256:315dfd2667ee8871f17e3ff68ceb3712a85c42f50356853103d1d341e7b5fb70'
+  assert.ok(dockerfile.includes('ARG RUNTIME_NODE_IMAGE=' + runtimeImage))
+  for (const stage of ['production-dependencies', 'runtime-base']) assert.ok(dockerfile.includes('FROM ${RUNTIME_NODE_IMAGE} AS ' + stage))
+  assert.ok(dockerfile.includes('apk fetch --no-cache --recursive --output /packages musl=1.2.6-r7 libgcc=15.2.0-r9 libstdc++=15.2.0-r9 ca-certificates-bundle=20261020-r0 tzdata=2026f-r0'))
+  assert.ok(dockerfile.includes('apk --root /rootfs --initdb --no-network --no-scripts add /packages/*.apk'))
+  assert.doesNotMatch(dockerfile, /--allow-untrusted|--no-check-certificate/u)
+  assert.equal(dockerfile.split('COPY --from=runtime-base /rootfs /').length, 3)
   assert.match(dockerfile, /^FROM scratch AS runner$/mu)
   assert.doesNotMatch(dockerfile, /FROM \$\{NODE_IMAGE\} AS runner/u)
   assert.match(dockerfile, /USER 65532:65532/u)
   assert.match(dockerfile, /ENTRYPOINT \["\/nodejs\/bin\/node"\]/u)
   assert.doesNotMatch(dockerfile.split('AS runner')[1] ?? '', /groupadd|useradd|\/usr\/local\/lib\/node_modules\/npm/u)
   assert.doesNotMatch(dockerfile, /runtime-security-packages|apt-get|libssl3t64=/u)
-  const sanitizer = dockerfile.split('AS runtime-sanitizer')[1].split('FROM scratch AS runtime-smoke')[0]
-  for (const file of [
-    'usr/lib/x86_64-linux-gnu/libssl.so.3', 'usr/lib/x86_64-linux-gnu/libcrypto.so.3',
-    'usr/lib/x86_64-linux-gnu/engines-3/afalg.so', 'usr/lib/x86_64-linux-gnu/engines-3/loader_attic.so',
-    'usr/lib/x86_64-linux-gnu/engines-3/padlock.so', 'var/lib/dpkg/status.d/libssl3t64',
-    'var/lib/dpkg/status.d/libssl3t64.md5sums',
-  ]) {
-    assert.ok(sanitizer.split('&& test')[0].includes(`/rootfs/${file}`), `physical removal missing: ${file}`)
-    assert.ok(sanitizer.includes(`&& test ! -e /rootfs/${file}`), `absence assertion missing: ${file}`)
-  }
   const base = dockerfile.split('FROM scratch AS runtime-smoke')[1].split('FROM scratch AS runner')[0]
   assert.match(base, /COPY scripts\/dev015-runtime-security-smoke\.mjs scripts\/dev015-aligned-new-loader-inspection\.cjs \/runtime-probes\//u)
   assert.match(base, /"--base-runtime"/u)

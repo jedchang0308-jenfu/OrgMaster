@@ -12,15 +12,10 @@ assert.equal(process.arch, 'x64')
 assert.equal(process.getuid(), 65532)
 assert.equal(process.getgid(), 65532)
 assert.equal(process.versions.node, '24.24.0')
-const removedPaths = [
-  '/usr/lib/x86_64-linux-gnu/libssl.so.3',
-  '/usr/lib/x86_64-linux-gnu/libcrypto.so.3',
-  '/usr/lib/x86_64-linux-gnu/engines-3/afalg.so',
-  '/usr/lib/x86_64-linux-gnu/engines-3/loader_attic.so',
-  '/usr/lib/x86_64-linux-gnu/engines-3/padlock.so',
-  '/var/lib/dpkg/status.d/libssl3t64',
-  '/var/lib/dpkg/status.d/libssl3t64.md5sums',
-]
+assert.equal(process.report.getReport().header.glibcVersionRuntime, undefined)
+assert.match(readFileSync('/proc/self/maps', 'utf8'), /\/lib\/ld-musl-x86_64\.so\.1/u)
+const removedPaths = ['/bin/sh', '/sbin/apk', '/lib64/ld-linux-x86-64.so.2', '/usr/local/bin/npm',
+  '/lib/libssl.so.3', '/lib/libcrypto.so.3', '/usr/lib/libssl.so.3', '/usr/lib/libcrypto.so.3', '/lib/libz.so.1', '/usr/lib/libz.so.1']
 for (const file of removedPaths) {
   assert.throws(() => lstatSync(file), { code: 'ENOENT' }, `Unused OS package path remains: ${file}`)
 }

@@ -1,6 +1,5 @@
 ARG NODE_IMAGE=node:24.17.0-bookworm-slim@sha256:862263c612aa437e3037674b85419622a9d93bff80aa1eee5398dfe686375532
-ARG RUNTIME_NODE_IMAGE=gcr.io/distroless/nodejs24-debian13:nonroot-amd64@sha256:6bbd086c34ff57d3ab3cfa860cec7da9f92da7ace05129aee319f34d217e3a1d
-ARG RUNTIME_SANITIZER_IMAGE=alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce
+ARG RUNTIME_NODE_IMAGE=node:24.24.0-alpine3.25@sha256:315dfd2667ee8871f17e3ff68ceb3712a85c42f50356853103d1d341e7b5fb70
 ARG SOURCE_REVISION=unknown
 ARG SOURCE_TREE=unknown
 ARG SOURCE_CREATED_AT=1970-01-01T00:00:00Z
@@ -19,49 +18,29 @@ COPY --from=dependencies /app/node_modules ./node_modules
 COPY . .
 RUN npm run build
 
-FROM ${NODE_IMAGE} AS production-dependencies
+FROM ${RUNTIME_NODE_IMAGE} AS production-dependencies
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY vendor/jenfu-local-data-service-1.0.1.tgz ./vendor/jenfu-local-data-service-1.0.1.tgz
 RUN npm ci --omit=dev
 
 FROM ${RUNTIME_NODE_IMAGE} AS runtime-base
-
-FROM ${RUNTIME_SANITIZER_IMAGE} AS runtime-sanitizer
-COPY --from=runtime-base / /rootfs
-# Exact unused OS package closure; Node supplies its own TLS/crypto implementation.
-RUN rm -f \
-      /rootfs/usr/lib/x86_64-linux-gnu/libz.so.1 \
-      /rootfs/usr/lib/x86_64-linux-gnu/libz.so.1.3.1 \
-      /rootfs/var/lib/dpkg/status.d/zlib1g \
-      /rootfs/var/lib/dpkg/status.d/zlib1g.md5sums \
-      /rootfs/usr/lib/x86_64-linux-gnu/libssl.so.3 \
-      /rootfs/usr/lib/x86_64-linux-gnu/libcrypto.so.3 \
-      /rootfs/usr/lib/x86_64-linux-gnu/engines-3/afalg.so \
-      /rootfs/usr/lib/x86_64-linux-gnu/engines-3/loader_attic.so \
-      /rootfs/usr/lib/x86_64-linux-gnu/engines-3/padlock.so \
-      /rootfs/var/lib/dpkg/status.d/libssl3t64 \
-      /rootfs/var/lib/dpkg/status.d/libssl3t64.md5sums \
-    && test ! -e /rootfs/usr/lib/x86_64-linux-gnu/libz.so.1 \
-    && test ! -e /rootfs/usr/lib/x86_64-linux-gnu/libz.so.1.3.1 \
-    && test ! -e /rootfs/var/lib/dpkg/status.d/zlib1g \
-    && test ! -e /rootfs/var/lib/dpkg/status.d/zlib1g.md5sums \
-    && test ! -e /rootfs/usr/lib/x86_64-linux-gnu/libssl.so.3 \
-    && test ! -e /rootfs/usr/lib/x86_64-linux-gnu/libcrypto.so.3 \
-    && test ! -e /rootfs/usr/lib/x86_64-linux-gnu/engines-3/afalg.so \
-    && test ! -e /rootfs/usr/lib/x86_64-linux-gnu/engines-3/loader_attic.so \
-    && test ! -e /rootfs/usr/lib/x86_64-linux-gnu/engines-3/padlock.so \
-    && test ! -e /rootfs/var/lib/dpkg/status.d/libssl3t64 \
-    && test ! -e /rootfs/var/lib/dpkg/status.d/libssl3t64.md5sums
+# Use signed Alpine packages with their package database in a shell-free root.
+RUN mkdir -p /rootfs/etc/apk /rootfs/nodejs/bin /rootfs/tmp /packages \
+    && chmod 1777 /rootfs/tmp \
+    && cp -r /etc/apk/keys /rootfs/etc/apk/ \
+    && apk fetch --no-cache --recursive --output /packages musl=1.2.6-r7 libgcc=15.2.0-r9 libstdc++=15.2.0-r9 ca-certificates-bundle=20261020-r0 tzdata=2026f-r0 \
+    && apk --root /rootfs --initdb --no-network --no-scripts add /packages/*.apk \
+    && cp /usr/local/bin/node /rootfs/nodejs/bin/node
 
 FROM scratch AS runtime-smoke
-COPY --from=runtime-sanitizer /rootfs /
+COPY --from=runtime-base /rootfs /
 COPY scripts/dev015-runtime-security-smoke.mjs scripts/dev015-aligned-new-loader-inspection.cjs /runtime-probes/
 USER 65532:65532
 RUN ["/nodejs/bin/node", "/runtime-probes/dev015-runtime-security-smoke.mjs", "--base-runtime"]
 
 FROM scratch AS runner
-COPY --from=runtime-sanitizer /rootfs /
+COPY --from=runtime-base /rootfs /
 ARG SOURCE_REVISION
 ARG SOURCE_TREE
 ARG SOURCE_CREATED_AT
