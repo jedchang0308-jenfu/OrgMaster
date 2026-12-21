@@ -109,7 +109,7 @@ export async function prepareUnifiedUsers(fixture) {
   await drain()
   for(const principalId of ['principal-legacy',second.principalId,third.principalId])
     await adapter.initializePrincipalForAdministrationFixture({database:platform,handle,principalId})
-  const first=await createAdministrativeHumanFixture(fixture)
+  let first=await createAdministrativeHumanFixture(fixture)
   const deliveries=[]
   const dispatchAndRecord=async input=>{
     const receipt=await dispatch(input)
@@ -123,6 +123,19 @@ export async function prepareUnifiedUsers(fixture) {
   }
   await run('grant_platform_administrator',{target:{principalId:second.principalId,employeeId:second.employeeId,
     applicationId:null,validFrom:'2026-01-01T00:00:00.000Z',validTo:null}})
+  // Apply to two existing grants. No projection until the normal worker acknowledges.
+  const activation=await readFile(resolve(import.meta.dirname,'../db/migrations/141_dev070_first_activation.sql'),'utf8')
+  const stale=await first.command('grant_platform_administrator',{target:{principalId:third.principalId,
+    employeeId:third.employeeId,applicationId:null,validFrom:'2026-01-01T00:00:00.000Z',validTo:null}})
+  await admin.query(activation)
+  await assert.rejects(first.commit(stale),/IDENTITY_CONTEXT_REQUIRED/)
+  await first.runtime.end()
+  const inheritedCount=async()=>Number((await admin.query(
+    "SELECT count(*) n FROM orgmaster_core.super_admin_for_app_v1(NULL,NULL)")).rows[0].n)
+  assert.equal(await inheritedCount(),0)
+  await drain()
+  assert.equal(await inheritedCount(),12)
+  first=await createAdministrativeHumanFixture(fixture)
   const user=async id=>{
     const {rows}=await admin.query(`SELECT principal_id "principalId",employee_id "employeeId",
       principal_issuer issuer,principal_subject subject FROM orgmaster_contract.v_active_principal_accounts_v1

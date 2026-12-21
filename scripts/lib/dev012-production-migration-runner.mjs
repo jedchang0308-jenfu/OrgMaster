@@ -224,13 +224,18 @@ export async function executeProductionMigration({ bundle, database, target, sou
         || new Set(allowedCounts).size !== allowedCounts.length || !allowedCounts.includes(ledger.length)) fail('MIGRATION_EXISTING_LEDGER_COUNT_INVALID')
     }
     pending = planMigration(bundle, ledger)
-    for (const entry of pending) {
+    // Publish inherited permissions and their activation fence together.
+    const batches = target.atomicAppend ? (pending.length ? [pending] : []) : pending.map(entry => [entry])
+    for (const batch of batches) {
       await database.query('BEGIN')
       try {
-        await database.query(Buffer.from(entry.sqlBase64, 'base64').toString('utf8'))
-        await database.query(`INSERT INTO ${target.ledger}(version,name,checksum_sha256,source_revision) VALUES ($1,$2,$3,$4)`, [entry.version, entry.name, entry.appliedSha256, sourceRevision])
+        for (const entry of batch) {
+          await database.query(Buffer.from(entry.sqlBase64, 'base64').toString('utf8'))
+          await database.query(`INSERT INTO ${target.ledger}(version,name,checksum_sha256,source_revision) VALUES ($1,$2,$3,$4)`, [entry.version, entry.name, entry.appliedSha256, sourceRevision])
+          if (target.atomicAppend) await database.query('RESET ROLE')
+        }
         await database.query('COMMIT')
-        applied += 1
+        applied += batch.length
       } catch (error) {
         await database.query('ROLLBACK')
         throw error
