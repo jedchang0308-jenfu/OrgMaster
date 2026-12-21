@@ -6,8 +6,7 @@ import * as workspace from './orgmasterWorkspaceStore'
 afterEach(()=>vi.restoreAllMocks())
 function sourceMocks(cloud=true){
  vi.spyOn(persistence,'usesCloudSqlPersistence').mockReturnValue(cloud)
- vi.spyOn(workspace,'getWorkspaceIndex').mockResolvedValue({currentVersionId:'current'} as never)
- vi.spyOn(workspace,'getWorkspaceVersion').mockResolvedValue({version:{revision:'workspace-revision'},document:{savedAt:'2026-12-11T00:00:00.000Z',state:{employees:[],departments:[],roles:[],positions:[],assignments:[]}}} as never)
+ vi.spyOn(workspace,'getCurrentWorkspaceSource').mockResolvedValue({version:{id:'current',revision:'workspace-revision'},document:{savedAt:'2026-12-11T00:00:00.000Z',state:{employees:[],departments:[],roles:[],positions:[],assignments:[]}}} as never)
 }
 it('keeps an empty native authority explicit instead of restoring legacy eligibility',async()=>{
  sourceMocks()
