@@ -229,7 +229,10 @@ describe('governance version presentation', () => {
     expect(rows[0].textContent).toContain('平台測試員工')
     expect(rows[1].textContent).toContain('已指派員工')
     expect(rows[0].querySelector('[role="status"]')).toBeNull()
-    for (const row of rows.slice(2, 4)) expect(row.querySelector('[role="status"]')?.textContent).toContain('請指定人選')
+    for (const row of rows.slice(2, 4)) {
+      expect(row.querySelector('[role="status"]')).toBeNull()
+      expect(row.textContent).toContain('繼承自平台超管')
+    }
     expect(rows.every(row => !row.querySelector('button[aria-label^="刪除"]'))).toBe(true)
     expect(host.querySelector('button[aria-label="新增 OrgMaster 管理者 指派"]')).toBeNull()
     expect(host.querySelector('details')?.textContent).toContain('OrgMaster 管理者')
