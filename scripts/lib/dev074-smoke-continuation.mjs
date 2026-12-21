@@ -13,19 +13,31 @@ export function assertAiDeploymentAuthority(values, intent) {
 }
 
 export function assertProjetNameDeploymentAuthority(values, intent) {
+  const { infra } = values
+  // Only the applied V25 pair is eligible for a successor. The routine
+  // verifier also compares both tool trees, ancestry and live Job receipts.
+  if (infra?.mutationProfile === 'APP_INFRA_SMOKE_CREDENTIAL_ROTATION' && infra.sourceRevision !== intent.sourceRevision) {
+    const sealed = '73ab0186c6fc7d58437901c8e19a6a5d7838fa89'
+    if (!/^[a-f0-9]{40}$/u.test(intent.sourceRevision) || infra.sourceRevision !== sealed ||
+        intent.infraReceiptRef?.sha256 !== 'cb77dd001f6c3ed7365d1152cbf618ae11e458b2611a3565f791d3782ea649a2' ||
+        infra.smokeRotation?.nextVersion !== '25' ||
+        infra.smokeRotation?.toolRotationRef?.sha256 !== '0da73348b708e5c78b6e14fb2759bcf4e03cb8358d7ab9fc139f157595ae0f71' ||
+        infra.smokeRotation.toolRotationRef.uri !== 'gs://jenfu-platform-prod-orgmaster-release/receipts/tool-rotations/'+sealed+'/app-infra.json') deny('PROJET_NAME_AUTHORITY_INVALID')
+    return verifyPairedAuthority(values, intent, assertProjetNameReleaseAuthority, sealed)
+  }
   return verifyPairedAuthority(values, intent, assertProjetNameReleaseAuthority)
 }
 
-function verifyPairedAuthority({ readiness, authorization, infra }, intent, checkAuthority) {
+function verifyPairedAuthority({ readiness, authorization, infra }, intent, checkAuthority, receiptSource = intent?.sourceRevision) {
   if (infra?.mutationProfile !== 'APP_INFRA_SMOKE_CREDENTIAL_ROTATION') {
     return checkAuthority(readiness, authorization, intent)
   }
   const proof = infra.smokeRotation
   const ref = intent.infraReceiptRef
   if (proof?.schemaVersion !== 'orgmaster.smoke-credential-rotation.v1' || infra.toolRotation ||
-      infra.sourceRevision !== intent.sourceRevision || !/^[a-f0-9]{40}$/u.test(intent.sourceRevision) ||
+      infra.sourceRevision !== receiptSource || !/^[a-f0-9]{40}$/u.test(intent.sourceRevision) ||
       !/^[1-9][0-9]*$/u.test(proof.nextVersion) || proof.nextVersion !== infra.candidateSmokeRefreshTokenSecretVersion ||
-      ref?.uri !== `gs://jenfu-platform-prod-orgmaster-release/receipts/releases/ORGMASTER-SMOKE-V${proof.nextVersion}-${intent.sourceRevision.slice(0,12).toUpperCase()}/app-infra.json` ||
+      ref?.uri !== `gs://jenfu-platform-prod-orgmaster-release/receipts/releases/ORGMASTER-SMOKE-V${proof.nextVersion}-${receiptSource.slice(0,12).toUpperCase()}/app-infra.json` ||
       !/^[a-f0-9]{64}$/u.test(ref.sha256) || !same(proof.baselineIntentRef, intent.baselineIntentRef) ||
       !same(proof.platformCredentialRef, infra.platformCredentialRef) || !same(proof.credentialEvidenceRef, infra.credentialEvidenceRef) ||
       !same(proof.toolRotationRef, readiness.toolRotationRef)) deny()
