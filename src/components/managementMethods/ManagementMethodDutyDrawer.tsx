@@ -13,8 +13,9 @@ export function ManagementMethodDutyDrawer({ state, onClose, methodId, organizat
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
-  const rows = useMemo(() => buildDutyReadRows(state, query), [query, state])
   const explicitMode = Boolean(methodId && organizationVersionId)
+  const showSearch = !explicitMode || Boolean(query.trim())
+  const rows = useMemo(() => showSearch ? buildDutyReadRows(state, query) : [], [query, state, showSearch])
   useEffect(() => {
     setLinkedResult(null)
     setError('')
@@ -71,7 +72,7 @@ export function ManagementMethodDutyDrawer({ state, onClose, methodId, organizat
           </div>)}
         </div> : <p>此版本目前沒有可顯示的對應職掌</p>)}
       </>}
-      {(!explicitMode || query.trim()) && <>
+      {showSearch && <>
         {explicitMode && <h3>搜尋結果</h3>}
         {rows.length ? <div className="management-method-duty-drawer__rows">
           {rows.map(row => <div key={row.dutyId + '-' + row.positionId}>

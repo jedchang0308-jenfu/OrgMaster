@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import type { DepartmentGroupView } from '../departmentGroups'
 
 interface DepartmentGroupLayerProps {
@@ -5,7 +6,7 @@ interface DepartmentGroupLayerProps {
   onSelectDepartment: (departmentId: string) => void
 }
 
-export function DepartmentGroupLayer({ groups, onSelectDepartment }: DepartmentGroupLayerProps) {
+export const DepartmentGroupLayer = memo(function DepartmentGroupLayer({ groups, onSelectDepartment }: DepartmentGroupLayerProps) {
   return (
     <>
       <div className="department-group-layer" aria-hidden="true">
@@ -47,4 +48,4 @@ export function DepartmentGroupLayer({ groups, onSelectDepartment }: DepartmentG
       </div>
     </>
   )
-}
+})

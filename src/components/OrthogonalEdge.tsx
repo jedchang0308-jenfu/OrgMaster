@@ -1,128 +1,94 @@
-import { BaseEdge, type Edge, type EdgeProps } from '@xyflow/react'
-import type { ChildrenAxis } from '../types'
+import { memo, useEffect, useRef, useState } from 'react'
+import { Panel, ViewportPortal, useStore, useStoreApi, type Rect } from '@xyflow/react'
+import { XYMinimap, getBoundsOfRects } from '@xyflow/system'
+import type { InitialChart } from '../workspace/opening'
+import { buildEdgePaths, buildMiniMap } from '../workspace/edgePaths'
+export { getHorizontalBranchOffset, getSharedHorizontalBranchOffset, getOrthogonalEdgePath } from '../workspace/edgePaths'
+import type { OrgFlowNode } from './OrgNode'
 
-interface OrthogonalEdgeData extends Record<string, unknown> {
-  childrenAxis: ChildrenAxis
-  horizontalBranchOffset?: number
+function box({ x, y, width, height }: Rect) {
+  return `M${x} ${y}h${width}v${height}h${-width}Z`
 }
 
-export type OrgFlowEdge = Edge<OrthogonalEdgeData, 'orthogonal'>
-
-const EDGE_CORNER_RADIUS = 10 / 3
-const EDGE_AXIS_EPSILON = 0.5
-const EDGE_HORIZONTAL_BRANCH_OFFSET = 12
-
-export function getHorizontalBranchOffset(sourceY: number, targetY: number) {
-  return Math.min(EDGE_HORIZONTAL_BRANCH_OFFSET, Math.abs(targetY - sourceY) * 0.42)
+// Keep viewport changes local to the mask. Only graph changes rebuild the paths.
+function ChartMiniMap({ bounds, children }: { bounds: Rect; children: React.ReactNode }) {
+  const store = useStoreApi()
+  const [tx, ty, zoom] = useStore(s => s.transform)
+  const width = useStore(s => s.width)
+  const height = useStore(s => s.height)
+  const panZoom = useStore(s => s.panZoom)
+  const svg = useRef<SVGSVGElement>(null)
+  const viewport = { x: -tx / zoom, y: -ty / zoom, width: width / zoom, height: height / zoom }
+  const area = getBoundsOfRects(bounds, viewport)
+  const scale = Math.max(area.width / 200, area.height / 150)
+  const x = area.x + area.width / 2 - scale * 105
+  const y = area.y + area.height / 2 - scale * 80
+  const view = { x, y, width: scale * 210, height: scale * 160 }
+  const viewScale = useRef(scale)
+  viewScale.current = scale
+  useEffect(() => {
+    if (!svg.current || !panZoom) return
+    const map = XYMinimap({ domNode: svg.current, panZoom, getTransform: () => store.getState().transform, getViewScale: () => viewScale.current })
+    map.update({ width, height, translateExtent: store.getState().translateExtent })
+    return () => map.destroy()
+  }, [store, panZoom, width, height])
+  return <Panel position="bottom-right" className="react-flow__minimap" data-testid="rf__minimap">
+    <svg ref={svg} className="react-flow__minimap-svg" role="img" aria-label="組織圖縮圖" width={200} height={150} viewBox={`${x} ${y} ${view.width} ${view.height}`}>
+      {children}
+      <path fill="rgba(246,247,249,0.68)" fillRule="evenodd" d={box(view) + box(viewport)} pointerEvents="none" />
+    </svg>
+  </Panel>
 }
 
-export function getSharedHorizontalBranchOffset(parentY: number, parentHeight: number, childYs: number[]) {
-  if (childYs.length === 0) return undefined
-  const sourceY = parentY + parentHeight
-  const nearestChildY = childYs.reduce((nearest, childY) => (
-    Math.abs(childY - sourceY) < Math.abs(nearest - sourceY) ? childY : nearest
-  ))
-  return getHorizontalBranchOffset(sourceY, nearestChildY)
+type ChartProps = { nodes: OrgFlowNode[]; prepared?: InitialChart }
+
+function sameGeometry(previous: ChartProps, next: ChartProps) {
+  return previous.nodes.length === next.nodes.length && previous.nodes.every((a, i) => {
+    const b = next.nodes[i]
+    return a === b || (a.id === b.id && a.position.x === b.position.x && a.position.y === b.position.y
+      && a.measured?.height === b.measured?.height && a.data.member.childrenAxis === b.data.member.childrenAxis
+      && a.data.member.parentPositionId === b.data.member.parentPositionId)
+  })
 }
 
-function roundedHorizontalPath(
-  sourceX: number,
-  sourceY: number,
-  targetX: number,
-  targetY: number,
-  horizontalBranchOffset?: number,
-) {
-  const deltaX = targetX - sourceX
-  const deltaY = targetY - sourceY
-  // Every horizontal edge from one parent receives the same parent-derived
-  // branch offset. Moving one direct report to another organization level must
-  // therefore extend the existing parent trunk instead of creating a new lane.
-  const bendDistance = Math.min(
-    horizontalBranchOffset ?? getHorizontalBranchOffset(sourceY, targetY),
-    // A half-gap clamp is only a transient-preview safety guard. It does not
-    // reintroduce target-specific routing for valid level layouts.
-    Math.abs(deltaY) * 0.5,
-  )
-  const bendY = sourceY + Math.sign(deltaY) * bendDistance
-
-  if (Math.abs(deltaX) < EDGE_AXIS_EPSILON || Math.abs(deltaY) < EDGE_AXIS_EPSILON) {
-    return `M ${sourceX} ${sourceY} V ${bendY} H ${targetX} V ${targetY}`
-  }
-
-  const horizontalDirection = Math.sign(deltaX)
-  const verticalDirection = Math.sign(deltaY)
-  const firstVerticalLength = Math.abs(bendY - sourceY)
-  const secondVerticalLength = Math.abs(targetY - bendY)
-  const radius = Math.min(
-    EDGE_CORNER_RADIUS,
-    Math.abs(deltaX) / 2,
-    firstVerticalLength,
-    secondVerticalLength,
-  )
-
-  return [
-    `M ${sourceX} ${sourceY}`,
-    `V ${bendY - verticalDirection * radius}`,
-    `Q ${sourceX} ${bendY} ${sourceX + horizontalDirection * radius} ${bendY}`,
-    `H ${targetX - horizontalDirection * radius}`,
-    `Q ${targetX} ${bendY} ${targetX} ${bendY + verticalDirection * radius}`,
-    `V ${targetY}`,
-  ].join(' ')
+function preparedGeometry({ nodes, prepared }: ChartProps) {
+  // Structured cloning preserves the position objects shared with layout.
+  // A drag, new layout or measured height invalidates the prepared drawing.
+  return prepared?.edges && nodes.length === prepared.layout.visibleIds.size &&
+    nodes.every(node => node.position === prepared.layout.positions[node.id] &&
+      node.measured?.height === prepared.edges!.heights[node.id])
+    ? prepared : undefined
 }
 
-function roundedVerticalPath(sourceX: number, sourceY: number, targetX: number, targetY: number) {
-  const deltaX = targetX - sourceX
-  const deltaY = targetY - sourceY
-
-  if (Math.abs(deltaX) < EDGE_AXIS_EPSILON || Math.abs(deltaY) < EDGE_AXIS_EPSILON) {
-    return `M ${sourceX} ${sourceY} V ${targetY} H ${targetX}`
-  }
-
-  const horizontalDirection = Math.sign(deltaX)
-  const verticalDirection = Math.sign(deltaY)
-  const radius = Math.min(EDGE_CORNER_RADIUS, Math.abs(deltaX), Math.abs(deltaY))
-
-  return [
-    `M ${sourceX} ${sourceY}`,
-    `V ${targetY - verticalDirection * radius}`,
-    `Q ${sourceX} ${targetY} ${sourceX + horizontalDirection * radius} ${targetY}`,
-    `H ${targetX}`,
-  ].join(' ')
-}
-
-export function getOrthogonalEdgePath(
-  sourceX: number,
-  sourceY: number,
-  targetX: number,
-  targetY: number,
-  childrenAxis: ChildrenAxis,
-  horizontalBranchOffset?: number,
-) {
-  return childrenAxis === 'vertical'
-    ? roundedVerticalPath(sourceX, sourceY, targetX, targetY)
-    : roundedHorizontalPath(sourceX, sourceY, targetX, targetY, horizontalBranchOffset)
-}
-
-export function OrthogonalEdge({
-  sourceX,
-  sourceY,
-  targetX,
-  targetY,
-  data,
-  markerEnd,
-  style,
-}: EdgeProps<OrgFlowEdge>) {
-  const childrenAxis = data?.childrenAxis ?? 'horizontal'
-  const isVertical = childrenAxis === 'vertical'
-  const path = getOrthogonalEdgePath(sourceX, sourceY, targetX, targetY, childrenAxis, data?.horizontalBranchOffset)
-  const edgeClassName = `org-edge__path ${isVertical ? 'is-vertical' : 'is-horizontal'}`
-
+const EdgePaths = memo(function EdgePaths({ nodes, prepared }: ChartProps) {
+  const paths = prepared?.edges?.paths ?? buildEdgePaths(nodes)
   return (
-    <BaseEdge
-      path={path}
-      markerEnd={markerEnd}
-      style={style}
-      className={edgeClassName}
-    />
+    <ViewportPortal>
+      <svg aria-hidden="true" style={{ position: 'absolute', overflow: 'visible', pointerEvents: 'none', zIndex: -1 }}>
+        {Object.entries(paths).map(([axis, d]) => d && <path key={axis} className={`react-flow__edge-path org-edge__path is-${axis}`} d={d} />)}
+      </svg>
+    </ViewportPortal>
   )
-}
+}, sameGeometry)
+
+export const OrgChartLayers = memo(function OrgChartLayers({ nodes, prepared }: ChartProps) {
+  // Let React Flow adopt the initial node set before drawing the large SVG.
+  // Keep the layers mounted for every later selection, resize and drag.
+  const [ready, setReady] = useState(nodes.length <= 200)
+  useEffect(() => {
+    if (ready) return
+    const frame = requestAnimationFrame(() => setReady(true))
+    return () => cancelAnimationFrame(frame)
+  }, [ready])
+  if (!ready) return null
+  const geometry = preparedGeometry({ nodes, prepared })
+  const map = nodes.length > 12
+    ? geometry?.miniMap && !nodes.some(node => node.selected) ? geometry.miniMap : buildMiniMap(nodes)
+    : null
+  return <>
+    <EdgePaths nodes={nodes} prepared={geometry} />
+    {map && <ChartMiniMap bounds={map.bounds}>
+      {Object.entries(map.colors).map(([fill, d]) => d && <path key={fill} fill={fill} d={d} />)}
+    </ChartMiniMap>}
+  </>
+}, (a, b) => sameGeometry(a, b) && a.nodes.every((node, i) => node.selected === b.nodes[i].selected))

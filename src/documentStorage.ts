@@ -162,19 +162,50 @@ export function cloneOrgState(state: OrgDirectoryState): OrgDirectoryState {
   return JSON.parse(JSON.stringify(state)) as OrgDirectoryState
 }
 
-function canonicalizeForSignature(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonicalizeForSignature)
+// Sibling records in a collection usually have the same shape. Reuse only
+// their key order, never their values or a signature across edits.
+function canonicalizeForSignature(value: unknown, shapes: { keys: string[]; sorted: string[] }[], depth: number): unknown {
+  if (Array.isArray(value)) return value.map(item => canonicalizeForSignature(item, shapes, depth + 1))
   if (!value || typeof value !== 'object') return value
-  return Object.fromEntries(
-    Object.entries(value as Record<string, unknown>)
-      .filter(([, item]) => typeof item !== 'undefined')
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([key, item]) => [key, canonicalizeForSignature(item)]),
-  )
+  const source = value as Record<string, unknown>
+  const result = Object.create(null)
+  const keys = Object.keys(source)
+  let shape = shapes[depth]
+  if (!shape || shape.keys.length !== keys.length || keys.some((key, i) => key !== shape.keys[i])) {
+    shape = shapes[depth] = { keys, sorted: [...keys].sort((a, b) => a.localeCompare(b)) }
+  }
+  for (const key of shape.sorted) {
+    if (source[key] !== undefined) result[key] = canonicalizeForSignature(source[key], shapes, depth + 1)
+  }
+  return result
 }
 
 export function orgStateSignature(state: OrgDirectoryState): string {
-  return JSON.stringify(canonicalizeForSignature(state))
+  return JSON.stringify(canonicalizeForSignature(state, [], 0))
+}
+
+// The editor's immutable snapshots can share an unchanged section across
+// edits. Keep only one value per key, scoped to a single mounted editor.
+// Import/export and mutable callers still use the uncached signature above.
+export function createSnapshotSigner() {
+  const last = new Map<string, { value: unknown; text: string }>()
+  return (state: OrgDirectoryState, seed?: { signature: string; lengths: number[] }, lengths?: number[]) => {
+    let start = 1
+    const parts: string[] = []
+    for (const key of (Object.keys(state) as (keyof OrgDirectoryState)[]).sort((a, b) => a.localeCompare(b))) {
+      const value = state[key]
+      if (value === undefined) continue
+      const cached = last.get(key)
+      const text: string = seed ? seed.signature.slice(start, start + seed.lengths[parts.length])
+        : cached?.value === value ? cached.text
+        : JSON.stringify(key) + ':' + JSON.stringify(canonicalizeForSignature(value, [], 1))
+      last.set(key, { value, text })
+      parts.push(text)
+      lengths?.push(text.length)
+      start += text.length + 1
+    }
+    return seed?.signature ?? '{' + parts.join(',') + '}'
+  }
 }
 
 function failure(
@@ -505,40 +536,7 @@ function normalizeV5State(state: OrgDirectoryStateV5, source: Record<string, unk
     ?? { ok: true, document: createOrgDocumentFile(withDuties, source.kind as OrgDocumentKind, source.savedAt as string), sourceVersion: 5 }
 }
 
-function normalizeV6State(state: OrgDirectoryStateV6, source: Record<string, unknown>): ParseOrgDocumentResult {
-  if (containsLegacyParentField(state)) return failure('INVALID_DOCUMENT_SHAPE')
-  if (state.positions.some((position) => !('parentPositionId' in position) || !('organizationLevelId' in position))) return failure('INVALID_DOCUMENT_SHAPE')
-  if (state.positions.some((position) => position.organizationLevelId !== null && typeof position.organizationLevelId !== 'string')) return failure('INVALID_DOCUMENT_SHAPE')
-  if (state.organizationLevels.some((level) => !isRecord(level)
-    || typeof level.id !== 'string'
-    || typeof level.name !== 'string'
-    || typeof level.order !== 'number')) return failure('INVALID_DOCUMENT_SHAPE')
-  const employees = normalizeV4Employees(state.employees)
-  const assignments = normalizeV4Assignments(state.assignments)
-  if (!employees || !assignments) return failure('INVALID_DOCUMENT_SHAPE')
-  const roleCombinationRiskRules = state.roleCombinationRiskRules.map((rule) => ({ ...rule, reason: typeof rule.reason === 'string' ? rule.reason.trim() : '' }))
-  const positionYOverrides = normalizePositionYOverrides(state.organizationLayout.positionYOverrides)
-  if (!positionYOverrides) return failure('INVALID_DOCUMENT_SHAPE')
-  const riskValidation = validateRoleCombinationRiskRules(roleCombinationRiskRules, state.roles)
-  if (!riskValidation.ok) return failure(riskValidation.code)
-  const normalized = normalizeDutyState(normalizeSiblingOrders({
-    ...state,
-    ...createEmptyProcessPlanningCollections(),
-    employees,
-    assignments,
-    positions: state.positions.map((position) => ({ ...position, parentPositionId: position.parentPositionId ?? null })),
-    members: state.members.map((member) => ({ ...member })),
-    roleCombinationRiskRules,
-    organizationLevels: state.organizationLevels.map((level) => ({ ...level, name: level.name.trim() })),
-    organizationLayout: { ...state.organizationLayout, positionYOverrides },
-  }))
-  const dutyValidation = validateDutyState(normalized)
-  if (!dutyValidation.ok) return failure(dutyValidation.issue.code, dutyValidation.issue.positionIds)
-  return validationFailure(normalized)
-    ?? { ok: true, document: createOrgDocumentFile(normalized, source.kind as OrgDocumentKind, source.savedAt as string), sourceVersion: 6 }
-}
-
-function normalizeV7State(state: OrgDirectoryState, source: Record<string, unknown>): ParseOrgDocumentResult {
+function normalizePlanningState(state: OrgDirectoryState, source: Record<string, unknown>, copy = true): ParseOrgDocumentResult {
   if (containsLegacyParentField(state)) return failure('INVALID_DOCUMENT_SHAPE')
   if (state.positions.some((position) => !('parentPositionId' in position) || !('organizationLevelId' in position))) return failure('INVALID_DOCUMENT_SHAPE')
   if (state.positions.some((position) => position.organizationLevelId !== null && typeof position.organizationLevelId !== 'string')) return failure('INVALID_DOCUMENT_SHAPE')
@@ -559,7 +557,6 @@ function normalizeV7State(state: OrgDirectoryState, source: Record<string, unkno
     employees,
     assignments,
     positions: state.positions.map((position) => ({ ...position, parentPositionId: position.parentPositionId ?? null })),
-    members: state.members.map((member) => ({ ...member })),
     roleCombinationRiskRules,
     organizationLevels: state.organizationLevels.map((level) => ({ ...level, name: level.name.trim() })),
     organizationLayout: { ...state.organizationLayout, positionYOverrides },
@@ -569,7 +566,7 @@ function normalizeV7State(state: OrgDirectoryState, source: Record<string, unkno
   const processValidation = validateProcessPlanningState(normalized)
   if (!processValidation.ok) return failure(processValidation.issue.code, [], [], processValidation.issue.dutyIds, processValidation.issue.processIds, processValidation.issue.processNodeIds)
   return validationFailure(normalized)
-    ?? { ok: true, document: createOrgDocumentFile(normalized, source.kind as OrgDocumentKind, source.savedAt as string), sourceVersion: 7 }
+    ?? { ok: true, document: snapshot(normalized, source.kind as OrgDocumentKind, source.savedAt as string, copy), sourceVersion: source.version === 6 ? 6 : 7 }
 }
 
 export function createOrgDocumentFile(
@@ -577,12 +574,25 @@ export function createOrgDocumentFile(
   kind: OrgDocumentKind,
   savedAt = new Date().toISOString(),
 ): OrgDocumentFile {
+  const document = workspaceSaveDocument(state, kind, savedAt)
+  return { ...document, state: cloneOrgState(document.state) }
+}
+
+// Consumed synchronously by the PUT serializer. Unchanged immutable sections
+// retain identity so that the delta encoder can skip them without a deep copy.
+export function workspaceSaveDocument(
+  state: OrgDirectoryState, kind: OrgDocumentKind, savedAt = new Date().toISOString(),
+): OrgDocumentFile {
   const normalized = normalizeProcessPlanningState(normalizeDutyState(stripLegacyParentField({
     ...state,
     employees: state.employees.map((employee) => ({ ...employee, status: employee.status ?? 'active' })),
   })))
+  return snapshot(normalized, kind, savedAt, false)
+}
+
+function snapshot(normalized: OrgDirectoryState, kind: OrgDocumentKind, savedAt: string, copy = true): OrgDocumentFile {
   const canonicalEmployeeIds = normalized.employees.every((employee) => isUuidV7(employee.id))
-  return { app: 'OrgMaster', version: canonicalEmployeeIds ? ORG_DOCUMENT_VERSION : 7, kind, savedAt, state: cloneOrgState(normalized) }
+  return { app: 'OrgMaster', version: canonicalEmployeeIds ? ORG_DOCUMENT_VERSION : 7, kind, savedAt, state: copy ? cloneOrgState(normalized) : normalized }
 }
 
 function withEmployeeCompatibility(result: ParseOrgDocumentResult, state: unknown): ParseOrgDocumentResult {
@@ -596,7 +606,7 @@ function withEmployeeCompatibility(result: ParseOrgDocumentResult, state: unknow
   }
 }
 
-export function parseOrgDocument(input: unknown): ParseOrgDocumentResult {
+export function parseOrgDocument(input: unknown, ownership?: 'private-json'): ParseOrgDocumentResult {
   if (!isRecord(input)) return failure('INVALID_DOCUMENT_SHAPE')
   if (input.app !== 'OrgMaster') return failure('INVALID_APP')
   if (input.version !== 1 && input.version !== 2 && input.version !== 3 && input.version !== 4 && input.version !== 5 && input.version !== 6 && input.version !== 7 && input.version !== 8) return failure('UNSUPPORTED_VERSION')
@@ -604,21 +614,21 @@ export function parseOrgDocument(input: unknown): ParseOrgDocumentResult {
   if (typeof input.savedAt !== 'string') return failure('INVALID_DOCUMENT_SHAPE')
   if (input.version === 8) {
     if (!isOrgDirectoryState(input.state)) return failure('INVALID_DOCUMENT_SHAPE')
-    const migrated = withEmployeeCompatibility(normalizeV7State(input.state, input), input.state)
+    const migrated = withEmployeeCompatibility(normalizePlanningState(input.state, input, ownership !== 'private-json'), input.state)
     if (!migrated.ok) return migrated
     const employees = migrated.document.state.employees
     const employeeIds = new Set(employees.map((employee) => employee.id))
-    if (employees.some((employee) => !isUuidV7(employee.id)) || migrated.document.state.assignments.some((assignment) => !employeeIds.has(assignment.employeeId)) || employees.some((employee) => employee.administrativeApproverOverrideEmployeeId !== null && !employeeIds.has(employee.administrativeApproverOverrideEmployeeId))) return failure('EMPLOYEE_ID_INVALID')
+    if (migrated.document.version !== ORG_DOCUMENT_VERSION || migrated.document.state.assignments.some((assignment) => !employeeIds.has(assignment.employeeId)) || employees.some((employee) => employee.administrativeApproverOverrideEmployeeId !== null && !employeeIds.has(employee.administrativeApproverOverrideEmployeeId))) return failure('EMPLOYEE_ID_INVALID')
     return { ...migrated, sourceVersion: 8 as const }
   }
   if (input.version === 7) {
     return isOrgDirectoryState(input.state)
-      ? withEmployeeCompatibility(normalizeV7State(input.state, input), input.state)
+      ? withEmployeeCompatibility(normalizePlanningState(input.state, input, ownership !== 'private-json'), input.state)
       : failure('INVALID_DOCUMENT_SHAPE')
   }
   if (input.version === 6) {
     return isV6OrgDirectoryState(input.state)
-      ? withEmployeeCompatibility(normalizeV6State(input.state, input), input.state)
+      ? withEmployeeCompatibility(normalizePlanningState(addEmptyProcessPlanning(input.state), input), input.state)
       : failure('INVALID_DOCUMENT_SHAPE')
   }
   if (input.version === 5) {

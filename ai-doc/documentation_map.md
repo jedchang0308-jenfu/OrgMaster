@@ -6,6 +6,11 @@
 
 - [2026-12-11 治理清單、工作區摘要及登入讀取改善](specs/DEV-057-governance-read-performance.md)涵蓋 DEV-057、DEV-070、DEV-020 的同一候選與配對證據。
 
+- DEV-020／DEV-057 登入後讀取效能與背景身分刷新：[任務](dev_task.md#governance-read-performance) · [實作入口與驗收](specs/DEV-057-governance-read-performance.md)。
+- 登入健檢：[DEV-057 超管清單 503](specs/DEV-057-governance-read-performance.md#governance-503) · [DEV-070 ProJED 管理員查詢逾時](specs/DEV-070-platform-super-admin-authority-contract.md#projed-admin-timeout)。
+
+- DEV-073 組織草稿與管理辦法聯合試排：[任務入口](dev_task.md#dev-073-organization-scenario-drafts) · [操作、版本規則與驗收情境](specs/DEV-073-organization-scenario-drafts.md)。
+
 - Grease-Trap DEV-038 單一使用資格 source candidate：正常管理 UI／verified session writer、076 grant／Portal 同版本及同交易撤權，無預設任用、無正式發布。[任務](dev_task.md) · [契約、RD 證據及固定 72→73 發布準備](specs/DEV-057-identity-and-grant-contract-boundary.md#grease-trap-dev038)。
 
 - DEV-072 OrgMaster 專用 1010 測試資料：以唯讀正式匯出衍生組織樣本，加入 DEV-071 六部門職掌及辦法示例；原 shared-daily 保留。[任務入口](dev_task.md#dev-072-local-orgmaster-test-data) · [規格、來源與驗收](specs/DEV-072-local-production-derived-orgmaster-test-data.md)。
@@ -480,3 +485,7 @@ managed Principal own governance 同根因修正沿 DEV-057 [交易契約](specs
 [同一 owner spec／重試與效率契約](specs/DEV-040-jenfu-platform-entitlement-user-integration.md#owner-artifact-input-reuse-20261007) → [native任務索引](dev_task.md#總任務清單)。本次只做本地規則與 executor 修改；原 production closure 不回填。本機語法／diff不代表行為、時間或掃描節省已驗證。
 
 - `ORGMASTER/DEV-057#smoke-reauth-continuation`: [historical applied-image predecessor source](specs/DEV-057-identity-and-grant-contract-boundary.md#historical-applied-image-predecessor-source--2026-10-11); source `AI-PDM/DEV-121#rd-capabilities`, current native resolver correction and synthetic/source CI evidence tracked in the existing DEV, without rewriting historical Production receipts.
+
+## 2026-12-09 DEV-021 入口修正
+
+現行六站原則沿 Platform DEV-021；OrgMaster 入口、停止及模式就緒回歸記於 [DEV-060](specs/DEV-060-app-scoped-frontend-permission-projection.md)。無參數預設 solo，舊 Platform wrapper 已退場；工程及歷史證據不作日常操作指示。

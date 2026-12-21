@@ -71,3 +71,13 @@ Formal manifest order 49 appends to the unchanged 48-entry predecessor.
 ERP production source alignment (2026-12-11): master now owns formal `093_dev057_scoped_employee_relationship_deadlines.sql`. Retain all earlier ERP 090/092/093 candidates and applied staging001-008 unchanged. The ordinary production profile stays at its exact 90-entry master generation. Only the explicit ERP append recipe adds `094_dev057_erp_expense_authority.sql` and `095_dev057_erp_administration_catalog.sql`, with the earlier formal 092/093 dependencies when absent. It preserves an exact reviewed 88/89/90-entry prefix, never renumbers an applied ledger, and requires the ERP owner lifecycle contracts first. No production operation was executed by this source alignment.
 
 ERP late admission (2026-12-14) supersedes the 12/11 prefix above. After the exact 118-entry profile including DEV-074, the ERP-only full release appends 124, 094, 095, 125 and 126 in ledger order 119–123. Each commit must leave the existing Portal readable. See [DEV-057](../../ai-doc/specs/DEV-057-identity-and-grant-contract-boundary.md#erp-after-login-1214). Never sort these by filename.
+
+### ProJet 本人中文姓名查詢（DEV-057，137）
+
+`orgmaster_contract.read_projed_employee_name_v1(text,text)` 僅回傳有效的 Principal、Google subject 及員工連結一致的顯示資料。不得作為授權依據。既有查詢與授權保留。ProJet 只在建立工作階段時讀取，無中文姓名時維持原暱稱。
+
+`npm run deploy:production -- --dev057-projet-name-append` 限完整發布，沿用保護分支、來源 QC、工具映像輪替、既有權限與收據檢查。只接受已封存的 133 筆至 136 號基線，追加指定來源與執行雜湊的 137 號一筆。拒絕混合模式、截短或篡改前綴、錯誤授權與單獨遷移。後續一般發布沿用已核對的 134 筆，禁止重送。回復應用流量不回退資料庫。測試見 scripts/dev057-projet-name-migration.test.mjs。
+
+若正式登入驗證憑證已由負責人另行輪替，137 僅接受同一發布同時指定已封存的工具與驗證收據。檢查來源、前版、版本、憑證證據、工具摘要及即時 Job 讀回，缺少配對或漂移即停止。此情境不沿用 AI 接線既有兩筆遷移的重播權限，仍僅允許從 133 筆追加 137 一筆。
+
+本次基底映像修補後若沿用 v25，僅接受 73ab0186c6fc 所封存的兩份固定收據，預備階段仍核對來源祖先、工具輸入及基礎設施等價、正式工作流程與 Job 讀回。新應用映像須另行通過原始掃描。

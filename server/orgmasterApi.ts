@@ -1,5 +1,16 @@
+import { OrgMasterFileStoreError } from './orgmasterFileStore'
+import { createHash } from 'node:crypto'
+import { sections, sectionHeader, validTags, selectSections, restoreSections, type SectionDocument, type SectionTags } from '../src/workspace/sections'
+import { gunzip } from 'node:zlib'
+import { promisify } from 'node:util'
+import { sendBody } from './responseBody'
 import { PdmPublicationError } from './orgmasterPdmPublication'
 import { createOrgmasterDutyMapMiddleware } from './dutyMapApi'
+import { createScenarioMethodMiddleware } from './scenarioMethodApi'
+import { projectMethodLinks, readableSnapshotIds } from './scenarioMethodStore'
+import { readExistingMethodCatalog } from './managementMethodStore'
+import { scenarioMethodPermissions } from './managementMethodAuthorization'
+import type { WorkspaceDocumentResult } from '../src/versionWorkspace'
 import { access, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { dirname, resolve } from 'node:path'
@@ -9,6 +20,7 @@ import { evaluateVerifiedPrincipalPermission, hasEffectiveOrgmasterWorkspaceRole
 import {
   createWorkspaceDraft,
   getWorkspaceIndex,
+  openWorkspace,
   getWorkspaceVersion,
   saveWorkspaceVersion,
   updateWorkspaceEntry,
@@ -40,7 +52,8 @@ function sendJson(response: ServerResponse, status: number, payload: unknown, re
   response.setHeader('Content-Type', 'application/json; charset=utf-8')
   response.setHeader('Cache-Control', 'no-store')
   if (revision) response.setHeader('X-OrgMaster-Revision', revision)
-  response.end(body)
+  if (revision && status === 200) sendBody(response, body)
+  else response.end(body)
 }
 
 function readBody(request: IncomingMessage) {
@@ -154,9 +167,12 @@ function handleMountedApiRequest(request: IncomingMessage, response: ServerRespo
 }
 
 export function createOrgmasterApiMiddleware(root = process.cwd()): Connect.NextHandleFunction {
-  const dutyMap = createOrgmasterDutyMapMiddleware(root, (request, write) => authorizeWorkspace(root, request, write))
+  const authorize = (request: IncomingMessage, write: boolean) => authorizeWorkspace(root, request, write)
+  const dutyMap = createOrgmasterDutyMapMiddleware(root, authorize)
+  const scenarios = createScenarioMethodMiddleware(root, authorize)
   return (request, response, next) => {
-    dutyMap(request, response, () => handleWorkspaceRequest(root, request, response, () => handleApiRequest(request, response, next)))
+    scenarios(request, response, () => dutyMap(request, response, () =>
+      handleWorkspaceRequest(root, request, response, () => handleApiRequest(request, response, next))))
   }
 }
 
@@ -165,6 +181,10 @@ class WorkspaceAccessError extends Error {
 }
 
 function workspaceError(response: ServerResponse, error: unknown) {
+  if (error instanceof OrgMasterFileStoreError) {
+    if (error.code === 'REVISION_CHANGED') return sendJson(response, 409, { error: 'VERSION_CONFLICT' })
+    if (error.code === 'FILE_REPLACE_BLOCKED') return sendJson(response, 503, { error: 'WORKSPACE_FILE_REPLACE_BLOCKED' })
+  }
   if (error instanceof PdmPublicationError) {
     sendJson(response, error.code === 'PDM_PUBLICATION_PENDING' ? 503 : 409, { error: error.code })
     return
@@ -235,7 +255,30 @@ async function workspaceWrite<T>(root: string, request: IncomingMessage,
   return key && actor ? withOrgmasterPdmPublication(actor, key, body, write, publication?.replay) : write()
 }
 
+const decompress = promisify(gunzip)
+const maxCompressedDocumentBytes = 32 * 1024 * 1024
+
+async function compressedDocument(request: IncomingMessage) {
+  const chunks: Buffer[] = []
+  let length = 0
+  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+    length += chunk.length
+    if (length > maxCompressedDocumentBytes) {
+      request.resume()
+      throw new WorkspaceAccessError(413, 'WORKSPACE_DOCUMENT_TOO_LARGE')
+    }
+    chunks.push(chunk)
+  }
+  try {
+    const decoded = await decompress(Buffer.concat(chunks), { maxOutputLength: maxCompressedDocumentBytes })
+    return JSON.parse(decoded.toString('utf8')) as Record<string, unknown>
+  } catch {
+    throw new WorkspaceAccessError(400, 'WORKSPACE_INVALID_COMPRESSED_DOCUMENT')
+  }
+}
+
 async function parseJsonBody(request: IncomingMessage): Promise<Record<string, unknown>> {
+  if (request.method === 'PUT' && request.headers['content-encoding'] === 'gzip') return compressedDocument(request)
   const raw = await readBody(request)
   return JSON.parse(raw) as Record<string, unknown>
 }
@@ -245,6 +288,54 @@ function workspaceVersionId(url: string) {
   return url.startsWith(prefix) ? decodeURIComponent(url.slice(prefix.length).split('/')[0]) : null
 }
 
+async function readableIds(root: string, request: IncomingMessage) {
+  const actor = verifiedGovernanceActor(request)
+  if (!actor || !(await scenarioMethodPermissions(root, actor)).readReadable) return new Set<string>()
+  const methods = (await readExistingMethodCatalog(root))?.methods ?? []
+  return readableSnapshotIds(methods)
+}
+
+async function workspaceProjection(root: string, request: IncomingMessage, result: WorkspaceDocumentResult) {
+  const state = result.document.state
+  if (!state.dutyMap?.methodLinks.length) return result
+  const ids = result.version.kind === 'current' ? await readableIds(root, request) : new Set<string>()
+  return { ...result, document: { ...result.document, state: projectMethodLinks(state, ids) } }
+}
+
+async function workspaceWriteDocument(root: string, request: IncomingMessage, versionId: string, document: OrgDocumentFile, base?: WorkspaceDocumentResult) {
+  const map = document?.state?.dutyMap
+  if (!map || !Array.isArray(map.methodLinks)) return document
+  const previous = base ?? await getWorkspaceVersion(root, versionId)
+  const existing = previous.document.state.dutyMap?.methodLinks ?? []
+  if (!map.methodLinks.length && !existing.length) return document
+  const draft = previous.version.kind === 'draft'
+  const visible = draft ? new Set<string>() : await readableIds(root, request)
+  if (map.methodLinks.some(link => !visible.has(link.methodId))) throw new WorkspaceAccessError(403, 'WORKSPACE_METHOD_LINK_FORBIDDEN')
+  const hidden = existing.filter(link => !visible.has(link.methodId) && (link.target.kind === 'group'
+    ? map.groups.some(group => group.id === link.target.id) : document.state.duties.some(duty => duty.id === link.target.id)))
+  return { ...document, state: { ...document.state, dutyMap: { ...map, methodLinks: [...map.methodLinks, ...hidden] } } }
+}
+
+// The digest is computed on the authorized projection only, never on
+// hidden links. Old clients and small workspaces keep the original format.
+function sectionResponse(request: IncomingMessage, result: WorkspaceDocumentResult) {
+  const header = request.headers[sectionHeader]
+  if (typeof header !== 'string' || result.document.state.members.length <= 200) return result
+  let prior: unknown
+  if (header !== 'v1') {
+    try { prior = JSON.parse(header) } catch { return result }
+    if (!validTags(prior)) return result
+  }
+  const sectionTags = {} as SectionTags
+  for (const key of sections) {
+    sectionTags[key] = createHash('sha256').update(JSON.stringify(result.document.state[key])).digest('hex')
+  }
+  const previous = prior as SectionTags | undefined
+  return previous
+    ? { version: result.version, sectionTags, partial: 'v1', document: selectSections(result.document, key => sectionTags[key] === previous[key]) }
+    : { ...result, sectionTags }
+}
+
 function handleWorkspaceRequest(root: string, request: IncomingMessage, response: ServerResponse, next: Connect.NextFunction) {
   const pathname = request.url?.split('?')[0] ?? ''
   if (pathname.startsWith('/api/orgmaster/duty-plans')) {
@@ -252,10 +343,15 @@ function handleWorkspaceRequest(root: string, request: IncomingMessage, response
     return
   }
   if (pathname === WORKSPACE_PATH && request.method === 'GET') {
-    void authorizeWorkspace(root, request, false).then(async actorPrincipalId => ({
-      ...await getWorkspaceIndex(root), ...(actorPrincipalId ? { actorPrincipalId } : {}),
-    }))
-      .then((index) => sendJson(response, 200, index)).catch((error) => workspaceError(response, error))
+    void authorizeWorkspace(root, request, false).then(async actorPrincipalId => {
+      const reader = actorPrincipalId ? { actorPrincipalId } : {}
+      const preferred = request.headers['x-orgmaster-open']
+      if (typeof preferred !== 'string') return sendJson(response, 200, { ...await getWorkspaceIndex(root), ...reader })
+      const { index, opening } = await openWorkspace(root, preferred)
+      const selected = opening && await workspaceProjection(root, request, opening)
+      const sectionTags = selected && request.headers[sectionHeader] === 'v1' ? sectionResponse(request, selected).sectionTags : undefined
+      sendJson(response, 200, { ...index, ...reader, opening: selected, sectionTags }, selected?.version.revision)
+    }).catch(error => workspaceError(response, error))
     return
   }
   if (pathname === `${WORKSPACE_PATH}/versions` && request.method === 'POST') {
@@ -275,16 +371,26 @@ function handleWorkspaceRequest(root: string, request: IncomingMessage, response
   const versionId = workspaceVersionId(pathname)
   if (versionId && request.method === 'GET') {
     void authorizeWorkspace(root, request, false).then(() => getWorkspaceVersion(root, versionId))
-      .then((result) => sendJson(response, 200, result, result.version.revision)).catch((error) => workspaceError(response, error))
+      .then(result => workspaceProjection(root, request, result))
+      .then((result) => sendJson(response, 200, sectionResponse(request, result), result.version.revision)).catch((error) => workspaceError(response, error))
     return
   }
   if (versionId && request.method === 'PUT') {
-    void workspaceWrite(root, request, (body, actorPrincipalId) => {
+    void workspaceWrite(root, request, async (body, actorPrincipalId) => {
+      const revision = String(body.expectedVersionRevision ?? request.headers['x-orgmaster-revision'] ?? '')
+      if (body.delta !== undefined && (body.partial !== 'v1' || body.document !== undefined)) throw new WorkspaceStoreError('VERSION_INVALID')
       return saveWorkspaceVersion(
         root,
         versionId,
-        body.document as OrgDocumentFile,
-        String(body.expectedVersionRevision ?? request.headers['x-orgmaster-revision'] ?? ''),
+        body.delta === undefined
+          ? await workspaceWriteDocument(root, request, versionId, body.document as OrgDocumentFile)
+          : async current => {
+              // The CAS and the authoritative base read share the writer lock.
+              const document = restoreSections(body.delta as SectionDocument, current.document, () => true)
+              if (!document) throw new WorkspaceStoreError('VERSION_INVALID')
+              return workspaceWriteDocument(root, request, versionId, document, current)
+            },
+        revision,
         body.mode === 'current-maintenance' ? 'current-maintenance' : 'draft-edit',
         actorPrincipalId,
       )
@@ -296,7 +402,8 @@ function handleWorkspaceRequest(root: string, request: IncomingMessage, response
         return getWorkspaceVersion(root, versionId)
       },
     })
-      .then((result) => sendJson(response, 200, result, result.version.revision)).catch((error) => workspaceError(response, error))
+      .then(result => workspaceProjection(root, request, result))
+      .then((result) => sendJson(response, 200, sectionResponse(request, result), result.version.revision)).catch((error) => workspaceError(response, error))
     return
   }
   if (versionId && request.method === 'PATCH') {
@@ -323,6 +430,14 @@ function handleWorkspaceRequest(root: string, request: IncomingMessage, response
 export function orgmasterApiPlugin(): Plugin {
   return {
     name: 'orgmaster-local-document-api',
+    config(config) {
+      // Vite replaces its default deny list when one is supplied. Keep those
+      // defaults (or the caller's explicit list) and protect raw snapshot files.
+      const defaults = config.server?.fs?.deny ? [] :
+        ['.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**']
+      return { server: { fs: { deny: [...defaults, '**/orgmaster-scenarios/**', '**/data/orgmaster-versions/**',
+        '**/data/orgmaster-management-methods*.json', '**/data/orgmaster-management-method-media/**'] } } }
+    },
     configureServer(server: ViteDevServer) {
       server.middlewares.use(createOrgmasterApiMiddleware(server.config.root))
       server.middlewares.use(API_PATH, handleMountedApiRequest)

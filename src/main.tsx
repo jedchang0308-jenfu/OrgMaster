@@ -1,20 +1,24 @@
-import { StrictMode, type ReactNode } from 'react'
+import { lazy, StrictMode, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import { AuthGate } from './auth/AuthGate'
 import { OrgMasterPermissionProvider } from './auth/OrgMasterPermissionProvider'
-import '@xyflow/react/dist/style.css'
+import { InlineSpinner } from './components/InlineSpinner'
 import './index.css'
 
-const root = createRoot(document.getElementById('root')!)
-function render(content: ReactNode) {
-  root.render(
-    <StrictMode>
-      <AuthGate><OrgMasterPermissionProvider>{content}</OrgMasterPermissionProvider></AuthGate>
-    </StrictMode>,
-  )
-}
-render(<main role="status">載入工作區…</main>)
-void import('./App').then(
-  ({ default: App }) => render(<App />),
-  () => render(<button onClick={() => location.reload()}>重新載入工作區</button>),
+// Fetch the editor in parallel with authentication. Its components only
+// mount once both the session and permission provider allow the route.
+const editor = Promise.all([import('./App'), import('@xyflow/react')])
+const Application = lazy(async () => {
+  const [{ AppEntry }, { ReactFlowProvider }] = await editor
+  return { default: () => <ReactFlowProvider><AppEntry /></ReactFlowProvider> }
+})
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <AuthGate>
+      <OrgMasterPermissionProvider>
+        <Suspense fallback={<InlineSpinner />}><Application /></Suspense>
+      </OrgMasterPermissionProvider>
+    </AuthGate>
+  </StrictMode>,
 )

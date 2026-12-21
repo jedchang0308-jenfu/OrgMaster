@@ -6,17 +6,17 @@
 
 `npm run dev:local solo` 使用 `.local-host.local.json`；`npm run dev:local joint` 使用 `.local-host.integrated.local.json`。可用既有 `--config <path>` 或 `ORGMASTER_LOCAL_HOST_CONFIG` 覆寫，但設定模式須與指令一致。私有設定不入版控。
 
-在本專案根目錄雙擊 `啟動本系統.bat`。啟動器使用目前工作樹，背景開啟必要服務。開啟 `http://localhost:1011`，需要登入時會轉到 Platform 的 `http://localhost:1001/login`，登入後返回 OrgMaster。關閉啟動視窗後可繼續使用。
+在本專案根目錄雙擊 `啟動本系統.bat`，等同 `npm run dev:local solo`。啟動器使用目前工作樹；開啟 `http://localhost:1011` 後選擇 OrgMaster 本機管理員或唯讀人員，無須啟動 Platform 或其他 App。無參數命令也預設 solo。舊的中央沙盒登入啟動 wrapper 已退場。
 
 雙擊本專案的 `停止本系統.bat` 可停止這次單機環境。命令列可執行下列指令。
 
 ```powershell
-npm.cmd run dev:local
-npm.cmd run dev:local -- --status
-npm.cmd run dev:local -- --stop
+npm.cmd run dev:local solo
+npm.cmd run dev:local solo -- --status
+npm.cmd run dev:local solo -- --stop
 ```
 
-做跨系統驗證時，在 Jenfu-Platform 根目錄雙擊 `啟動全系統.bat`，從 `http://localhost:1000/login` 進入 OrgMaster 的 `1010`；結束時使用 Platform 的 `停止全系統.bat`。兩種模式可同時使用，各自停止。日常資料與附件共用，重設、批次覆寫及刪除演練須使用任務專屬的隔離副本。
+做跨系統驗證時，Platform 使用 `npm run dev:local joint`，OrgMaster 使用 `npm run dev:local joint` 或由 Platform 的 joint 配置啟動，從 `http://localhost:1000/login` 進入 `1010`。兩種模式可同時使用，各自停止。日常資料與附件共用，重設、批次覆寫及刪除演練須使用任務專屬的隔離副本。solo 就緒檢查會拒絕舊登入模式；遇到占用時依 PID／工作樹資訊正常停止原實例後重試。
 
 兩種日常模式都透過 OrgMaster 的資料庫角色讀寫組織架構。舊版檔案工作區以 `data/orgmaster-workspace.v1.json` 保存現行版與草稿索引，文件位於 `data/orgmaster-versions/<versionId>.json`。舊檔案模式首次啟動時，會從既有 V4／V3／V2 文件建立現行版，讀取時升級並保留原檔；多個視窗共用工作區，草稿自動保存並以版本修訂避免覆寫。
 

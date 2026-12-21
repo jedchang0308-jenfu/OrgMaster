@@ -116,6 +116,11 @@
 .management-methods-workbench-list .management-method-list__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .management-methods-workbench-list .management-method-list__status { text-align: left; }
 .duty-module-adapter--audit { overflow: auto; }
+@media (max-width: 1023px) {
+  .workspace-list-detail-surface.duty-module-adapter--audit[data-detail-state="closed"] { display: block; }
+  .duty-module-adapter--audit[data-detail-state="closed"] > .workspace-list-detail-surface__list { height: 100%; overflow: auto; }
+  .duty-module-adapter--audit[data-detail-state="closed"] > :is(.workspace-list-detail-surface__separator, .workspace-list-detail-surface__detail) { display: none; }
+}
 .duty-center--panel.has-detail { display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr) minmax(280px, 34%); }
 .duty-center--panel.has-detail .duty-center__content { min-width: 0; min-height: 0; overflow: auto; }
 .duty-center--panel.has-detail .duty-drawer--panel { min-width: 0; min-height: 0; overflow: auto; }
@@ -188,6 +193,11 @@
 .composable-workspace .topbar .version-switcher__button { padding-block: 5.6px; border-radius: 8px; }
 .composable-workspace .topbar .search-box { height: 27.2px; gap: 5.6px; border-radius: 6.4px; }
 .composable-workspace .topbar .workspace-mode-status, .composable-workspace .topbar .workspace-mode-toggle { min-height: 25.6px; }
+.composable-workspace .topbar .document-menu__trigger:has(.document-menu__destination) { width: auto; gap: 4px; }
+.document-menu__destination { font-size: 11px; white-space: nowrap; }
+@media (max-width: 680px) {
+  .document-menu__destination { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 .composable-workspace .directory-dock:not(.is-surface) { border-right-color: var(--workspace-divider-color); }
 .composable-workspace .directory-rail { border-right-color: var(--workspace-divider-color); }
 .composable-workspace .inspector { border-left-color: var(--workspace-divider-color); }

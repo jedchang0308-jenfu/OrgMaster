@@ -1,24 +1,27 @@
+import { isolatePanel } from './components/workspace/isolatePanel'
+import { prepareDutyAudit, rememberAudit } from './dutyPlanningPresentation'
+import { ScenarioComparisonDialog } from './components/ScenarioComparisonDialog'
+import { InlineSpinner } from './components/InlineSpinner'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import {
   applyNodeChanges,
+  getViewportForBounds,
   Background,
   BackgroundVariant,
   Controls,
-  MiniMap,
-  ReactFlow, ReactFlowProvider,
+  ReactFlow,
   ViewportPortal,
   useReactFlow,
-  type EdgeTypes,
+  useStoreApi,
   type NodeChange,
   type NodeTypes,
   type OnNodeDrag,
 } from '@xyflow/react'
+import '@xyflow/react/dist/style.css'
 import { AlertTriangle, Check, MousePointerClick, Trash2, UserRoundPlus } from 'lucide-react'
-import { useAuthSession } from './auth/AuthGate'
-import { useOrgMasterPermissions } from './auth/OrgMasterPermissionProvider'
+import { AuthGate, useAuthSession } from './auth/AuthGate'
+import { OrgMasterPermissionProvider, useOrgMasterPermissions } from './auth/OrgMasterPermissionProvider'
 import { appEntryRoute } from './auth/appEntryRoute'
-import { FmsRoleAssignmentWorkspace } from './components/FmsRoleAssignmentWorkspace'
-import { FmsCatalogActivationWorkspace } from './components/FmsCatalogActivationWorkspace'
 import { createUuidV7 } from './employeeIdentity'
 import { screenshotOrganizationState } from './screenshotData'
 import { removeEmployeeFromDirectory, updateDepartmentInDirectory, updateEmployeeInDirectory } from './directories'
@@ -29,13 +32,13 @@ import {
   ORG_NODE_WIDTH,
   getOrgNodeHeight,
 } from './layout'
-import { Inspector, type OrganizationUiIssue } from './components/Inspector'
+import { Inspector as InspectorView, type OrganizationUiIssue } from './components/Inspector'
 import { DepartmentGroupLayer } from './components/DepartmentGroupLayer'
 import { OrganizationLevelGuideLayer } from './components/OrganizationLevelGuideLayer'
 import { PositionYSnapGuide } from './components/PositionYSnapGuide'
 import { RoleRiskRelationLayer } from './components/RoleRiskRelationLayer'
-import { DirectoryDock, type DirectoryKind, type DirectorySelection } from './components/DirectoryDock'
-import { DirectoryDetailPanel } from './components/DirectoryDetailPanel'
+import { DirectoryDock as DirectoryDockView, type DirectoryKind, type DirectorySelection } from './components/DirectoryDock'
+import { DirectoryDetailPanel as DirectoryDetailPanelView } from './components/DirectoryDetailPanel'
 import {
   AddDepartmentDialog,
   AddEmployeeDialog,
@@ -46,7 +49,7 @@ import {
 } from './components/DirectoryDialogs'
 import { PositionContextMenu } from './components/PositionContextMenu'
 import { OrgNode, type OrgFlowNode } from './components/OrgNode'
-import { getSharedHorizontalBranchOffset, OrthogonalEdge, type OrgFlowEdge } from './components/OrthogonalEdge'
+import { OrgChartLayers } from './components/OrthogonalEdge'
 import {
   findDropCandidate,
   getDropCandidateDistance,
@@ -72,41 +75,42 @@ import {
 } from './positionDragInteraction'
 import { Toolbar } from './components/Toolbar'
 import { DutyCenter } from './components/DutyCenter'
+import { DutyMindMap as DutyMindMapView } from './components/DutyMindMap'
 import { DutyPlanningTabs, type DutyWorkspaceView } from './components/DutyPlanningTabs'
-import { DEFAULT_DUTY_MAP_VIEW, type DutyMapViewState } from './dutyMap'
+import { DEFAULT_DUTY_MAP_VIEW, type DutyMapNodeRef, type DutyMapViewState } from './dutyMap'
 import { dutyMapNavigationContext } from './workspace/dutyNavigation'
 import { editDutyMap } from './dutyMapEditing'
 import { initializeDutyMapDraft } from './dutyMapDraft'
 import { DutyDetailDrawer } from './components/DutyDetailDrawer'
 import { DutyDeleteDialog, DutyEditDialog } from './components/DutyDialogs'
 import { startOpeningDirectory } from './components/GovernanceUsers'
-import { AdministrationPage } from './components/AdministrationPage'
 import { VersionWorkspacePanel } from './components/VersionWorkspacePanel'
-import { ManagementMethodListPage } from './components/managementMethods/ManagementMethodListPage'
 import {
   RoleCombinationRiskPanel,
   RoleRiskDetail,
   type RoleCombinationRiskDraft,
 } from './components/RoleCombinationRiskPanel'
-import { buildPositionViews, getDepartmentName, TODAY } from './organization'
+import { buildPositionViews, TODAY } from './organization'
 import { getNextOrganizationLevelId } from './organizationLevels'
-import { buildHierarchyNodes, getHierarchyDepth } from './organizationHierarchy'
+import { buildHierarchyNodes, buildHierarchyNodesFromParts, getHierarchyDepth } from './organizationHierarchy'
 import { buildDepartmentGroups } from './departmentGroups'
 import { resolveEscapeDismissAction, type WorkspacePanelId } from './panelDismissal'
 import { executeOrganizationCommand, type OrganizationCommand, type OrganizationCommandResult } from './organizationCommands'
 import {
   createDownloadFilename,
   createOrgDocumentFile,
+  createSnapshotSigner,
+  workspaceSaveDocument,
   downloadOrgDocument,
   orgStateSignature,
   type OrgDocumentKind,
 } from './documentStorage'
+import { initialCharts, type Opening } from './workspace/opening'
 import { loadWorkspaceIndex, loadWorkspaceVersion, saveWorkspaceDocument, createWorkspaceDraft as createWorkspaceDraftRequest, updateWorkspaceEntryClient } from './serverWorkspaceStorage'
 import { startWorkspaceSynchronization } from './workspace/serverSynchronization'
 import { readDutyConfigurationLocation, type DutyConfigurationExactLane, type DutyConfigurationLocation } from './dutyConfigurationRoute'
 import { canMutateDutyConfiguration } from './dutyConfigurationCapability'
 import { buildProcessPlanningUrl, readProcessPlanningLocation, type ProcessPlanningLocation } from './processPlanningRoute'
-import { ProcessPlanningList, ProcessPlanningWorkbench } from './components/ProcessPlanningWorkbench'
 import { resolvePositionRole } from './rolePositionMapping'
 import {
   assignEmployeeWithResponsibilities,
@@ -122,7 +126,7 @@ import {
   upsertRoleCombinationRiskRule,
 } from './roleCombinationRisks'
 import type { ChildrenAxis, Employee, HierarchyNode, OrganizationLevel, OrgDirectoryState, OrgMember, Point, PositionView, Role } from './types'
-import { currentWorkspaceVersion, type OrgWorkspaceIndex, type OrgWorkspaceVersionSummary, type WorkspaceMode } from './versionWorkspace'
+import { currentWorkspaceVersion, type OrgWorkspaceIndex, type WorkspaceDocumentResult, type OrgWorkspaceVersionSummary, type WorkspaceMode } from './versionWorkspace'
 import { WorkspaceShell } from './components/workspace/WorkspaceShell'
 import { WorkspaceOverlayProvider, WorkspacePortal } from './components/workspace/WorkspaceOverlayHosts'
 import { WorkspaceLauncher } from './components/workspace/WorkspaceLauncher'
@@ -154,19 +158,32 @@ import {
 import { getWorkspaceModule } from './workspace/moduleRegistry'
 import type { WorkspaceEnvironment, WorkspaceHydrationState, WorkspaceModuleContextMap, WorkspaceModuleId } from './workspace/types'
 
-function lazyPanel<P extends object>(load: () => Promise<(props: P) => ReactNode>) {
-  const Panel = lazy(() => load().then(component => ({ default: component }))
-    .catch(() => ({ default: () => <p role="alert">無法載入面板，請儲存其他工作後重新整理。</p> })))
-  return (props: P) => <Suspense fallback={<p role="status">載入中…</p>}><Panel {...props} /></Suspense>
+const AdministrationPage = lazy(() => import('./components/AdministrationPage').then(m => ({ default: m.AdministrationPage })))
+const FmsRoleAssignmentWorkspace = lazy(() => import('./components/FmsRoleAssignmentWorkspace').then(m => ({ default: m.FmsRoleAssignmentWorkspace })))
+const FmsCatalogActivationWorkspace = lazy(() => import('./components/FmsCatalogActivationWorkspace').then(m => ({ default: m.FmsCatalogActivationWorkspace })))
+
+const ManagementMethodListPage = lazy(() => import('./components/managementMethods/ManagementMethodListPage').then(m => ({ default: m.ManagementMethodListPage })))
+const ProcessPlanningList = lazy(() => import('./components/ProcessPlanningWorkbench').then(m => ({ default: m.ProcessPlanningList })))
+const ProcessPlanningWorkbench = lazy(() => import('./components/ProcessPlanningWorkbench').then(m => ({ default: m.ProcessPlanningWorkbench })))
+const GovernanceCenter = lazy(() => import('./components/GovernanceCenter').then(m => ({ default: m.GovernanceCenter })))
+const ManagementMethodDocumentPage = lazy(() => import('./components/managementMethods/ManagementMethodDocumentPage').then(m => ({ default: m.ManagementMethodDocumentPage })))
+const ScenarioMethodsPanel = lazy(() => import('./components/ScenarioMethodsPanel').then(m => ({ default: m.ScenarioMethodsPanel })))
+function indexById<T extends { id: string }>(items: T[]) {
+  const index = new Map<string, T>()
+  for (const item of items) index.set(item.id, item)
+  return index
 }
-const DutyMindMap = lazyPanel(async () => (await import('./components/DutyMindMap')).DutyMindMap)
-const GovernanceCenter = lazyPanel(async () => (await import('./components/GovernanceCenter')).GovernanceCenter)
-const ManagementMethodDocumentPage = lazyPanel(async () => (await import('./components/managementMethods/ManagementMethodDocumentPage')).ManagementMethodDocumentPage)
 
+function sameNodeData(a: OrgFlowNode['data'], b: OrgFlowNode['data']) {
+  for (const key in b) if (a[key] !== b[key]) return false
+  return true
+}
+
+const fitOptions = { padding: 0.04, maxZoom: 1.15 }
+const flowOptions = { hideAttribution: true }
 const nodeTypes: NodeTypes = { org: OrgNode }
-const edgeTypes: EdgeTypes = { orthogonal: OrthogonalEdge }
-
 interface HistoryState<T> {
+  signature?: string
   past: T[]
   present: T
   future: T[]
@@ -295,6 +312,7 @@ function resolveOrganizationIssueTarget(command: OrganizationCommand, issue: Rej
 }
 
 function useOrgHistory(initial: OrgDirectoryState) {
+  const [sign] = useState(createSnapshotSigner)
   const [history, setHistory] = useState<HistoryState<OrgDirectoryState>>({
     past: [],
     present: initial,
@@ -304,14 +322,16 @@ function useOrgHistory(initial: OrgDirectoryState) {
   const commitState = useCallback((updater: OrgStateUpdater) => {
     setHistory((current) => {
       const next = typeof updater === 'function' ? updater(current.present) : updater
-      if (JSON.stringify(next) === JSON.stringify(current.present)) return current
+      if (next === current.present) return current
+      const signature = sign(next)
+      if (signature === (current.signature ?? sign(current.present))) return current
       return {
         past: [...current.past, current.present].slice(-80),
-        present: next,
+        present: next, signature,
         future: [],
       }
     })
-  }, [])
+  }, [sign])
 
   const commit = useCallback((updater: MemberUpdater) => {
     commitState((current) => {
@@ -344,18 +364,13 @@ function useOrgHistory(initial: OrgDirectoryState) {
     })
   }, [])
 
-  const replaceState = useCallback((next: OrgDirectoryState) => {
-    setHistory({ past: [], present: next, future: [] })
-  }, [])
+  const replaceState = useCallback((next: OrgDirectoryState, signature: string, lengths?: number[]) => {
+    if (lengths) sign(next, { signature, lengths })
+    setHistory({ past: [], present: next, signature, future: [] })
+  }, [sign])
 
-  return {
-    ...history.present,
-    commit,
-    commitState,
-    undo,
-    redo,
-    replaceState,
-  }
+  const currentSignature = useMemo(() => history.signature ?? sign(history.present), [history, sign])
+  return { currentState: history.present, currentSignature, commit, commitState, undo, redo, replaceState }
 }
 
 function isTextEditor(target: EventTarget | null) {
@@ -369,15 +384,27 @@ function workspacePanelFromTarget(target: EventTarget | null): WorkspacePanelId 
   return panel === 'directory' || panel === 'inspector' || panel === 'role-risk' ? panel : null
 }
 
-function findDataElement(attribute: string, value: string) {
-  return Array.from(document.querySelectorAll<HTMLElement>(`[${attribute}]`))
-    .find((element) => element.getAttribute(attribute) === value) ?? null
+function findDataElement(attribute: string, value: string, scope = '') {
+  if ((globalThis.CSS as Partial<typeof CSS> | undefined)?.escape) return document.querySelector<HTMLElement>(`${scope}[${attribute}="${CSS.escape(value)}"]`)
+  for (const element of document.querySelectorAll<HTMLElement>(`${scope}[${attribute}]`)) {
+    if (element.getAttribute(attribute) === value) return element
+  }
+  return null
 }
 
+const directoryEntity = { employees: 'employee', positions: 'position', departments: 'department', levels: 'level', duties: 'duty' } as const
+const directoryRow = { employees: 'data-employee-id', positions: 'data-directory-position-id', departments: 'data-department-id', levels: 'data-level-id', duties: 'data-duty-id' }
+
 function findDirectoryDataElement(attribute: string, value: string) {
-  return Array.from(document.querySelectorAll<HTMLElement>(`[data-workspace-panel="directory"] [${attribute}]`))
-    .find((element) => element.getAttribute(attribute) === value) ?? null
+  return findDataElement(attribute, value, '[data-workspace-panel="directory"] ')
 }
+
+const DirectoryDock = isolatePanel(DirectoryDockView, props => props.activeDirectory)
+const DirectoryDetailPanel = isolatePanel(DirectoryDetailPanelView, props => props.selection.kind + '/' + props.selection.id)
+const Inspector = isolatePanel(InspectorView, props => props.member?.id ?? null)
+// The command has its own version and revocation guard. Even previously
+// captured handlers must retain its explicit null refusal result.
+const DutyMindMap = isolatePanel(DutyMindMapView, props => props.versionId, ['onPositionCommand'])
 
 function ProtectedApp() {
   const { allows: permissionAllows, state: permissionState } = useOrgMasterPermissions()
@@ -390,6 +417,9 @@ function ProtectedApp() {
   const [activeVersionId, setActiveVersionId] = useState<string | null>(null)
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('current-view')
   const [workspaceDrawer, setWorkspaceDrawer] = useState<'versions' | 'draft' | null>(null)
+  const [scenarioPanel, setScenarioPanel] = useState<{ versionId: string; methodId?: string; compare?: boolean } | null>(null)
+  const [methodRefresh, setMethodRefresh] = useState(0)
+  const [comparisonSelection, setComparisonSelection] = useState<{ versionId: string; row: string; target?: DutyMapNodeRef } | null>(null)
   const [workspaceBusy, setWorkspaceBusy] = useState(false)
   const workspaceBusyRef = useRef(workspaceBusy)
   workspaceBusyRef.current = workspaceBusy
@@ -407,48 +437,11 @@ function ProtectedApp() {
   }, [projection, workspaceWriteAllowed])
   useEffect(() => { if (workspaceHydration.kind !== 'loading') openingWorkspace.current = false }, [workspaceHydration.kind])
   const [workspaceHydrationRetry, setWorkspaceHydrationRetry] = useState(0)
+  const { currentState, currentSignature, commit: commitHistory, commitState: commitStateHistory, undo, redo, replaceState } = useOrgHistory(initialState)
   const {
-    members,
-    employees,
-    departments,
-    roles,
-    positions,
-    assignments,
-    roleCombinationRiskRules,
-    organizationLevels,
-    organizationLayout,
-    duties,
-    dutyPositionRelations,
-    processes,
-    processNodes,
-    processEdges,
-    processNodeDutyLinks,
-    dutyMap,
-    commit: commitHistory,
-    commitState: commitStateHistory,
-    undo,
-    redo,
-    replaceState,
-  } = useOrgHistory(initialState)
-  const currentState = useMemo<OrgDirectoryState>(() => ({
-    members,
-    employees,
-    departments,
-    roles,
-    positions,
-    assignments,
-    roleCombinationRiskRules,
-    organizationLevels,
-    organizationLayout,
-    duties,
-    dutyPositionRelations,
-    processes,
-    processNodes,
-    processEdges,
-    processNodeDutyLinks,
-    ...(dutyMap ? { dutyMap } : {}),
-  }), [assignments, departments, duties, dutyMap, dutyPositionRelations, employees, members, organizationLayout, organizationLevels, positions, processEdges, processNodeDutyLinks, processNodes, processes, roleCombinationRiskRules, roles])
-  const currentSignature = useMemo(() => orgStateSignature(currentState), [currentState])
+    members, employees, departments, roles, positions, assignments, roleCombinationRiskRules, organizationLevels,
+    organizationLayout, duties, dutyPositionRelations, processes, processNodes, processEdges, processNodeDutyLinks,
+  } = currentState
   const [workspaceLayoutNotice, setWorkspaceLayoutNotice] = useState('')
   const reportWorkspaceLayoutPersistenceFailure = useCallback(() => {
     setWorkspaceLayoutNotice('工作台排列無法保存；本次仍可繼續使用')
@@ -495,7 +488,7 @@ function ProtectedApp() {
   const [organizationIssue, setOrganizationIssue] = useState<string | null>(null)
   const [organizationIssueTarget, setOrganizationIssueTarget] = useState<OrganizationUiIssue['target'] | null>(null)
   const [levelOrderPreview, setLevelOrderPreview] = useState<OrganizationLevel[] | null>(null)
-  const [savedSignature, setSavedSignature] = useState<string | null>(() => orgStateSignature(initialState))
+  const [savedSignature, setSavedSignature] = useState<string | null>(currentSignature)
   const [savedAt, setSavedAt] = useState<string | null>(null)
   const recoveryOpen = workspaceHydration.kind !== 'ready'
   const [persistenceKind, setPersistenceKind] = useState<OrgDocumentKind | null>(null)
@@ -685,7 +678,7 @@ function ProtectedApp() {
     }
     if (ref.kind === 'position') {
       setSelectedId(ref.id)
-      setDirectorySelection({ kind: 'positions', id: ref.id })
+      setDirectorySelection(current => current?.kind === 'positions' && current.id === ref.id ? current : { kind: 'positions', id: ref.id })
     } else if (ref.kind === 'employee') setDirectorySelection({ kind: 'employees', id: ref.id })
     else if (ref.kind === 'department') setDirectorySelection({ kind: 'departments', id: ref.id })
     else if (ref.kind === 'level') setDirectorySelection({ kind: 'levels', id: ref.id })
@@ -699,6 +692,10 @@ function ProtectedApp() {
   const setRiskInteraction = useCallback((positionId: string | null) => {
     setRiskInteractionPositionId(positionId)
   }, [])
+  useEffect(() => {
+    if (serverReady) return prepareDutyAudit(currentState.duties, currentState.dutyPositionRelations)
+  }, [serverReady, currentState.duties, currentState.dutyPositionRelations])
+
   const [nodes, setNodes] = useState<OrgFlowNode[]>([])
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [focusTitleToken, setFocusTitleToken] = useState(0)
@@ -1050,7 +1047,14 @@ function ProtectedApp() {
     setViewport,
     setCenter,
     screenToFlowPosition,
-  } = useReactFlow<OrgFlowNode, OrgFlowEdge>()
+  } = useReactFlow<OrgFlowNode>()
+
+  const flowStore = useStoreApi()
+  useEffect(() => flowStore.subscribe(({ width, height, transform }, prev) => {
+    if (!prev.width || !prev.height || !width || !height || (width === prev.width && height === prev.height)) return
+    const [x, y, zoom] = transform
+    void setViewport({ x: x + (width - prev.width) / 2, y: y + (height - prev.height) / 2, zoom })
+  }), [flowStore, setViewport])
 
   const organizationRelationAutoPan = useRelationCanvasAutoPan({
     active: relationPlacement.phase === 'placing',
@@ -1154,29 +1158,13 @@ function ProtectedApp() {
     : selectedId && positionRiskById.has(selectedId)
       ? selectedId
       : null
-  const selected = positionViews.find((member) => member.id === selectedId) ?? null
-  const hierarchyNodes = useMemo(() => buildHierarchyNodes(currentState), [currentState])
-  const memberById = useMemo(() => new Map(hierarchyNodes.map((member) => [member.id, member])), [hierarchyNodes])
-  const positionViewById = useMemo(() => new Map(positionViews.map((member) => [member.id, member])), [positionViews])
-  const employeeById = useMemo(() => new Map(employees.map((employee) => [employee.id, employee])), [employees])
+  const hierarchyNodes = useMemo(() => buildHierarchyNodesFromParts(positions, members), [positions, members])
+  const memberById = useMemo(() => indexById(hierarchyNodes), [hierarchyNodes])
+  const positionViewById = useMemo(() => indexById(positionViews), [positionViews])
+  const employeeById = useMemo(() => indexById(employees), [employees])
+  const selected = selectedId ? positionViewById.get(selectedId) ?? null : null
   const selectedEmployeeId = directorySelection?.kind === 'employees' ? directorySelection.id : null
-  const selectedEmployeePositionIds = useMemo(() => {
-    const positionIds = new Set<string>()
-    if (!selectedEmployeeId) return positionIds
-
-    for (const member of positionViews) {
-      if (member.activeAssignments.some((assignment) => assignment.employeeId === selectedEmployeeId)) {
-        positionIds.add(member.id)
-      }
-    }
-    return positionIds
-  }, [positionViews, selectedEmployeeId])
-  const selectedEmployees = selected
-    ? selected.activeAssignments
-      .map((assignment) => employeeById.get(assignment.employeeId))
-      .filter((employee): employee is NonNullable<typeof employee> => Boolean(employee))
-    : []
-  const selectedDepartmentName = selected ? getDepartmentName(departments, selected.departmentId) : ''
+  const departmentById = useMemo(() => indexById(departments), [departments])
   const contextPosition = positionContextMenu ? positionViewById.get(positionContextMenu.positionId) ?? null : null
   const inspectorIssue: OrganizationUiIssue | null = organizationIssue && organizationIssueTarget
     ? { target: organizationIssueTarget, code: 'organization', message: organizationIssue }
@@ -1189,65 +1177,58 @@ function ProtectedApp() {
     return counts
   }, [hierarchyNodes])
   const dialogEmployee = directoryDialog?.type === 'delete-employee' || directoryDialog?.type === 'edit-employee'
-    ? employees.find((employee) => employee.id === directoryDialog.employeeId) ?? null
+    ? employeeById.get(directoryDialog.employeeId) ?? null
     : null
   const dialogDepartment = directoryDialog?.type === 'delete-department' || directoryDialog?.type === 'edit-department'
-    ? departments.find((department) => department.id === directoryDialog.departmentId) ?? null
+    ? departmentById.get(directoryDialog.departmentId) ?? null
     : null
   const nodeHeights = useMemo(
-    () => Object.fromEntries(positionViews.map((member) => [member.id, getOrgNodeHeight(member.activeAssignments.length)])),
+    () => {
+      const heights: Record<string, number> = Object.create(null)
+      for (const member of positionViews) heights[member.id] = getOrgNodeHeight(member.activeAssignments.length)
+      return heights
+    },
     [positionViews],
   )
-  const effectiveOrganizationLevels = levelOrderPreview ?? organizationLevels
-  const layout = useMemo(() => layoutOrganization(hierarchyNodes, nodeHeights, {
-    mode: levelOrderPreview ? 'levels' : organizationLayout.mode,
-    levels: effectiveOrganizationLevels,
-    positionYOverrides: levelOrderPreview || organizationLayout.mode === 'levels'
-      ? undefined
-      : organizationLayout.positionYOverrides,
-  }), [effectiveOrganizationLevels, hierarchyNodes, levelOrderPreview, nodeHeights, organizationLayout.mode, organizationLayout.positionYOverrides])
+  const mode = levelOrderPreview ? 'levels' : organizationLayout.mode
+  const overrides = mode === 'levels' ? undefined : organizationLayout.positionYOverrides
+  const initialChart = levelOrderPreview ? undefined : initialCharts.get(currentState)
+  const layout = useMemo(() => initialChart?.layout ?? layoutOrganization(hierarchyNodes, nodeHeights, {
+    mode, levels: levelOrderPreview ?? organizationLevels, positionYOverrides: overrides,
+  }), [initialChart, hierarchyNodes, nodeHeights, mode, levelOrderPreview, organizationLevels, overrides])
   const previewState = useMemo(() => {
     if (!dragPreview) return currentState
     const candidate = dragPreview.candidate
-    const previewCommand = moveCommandFromCandidate(dragPreview.movingId, candidate, buildHierarchyNodes(currentState))
+    const previewCommand = moveCommandFromCandidate(dragPreview.movingId, candidate, hierarchyNodes)
     const result = executeOrganizationCommand(currentState, previewCommand)
     return result.status === 'applied' ? result.state : currentState
-  }, [currentState, dragPreview])
-  const previewMembers = useMemo(() => buildHierarchyNodes(previewState), [previewState])
-  const previewMemberById = useMemo(
-    () => new Map(previewMembers.map((member) => [member.id, member])),
-    [previewMembers],
-  )
-  const previewPositionViews = useMemo(
-    () => buildPositionViews(previewState.members, previewState.positions, previewState.assignments, TODAY),
-    [previewState],
-  )
-  const previewPositionViewById = useMemo(
-    () => new Map(previewPositionViews.map((member) => [member.id, member])),
-    [previewPositionViews],
-  )
-  const previewEmployeesByPositionId = useMemo(() => new Map(
-    previewPositionViews.map((member) => [
-      member.id,
-      member.activeAssignments
-        .map((assignment) => employeeById.get(assignment.employeeId))
-        .filter((employee): employee is NonNullable<typeof employee> => Boolean(employee)),
-    ]),
-  ), [employeeById, previewPositionViews])
+  }, [currentState, dragPreview, hierarchyNodes])
+  const previewMembers = useMemo(() => previewState === currentState ? hierarchyNodes : buildHierarchyNodes(previewState),
+    [currentState, previewState, hierarchyNodes])
+  const previewPositionViews = useMemo(() => previewState === currentState ? positionViews
+    : buildPositionViews(previewState.members, previewState.positions, previewState.assignments, TODAY),
+    [currentState, previewState, positionViews])
+  const previewPositionViewById = useMemo(() => previewPositionViews === positionViews ? positionViewById
+    : indexById(previewPositionViews), [previewPositionViews, positionViews, positionViewById])
+  const previewEmployeesByPositionId = useMemo(() => {
+    const result = new Map<string, Employee[]>()
+    for (const member of previewPositionViews) {
+      const people: Employee[] = []
+      for (const assignment of member.activeAssignments) {
+        const person = employeeById.get(assignment.employeeId)
+        if (person) people.push(person)
+      }
+      result.set(member.id, people)
+    }
+    return result
+  }, [employeeById, previewPositionViews])
   const previewNodeHeights = useMemo(
-    () => Object.fromEntries(previewPositionViews.map((member) => [member.id, getOrgNodeHeight(member.activeAssignments.length)])),
-    [previewPositionViews],
+    () => previewPositionViews === positionViews ? nodeHeights : Object.fromEntries(previewPositionViews.map((member) => [member.id, getOrgNodeHeight(member.activeAssignments.length)])),
+    [previewPositionViews, positionViews, nodeHeights],
   )
-  const previewLayout = useMemo(
-    () => layoutOrganization(previewMembers, previewNodeHeights, {
-      mode: levelOrderPreview ? 'levels' : organizationLayout.mode,
-      levels: levelOrderPreview ?? previewState.organizationLevels,
-      positionYOverrides: levelOrderPreview || organizationLayout.mode === 'levels'
-        ? undefined
-        : organizationLayout.positionYOverrides,
-    }),
-    [levelOrderPreview, organizationLayout.mode, organizationLayout.positionYOverrides, previewMembers, previewNodeHeights, previewState.organizationLevels],
-  )
+  const previewLayout = useMemo(() => previewState === currentState ? layout : layoutOrganization(previewMembers, previewNodeHeights, {
+    mode, levels: levelOrderPreview ?? previewState.organizationLevels, positionYOverrides: overrides,
+  }), [currentState, previewState, layout, levelOrderPreview, mode, overrides, previewMembers, previewNodeHeights])
   const positionYSnapGuide = useMemo(() => {
     if (!draggingId || !dragSnapTargetId || levelOrderPreview || organizationLayout.mode !== 'tree') return null
     const movingPosition = previewLayout.positions[draggingId]
@@ -1269,22 +1250,23 @@ function ProtectedApp() {
     return ids
   }, [activeRiskPositionId, visibleRiskRelations])
   const departmentGroups = useMemo(
-    () => buildDepartmentGroups({
+    () => initialChart && previewLayout === initialChart.layout ? initialChart.groups : buildDepartmentGroups({
       nodes: previewMembers,
       layout: previewLayout,
       departments,
       nodeHeights: previewNodeHeights,
-      getDepartmentName: (departmentId) => getDepartmentName(departments, departmentId),
+      getDepartmentName: id => departmentById.get(id ?? '')?.name ?? '未設定部門',
     }),
-    [departments, previewLayout, previewMembers, previewNodeHeights],
+    [initialChart, departmentById, departments, previewLayout, previewMembers, previewNodeHeights],
   )
 
   const activeWorkspaceVersion = useMemo(
     () => workspaceIndex?.versions.find((version) => version.id === activeVersionId) ?? null,
     [activeVersionId, workspaceIndex],
   )
-  const dutyPositionCommandAllowed = dutyMapWritable && workspaceMode === 'draft-edit'
-    && activeWorkspaceVersion?.kind === 'draft' && activeWorkspaceVersion.status === 'active' && !workspaceBusy
+  const dutyPositionCommandAllowed = dutyMapWritable && !workspaceBusy
+    && ((workspaceMode === 'draft-edit' && activeWorkspaceVersion?.kind === 'draft' && activeWorkspaceVersion.status === 'active')
+      || (workspaceMode === 'current-maintenance' && activeWorkspaceVersion?.kind === 'current'))
   const dutyPositionCommandAllowedRef = useRef(dutyPositionCommandAllowed)
   dutyPositionCommandAllowedRef.current = dutyPositionCommandAllowed
   const runDutyPositionCommand = useCallback((command: OrganizationCommand): OrganizationCommandResult | null => {
@@ -1314,18 +1296,25 @@ function ProtectedApp() {
     } : current)
   }, [])
 
-  const hydrateWorkspaceVersion = useCallback(async (versionId: string, shouldReplace = true) => {
-    const result = await loadWorkspaceVersion(versionId)
+  // Acknowledged, immutable server state only. Never use unsaved edits as a delta base.
+  const sectionBase = useRef<WorkspaceDocumentResult | undefined>(undefined)
+  const hydrateWorkspaceVersion = useCallback(async (versionId: string, opening?: Opening) => {
+    const initial = opening?.version.id === versionId ? opening : undefined
+    const result = initial ? { status: 'loaded' as const, value: initial } : await loadWorkspaceVersion(versionId)
     if (result.status !== 'loaded') return result
     const { version, document } = result.value
-    if (shouldReplace) replaceState(document.state)
+    sectionBase.current = result.value.sectionTags ? { version, document, sectionTags: result.value.sectionTags } : undefined
     setActiveVersionId(version.id)
     setServerRevision(version.revision)
-    setSavedSignature(orgStateSignature(document.state))
+    const signature = initial?.signature ?? orgStateSignature(document.state)
+    if (initial?.audit) rememberAudit(document.state, initial.audit)
+    if (initial?.chart) initialCharts.set(document.state, initial.chart)
+    replaceState(document.state, signature, initial?.lengths)
+    setSavedSignature(signature)
     setSavedAt(document.savedAt)
     setPersistenceKind(document.kind)
     updateWorkspaceVersionSummary(version)
-    return result
+    return { ...result, signature }
   }, [replaceState, updateWorkspaceVersionSummary])
 
   useEffect(() => {
@@ -1333,7 +1322,10 @@ function ProtectedApp() {
     serverHydrationPendingRef.current = true
     setServerReady(false)
     setWorkspaceHydration({ kind: 'loading' })
-    void loadWorkspaceIndex().then(async (result) => {
+    const controller = new AbortController()
+    let preferredVersionId: string | null = null
+    try { preferredVersionId = window.sessionStorage.getItem('orgmaster.workspace.active-version.v1') } catch { /* best effort */ }
+    void loadWorkspaceIndex(controller.signal, preferredVersionId).then(async (result) => {
       if (!active) return
       const indexHydration = classifyIndexFailure(result)
       if (indexHydration.kind !== 'ready' || result.status !== 'loaded') {
@@ -1342,18 +1334,16 @@ function ProtectedApp() {
         return
       }
       setWorkspaceIndex(result.value)
-      let preferredVersionId: string | null = null
-      try { preferredVersionId = window.sessionStorage.getItem('orgmaster.workspace.active-version.v1') } catch { /* best effort */ }
       const currentVersionId = result.value.versions.some((version) => version.id === preferredVersionId)
         ? preferredVersionId!
         : result.value.currentVersionId
-      const loaded = await hydrateWorkspaceVersion(currentVersionId)
+      const loaded = await hydrateWorkspaceVersion(currentVersionId, result.opening)
       if (!active) return
       if (loaded.status !== 'loaded') {
         serverHydrationPendingRef.current = false
         setWorkspaceHydration(classifyVersionFailure(loaded, currentVersionId, currentVersionId === result.value.currentVersionId))
       } else {
-        serverHydrationSignatureRef.current = orgStateSignature(loaded.value.document.state)
+        serverHydrationSignatureRef.current = loaded.signature
         // Restore edit capability for an active draft selected in this browser
         // session. Without this, a deep link can load the draft data while the
         // UI remains read-only, preventing process-planning changes from ever
@@ -1366,6 +1356,7 @@ function ProtectedApp() {
     })
     return () => {
       active = false
+      controller.abort()
     }
   }, [hydrateWorkspaceVersion, workspaceHydrationRetry])
 
@@ -1378,9 +1369,11 @@ function ProtectedApp() {
         signature: currentSignatureRef.current,
         savedSignature: savedSignatureRef.current,
       }),
-      onIndex: setWorkspaceIndex,
+      base: () => sectionBase.current,
+      onIndex: next => setWorkspaceIndex(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next),
       onIncoming: (incoming, signature, shouldReplace) => {
-        if (shouldReplace) replaceState(incoming.document.state)
+        sectionBase.current = incoming.sectionTags ? incoming : undefined
+        if (shouldReplace) replaceState(incoming.document.state, signature)
         setSavedSignature(signature)
         setSavedAt(incoming.document.savedAt)
         setPersistenceKind(incoming.document.kind)
@@ -1393,86 +1386,85 @@ function ProtectedApp() {
     })
   }, [replaceState, serverReady])
 
-  const saveDocument = useCallback(async () => {
-    if (!activeVersionIdRef.current || !activeWorkspaceVersion) {
-      setAssignmentNotice('目前沒有可儲存的版本')
-      return
-    }
-    if (!workspaceMutationAllowedRef.current) {
-      setAssignmentNotice(mobileReadOnlyRef.current
-        ? '目前裝置僅提供唯讀；未執行儲存'
-        : '目前版本為唯讀；請先進入草稿編輯或現行版維護')
-      return
-    }
-    const saved = await saveWorkspaceDocument(
-      activeVersionIdRef.current,
-      createOrgDocumentFile(currentState, activeWorkspaceVersion.kind === 'current' ? 'document' : 'draft'),
-      serverRevisionRef.current ?? activeWorkspaceVersion.revision,
-      workspaceModeRef.current === 'current-maintenance' ? 'current-maintenance' : 'draft-edit',
-    )
-    if (saved.status !== 'loaded') {
-      if (saved.statusCode === 409) {
-        const message = '版本已被其他視窗更新；目前未儲存內容仍保留，重新載入前不會覆蓋'
-        setAssignmentNotice(message)
-        setWorkspaceHydration({ kind: 'conflict', message })
-        setServerReady(false)
-      } else setAssignmentNotice(saved.message)
-      return
-    }
-    setSavedSignature(orgStateSignature(saved.value.document.state))
-    setSavedAt(saved.value.document.savedAt)
-    setServerRevision(saved.value.version.revision)
-    setPersistenceKind(saved.value.document.kind)
-    updateWorkspaceVersionSummary(saved.value.version)
-    setAutoSavePending(false)
-    setAutoSaveError(false)
-    setAssignmentNotice('已儲存目前版本，所有 localhost:5000 視窗共用')
-  }, [activeWorkspaceVersion, currentState, updateWorkspaceVersionSummary])
+  const pendingWorkspaceSave = useRef<Promise<boolean> | null>(null)
 
   const persistDraft = useCallback(async () => {
-    const version = workspaceIndexRef.current?.versions.find((candidate) => candidate.id === activeVersionIdRef.current)
-    if (!serverReadyRef.current || recoveryOpenRef.current || serverHydrationPendingRef.current || !version || !workspaceMutationAllowedRef.current) return false
-    if (currentSignatureRef.current === savedSignatureRef.current) return true
-    const saved = await saveWorkspaceDocument(
-      version.id,
-      createOrgDocumentFile(currentStateRef.current, version.kind === 'current' ? 'document' : 'draft'),
-      serverRevisionRef.current ?? version.revision,
-      workspaceModeRef.current === 'current-maintenance' ? 'current-maintenance' : 'draft-edit',
-    )
-    if (saved.status !== 'loaded') {
-      setAutoSavePending(false)
-      setAutoSaveError(true)
-      if (saved.statusCode === 409) {
-        const message = '版本已被其他視窗更新；自動儲存已暫停，目前未儲存內容仍保留'
-        setAssignmentNotice(message)
-        setWorkspaceHydration({ kind: 'conflict', message })
-        setServerReady(false)
+    const targetId = activeVersionIdRef.current
+    while (targetId && activeVersionIdRef.current === targetId) {
+      if (pendingWorkspaceSave.current) {
+        if (!await pendingWorkspaceSave.current) return false
+        continue
       }
-      return false
+      const version = workspaceIndexRef.current?.versions.find(candidate => candidate.id === targetId)
+      if (!version || !serverReadyRef.current || recoveryOpenRef.current || serverHydrationPendingRef.current || !workspaceMutationAllowedRef.current) return false
+      if (currentSignatureRef.current === savedSignatureRef.current) return true
+      const submittedSignature = currentSignatureRef.current
+      const document = workspaceSaveDocument(currentStateRef.current, version.kind === 'current' ? 'document' : 'draft')
+      const operation = saveWorkspaceDocument(
+        targetId, document, serverRevisionRef.current ?? version.revision,
+        version.kind === 'current' ? 'current-maintenance' : 'draft-edit',
+        ...(sectionBase.current ? [sectionBase.current] as const : []),
+      ).then(saved => {
+        if (activeVersionIdRef.current !== targetId) return false
+        setAutoSavePending(false)
+        if (saved.status !== 'loaded') {
+          setAutoSaveError(true)
+          if (saved.statusCode === 409) {
+            const message = '版本已被其他視窗更新，請先保留目前輸入再重新載入'
+            setWorkspaceHydration({ kind: 'conflict', message })
+            setAssignmentNotice(message)
+            setServerReady(false)
+          } else if (saved.code === 'WORKSPACE_FILE_REPLACE_BLOCKED') {
+            setAssignmentNotice('無法替換本機版本檔，請確認檔案未被占用且有寫入權限，再從儲存選單重試。')
+          } else setAssignmentNotice('儲存失敗，可從儲存選單重試')
+          return false
+        }
+        const signature = orgStateSignature(saved.value.document.state)
+        savedSignatureRef.current = signature
+        sectionBase.current = saved.value.sectionTags ? saved.value : undefined
+        serverRevisionRef.current = saved.value.version.revision
+        setSavedSignature(signature)
+        setServerRevision(saved.value.version.revision)
+        setSavedAt(saved.value.document.savedAt)
+        setPersistenceKind(saved.value.document.kind)
+        updateWorkspaceVersionSummary(saved.value.version)
+        setAutoSaveError(false)
+        return true
+      })
+      pendingWorkspaceSave.current = operation
+      try {
+        if (!await operation) return false
+      } finally {
+        pendingWorkspaceSave.current = null
+      }
+      if (currentSignatureRef.current === submittedSignature) return true
     }
-    setSavedSignature(orgStateSignature(saved.value.document.state))
-    setSavedAt(saved.value.document.savedAt)
-    setServerRevision(saved.value.version.revision)
-    setPersistenceKind(saved.value.document.kind)
-    updateWorkspaceVersionSummary(saved.value.version)
-    setAutoSavePending(false)
-    setAutoSaveError(false)
-    return true
+    return false
   }, [updateWorkspaceVersionSummary])
+
+  const saveDocument = useCallback(async () => {
+    if (await persistDraft()) setAssignmentNotice(workspaceModeRef.current === 'current-maintenance' ? '已存至現行版' : '已存至草稿')
+  }, [persistDraft])
 
   const switchWorkspaceVersion = useCallback(async (versionId: string) => {
     if (workspaceBusyRef.current) return
     const target = workspaceIndexRef.current?.versions.find((version) => version.id === versionId)
     if (!target) return
+    setWorkspaceBusy(true)
+    workspaceBusyRef.current = true
+    if (isDirty && workspaceModeRef.current !== 'current-view' && !(await persistDraft())) {
+      setWorkspaceBusy(false)
+      workspaceBusyRef.current = false
+      return
+    }
     if (target.id === activeVersionIdRef.current) {
       setWorkspaceMode(target.kind === 'draft' && target.status === 'active' ? 'draft-edit' : 'current-view')
       resumeDraftDutyNavigation(target.id)
       setWorkspaceDrawer(null)
+      setWorkspaceBusy(false)
+      workspaceBusyRef.current = false
       return
     }
-    if (isDirty && editingEnabledRef.current && !(await persistDraft())) return
-    setWorkspaceBusy(true)
-    workspaceBusyRef.current = true
     const result = await hydrateWorkspaceVersion(versionId)
     setWorkspaceBusy(false)
     workspaceBusyRef.current = false
@@ -1527,6 +1519,11 @@ function ProtectedApp() {
     }
     setWorkspaceBusy(true)
     workspaceBusyRef.current = true
+    if (isDirty && workspaceModeRef.current !== 'current-view' && !(await persistDraft())) {
+      setWorkspaceBusy(false)
+      workspaceBusyRef.current = false
+      return
+    }
     const result = await createWorkspaceDraftRequest(sourceVersionId, name, index.manifestRevision)
     if (result.status !== 'loaded') {
       setWorkspaceBusy(false)
@@ -1547,19 +1544,26 @@ function ProtectedApp() {
     } else {
       setAssignmentNotice(loaded.message)
     }
-  }, [hydrateWorkspaceVersion, resumeDraftDutyNavigation])
+  }, [hydrateWorkspaceVersion, isDirty, persistDraft, resumeDraftDutyNavigation])
 
   const updateWorkspaceEntry = useCallback(async (versionId: string, action: 'rename' | 'archive' | 'restore', name?: string) => {
     const index = workspaceIndexRef.current
-    if (!index) return
+    if (!index || workspaceBusyRef.current) return
     if (!versionMutationAllowedRef.current) {
       setAssignmentNotice(mobileReadOnlyRef.current ? '目前裝置僅提供唯讀；無法變更版本工作區' : '目前版本工作區尚未可安全編輯')
       return
     }
     setWorkspaceBusy(true)
+    workspaceBusyRef.current = true
+    if (action === 'archive' && versionId === activeVersionIdRef.current && isDirty && !(await persistDraft())) {
+      setWorkspaceBusy(false)
+      workspaceBusyRef.current = false
+      return
+    }
     const result = await updateWorkspaceEntryClient(versionId, action, index.manifestRevision, name)
-    setWorkspaceBusy(false)
     if (result.status !== 'loaded') {
+      setWorkspaceBusy(false)
+      workspaceBusyRef.current = false
       setAssignmentNotice(result.statusCode === 409 ? '版本清單已被其他視窗更新，請重新開啟工作區後再操作' : result.message)
       return
     }
@@ -1568,7 +1572,9 @@ function ProtectedApp() {
       const loaded = await hydrateWorkspaceVersion(result.value.currentVersionId)
       if (loaded.status === 'loaded') setWorkspaceMode('current-view')
     }
-  }, [hydrateWorkspaceVersion])
+    setWorkspaceBusy(false)
+    workspaceBusyRef.current = false
+  }, [hydrateWorkspaceVersion, isDirty, persistDraft])
 
   useEffect(() => {
     if (recoveryOpen || !serverReady || !editingEnabled || !workspaceMutationAllowed || !isDirty) {
@@ -1615,11 +1621,41 @@ function ProtectedApp() {
     setAssignmentNotice(downloaded ? '已下載完整備份檔' : '備份下載失敗，請確認瀏覽器下載權限')
   }, [currentState])
 
+  const collapseAnchor = useRef<{ id: string; position: Point } | null>(null)
   const toggleCollapse = useCallback((id: string) => {
+    const node = getNode(id)
+    if (node && workspaceMutationAllowedRef.current) collapseAnchor.current = { id, position: node.position }
     commit((current) => current.map((member) => (
       member.id === id ? { ...member, collapsed: !member.collapsed } : member
     )))
-  }, [commit])
+  }, [commit, getNode])
+
+  const lastLayout = useRef({ members: currentState.members, positions: layout.positions })
+  // Keep the clicked branch under the pointer even when a wide subtree
+  // disappears. Otherwise the new layout can move it outside the viewport.
+  useLayoutEffect(() => {
+    let anchor = collapseAnchor.current
+    collapseAnchor.current = null
+    const previous = lastLayout.current
+    const members = currentState.members
+    lastLayout.current = { members, positions: layout.positions }
+    // Undo/redo restores immutable member arrays without a click. Anchor only
+    // a single branch change whose card is still on screen.
+    if (!anchor && members !== previous.members && members.length === previous.members.length) {
+      const i = members.findIndex((member, index) => member !== previous.members[index])
+      const changed = members[i]
+      if (changed && changed.id === previous.members[i].id && changed.collapsed !== previous.members[i].collapsed &&
+          members.every((member, index) => index === i || member === previous.members[index]) &&
+          previous.positions[changed.id] && findDataElement('data-position-id', changed.id)) {
+        anchor = { id: changed.id, position: previous.positions[changed.id] }
+      }
+    }
+    if (!anchor) return
+    const next = layout.positions[anchor.id]
+    if (!next) return
+    const { x, y, zoom } = getViewport()
+    void setViewport({ x: x + (anchor.position.x - next.x) * zoom, y: y + (anchor.position.y - next.y) * zoom, zoom })
+  }, [currentState.members, layout.positions, getViewport, setViewport])
 
   const changeAssignment = useCallback((
     employeeId: string,
@@ -1681,123 +1717,77 @@ function ProtectedApp() {
     }
   }, [positionContextMenu])
 
-  useLayoutEffect(() => {
-    setNodes((current) => {
-      const currentById = new Map(current.map((node) => [node.id, node]))
-      let changed = current.length !== previewMembers.filter((member) => previewLayout.visibleIds.has(member.id)).length
-      const next = previewMembers
-        .filter((member) => previewLayout.visibleIds.has(member.id) && previewPositionViewById.has(member.id))
-        .map((member) => {
-          const previous = currentById.get(member.id)
-          const isDraggingNode = member.id === draggingId
-          const showDragPlaceholder = isDraggingNode && !dragPreview
-          const dragOffset = showDragPlaceholder ? dragVisualOffset ?? { x: 0, y: 0 } : undefined
-          const position = showDragPlaceholder && previous
-            ? previous.position
-            : previewLayout.positions[member.id]
-          const selectedState = member.id === selectedId
-          const childTotal = childCount.get(member.id) ?? 0
-          const viewMember = previewPositionViewById.get(member.id)!
-          const employeeHighlighted = selectedEmployeePositionIds.has(member.id)
-          const riskState = positionRiskById.get(member.id)
-          const riskRelated = relatedRiskPositionIds.has(member.id)
-          const employees = previewEmployeesByPositionId.get(member.id) ?? []
-          const relationPlacementActive = relationPlacement.phase === 'placing'
-            && (relationPlacement.payload.kind === 'employee' || relationPlacement.payload.kind === 'duty')
-          const relationPlacementCandidate = relationPlacementActive
-            && relationPlacement.candidate?.target.kind === 'position'
-            && relationPlacement.candidate.target.positionId === member.id
-            ? relationPlacement.candidate
-            : null
-          const relationPlacementOutcomeForPosition = relationPlacementOutcome?.target.kind === 'position'
-            && relationPlacementOutcome.target.positionId === member.id
-            ? relationPlacementOutcome
-            : null
-          const positionSelectHandler = selectPosition
-          const dataChanged = !previous
-            || previous.data.member !== viewMember
-            || previous.data.employees !== employees
-            || previous.data.childCount !== childTotal
-            || previous.data.onToggle !== toggleCollapse
-            || previous.data.onSelectPosition !== positionSelectHandler
-            || previous.data.onSelectEmployee !== selectEmployee
-            || previous.data.onRelationBegin !== beginRelationPlacement
-            || previous.data.onRelationCommit !== commitRelationPlacementTarget
-            || previous.data.onRelationCancel !== cancelRelationPlacement
-            || previous.data.relationPlacementActive !== relationPlacementActive
-            || previous.data.relationPlacementCandidate !== relationPlacementCandidate
-            || previous.data.relationPlacementOutcome !== relationPlacementOutcomeForPosition
-            || previous.data.showDragPlaceholder !== showDragPlaceholder
-            || previous.data.employeeHighlighted !== employeeHighlighted
-            || previous.data.riskLevel !== riskState?.level
-            || previous.data.riskRelated !== riskRelated
-            || previous.data.onRiskInteraction !== setRiskInteraction
-            || previous.data.editingEnabled !== (organizationEditingEnabled && workspaceMutationAllowed)
-            || previous.data.onRelationPreview !== previewRelationPlacementTarget
-            || !sameOptionalPoint(previous.data.dragOffset, dragOffset)
-          if (!previous || !sameOptionalPoint(previous.position, position) || previous.selected !== selectedState || dataChanged) {
-            changed = true
-            return {
-              ...previous,
-              id: member.id,
-              type: 'org' as const,
-              position,
-              selected: selectedState,
-              data: {
-                member: viewMember,
-                employees,
-                childCount: childTotal,
-                onToggle: toggleCollapse,
-                onSelectPosition: positionSelectHandler,
-                onSelectEmployee: selectEmployee,
-                onRelationBegin: beginRelationPlacement,
-                onRelationCommit: commitRelationPlacementTarget,
-                onRelationCancel: cancelRelationPlacement,
-                relationPlacementActive,
-                relationPlacementCandidate,
-                relationPlacementOutcome: relationPlacementOutcomeForPosition,
-                dragOffset,
-                showDragPlaceholder,
-                employeeHighlighted,
-                riskLevel: riskState?.level,
-                riskRelated,
-                onRiskInteraction: setRiskInteraction,
-                editingEnabled: organizationEditingEnabled && workspaceMutationAllowed,
-                onRelationPreview: previewRelationPlacementTarget,
-              },
-            }
-          }
-          return previous
-        })
-      return changed ? next : current
-    })
-  }, [
-    childCount,
-    dragPreview,
-    dragVisualOffset,
-    draggingId,
-    beginRelationPlacement,
-    cancelRelationPlacement,
-    commitRelationPlacementTarget,
-    relationPlacement,
-    relationPlacementOutcome,
-    previewRelationPlacementTarget,
-    previewLayout,
-    previewMembers,
-     previewPositionViewById,
-     previewEmployeesByPositionId,
-    positionRiskById,
-    relatedRiskPositionIds,
-    selectedEmployeePositionIds,
-    selectedId,
-    selectEmployee,
-    selectPosition,
-    effectiveDutyConfigurationLocation.dutyId,
-    setRiskInteraction,
-    toggleCollapse,
-    organizationEditingEnabled,
-    workspaceMutationAllowed,
+  const windowedChart = previewLayout.visibleIds.size > 200 && relationPlacement.phase !== 'placing'
+  // Selecting a directory row changes only selection and employee highlights.
+  // All other inputs, including callbacks and drag state, invalidate this fast path.
+  const nodeInputs = useMemo(() => ({}), [
+    serverReady, childCount, dragPreview, dragVisualOffset, draggingId, beginRelationPlacement, cancelRelationPlacement,
+    commitRelationPlacementTarget, relationPlacement, relationPlacementOutcome, previewRelationPlacementTarget,
+    previewLayout, previewNodeHeights, previewMembers, previewPositionViewById,
+    previewEmployeesByPositionId, positionRiskById, relatedRiskPositionIds, positionViewById,
+    selectEmployee, selectPosition, setRiskInteraction, toggleCollapse, organizationEditingEnabled, workspaceMutationAllowed,
   ])
+  const appliedInputs = useRef<object | null>(null)
+  useLayoutEffect(() => {
+    const selectionOnly = appliedInputs.current === nodeInputs
+    appliedInputs.current = nodeInputs
+    if (!serverReady) {
+      setNodes(current => current.length ? [] : current)
+      return
+    }
+    setNodes((current) => {
+      let byId: Map<string, OrgFlowNode> | undefined
+      let changed = false
+      const placing = relationPlacement.phase === 'placing'
+        && (relationPlacement.payload.kind === 'employee' || relationPlacement.payload.kind === 'duty')
+      const candidate = placing ? relationPlacement.candidate : null
+      const outcome = relationPlacementOutcome
+      const next: OrgFlowNode[] = []
+      for (const { id } of previewMembers) {
+        if (!previewLayout.visibleIds.has(id)) continue
+        const member = previewPositionViewById.get(id)
+        if (!member) continue
+        let previous: OrgFlowNode | undefined = current[next.length]
+        if (current.length && previous?.id !== id) {
+          byId ??= indexById(current)
+          previous = byId.get(id)
+          changed = true
+        }
+        const showDragPlaceholder = id === draggingId && !dragPreview
+        const position = showDragPlaceholder && previous ? previous.position : previewLayout.positions[id]
+        const selected = id === selectedId
+        const employeeHighlighted = !!selectedEmployeeId && !!positionViewById.get(id)?.activeAssignments.some(a => a.employeeId === selectedEmployeeId)
+        if (selectionOnly && previous && previous.selected === selected &&
+          previous.data.employeeHighlighted === employeeHighlighted && sameOptionalPoint(previous.position, position)) {
+          next.push(previous)
+          continue
+        }
+        const data: OrgFlowNode['data'] = {
+          member, employees: previewEmployeesByPositionId.get(id) ?? [], childCount: childCount.get(id) ?? 0,
+          onToggle: toggleCollapse, onSelectPosition: selectPosition, onSelectEmployee: selectEmployee,
+          onRelationBegin: beginRelationPlacement, onRelationCommit: commitRelationPlacementTarget,
+          onRelationCancel: cancelRelationPlacement, onRelationPreview: previewRelationPlacementTarget,
+          relationPlacementActive: placing,
+          relationPlacementCandidate: candidate?.target.kind === 'position' && candidate.target.positionId === id ? candidate : null,
+          relationPlacementOutcome: outcome?.target.kind === 'position' && outcome.target.positionId === id ? outcome : null,
+          showDragPlaceholder, dragOffset: showDragPlaceholder ? dragVisualOffset ?? { x: 0, y: 0 } : undefined,
+          employeeHighlighted,
+          riskLevel: positionRiskById.get(id)?.level, riskRelated: relatedRiskPositionIds.has(id),
+          onRiskInteraction: setRiskInteraction, editingEnabled: organizationEditingEnabled && workspaceMutationAllowed,
+        }
+        if (previous && previous.selected === selected && sameOptionalPoint(previous.position, position)
+          && sameNodeData(previous.data, data)) {
+          next.push(previous)
+          continue
+        }
+        changed = true
+        // Known sizes let React Flow skip offscreen cards without mounting connection handles.
+        const measured = previous?.measured ?? { width: ORG_NODE_WIDTH, height: previewNodeHeights[id] }
+        next.push({ ...previous, id, type: 'org', width: ORG_NODE_WIDTH, handles: [], measured, position, selected, data })
+      }
+      return changed || next.length !== current.length ? next : current
+    })
+  }, [nodeInputs, selectedId, selectedEmployeeId])
 
   useEffect(() => {
     if (selectedId && !memberById.has(selectedId)) {
@@ -1810,47 +1800,9 @@ function ProtectedApp() {
     }
   }, [hierarchyNodes, memberById, selectPosition, selectedId])
 
-  const edges = useMemo<OrgFlowEdge[]>(() => {
-    const visibleChildren = previewMembers
-      .filter((member) => member.parentId && previewLayout.visibleIds.has(member.id) && previewLayout.visibleIds.has(member.parentId))
-    const childYsByParent = new Map<string, number[]>()
-    for (const member of visibleChildren) {
-      const point = previewLayout.positions[member.id]
-      if (!member.parentId || !point) continue
-      const childYs = childYsByParent.get(member.parentId) ?? []
-      childYs.push(point.y)
-      childYsByParent.set(member.parentId, childYs)
-    }
-
-    return visibleChildren.map((member) => {
-      const parent = previewMemberById.get(member.parentId!)!
-      const isHorizontal = parent.childrenAxis === 'horizontal'
-      const parentPoint = previewLayout.positions[parent.id]
-      const horizontalBranchOffset = isHorizontal && parentPoint
-        ? getSharedHorizontalBranchOffset(
-            parentPoint.y,
-            previewNodeHeights[parent.id] ?? ORG_NODE_HEIGHT,
-            childYsByParent.get(parent.id) ?? [],
-          )
-        : undefined
-      return {
-        id: `${parent.id}-${member.id}`,
-        source: parent.id,
-        target: member.id,
-        sourceHandle: isHorizontal ? 'source-bottom' : 'source-bottom-right',
-        targetHandle: isHorizontal ? 'target-top' : 'target-left',
-        type: 'orthogonal',
-        selectable: false,
-        focusable: false,
-        data: { childrenAxis: parent.childrenAxis, horizontalBranchOffset },
-      }
-    })
-  }, [previewLayout, previewMemberById, previewMembers, previewNodeHeights])
-
   const onNodesChange = useCallback((changes: NodeChange<OrgFlowNode>[]) => {
     const changesToApply = changes.filter((change) => !(change.type === 'position' && change.id === positionDragRef.current.movingId))
-    if (changesToApply.length === 0) return
-    setNodes((current) => applyNodeChanges(changesToApply, current))
+    if (changesToApply.length) setNodes(current => applyNodeChanges(changesToApply, current))
   }, [])
 
   const queueTitleEdit = useCallback(() => {
@@ -2123,10 +2075,6 @@ function ProtectedApp() {
     if (selectedId) patchPosition(selectedId, patch)
   }, [patchPosition, selectedId])
 
-  const previewOrganizationLevels = useCallback((levels: OrganizationLevel[] | null) => {
-    setLevelOrderPreview(levels)
-  }, [])
-
   const addOrganizationLevel = useCallback((name: string) => {
     const result = runOrganizationCommand({
       type: 'ADD_ORGANIZATION_LEVEL',
@@ -2241,10 +2189,7 @@ function ProtectedApp() {
     if (!workspaceMutationAllowedRef.current) return
     const interaction = positionDragRef.current
     if (interaction.movingId !== draggedNode.id) return
-    const geometry = positionDragGeometryRef.current ?? {
-      nodes: nodes.map((node) => ({ id: node.id, position: { ...node.position } })),
-      hierarchyNodes,
-    }
+    const geometry = positionDragGeometryRef.current ?? { nodes, hierarchyNodes }
     const origin = dragOriginRef.current ?? draggedNode.position
     const grabOffset = dragGrabOffsetRef.current ?? { x: ORG_NODE_WIDTH / 2, y: ORG_NODE_HEIGHT / 2 }
     const point = 'clientX' in event
@@ -2348,10 +2293,7 @@ function ProtectedApp() {
           x: draggedNode.position.x + grabOffset.x,
           y: draggedNode.position.y + grabOffset.y,
         }
-    const geometry = positionDragGeometryRef.current ?? {
-      nodes: nodes.map((node) => ({ id: node.id, position: { ...node.position } })),
-      hierarchyNodes,
-    }
+    const geometry = positionDragGeometryRef.current ?? { nodes, hierarchyNodes }
     const releaseOffset = calculateDragOffset(releasePoint, origin, grabOffset)
     const isTreeYDrag = !levelOrderPreview
       && organizationLayout.mode === 'tree'
@@ -2415,23 +2357,35 @@ function ProtectedApp() {
     })))
   }, [clearDragPreviewTimer, commitState, departments, hierarchyNodes, layout.positions, levelOrderPreview, memberById, nodes, organizationLayout.mode, screenToFlowPosition, selectPosition])
 
-  const showSelected = useCallback((id: string) => {
+  const showSelected = useCallback((id: string, openInspector = true) => {
     const ancestors = new Set<string>()
     let cursor = memberById.get(id)
     while (cursor?.parentId) {
-      ancestors.add(cursor.parentId)
       cursor = memberById.get(cursor.parentId)
+      if (cursor?.collapsed) ancestors.add(cursor.id)
     }
-    const needsReveal = members.some((member) => ancestors.has(member.id) && member.collapsed)
+    const needsReveal = ancestors.size > 0
     if (needsReveal) {
       commit((current) => current.map((member) => ancestors.has(member.id) ? { ...member, collapsed: false } : member))
     }
-    selectPosition(id)
-    window.setTimeout(() => {
+    // The global search publishes its own shared selection without a detail
+    // panel. Mounting and immediately closing the inspector would resize twice.
+    if (openInspector) selectPosition(id)
+    const focus = () => {
       const node = getNode(id)
-      if (node) void fitView({ nodes: [node], duration: 320, padding: 1.2, maxZoom: 1.15 })
-    }, needsReveal ? 80 : 0)
-  }, [commit, fitView, getNode, memberById, members])
+      if (!node) return
+      if (!windowedChart) {
+        void fitView({ nodes: [node], duration: 320, padding: 1.2, maxZoom: 1.15 })
+        return
+      }
+      // The layout already knows this rectangle, including offscreen cards.
+      const { width, height, minZoom, maxZoom } = flowStore.getState()
+      const bounds = { ...node.position, width: ORG_NODE_WIDTH, height: node.measured?.height ?? ORG_NODE_HEIGHT }
+      void setViewport(getViewportForBounds(bounds, width, height, minZoom, Math.min(1.15, maxZoom), 1.2))
+    }
+    if (needsReveal) window.setTimeout(focus, 80)
+    else focus()
+  }, [commit, fitView, flowStore, getNode, memberById, setViewport, windowedChart, selectPosition])
 
   const confirmDelete = useCallback((mode: 'branch' | 'promote') => {
     if (!selected) return
@@ -2449,17 +2403,8 @@ function ProtectedApp() {
   }, [hierarchyNodes, runOrganizationCommand, selectPosition, selected])
 
   const fitOrganization = useCallback(() => {
-    void fitView({ duration: 320, padding: 0.04, maxZoom: 1.15 })
-  }, [fitView])
-
-  useEffect(() => {
-    if (!serverReady) return
-
-    const frame = window.requestAnimationFrame(() => {
-      fitOrganization()
-    })
-    return () => window.cancelAnimationFrame(frame)
-  }, [fitOrganization, serverReady])
+    void fitView({ ...fitOptions, duration: windowedChart ? 0 : 320 })
+  }, [fitView, windowedChart])
 
   const selectNode = useCallback((id: string) => {
     selectPosition(id)
@@ -2541,28 +2486,15 @@ function ProtectedApp() {
           void workspaceController.requestWorkspaceDetailTransition(focusedWorkbenchPanel, { visible: false }).then((result) => {
             if (result.kind !== 'allow') return
             const context = workspaceController.state.session.panels[focusedWorkbenchPanel]?.context as Record<string, unknown> | undefined
-            const selectedId = focusedWorkbenchPanel === 'employees' ? context?.employeeId
-              : focusedWorkbenchPanel === 'positions' ? context?.positionId
-                : focusedWorkbenchPanel === 'departments' ? context?.departmentId
-                  : focusedWorkbenchPanel === 'levels' ? context?.levelId
-                    : focusedWorkbenchPanel === 'duties' ? context?.dutyId
-                      : focusedWorkbenchPanel === 'processes' ? context?.processId
-                        : focusedWorkbenchPanel === 'role-risks' ? context?.ruleId
-                          : focusedWorkbenchPanel === 'management-methods' ? context?.methodId
-                            : null
-            const rowAttribute = focusedWorkbenchPanel === 'employees' ? 'data-employee-id'
-              : focusedWorkbenchPanel === 'positions' ? 'data-directory-position-id'
-                : focusedWorkbenchPanel === 'departments' ? 'data-department-id'
-                  : focusedWorkbenchPanel === 'levels' ? 'data-level-id'
-                    : focusedWorkbenchPanel === 'duties' ? 'data-duty-id'
-                      : focusedWorkbenchPanel === 'processes' ? 'data-workbench-row-id'
-                        : focusedWorkbenchPanel === 'role-risks' ? 'data-workbench-row-id'
-                          : focusedWorkbenchPanel === 'management-methods' ? 'data-workbench-row-id'
-                            : null
-            focusAfterClose(() => selectedId && rowAttribute
-              ? (focusedWorkbenchPanel === 'employees' || focusedWorkbenchPanel === 'positions' || focusedWorkbenchPanel === 'departments' || focusedWorkbenchPanel === 'levels' || focusedWorkbenchPanel === 'duties'
-                ? findDirectoryDataElement(rowAttribute, String(selectedId))
-                : detailSlot.parentElement?.querySelector<HTMLElement>(`[data-workspace-slot="list"] [${rowAttribute}="${String(selectedId)}"]`) ?? null)
+            const directory = focusedWorkbenchPanel in directoryEntity ? focusedWorkbenchPanel as DirectoryKind : null
+            const selectedId = directory ? context?.[`${directoryEntity[directory]}Id`]
+              : focusedWorkbenchPanel === 'processes' ? context?.processId
+                : focusedWorkbenchPanel === 'role-risks' ? context?.ruleId
+                  : focusedWorkbenchPanel === 'management-methods' ? context?.methodId : null
+            focusAfterClose(() => selectedId
+              ? (directory
+                ? findDirectoryDataElement(directoryRow[directory], String(selectedId))
+                : detailSlot.parentElement?.querySelector<HTMLElement>(`[data-workspace-slot="list"] [data-workbench-row-id="${String(selectedId)}"]`) ?? null)
               : detailSlot.parentElement?.querySelector<HTMLElement>('[data-workspace-slot="list"] [tabindex="0"]') ?? null)
           })
           return
@@ -2720,57 +2652,26 @@ function ProtectedApp() {
   }, [runDutyConfigurationCommand, selectDutyFromPicker])
   const renderDirectorySurface = (kind: DirectoryKind) => {
     const panelContext = workspaceController.state.session.panels[kind]?.context as Record<string, unknown> | undefined
-    const panelSelection: DirectorySelection | null = kind === 'employees'
-      ? typeof panelContext?.employeeId === 'string' ? { kind, id: panelContext.employeeId } : null
-      : kind === 'positions'
-        ? typeof panelContext?.positionId === 'string' ? { kind, id: panelContext.positionId } : null
-        : kind === 'departments'
-          ? typeof panelContext?.departmentId === 'string' ? { kind, id: panelContext.departmentId } : null
-          : kind === 'levels'
-            ? typeof panelContext?.levelId === 'string' ? { kind, id: panelContext.levelId } : null
-            : typeof panelContext?.dutyId === 'string' ? { kind, id: panelContext.dutyId } : null
-    const panelSelected = kind === 'positions' && typeof panelContext?.positionId === 'string'
-      ? positionViewById.get(panelContext.positionId) ?? null
-      : null
-    const selectPanelEntity = (selection: DirectorySelection) => {
-      const entityKind = selection.kind === 'employees' ? 'employee'
-        : selection.kind === 'positions' ? 'position'
-          : selection.kind === 'departments' ? 'department'
-            : selection.kind === 'levels' ? 'level'
-              : 'duty'
-      workspaceController.setSharedSelection({ kind: entityKind, id: selection.id }, kind)
-      if (selection.kind === 'employees') {
-        const context = workspaceController.state.session.panels.employees?.context
-        if (context?.employeeId === selection.id && workspaceController.state.session.openDetails.includes('employees')) {
-          void workspaceController.requestWorkspaceDetailTransition('employees', { visible: false }).then((result) => {
-            if (result.kind === 'allow') focusAfterClose(() => findDirectoryDataElement('data-employee-id', selection.id))
-          })
-        } else if (context) {
-          void workspaceController.requestWorkspaceDetailTransition('employees', { visible: true, context: { ...context, employeeId: selection.id } })
-        }
-      } else if (selection.kind === 'positions') {
-        setSelectedId(selection.id)
-        const context = workspaceController.state.session.panels.positions?.context
-        if (context && panelSelection?.kind === 'positions' && panelSelection.id === selection.id && workspaceController.state.session.openDetails.includes('positions')) {
-          void workspaceController.requestWorkspaceDetailTransition('positions', { visible: false }).then((result) => {
-            if (result.kind === 'allow') focusAfterClose(() => findDirectoryDataElement('data-directory-position-id', selection.id))
-          })
-        } else if (context) void workspaceController.requestWorkspaceDetailTransition('positions', { visible: true, context: { ...context, positionId: selection.id } })
-      } else if (selection.kind === 'departments') {
-        const context = workspaceController.state.session.panels.departments?.context
-        if (context && panelSelection?.kind === 'departments' && panelSelection.id === selection.id && workspaceController.state.session.openDetails.includes('departments')) {
-          void workspaceController.requestWorkspaceDetailTransition('departments', { visible: false }).then((result) => {
-            if (result.kind === 'allow') focusAfterClose(() => findDirectoryDataElement('data-department-id', selection.id))
-          })
-        } else if (context) void workspaceController.requestWorkspaceDetailTransition('departments', { visible: true, context: { departmentId: selection.id } })
-      } else if (selection.kind === 'levels') {
-        const context = workspaceController.state.session.panels.levels?.context
-        if (context && panelSelection?.kind === 'levels' && panelSelection.id === selection.id && workspaceController.state.session.openDetails.includes('levels')) {
-          void workspaceController.requestWorkspaceDetailTransition('levels', { visible: false }).then((result) => {
-            if (result.kind === 'allow') focusAfterClose(() => findDirectoryDataElement('data-level-id', selection.id))
-          })
-        } else if (context) void workspaceController.requestWorkspaceDetailTransition('levels', { visible: true, context: { levelId: selection.id } })
-      } else if (selection.kind === 'duties') selectDutyFromPicker(selection.id)
+    const id = panelContext?.[`${directoryEntity[kind]}Id`]
+    const panelSelection = typeof id === 'string' ? { kind, id } : null
+    const panelSelected = kind === 'positions' && typeof id === 'string' ? positionViewById.get(id) ?? null : null
+    const selectPanelEntity = ({ kind: target, id }: DirectorySelection) => {
+      const entity = directoryEntity[target]
+      workspaceController.setSharedSelection({ kind: entity, id }, kind)
+      if (target === 'duties') return selectDutyFromPicker(id)
+      if (target === 'positions') setSelectedId(id)
+      const session = workspaceController.state.session
+      const context = session.panels[target]?.context
+      if (!context) return
+      const selected = target === 'employees' ? session.panels.employees?.context.employeeId === id
+        : panelSelection?.kind === target && panelSelection.id === id
+      if (selected && session.openDetails.includes(target)) {
+        void workspaceController.requestWorkspaceDetailTransition(target, { visible: false }).then(result => {
+          if (result.kind === 'allow') focusAfterClose(() => findDirectoryDataElement(directoryRow[target], id))
+        })
+      } else {
+        void workspaceController.requestWorkspaceDetailTransition(target, { visible: true, context: { ...context, [`${entity}Id`]: id } })
+      }
     }
     return (
     <DirectoryDock
@@ -2779,7 +2680,6 @@ function ProtectedApp() {
       departments={departments}
       members={positionViews}
       positions={positions}
-      assignments={assignments}
       organizationLevels={organizationLevels}
       levelIssue={organizationIssueTarget === 'level' ? organizationIssue : null}
       editingEnabled={kind === 'duties' ? dutyConfigurationWritable : masterDataEditingEnabled}
@@ -2831,7 +2731,7 @@ function ProtectedApp() {
       onRenameOrganizationLevel={renameOrganizationLevel}
       onDeleteOrganizationLevel={deleteOrganizationLevel}
       onReorderOrganizationLevels={reorderOrganizationLevels}
-      onPreviewOrganizationLevels={previewOrganizationLevels}
+      onPreviewOrganizationLevels={setLevelOrderPreview}
       duties={duties}
       dutyPositionRelations={dutyPositionRelations}
       dutyConfigurationLocation={effectiveDutyConfigurationLocation}
@@ -2939,46 +2839,50 @@ function ProtectedApp() {
     )
   }
   const renderPanelMasterDataDetail = (moduleId: MasterDataModuleId) => {
-    const { panels } = workspaceController.state.session
+    const context = workspaceController.state.session.panels[moduleId]?.context
     const closePanelDetail = (selection: DirectorySelection | null) => {
       void workspaceController.requestWorkspaceDetailTransition(moduleId, { visible: false }).then((result) => {
         if (result.kind !== 'allow') return
-        focusAfterClose(() => {
-          if (selection?.kind === 'employees') return findDirectoryDataElement('data-employee-id', selection.id)
-          if (selection?.kind === 'positions') return findDirectoryDataElement('data-directory-position-id', selection.id)
-          if (selection?.kind === 'departments') return findDirectoryDataElement('data-department-id', selection.id)
-          return null
-        })
+        focusAfterClose(() => selection ? findDirectoryDataElement(directoryRow[selection.kind], selection.id) : null)
       })
     }
-    if (moduleId === 'positions') {
-      const id = panels.positions?.context.positionId
-      return id ? renderPositionInspector(id, () => closePanelDetail({ kind: 'positions', id })) : null
-    }
-    if (moduleId !== 'employees' && moduleId !== 'departments') return null
-    const id = moduleId === 'employees' ? panels.employees?.context.employeeId : panels.departments?.context.departmentId
-    if (!id) return null
-    const selection = { kind: moduleId, id }
-    return (
+    if (moduleId === 'employees' && (context as WorkspaceModuleContextMap['employees'] | undefined)?.employeeId) return (
       <DirectoryDetailPanel
-        selection={selection}
+        selection={{ kind: 'employees', id: (context as WorkspaceModuleContextMap['employees']).employeeId! }}
         employees={employees}
         departments={departments}
         organizationLevels={organizationLevels}
         members={positionViews}
         onSetPrimaryAssignment={changePrimaryAssignment}
         editingEnabled={masterDataEditingEnabled}
-        {...(moduleId === 'employees' && {
-          identityMutationAllowed: workspaceMutationAllowed,
-          accountMutationEnvironmentAllowed,
-          governanceRefreshToken,
-          onGovernanceChanged: () => setGovernanceRefreshToken(value => value + 1),
-        })}
+        identityMutationAllowed={workspaceMutationAllowed}
+        accountMutationEnvironmentAllowed={accountMutationEnvironmentAllowed}
+        governanceRefreshToken={governanceRefreshToken}
+        onGovernanceChanged={() => setGovernanceRefreshToken((value) => value + 1)}
         onSelectPosition={selectPositionFromMasterDetail}
         onSelectEntity={selectEntityFromMasterDetail}
-        onClose={() => closePanelDetail(selection)}
+        onClose={() => closePanelDetail({ kind: 'employees', id: (context as WorkspaceModuleContextMap['employees']).employeeId! })}
       />
     )
+    if (moduleId === 'departments' && (context as WorkspaceModuleContextMap['departments'] | undefined)?.departmentId) return (
+      <DirectoryDetailPanel
+        selection={{ kind: 'departments', id: (context as WorkspaceModuleContextMap['departments']).departmentId! }}
+        employees={employees}
+        departments={departments}
+        organizationLevels={organizationLevels}
+        members={positionViews}
+        onSetPrimaryAssignment={changePrimaryAssignment}
+        editingEnabled={masterDataEditingEnabled}
+        onSelectPosition={selectPositionFromMasterDetail}
+        onSelectEntity={selectEntityFromMasterDetail}
+        onClose={() => closePanelDetail({ kind: 'departments', id: (context as WorkspaceModuleContextMap['departments']).departmentId! })}
+      />
+    )
+    if (moduleId === 'positions' && (context as WorkspaceModuleContextMap['positions'] | undefined)?.positionId) {
+      const positionId = (context as WorkspaceModuleContextMap['positions']).positionId!
+      return renderPositionInspector(positionId, () => closePanelDetail({ kind: 'positions', id: positionId }))
+    }
+    return null
   }
   const closeDutyConfigurationDetail = () => {
     const dutyId = selectedDutyForConfiguration?.id ?? null
@@ -3013,7 +2917,72 @@ function ProtectedApp() {
       }}
     />
   ) : undefined
-  const organizationSurface = (
+  // Panel input, filtering and navigation do not change the underlying canvas.
+  const shareChartSelection = workspaceController.setSharedSelection
+  const chart = useMemo(() => (
+    <ReactFlow<OrgFlowNode>
+      className={draggingId ? 'is-dragging' : undefined}
+      nodes={nodes}
+      onlyRenderVisibleElements={windowedChart}
+      nodeTypes={nodeTypes}
+      onNodesChange={onNodesChange}
+      deleteKeyCode={null}
+      onNodeClick={(_event, node) => {
+        selectNode(node.id)
+        shareChartSelection({ kind: 'position', id: node.id }, 'organization')
+      }}
+      onNodeDoubleClick={(_event, node) => {
+        setPositionContextMenu(null)
+        selectNode(node.id)
+        shareChartSelection({ kind: 'position', id: node.id }, 'organization')
+        if (organizationEditingEnabled) queueTitleEdit()
+      }}
+      onNodeContextMenu={dutyConfigurationActive ? undefined : openPositionContextMenu}
+      onNodeDragStart={onNodeDragStart}
+      onNodeDrag={onNodeDrag}
+      onNodeDragStop={onNodeDragStop}
+      nodeDragThreshold={POSITION_DRAG_THRESHOLD}
+      nodeClickDistance={POSITION_DRAG_THRESHOLD}
+      onPaneClick={() => {
+        setPositionContextMenu(null)
+        setSelectedId(null)
+        setDirectorySelection(null)
+        setInspectorOpen(false)
+        shareChartSelection(null, 'organization')
+      }}
+      nodesConnectable={false}
+      nodesDraggable={organizationEditingEnabled}
+      elementsSelectable
+      selectionOnDrag
+      panOnScroll
+      minZoom={0.2}
+      maxZoom={1.8}
+      fitView
+      fitViewOptions={fitOptions}
+      proOptions={flowOptions}
+      aria-label="組織架構圖編輯畫布"
+    >
+      <Background variant={BackgroundVariant.Dots} gap={18} size={1} color="#cfd5dd" />
+      <ViewportPortal>
+        {(organizationLayout.mode === 'levels' || Boolean(levelOrderPreview))
+          && organizationLayout.showLevelGuides
+          && previewLayout.levelBands
+          && <OrganizationLevelGuideLayer bands={previewLayout.levelBands} width={previewLayout.width} />}
+        {positionYSnapGuide && <PositionYSnapGuide {...positionYSnapGuide} />}
+        <DepartmentGroupLayer groups={departmentGroups} onSelectDepartment={selectDepartment} />
+        <RoleRiskRelationLayer relations={visibleRiskRelations} positions={previewLayout.positions} nodeHeights={previewNodeHeights} />
+      </ViewportPortal>
+      <Controls position="bottom-left" showInteractive={false} />
+      <OrgChartLayers nodes={nodes} prepared={previewLayout === initialChart?.layout ? initialChart : undefined} />
+    </ReactFlow>
+  ), [
+    draggingId, nodes, windowedChart, onNodesChange, selectNode, shareChartSelection,
+    organizationEditingEnabled, queueTitleEdit, dutyConfigurationActive, openPositionContextMenu,
+    onNodeDragStart, onNodeDrag, onNodeDragStop, organizationLayout.mode, levelOrderPreview,
+    organizationLayout.showLevelGuides, previewLayout, positionYSnapGuide, departmentGroups,
+    selectDepartment, visibleRiskRelations, previewNodeHeights,
+  ])
+  const organizationSurface = !nodes.length && previewLayout.visibleIds.size ? null : (
     <OrganizationPanel
       hasInspector={inspectorOpen && directorySelection?.kind === 'positions'}
       dutyConfigurationActive={dutyConfigurationActive}
@@ -3040,70 +3009,7 @@ function ProtectedApp() {
               onCommit: commitRelationPlacementTarget,
             })}
           >解除目前任職</button>}
-        <ReactFlow<OrgFlowNode, OrgFlowEdge>
-          className={draggingId ? 'is-dragging' : undefined}
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={nodeTypes}
-          edgeTypes={edgeTypes}
-          onNodesChange={onNodesChange}
-          deleteKeyCode={null}
-          onNodeClick={(_event, node) => {
-            selectNode(node.id)
-            workspaceController.setSharedSelection({ kind: 'position', id: node.id }, 'organization')
-          }}
-          onNodeDoubleClick={(_event, node) => {
-            setPositionContextMenu(null)
-            selectNode(node.id)
-            workspaceController.setSharedSelection({ kind: 'position', id: node.id }, 'organization')
-            if (organizationEditingEnabled) queueTitleEdit()
-          }}
-          onNodeContextMenu={dutyConfigurationActive ? undefined : openPositionContextMenu}
-          onNodeDragStart={onNodeDragStart}
-          onNodeDrag={onNodeDrag}
-          onNodeDragStop={onNodeDragStop}
-          nodeDragThreshold={POSITION_DRAG_THRESHOLD}
-          nodeClickDistance={POSITION_DRAG_THRESHOLD}
-          onPaneClick={() => {
-            setPositionContextMenu(null)
-            setSelectedId(null)
-            setDirectorySelection(null)
-            setInspectorOpen(false)
-            workspaceController.setSharedSelection(null, 'organization')
-          }}
-          nodesConnectable={false}
-          nodesDraggable={organizationEditingEnabled}
-          elementsSelectable
-          selectionOnDrag
-          panOnScroll
-          minZoom={0.2}
-          maxZoom={1.8}
-          fitView
-          fitViewOptions={{ padding: 0.04, maxZoom: 1.05 }}
-          proOptions={{ hideAttribution: true }}
-          aria-label="組織架構圖編輯畫布"
-        >
-          <Background variant={BackgroundVariant.Dots} gap={18} size={1} color="#cfd5dd" />
-          <ViewportPortal>
-            {(organizationLayout.mode === 'levels' || Boolean(levelOrderPreview))
-              && organizationLayout.showLevelGuides
-              && previewLayout.levelBands
-              && <OrganizationLevelGuideLayer bands={previewLayout.levelBands} width={previewLayout.width} />}
-            {positionYSnapGuide && <PositionYSnapGuide {...positionYSnapGuide} />}
-            <DepartmentGroupLayer groups={departmentGroups} onSelectDepartment={selectDepartment} />
-            <RoleRiskRelationLayer relations={visibleRiskRelations} positions={previewLayout.positions} nodeHeights={previewNodeHeights} />
-          </ViewportPortal>
-          <Controls position="bottom-left" showInteractive={false} />
-          {nodes.length > 12 && (
-            <MiniMap
-              position="bottom-right"
-              pannable
-              zoomable
-              maskColor="rgba(246, 247, 249, 0.68)"
-              nodeColor={(node) => node.selected ? '#3f6df6' : memberById.get(node.id)?.parentId === null ? '#24324a' : '#b9c2cf'}
-            />
-          )}
-        </ReactFlow>
+        {chart}
 
         {assignmentNotice && <div className="assignment-notice" role="status">{assignmentNotice}</div>}
         {members.length === 0 && (
@@ -3156,7 +3062,7 @@ function ProtectedApp() {
       moduleId={moduleId}
       visibility={visibility}
       list={renderDirectorySurface(moduleId)}
-      detail={renderPanelMasterDataDetail(moduleId) || undefined}
+      detail={workspaceController.state.session.openDetails.includes(moduleId) ? renderPanelMasterDataDetail(moduleId) : undefined}
       detailVisible={workspaceController.state.session.openDetails.includes(moduleId)}
       listWidthPx={workbenchListWidths[moduleId] ?? null}
       onDetailWidthTransition={(visible) => requestWorkbenchDetailForWidth(moduleId, visible)}
@@ -3200,6 +3106,12 @@ function ProtectedApp() {
           {...dutyMapNavigationProps}
           versionId={activeVersionId}
           revision={serverRevision}
+          methodRefresh={methodRefresh}
+          comparisonTarget={comparisonSelection?.versionId === activeVersionId ? comparisonSelection?.target : undefined}
+          onCompare={activeWorkspaceVersion?.kind === 'draft'
+            ? () => setScenarioPanel({ versionId: activeWorkspaceVersion.id, compare: true }) : undefined}
+          onReturnToComparison={comparisonSelection?.versionId === activeVersionId && activeVersionId
+            ? () => setScenarioPanel({ versionId: activeVersionId, compare: true }) : undefined}
           editableState={dutyMapWritable ? currentState : undefined}
           onEdit={dutyMapWritable ? edit => commitState(editDutyMap(currentState, edit)) : undefined}
           hasUnsavedChanges={isDirty}
@@ -3218,6 +3130,10 @@ function ProtectedApp() {
             workspaceController.updatePanelContext('duties', { ...(dutyPanelContextRef.current ?? planningContext!), mapState })
           }}
           onOpenMethod={methodId => {
+            if (activeWorkspaceVersion?.kind === 'draft') {
+              setScenarioPanel({ versionId: activeWorkspaceVersion.id, methodId })
+              return
+            }
             workspaceController.openOrFocus('management-methods', { methodId, view: 'readable', query: '', chapter: null }, 'cross-panel')
             void workspaceController.requestWorkspaceDetailTransition('management-methods', { visible: true })
           }}
@@ -3232,6 +3148,7 @@ function ProtectedApp() {
               const hydrated = await hydrateWorkspaceVersion(initialized.version.id)
               if (hydrated.status !== 'loaded') throw new Error(hydrated.message)
               setWorkspaceMode('draft-edit')
+              try { window.sessionStorage.setItem('orgmaster.workspace.active-version.v1', hydrated.value.version.id) } catch { /* best effort */ }
             } finally {
               setWorkspaceBusy(false)
             }
@@ -3242,22 +3159,7 @@ function ProtectedApp() {
       const selectPlanningDuty = (dutyId: string | null) => {
         void workspaceController.requestWorkspaceDetailTransition('duties', { visible: Boolean(dutyId), context: { ...planningContext!, dutyId, lane: null } })
       }
-      const planningList = <DutyCenter
-            state={currentState}
-            view={planningView}
-            query={context.query}
-            anomalyTypes={context.statusFilters}
-            onQueryChange={(query) => workspaceController.updatePanelContext('duties', { ...planningContext!, query })}
-            onAnomalyTypesChange={(statusFilters) => workspaceController.updatePanelContext('duties', { ...planningContext!, statusFilters })}
-            onClearFilters={() => workspaceController.updatePanelContext('duties', { ...planningContext!, query: '', statusFilters: [] })}
-            onOpenDutyConfiguration={(dutyId) => openDutyMapPage(dutyId)}
-            onOpenDutyMap={(dutyId) => openDutyMapPage(dutyId)}
-            displayMode="panel"
-            selectedDutyId={context.dutyId}
-            onSelectDutyId={selectPlanningDuty}
-            slot="list"
-          />
-      const planningDetail = <DutyCenter
+      const planningSlot = (slot: 'list' | 'detail') => <DutyCenter
         state={currentState}
         view={planningView}
         query={context.query}
@@ -3270,11 +3172,11 @@ function ProtectedApp() {
         displayMode="panel"
         selectedDutyId={context.dutyId}
         onSelectDutyId={selectPlanningDuty}
-        slot="detail"
+        slot={slot}
       />
       return <section className="duty-planning-workspace" data-visibility={visibility}>
         <DutyPlanningTabs view={view} onNavigate={updateDutyView} />
-        <div className="duty-planning-workspace__content"><DutyModuleAdapter mode={planningView} visibility={visibility} detail={planningDetail} detailVisible={workspaceController.state.session.openDetails.includes('duties')} onDetailWidthTransition={(visible) => requestWorkbenchDetailForWidth('duties', visible)} onListRowNavigate={(rowId) => selectPlanningDuty(rowId)} listWidthPx={workbenchListWidths.duties ?? null} onListWidthChange={(width) => updateWorkbenchListWidth('duties', width)} onListWidthCommit={(width) => commitWorkbenchListWidth('duties', width)} list={planningList} /></div>
+        <div className="duty-planning-workspace__content"><DutyModuleAdapter mode={planningView} visibility={visibility} detail={planningSlot('detail')} detailVisible={workspaceController.state.session.openDetails.includes('duties')} onDetailWidthTransition={(visible) => requestWorkbenchDetailForWidth('duties', visible)} onListRowNavigate={(rowId) => selectPlanningDuty(rowId)} listWidthPx={workbenchListWidths.duties ?? null} onListWidthChange={(width) => updateWorkbenchListWidth('duties', width)} onListWidthCommit={(width) => commitWorkbenchListWidth('duties', width)} list={planningSlot('list')} /></div>
       </section>
     },
     processes: (visibility) => {
@@ -3294,8 +3196,8 @@ function ProtectedApp() {
         }
         return workspaceController.requestWorkspaceDetailTransition('processes', { visible: true, context: nextContext })
       }
-      const processList = <ProcessPlanningList state={currentState} location={location} editingEnabled={editingEnabled} onNavigate={navigateProcessPlanning} onSelectProcess={selectProcessFromList} onCreateProcess={createProcessFromList} />
-      const processDetail = <ProcessPlanningWorkbench
+      const processList = <Suspense fallback={<InlineSpinner />}><ProcessPlanningList state={currentState} location={location} editingEnabled={editingEnabled} onNavigate={navigateProcessPlanning} onSelectProcess={selectProcessFromList} onCreateProcess={createProcessFromList} /></Suspense>
+      const processDetail = <Suspense fallback={<InlineSpinner />}><ProcessPlanningWorkbench
         detailOnly
         state={currentState}
         location={location}
@@ -3312,12 +3214,17 @@ function ProtectedApp() {
         relationPlacementActive={relationPlacement.phase === 'placing'}
         relationPlacementCandidate={relationPlacement.phase === 'placing' ? relationPlacement.candidate : null}
         relationPlacementOutcome={relationPlacementOutcome}
-      />
+      /></Suspense>
       return (
         <ProcessModuleAdapter visibility={visibility} list={processList} detail={processDetail} detailVisible={workspaceController.state.session.openDetails.includes('processes')} onDetailWidthTransition={(visible) => requestWorkbenchDetailForWidth('processes', visible)} onListRowNavigate={(rowId) => selectProcessFromList(rowId)} listWidthPx={workbenchListWidths.processes ?? null} onListWidthChange={(width) => updateWorkbenchListWidth('processes', width)} onListWidthCommit={(width) => commitWorkbenchListWidth('processes', width)} />
       )
     },
     'management-methods': (visibility) => {
+      if (activeWorkspaceVersion?.kind === 'draft') return <section className="scenario-methods-entry">
+        <h2>草稿・{activeWorkspaceVersion.name}</h2>
+        <button onClick={() => setScenarioPanel({ versionId: activeWorkspaceVersion.id })}>開啟草稿管理辦法</button>
+        <button onClick={() => setScenarioPanel({ versionId: activeWorkspaceVersion.id, compare: true })}>比較</button>
+      </section>
       const context = workspaceController.state.session.panels['management-methods']?.context
       const detailVisible = workspaceController.state.session.openDetails.includes('management-methods')
       const selectManagementMethod = (methodId: string, view?: 'draft' | 'readable') => {
@@ -3325,7 +3232,7 @@ function ProtectedApp() {
         if (context?.methodId === methodId && detailVisible) return workspaceController.requestWorkspaceDetailTransition('management-methods', { visible: false })
         return workspaceController.requestWorkspaceDetailTransition('management-methods', { visible: true, context: nextContext })
       }
-      const list = <ManagementMethodListPage
+      const list = <Suspense fallback={<InlineSpinner />}><ManagementMethodListPage
         visibility={visibility}
         workspaceMutationAllowed={workspaceMutationAllowed}
         initialQuery={context?.query ?? workspaceModuleQueries.managementMethods}
@@ -3335,8 +3242,8 @@ function ProtectedApp() {
         }}
         onOpen={(methodId, view) => { void selectManagementMethod(methodId, view) }}
         onSelectMethod={selectManagementMethod}
-      />
-      const detail = context?.methodId && context.view !== 'list' ? <ManagementMethodDocumentPage
+      /></Suspense>
+      const detail = context?.methodId && context.view !== 'list' ? <Suspense fallback={<InlineSpinner />}><ManagementMethodDocumentPage
         methodId={context.methodId}
         initialView={context.view}
         initialChapter={context.chapter}
@@ -3348,7 +3255,7 @@ function ProtectedApp() {
         requestCloseGuardRegistration={registerManagementMethodCloseGuard}
         onViewChange={(view) => workspaceController.updatePanelContext('management-methods', { ...context, view })}
         onChapterChange={(chapter) => workspaceController.updatePanelContext('management-methods', { ...context, chapter })}
-      /> : null
+      /></Suspense> : null
       return <ManagementMethodModuleAdapter mode={context?.view ?? 'list'} visibility={visibility} list={list} detail={detail} detailVisible={detailVisible} onDetailWidthTransition={(visible) => requestWorkbenchDetailForWidth('management-methods', visible)} onListRowNavigate={(rowId) => selectManagementMethod(rowId, context?.view === 'readable' ? 'readable' : 'draft')} listWidthPx={workbenchListWidths['management-methods'] ?? null} onListWidthChange={(width) => updateWorkbenchListWidth('management-methods', width)} onListWidthCommit={(width) => commitWorkbenchListWidth('management-methods', width)} />
     },
     'role-risks': (visibility) => {
@@ -3374,7 +3281,7 @@ function ProtectedApp() {
       />
       return <RoleRiskModuleAdapter visibility={visibility} list={list} detail={detail} detailVisible={detailVisible} onDetailWidthTransition={(visible) => requestWorkbenchDetailForWidth('role-risks', visible)} onListRowNavigate={(rowId) => selectRule(rowId)} listWidthPx={workbenchListWidths['role-risks'] ?? null} onListWidthChange={(width) => updateWorkbenchListWidth('role-risks', width)} onListWidthCommit={(width) => commitWorkbenchListWidth('role-risks', width)} />
     },
-    governance: (visibility) => <GovernanceModuleAdapter visibility={visibility}><GovernanceCenter
+    governance: (visibility) => <GovernanceModuleAdapter visibility={visibility}><Suspense fallback={<InlineSpinner />}><GovernanceCenter
         employees={employees}
         departments={departments}
         roles={roles}
@@ -3387,7 +3294,7 @@ function ProtectedApp() {
         onOpenEmployee={openEmployeeFromGovernance}
         initialSection={workspaceController.state.session.panels.governance?.context.section ?? 'identity'}
         onSectionChange={(section) => workspaceController.updatePanelContext('governance', { section })}
-      /></GovernanceModuleAdapter>,
+      /></Suspense></GovernanceModuleAdapter>,
   }
 
   const openPanels = workspaceController.state.route.openPanels
@@ -3426,6 +3333,7 @@ function ProtectedApp() {
           if (currentVersionId) void switchWorkspaceVersion(currentVersionId)
         }}
         header={<Toolbar
+          employeeById={employeeById}
           members={positionViews}
           employees={employees}
           departments={departments}
@@ -3434,7 +3342,7 @@ function ProtectedApp() {
           onSearchSelect={(positionId) => {
             workspaceController.openOrFocus('organization')
             workspaceController.setSharedSelection({ kind: 'position', id: positionId }, 'global-search')
-            showSelected(positionId)
+            showSelected(positionId, false)
           }}
           isDirty={isDirty}
           savedAt={savedAt}
@@ -3565,6 +3473,10 @@ function ProtectedApp() {
           onArchive={(versionId) => { void updateWorkspaceEntry(versionId, 'archive') }}
           onRestore={(versionId) => { void updateWorkspaceEntry(versionId, 'restore') }}
           onEnterCurrentMaintenance={enterCurrentMaintenance}
+          onCompare={activeWorkspaceVersion?.kind === 'draft' ? () => {
+            setWorkspaceDrawer(null)
+            setScenarioPanel({ versionId: activeWorkspaceVersion.id, compare: true })
+          } : undefined}
           onClose={() => { pendingDraftDutyRef.current = null; setWorkspaceDrawer(null) }}
           focusDraftName={workspaceDrawer === 'draft'}
           busy={workspaceBusy}
@@ -3572,18 +3484,41 @@ function ProtectedApp() {
         />)
       )}
 
+      {scenarioPanel && scenarioPanel.versionId === activeWorkspaceVersion?.id && !scenarioPanel.compare && (
+        <Suspense fallback={<InlineSpinner />}><ScenarioMethodsPanel key={scenarioPanel.versionId} versionId={scenarioPanel.versionId} name={activeWorkspaceVersion.name}
+          initialMethodId={scenarioPanel.methodId} state={currentState} editable={workspaceMutationAllowed}
+          onChanged={() => setMethodRefresh(n => n + 1)} onClose={() => setScenarioPanel(null)} /></Suspense>
+      )}
+      {scenarioPanel?.compare && scenarioPanel.versionId === activeWorkspaceVersion?.id && workspaceIndex && (
+        <ScenarioComparisonDialog versionId={scenarioPanel.versionId} versionName={activeWorkspaceVersion.name}
+          draft={currentState}
+          selectedId={comparisonSelection?.versionId === scenarioPanel.versionId ? comparisonSelection.row : null}
+          onSelect={row => setComparisonSelection({ versionId: scenarioPanel.versionId, row })}
+          onLocate={(target, row) => {
+            setComparisonSelection({ versionId: scenarioPanel.versionId, row, target })
+            openDutyMapPage()
+            setScenarioPanel(null)
+          }}
+          onClose={() => { setScenarioPanel(null); setComparisonSelection(null) }} />
+      )}
+
       </div>
     </WorkspaceOverlayProvider>
   )
 }
 
-export default function App() {
+export function AppEntry() {
   const { state } = useOrgMasterPermissions()
+  if (state.kind === 'loading') return <main role="status"><InlineSpinner />正在確認操作權限…</main>
   if (state.kind !== 'ready') return null
   const pathname = typeof window !== 'undefined' ? window.location.pathname : '/'
   const route = appEntryRoute(pathname, state.projection.management)
-  if (route === 'administration') return <AdministrationPage />
-  if (route === 'fms-role-assignments') return <FmsRoleAssignmentWorkspace />
-  if (route === 'fms-catalog-activation') return <FmsCatalogActivationWorkspace />
-  return <ReactFlowProvider><ProtectedApp /></ReactFlowProvider>
+  if (route === 'administration') return <Suspense fallback={<InlineSpinner />}><AdministrationPage /></Suspense>
+  if (route === 'fms-role-assignments') return <Suspense fallback={<InlineSpinner />}><FmsRoleAssignmentWorkspace /></Suspense>
+  if (route === 'fms-catalog-activation') return <Suspense fallback={<InlineSpinner />}><FmsCatalogActivationWorkspace /></Suspense>
+  return <ProtectedApp />
+}
+
+export default function App() {
+  return <AuthGate><OrgMasterPermissionProvider><AppEntry /></OrgMasterPermissionProvider></AuthGate>
 }

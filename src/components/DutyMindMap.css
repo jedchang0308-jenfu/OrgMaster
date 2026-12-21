@@ -82,6 +82,12 @@
 .duty-mind-map__branch-line { fill: none; stroke: #afc2b7; stroke-width: 1.5; }
 .duty-mind-map button.duty-mind-map__company { display: flex; position: absolute; align-items: center; justify-content: center; padding: 14px 24px; border: 1px solid var(--dm-accent); background: var(--dm-accent); color: #fff; border-radius: 10px; text-align: center; font-size: 18px; font-weight: 700; line-height: 24px; overflow-wrap: anywhere; }
 .duty-mind-map__node { display: flex; align-items: center; gap: 6px; position: absolute; padding: 3px 6px; border-radius: 6px; background: var(--dm-paper); border: 1px solid #d4ded8; overflow-wrap: anywhere; }
+.duty-mind-map__node.has-description:is(:hover, :focus-within) { z-index: 6; }
+.duty-mind-map button.duty-mind-map__description-help { position: relative; z-index: 1; display: grid; flex: 0 0 14px; place-items: center; width: 14px; height: 14px; padding: 0; border: 1px solid #a8bdb1; border-radius: 50%; background: #fff; color: #35654f; font-size: 10px; font-weight: 700; line-height: 1; cursor: help; }
+.duty-mind-map__description-tooltip { position: absolute; top: calc(100% + 12px); inset-inline-start: 0; z-index: 7; display: block; width: max-content; max-width: min(320px, 70vw); padding: 9px 12px; border: 1px solid #294a3e; border-radius: 9px; background: #203b32; box-shadow: 0 8px 24px #14251f40; color: #fff; font-size: 12px; font-weight: 400; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(-2px); transition: opacity 120ms ease, transform 120ms ease, visibility 120ms ease; }
+.duty-mind-map__node[data-side=left] .duty-mind-map__description-tooltip { inset-inline-start: auto; inset-inline-end: 0; }
+.duty-mind-map__node.has-description:is(:hover, :focus-within) .duty-mind-map__description-tooltip { opacity: 1; visibility: visible; transform: translateY(0); }
+.duty-mind-map button.duty-mind-map__description-help:focus-visible { outline: 2px solid #4c80e6; outline-offset: 2px; }
 .duty-mind-map__node--department { background: #eaf0eb; border-color: #bbcdc1; text-align: center; }
 .duty-mind-map__node.is-selected, .duty-mind-map__company.is-selected { outline: 2px solid #4c80e6; outline-offset: 3px; }
 .duty-mind-map__node.is-finding { box-shadow: 0 0 0 3px #b98819; }
@@ -95,7 +101,7 @@
 .duty-mind-map__node[data-side=left] button.duty-mind-map__fold { right: auto; left: -17px; }
 .duty-mind-map button.duty-mind-map__fold[aria-expanded=true] { opacity: 0; }
 .duty-mind-map__node:is(:hover,:focus-within,.is-selected) button.duty-mind-map__fold { opacity: 1; }
-.duty-mind-map__tags { display: flex; flex: 0 0 auto; align-items: center; gap: 2px; }
+.duty-mind-map__tags { display: flex; order: 1; flex: 0 0 auto; align-items: center; gap: 2px; }
 .duty-mind-map button.duty-mind-map__tag, .duty-mind-map button.duty-mind-map__method { flex: 0 0 auto; max-width: 246px; color: #295e4c; font-size: 11px; line-height: 18px; padding: 0 4px; border: 0; background: var(--dm-soft); }
 .duty-mind-map button.duty-mind-map__method { color: #275d89; background: #edf3fa; text-decoration: underline; text-underline-offset: 2px; }
 .duty-mind-map button.duty-mind-map__ai-mark { background: #fff3cc; color: #6a4800; border-color: #d6b75f; font-size: 11px; line-height: 19px; padding: 0 5px; width: auto; white-space: nowrap; }
@@ -109,7 +115,12 @@
 .duty-mind-map__detail { flex: 0 0 310px; max-width: 38%; padding: 14px; border-inline-start: 1px solid var(--dm-line); overflow: auto; overflow-wrap: anywhere; }
 .duty-mind-map__detail > section + section { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--dm-line); }
 .duty-mind-map__detail header { display: flex; align-items: flex-start; gap: 8px; justify-content: space-between; }
-.duty-mind-map__detail h3 { font-size: 16px; margin-bottom: 8px; }
+.duty-mind-map__detail h3 { font-size: 14px; margin-bottom: 8px; }
+.duty-mind-map__detail-title,
+.duty-mind-map__detail-description-editor { box-sizing: border-box; border: 1px solid #dbe5df; border-radius: 8px; background: #f8faf9; color: var(--dm-ink); padding: 8px 10px; transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease; }
+.duty-mind-map__detail-title { display: block; min-width: 0; flex: 1; min-height: 2.5em; overflow: hidden; resize: none; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 14px; font-weight: 700; line-height: 1.4; }
+.duty-mind-map__detail-description-editor { display: block; width: 100%; min-height: 44px; max-height: 320px; overflow-y: auto; resize: none; font: inherit; line-height: 1.6; }
+.duty-mind-map :is(.duty-mind-map__detail-title, .duty-mind-map__detail-description-editor):focus { border-color: #9ab8aa; outline: 2px solid #dcebe3; outline-offset: 1px; background: #fff; box-shadow: 0 2px 8px #1d45310d; }
 .duty-mind-map__detail h4 { font-size: 13px; margin: 14px 0 5px; }
 .duty-mind-map__detail p { margin: 6px 0; }
 .duty-mind-map__detail dt { color: var(--dm-muted); font-size: 12px; margin-top: 12px; }

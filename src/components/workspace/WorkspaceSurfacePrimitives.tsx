@@ -43,9 +43,8 @@ export function WorkspaceListDetailSurface({ ariaLabel, className = '', dataLayo
   const autoClosedForWidthRef = useRef(false)
   const previousDetailVisibleRef = useRef(detailVisible)
   const policy = dataModule ? getWorkbenchWidthPolicy(dataModule) : undefined
-  const [availableWidth, setAvailableWidth] = useState<number | null>(null)
+  const [narrow, setNarrow] = useState(false)
   const [transitionRevision, setTransitionRevision] = useState(0)
-  const narrow = Boolean(policy && availableWidth !== null && availableWidth < workbenchDualPaneMinWidth(policy))
   const widthMode = policy ? narrow ? detailVisible ? 'detail-only' : 'list-only' : 'dual' : undefined
   const [internalWidth, setInternalWidth] = useState<number | null>(listWidthPx)
   const [dragWidth, setDragWidth] = useState<number | null>(null)
@@ -70,22 +69,22 @@ export function WorkspaceListDetailSurface({ ariaLabel, className = '', dataLayo
     if (!policy || dataVisibility !== 'active') return
     const surface = surfaceRef.current
     if (!surface) return
+    const minimum = workbenchDualPaneMinWidth(policy)
     const checkWidth = (width: number) => {
-      if (width > 0) setAvailableWidth(width)
+      if (width > 0) setNarrow(width < minimum)
     }
-    checkWidth(surface.getBoundingClientRect().width)
+    const measure = () => checkWidth(surface.getBoundingClientRect().width)
     if (typeof ResizeObserver === 'undefined') {
-      const handleResize = () => checkWidth(surface.getBoundingClientRect().width)
-      window.addEventListener('resize', handleResize)
-      return () => window.removeEventListener('resize', handleResize)
+      measure()
+      window.addEventListener('resize', measure)
+      return () => window.removeEventListener('resize', measure)
     }
-    const observer = new ResizeObserver((entries) => {
-      const entry = entries[0]
-      if (entry) checkWidth(entry.contentRect.width)
-    })
+    // Measure synchronously only when a detail transition can affect an editor.
+    if (detailVisible || autoClosedForWidthRef.current) measure()
+    const observer = new ResizeObserver(([entry]) => checkWidth(entry.contentRect.width))
     observer.observe(surface)
     return () => observer.disconnect()
-  }, [dataVisibility, policy])
+  }, [dataVisibility, policy, detailVisible])
 
   useEffect(() => {
     if (previousDetailVisibleRef.current !== detailVisible) {
@@ -96,7 +95,7 @@ export function WorkspaceListDetailSurface({ ariaLabel, className = '', dataLayo
       previousDetailVisibleRef.current = detailVisible
     }
     if (!narrow) widthCloseAttemptedRef.current = false
-    if (!policy || availableWidth === null || dataVisibility !== 'active' || !onDetailWidthTransition || widthTransitionPendingRef.current) return
+    if (!policy || dataVisibility !== 'active' || !onDetailWidthTransition || widthTransitionPendingRef.current) return
     const closing = narrow && detailVisible && !widthCloseAttemptedRef.current
     const restoring = !narrow && !detailVisible && autoClosedForWidthRef.current
     if (!closing && !restoring) return
@@ -123,7 +122,7 @@ export function WorkspaceListDetailSurface({ ariaLabel, className = '', dataLayo
       autoClosedForWidthRef.current = false
       setTransitionRevision((revision) => revision + 1)
     })
-  }, [availableWidth, dataModule, dataVisibility, detailVisible, narrow, onDetailWidthTransition, policy, transitionRevision])
+  }, [dataModule, dataVisibility, detailVisible, narrow, onDetailWidthTransition, policy, transitionRevision])
   return (
     <section
       ref={surfaceRef}

@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 import { act, type ComponentProps, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { ReactFlowProvider } from '@xyflow/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DutyMindMapProps } from './components/DutyMindMap'
 import type { Toolbar } from './components/Toolbar'
@@ -33,8 +34,9 @@ const capture = vi.hoisted(() => ({
   canWrite: true,
 }))
 const storage = vi.hoisted(() => ({ index: vi.fn(), load: vi.fn(), create: vi.fn(), save: vi.fn() }))
-vi.mock('./auth/AuthGate', () => ({ useAuthSession: () => null }))
+vi.mock('./auth/AuthGate', () => ({ AuthGate: ({ children }: { children: ReactNode }) => children, useAuthSession: () => null }))
 vi.mock('./auth/OrgMasterPermissionProvider', () => ({
+  OrgMasterPermissionProvider: ({ children }: { children: ReactNode }) => children,
   useOrgMasterPermissions: () => ({
     state: { kind: 'ready', projection: { management: { crossAppOverride: false, administrationAccess: false, workspaceAccess: true } } },
     allows: () => capture.canWrite,
@@ -70,7 +72,7 @@ let root: Root, host: HTMLDivElement
 async function render(url = '/?panels=duties&dutyView=map&duty=shared') {
   window.history.replaceState({}, '', url)
   host = document.createElement('div'); document.body.append(host); root = createRoot(host)
-  await act(async () => root.render(<App />))
+  await act(async () => root.render(<ReactFlowProvider><App /></ReactFlowProvider>))
 }
 async function selectVersion(id: string) { await act(async () => capture.toolbar!.onSelectVersion!(id)) }
 beforeEach(() => {
@@ -183,12 +185,15 @@ describe('App duty navigation handoff', () => {
     expect(capture.map!.onCreateDraft).toBeUndefined()
   })
 
-  it('withholds position commands during current maintenance and on touch devices', async () => {
+  it('enables position commands during authorized current maintenance and revokes them on exit or touch devices', async () => {
     await render()
     await act(async () => capture.toolbar!.onToggleCurrentMaintenance())
     expect(capture.toolbar!.workspaceMode).toBe('current-maintenance')
-    expect(capture.map!.onPositionCommand).toBeUndefined()
+    const maintenanceCommand = capture.map!.onPositionCommand
+    expect(maintenanceCommand).toBeTypeOf('function')
     await act(async () => capture.toolbar!.onToggleCurrentMaintenance())
+    expect(capture.map!.onPositionCommand).toBeUndefined()
+    expect(maintenanceCommand!({ type: 'PATCH_DUTY', dutyId: 'shared', title: 'blocked' })).toBeNull()
     expect(capture.map!.onOpenDraftWorkspace).toBeTypeOf('function')
     await selectVersion(draft.id)
     const command = capture.map!.onPositionCommand!

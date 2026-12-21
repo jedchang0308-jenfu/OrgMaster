@@ -36,29 +36,35 @@ export function VersionSwitcher({ versions, activeVersionId, mode, onSelect, onO
   const status = MODE_STATUS[mode]
   const canToggleCurrentMaintenance = mutationAllowed && active?.kind === 'current' && (mode === 'current-view' || mode === 'current-maintenance')
   const isCurrentMaintenance = mode === 'current-maintenance'
-  const toggleLabel = isCurrentMaintenance ? '編輯中' : '唯讀'
-  const toggleDescription = isCurrentMaintenance ? '現在可編輯' : '現在不可編輯'
+  const toggleLabel = isCurrentMaintenance ? '完成編輯' : '修改現行版'
+  const toggleDescription = isCurrentMaintenance ? '儲存變更並返回檢視' : '直接維護現行分工'
+  const current = versions.find(version => version.kind === 'current')
   return (
     <>
       <div className="version-switcher" data-workspace-mode={mode}>
         <button type="button" className="version-switcher__button" onClick={onOpenWorkspace} aria-label="開啟版本工作區" aria-busy={busy} disabled={busy}>
           {busy ? <InlineSpinner /> : <GitBranch size={15} aria-hidden="true" />}
           <span className="version-switcher__copy">
-            <strong>{active?.name ?? '版本工作區'}</strong>
+            <strong>{active?.kind === 'draft' ? `草稿・${active.name}` : active?.name ?? '版本工作區'}</strong>
           </span>
           <ChevronDown size={14} aria-hidden="true" />
         </button>
         <select
           className="version-switcher__select"
           aria-label="切換組織版本"
+          disabled={busy}
           value={active?.id ?? ''}
-          onChange={(event) => event.target.value && onSelect(event.target.value)}
+          onChange={event => {
+            if (event.target.value === ':workspace') onOpenWorkspace()
+            else if (event.target.value) onSelect(event.target.value)
+          }}
         >
           {versions.filter((version) => version.loadStatus !== 'failed').map((version) => (
             <option key={version.id} value={version.id}>
-              {version.kind === 'current' ? '現行版' : '草稿'}：{version.name}
+              {version.kind === 'current' ? version.name : `草稿・${version.name}`}
             </option>
           ))}
+          <option value=":workspace">{mutationAllowed ? '建立組織草稿或管理版本…' : '版本工作區…'}</option>
         </select>
       </div>
       {canToggleCurrentMaintenance ? <button
@@ -71,7 +77,11 @@ export function VersionSwitcher({ versions, activeVersionId, mode, onSelect, onO
       >
         <span className="workspace-mode-toggle__mark" aria-hidden="true" />
         <span>{toggleLabel}</span>
-      </button> : <div
+      </button> : active?.kind === 'draft' && current ? <button
+        type="button"
+        className="workspace-mode-toggle"
+        onClick={() => onSelect(current.id)}
+      >返回現行版</button> : <div
         className={`workspace-mode-status workspace-mode-status--${status.key}`}
         role="status"
         aria-label={`目前模式：${status.label}。${status.description}`}

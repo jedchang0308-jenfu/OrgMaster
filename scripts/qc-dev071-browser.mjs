@@ -155,7 +155,10 @@ try {
     if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click()
   }
   const beforeWorkspace = await page.evaluate(async () => (await fetch('/api/orgmaster/workspace')).json())
-  const beforeCurrent = JSON.parse(await readFile(join(root, 'data/orgmaster-versions', beforeWorkspace.currentVersionId + '.json'), 'utf8'))
+  const currentId = beforeWorkspace.currentVersionId
+  const currentPath = join(root, 'data/orgmaster-versions', currentId + '.json')
+  const currentBytes = await readFile(currentPath)
+  const beforeCurrent = JSON.parse(currentBytes.toString('utf8'))
   await page.getByRole('button', { name: '建立職掌規劃草稿', exact: true }).click()
   await graph.locator('.duty-mind-map__company').waitFor()
   const index = await page.evaluate(async () => (await fetch('/api/orgmaster/workspace')).json())
@@ -173,7 +176,7 @@ try {
     assert.equal(document.state.positions.length, 0)
     assert.equal(document.state.assignments.length, 0)
     assert.equal(document.state.dutyPositionRelations.length, 0)
-    assert.deepEqual(JSON.parse(await readFile(join(root, 'data/orgmaster-versions', beforeWorkspace.currentVersionId + '.json'), 'utf8')), beforeCurrent)
+    assert.deepEqual(await readFile(currentPath), currentBytes)
     await mapFilter(graph, '職掌顯示層級', 'details')
     await expectCount(graph.locator('.duty-mind-map__node--duty'), 116)
     const titles = await graph.locator('.duty-mind-map__node--duty .duty-mind-map__node-title').allTextContents()
@@ -277,8 +280,10 @@ try {
     providerMode = 'valid'
   })
   await graph.getByRole('button', { name: '清除篩選', exact: true }).click()
-  const documentPath = join(root, 'data/orgmaster-versions', draft.id + '.json')
-  const document = JSON.parse(await readFile(documentPath, 'utf8'))
+  const draftPath = join(root, 'data/orgmaster-versions', draft.id + '.json')
+  const draftDocument = JSON.parse(await readFile(draftPath, 'utf8'))
+  // Exercise the shared reader and reverse drawer on a populated synthetic current version.
+  const document = { ...beforeCurrent, state: structuredClone(draftDocument.state) }
   const quality = document.state.dutyMap.groups.find(value => value.title === '品質策劃、檢驗與放行')
   const purchase = document.state.dutyMap.groups.find(value => value.title === '生產採購、委外與供應商管理')
   const duty = title => document.state.duties.find(value => value.title === title)
@@ -289,8 +294,7 @@ try {
     { id: 'fixture-link-4', target: { kind: 'duty', id: duty('採購對帳與付款資料交接').id }, methodId: 'fixture-method-4' },
     { id: 'fixture-link-5', target: { kind: 'duty', id: duty('付款排程與支付對象核實').id }, methodId: 'fixture-method-4' },
   ]
-  document.state.dutyMap.memberships.find(value => value.dutyId === duty('品質系統建置與技術經驗標準化').id).planningStage = 'long-term'
-  await writeFile(documentPath, JSON.stringify(document))
+  await writeFile(currentPath, JSON.stringify(document))
   await writeFile(join(root, 'data/orgmaster-management-methods.v1.json'), JSON.stringify({
     app: 'OrgMasterManagementMethods', schemaVersion: 1, nextMethodNumber: 5,
     methods: methodTitles.map((title, index) => {
@@ -303,7 +307,8 @@ try {
     }), mediaAssets: [], commandReceipts: [],
   }))
   await page.reload({ waitUntil: 'networkidle' })
-  await page.getByLabel('切換組織版本', { exact: true }).selectOption(draft.id)
+  await page.getByLabel('切換組織版本', { exact: true }).selectOption(currentId)
+  await page.getByRole('button', { name: '修改現行版：現行版', exact: true }).waitFor()
   await expectCount(graph.locator('.duty-mind-map__node--group'), 33)
   await check('Inline chapters and readable methods follow the title without topic overlap', async () => {
     await mapFilter(graph, '職掌顯示層級', 'details')
@@ -376,7 +381,7 @@ try {
     await graph.locator(`[data-duty-map-node="duty:${duty('進料與委外品質驗收').id}"] .duty-mind-map__method`).click()
     await page.getByRole('button', { name: '職掌對照', exact: true }).waitFor()
     assert.equal(new URL(page.url()).searchParams.get('methodView'), 'readable')
-    assert.equal(await page.getByLabel('切換組織版本', { exact: true }).inputValue(), draft.id)
+    assert.equal(await page.getByLabel('切換組織版本', { exact: true }).inputValue(), currentId)
     await page.locator('.management-method-reader').getByText(/依本案核定圖面及驗收準則/).waitFor()
     assert(!(await page.locator('.management-method-reader').innerText()).includes('尚未提供公司閱讀的草稿修改'))
     await page.getByRole('button', { name: '職掌對照', exact: true }).click()
@@ -397,18 +402,22 @@ try {
     await drawer.getByText('付款排程與支付對象核實', { exact: true }).waitFor()
     assert((await drawer.innerText()).includes('生產部 · 細部職掌'))
     assert((await drawer.innerText()).includes('財務部 · 細部職掌'))
-    const persisted = JSON.parse(await readFile(documentPath, 'utf8'))
+    const persisted = JSON.parse(await readFile(currentPath, 'utf8'))
     assert.equal(persisted.state.dutyMap.methodLinks.length, 5)
     assert.equal(persisted.state.positions.length, 0)
     assert.equal(persisted.state.assignments.length, 0)
     await page.screenshot({ path: join(evidence, 'payment-cross-department.png'), fullPage: true })
     await page.getByRole('button', { name: '關閉職掌對照', exact: true }).click()
     await page.locator('#workspace-tab-duties').click()
-    assert.equal(await page.getByLabel('切換組織版本', { exact: true }).inputValue(), draft.id)
+    assert.equal(await page.getByLabel('切換組織版本', { exact: true }).inputValue(), currentId)
     await graph.locator('[aria-label="選定職掌明細"]').getByRole('heading', { name: '採購對帳與付款資料交接', exact: true }).waitFor()
-    const savedAgain = JSON.parse(await readFile(documentPath, 'utf8'))
-    assert.deepEqual(savedAgain.state.dutyMap.methodLinks, document.state.dutyMap.methodLinks)
+    assert.deepEqual(JSON.parse(await readFile(currentPath, 'utf8')), document)
+    assert.deepEqual(JSON.parse(await readFile(draftPath, 'utf8')), draftDocument)
   })
+  await writeFile(currentPath, currentBytes)
+  const plannedDutyId = duty('品質系統建置與技術經驗標準化').id
+  draftDocument.state.dutyMap.memberships.find(value => value.dutyId === plannedDutyId).planningStage = 'long-term'
+  await writeFile(draftPath, JSON.stringify(draftDocument))
   await check('A03 confirmed planning marker is detail-only and included in the next full-company review', async () => {
     await page.goto(mapUrl, { waitUntil: 'networkidle' })
     await page.getByLabel('切換組織版本', { exact: true }).selectOption(draft.id)
@@ -486,6 +495,7 @@ try {
     assert.equal(modelInputs.length, modelBefore)
   })
   assert.deepEqual(errors, [])
+  assert.deepEqual(await readFile(currentPath), currentBytes)
   const bundle = await readFile(join(project, 'dist-server/server.mjs'))
   const clientFiles = ['index.html', ...(await readdir(join(project, 'dist/assets'))).filter(name => /\.(?:js|css)$/.test(name)).sort().map(name => 'assets/' + name)]
   const clientArtifacts = await Promise.all(clientFiles.map(async path => ({ path, sha256: hash(await readFile(join(project, 'dist', path))) })))

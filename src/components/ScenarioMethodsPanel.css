@@ -1,0 +1,11 @@
+.scenario-methods { width: min(680px, 94vw); max-height: 88vh; box-sizing: border-box; padding: 18px; overflow: auto; border: 1px solid #c9d8d2; border-radius: 12px; color: #213c34; }
+.scenario-methods::backdrop { background: #172c354d; }
+.scenario-methods header, .scenario-methods footer { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.scenario-methods header { justify-content: space-between; }
+.scenario-methods section { display: grid; gap: 12px; margin-top: 12px; }
+.scenario-methods section > label { display: grid; gap: 4px; }
+.scenario-methods button, .scenario-methods input { font: inherit; }
+.scenario-methods button { cursor: pointer; padding: 5px 10px; }
+.scenario-methods__catalog { list-style: none; padding: 0; margin: 0; }
+.scenario-methods__catalog > li { margin-block: 5px; }
+.scenario-methods__targets { display: grid; max-height: 200px; overflow: auto; }

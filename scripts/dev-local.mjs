@@ -98,7 +98,7 @@ function openBrowser(port, platform = process.platform) {
 }
 
 function printUsage() {
-  console.log('Usage: npm run dev:local -- [--port 1010] [--no-browser] [--check-only | --status]')
+  console.log('Engineering only: node scripts/dev-local.mjs [--port 12010] [--no-browser] [--check-only | --status]; daily use: npm run dev:local solo | joint')
 }
 
 export async function run(args = process.argv.slice(2), dependencies = {}) {
@@ -232,20 +232,7 @@ export async function run(args = process.argv.slice(2), dependencies = {}) {
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
   const args = process.argv.slice(2)
-  const start = async () => {
-    const options = parseArgs(args)
-    const platform = path.resolve(fileURLToPath(new URL('../../Jenfu-Platform/', import.meta.url)))
-    const binding = path.join(platform, '.dev-local-daily.local.json')
-    if (options.help || !existsSync(binding) || process.env.ORGMASTER_JENFU_SSO_HANDOFF_MODE === 'on') return run(args)
-    if (options.port === DEFAULT_PORT) {
-      const { runDailyLocal } = await import(pathToFileURL(path.join(platform, 'scripts', 'dev-local-daily.mjs')).href)
-      await runDailyLocal(options.status || options.checkOnly ? ['--status'] : [], platform)
-      return 0
-    }
-    if ([1000, 1020, 1030].includes(options.port)) throw new Error('Use port 12010 for standalone OrgMaster. Daily ports belong to Platform.')
-    return run(args)
-  }
-  start().then((exitCode) => { process.exitCode = exitCode }).catch((error) => {
+  run(args).then((exitCode) => { process.exitCode = exitCode }).catch((error) => {
     console.error(error instanceof Error ? error.message : String(error))
     process.exitCode = 1
   })

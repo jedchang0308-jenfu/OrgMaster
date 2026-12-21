@@ -2,6 +2,7 @@ import { AI_CONNECTION_MODE, AI_CONNECTION_ENTRY, AI_PRODUCTION_ENV, assertAiCon
 import { LOGIN_PERFORMANCE_ENTRY, LOGIN_PERFORMANCE_MODE, assertLoginPerformanceAppend } from './dev057-login-performance-migration.mjs'
 import { GOVERNANCE_READ_ENTRIES, GOVERNANCE_READ_ENTRY, GOVERNANCE_READ_MODE } from './dev057-governance-read-migration.mjs'
 import { assertErpExpenseAppend, ERP_EXPENSE_ENTRY, ERP_EXPENSE_MODE } from './dev057-erp-expense-migration.mjs'
+import { assertProjetNameAppend, PROJET_NAME_ENTRY, PROJET_NAME_MODE } from './dev057-projet-name-migration.mjs'
 import { EMPLOYEE_DEADLINE_ENTRY, EMPLOYEE_DEADLINE_MODE, PROJET_SIGNIN_ENTRY, PROJET_SIGNIN_MODE, assertHistoricalLocalSigninEntries } from './dev057-projet-signin-migration.mjs'
 import { UNIFIED_PDM_ENTRY, UNIFIED_PDM_MODE } from './dev057-unified-pdm-migration.mjs'
 import { CENTRAL_EMPLOYEE_ENTRIES, CENTRAL_EMPLOYEE_MODE, CENTRAL_EMPLOYEE_088_REPLAY_MODE, CENTRAL_EMPLOYEE_088_REMEDIATION, assertCentralEmployeeAppend, assertCentralEmployee088Entries, assertCentralEmployeeEntries } from "./dev057-central-employee-migration.mjs"
@@ -405,6 +406,12 @@ export function assertToolInfrastructureTransition(root, beforeRevision, afterRe
     const withoutMigrations=({migrations,...rest})=>rest
     if (!same(withoutMigrations(beforeProfile),withoutMigrations(afterProfile)) || !same(nonRecipeInfrastructureEntries(root,beforeRevision),nonRecipeInfrastructureEntries(root,afterRevision))) fail('SOURCE_INPUT_DRIFT')
     return {disposition:LOGIN_PERFORMANCE_MODE,beforeFingerprint,afterFingerprint}
+  }
+  if (afterProfile.migrations?.entries?.at(-1)?.path === PROJET_NAME_ENTRY.path) {
+    try { assertProjetNameAppend(beforeProfile.migrations,afterProfile.migrations) } catch { fail('SOURCE_INPUT_DRIFT') }
+    const withoutMigrations=({migrations,...rest})=>rest
+    if (!same(withoutMigrations(beforeProfile),withoutMigrations(afterProfile)) || !same(nonRecipeInfrastructureEntries(root,beforeRevision),nonRecipeInfrastructureEntries(root,afterRevision))) fail('SOURCE_INPUT_DRIFT')
+    return {disposition:PROJET_NAME_MODE,beforeFingerprint,afterFingerprint}
   }
   if (afterProfile.migrations?.entries?.at(-1)?.path === ERP_EXPENSE_ENTRY.path) {
     try { assertErpExpenseAppend(beforeProfile.migrations,afterProfile.migrations) } catch { fail('SOURCE_INPUT_DRIFT') }

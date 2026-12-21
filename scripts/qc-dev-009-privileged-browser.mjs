@@ -287,9 +287,9 @@ async function openPrivilegedWorkspace(context, state, keyboard = false) {
   await governanceLauncher.waitFor({ state: 'visible', timeout: 30000 })
   await assert.doesNotReject(async () => governanceLauncher.waitFor({ state: 'attached' }))
   if ((page.viewportSize()?.width ?? 0) > 767) {
-    const maintenanceToggle = page.getByRole('button', { name: /唯讀：現行版/u })
+    const maintenanceToggle = page.getByRole('button', { name: /修改現行版：現行版/u })
     await maintenanceToggle.click()
-    await page.getByRole('button', { name: /編輯中：現行版/u }).waitFor({ state: 'visible' })
+    await page.getByRole('button', { name: /完成編輯：現行版/u }).waitFor({ state: 'visible' })
   }
   if (keyboard) {
     await governanceLauncher.focus()
@@ -382,8 +382,8 @@ async function openAssignmentWorkspace(context, state) {
   await page.waitForTimeout(1000)
   if (await launcher.count() !== 1) throw new Error(`DEV058_LAUNCHER_MISSING body=${(await page.locator('body').innerText()).replace(/\s+/gu, ' ').slice(0, 1200)}`)
   await launcher.waitFor({ state: 'visible', timeout: 5000 })
-  await page.getByRole('button', { name: /唯讀：現行版/u }).click()
-  await page.getByRole('button', { name: /編輯中：現行版/u }).waitFor({ state: 'visible' })
+  await page.getByRole('button', { name: /修改現行版：現行版/u }).click()
+  await page.getByRole('button', { name: /完成編輯：現行版/u }).waitFor({ state: 'visible' })
   await launcher.focus()
   await page.keyboard.press('Enter')
   await page.getByText('載入治理資料…', { exact: true }).waitFor({ state: 'visible' })

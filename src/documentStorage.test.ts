@@ -12,6 +12,8 @@ import {
   clearDraftLocalDocument,
   createDownloadFilename,
   createOrgDocumentFile,
+  createSnapshotSigner,
+  workspaceSaveDocument,
   loadLocalDocument,
   orgStateSignature,
   parseOrgDocument,
@@ -65,6 +67,16 @@ function createMemoryStorage(): Storage {
 }
 
 describe('document storage', () => {
+  it('validates worker-owned JSON identically and isolates normal callers', () => {
+    const file = createOrgDocumentFile(state, 'document')
+    const normal = parseOrgDocument(file)
+    expect(parseOrgDocument(JSON.parse(JSON.stringify(file)), 'private-json')).toEqual(normal)
+    expect(normal.ok && normal.document.state.members).not.toBe(file.state.members)
+    const broken = { ...file, state: { ...file.state, members: null } }
+    expect(parseOrgDocument(broken, 'private-json')).toEqual(parseOrgDocument(broken))
+    expect(parseOrgDocument(broken, 'private-json').ok).toBe(false)
+  })
+
   it('creates a versioned document without sharing mutable state', () => {
     const document = createOrgDocumentFile(state, 'copy', '2026-08-11T09:00:00.000Z')
     expect(document).toMatchObject({ app: 'OrgMaster', version: 7, kind: 'copy', savedAt: '2026-08-11T09:00:00.000Z' })
@@ -461,4 +473,20 @@ describe('document storage', () => {
   it('creates stable download filenames', () => {
     expect(createDownloadFilename('backup', new Date('2026-08-11T09:02:03.000Z'))).toBe('orgmaster-backup-20260811T090203Z.json')
   })
+})
+
+it('keeps worker, incremental edits, undo and canonical signatures identical', () => {
+  const lengths: number[] = []
+  const signature = createSnapshotSigner()(state, undefined, lengths)
+  expect(signature).toBe(orgStateSignature(state))
+  const sign = createSnapshotSigner()
+  const first = structuredClone(state)
+  sign(first, { signature, lengths })
+  const changed = { ...first, members: first.members.map((m, i) => i ? m : { ...m, collapsed: true }) }
+  const renamed = { ...changed, employees: first.employees.map(e => ({ ...e, name: e.name + '✨' })) }
+  for (const current of [changed, renamed, changed, first, { ...first, dutyMap: undefined }]) {
+    expect(sign(current)).toBe(orgStateSignature(current))
+    const time = '2026-12-21T00:00:00.000Z'
+    expect(JSON.stringify(workspaceSaveDocument(current, 'document', time))).toBe(JSON.stringify(createOrgDocumentFile(current, 'document', time)))
+  }
 })

@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { buildDutyAnomalyCategories, buildDutyAuditRows, buildDutyExpandedPositionSections, buildDutyMasterPositionSummaries, buildDutyMasterResponsibilityGroups, buildDutyMatrixRows, filterDutyAuditRows, getDutyPlanningViewportMode, resolveDutyMasterPositionId, sortDutyMatrixPositions } from './dutyPlanningPresentation'
+import { describe, expect, it, vi } from 'vitest'
+import { dutyAuditForSnapshot, prepareDutyAudit, buildDutyAuditIndex, buildDutyAnomalyCategories, buildDutyAuditRows, buildDutyExpandedPositionSections, buildDutyMasterPositionSummaries, buildDutyMasterResponsibilityGroups, buildDutyMatrixRows, filterDutyAuditRows, getDutyPlanningViewportMode, resolveDutyMasterPositionId, sortDutyMatrixPositions } from './dutyPlanningPresentation'
 import type { OrgDirectoryState } from './types'
 
 const state: OrgDirectoryState = {
@@ -181,8 +181,10 @@ describe('duty planning presentation', () => {
   })
 
   it('projects one audit row per duty and applies status OR plus query AND', () => {
+    let titleReads = 0
     const auditState: OrgDirectoryState = {
       ...state,
+      positions: [{ ...state.positions[0], get title() { titleReads++; return '品保' } }],
       duties: [
         { id: 'duty-empty', title: '空白職掌', description: null },
         { id: 'duty-execute', title: '生產規劃', description: null },
@@ -199,6 +201,43 @@ describe('duty planning presentation', () => {
     expect(rows.find((row) => row.dutyId === 'duty-pending')?.assignments.review[0].pending).toBe(true)
     expect(filterDutyAuditRows(rows, { anomalyTypes: ['missing-primary-executor', 'pending-reassignment'] }).map((row) => row.dutyId)).toEqual(['duty-pending', 'duty-execute'])
     expect(filterDutyAuditRows(rows, { query: '規劃', anomalyTypes: ['pending-reassignment'] })).toEqual([])
+    expect(titleReads).toBe(0)
+    const [match] = filterDutyAuditRows(rows, { query: '規劃' })
+    expect(match.assignments.collaborate[0].label).toBe('品保 · 協作')
+    expect(match.assignments).toBe(rows[1].assignments)
+    expect(titleReads).toBe(1)
   })
 
+})
+
+it('isolates cancelled background results and refreshes anomalies and position labels independently', () => {
+  const large = { ...state, duties: Array.from({ length: 305 }, (_, i) => ({ ...state.duties[0], id: 'd' + i, title: 'Task ' + i })) }
+  const assigned: OrgDirectoryState = { ...large, dutyPositionRelations: [
+    { id: 'r1', dutyId: 'd0', relationType: 'execute', target: { kind: 'position', positionId: 'pos-a' }, order: 0, isPrimaryExecutor: true },
+  ] }
+  const workers: FakeWorker[] = []
+  class FakeWorker {
+    onmessage?: (event: { data: ReturnType<typeof buildDutyAuditIndex> }) => void
+    postMessage = vi.fn()
+    terminate = vi.fn()
+    constructor() { workers.push(this) }
+  }
+  vi.stubGlobal('Worker', FakeWorker)
+  try {
+    const cancel = prepareDutyAudit(large.duties, large.dutyPositionRelations)
+    cancel?.()
+    expect(workers[0].terminate).toHaveBeenCalled()
+    prepareDutyAudit(assigned.duties, assigned.dutyPositionRelations)
+    workers[1].onmessage?.({ data: buildDutyAuditIndex(assigned) })
+    const rows = dutyAuditForSnapshot(assigned)
+    expect(rows).toEqual(buildDutyAuditRows(assigned))
+    workers[0].onmessage?.({ data: buildDutyAuditIndex(large) })
+    expect(dutyAuditForSnapshot({ ...assigned, members: [] })).toBe(rows)
+    const renamed = { ...assigned, positions: [{ ...state.positions[0], title: 'Changed' }] }
+    expect(dutyAuditForSnapshot(renamed).find(r => r.dutyId === 'd0')?.assignments['primary-execute'][0].label).toContain('Changed')
+    expect(dutyAuditForSnapshot(large)).toEqual(buildDutyAuditRows(large))
+    vi.stubGlobal('Worker', class { constructor() { throw new Error('CSP') } })
+    expect(prepareDutyAudit(assigned.duties, assigned.dutyPositionRelations)).toBeUndefined()
+    expect(dutyAuditForSnapshot(assigned)).toEqual(buildDutyAuditRows(assigned))
+  } finally { vi.unstubAllGlobals() }
 })
