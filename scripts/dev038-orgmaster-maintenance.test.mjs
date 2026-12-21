@@ -299,6 +299,22 @@ test('OrgMaster actual holding service accepts navigation and API probes and rej
   const origin = 'http://127.0.0.1:' + server.address().port
   try {
     await probeMaintenance(origin)
+    const page = await fetch(origin + '/', {headers:{accept:'text/html'}})
+    const script = (await page.text()).split('<script>')[1].split('</script>')[0]
+    const { createHash: hashScript } = await import('node:crypto')
+    assert.ok(page.headers.get('content-security-policy').includes('sha256-' + hashScript('sha256').update(script).digest('base64')))
+    const vm = await import('node:vm')
+    const now = Date.now()
+    for (const [offset,expiry,accepted] of [[40,90000,true],[2000,90000,true],[2001,90000,false],[40,40,false],[40,39,false],[-1,0,false]]) {
+      const destinations = [], button = {}
+      const data = {version:1,eventId:'qa',state:'ready',scope:'all',updatedAt:new Date(now+offset),expiresAt:new Date(now+expiry)}
+      vm.runInNewContext(script, {Date:{now:()=>now,parse:Date.parse},AbortSignal,
+        document:{querySelector:sel=>sel==='button'?button:{},addEventListener(){}},
+        location:{pathname:'/login',replace:target=>destinations.push(target)},
+        clearTimeout(){},setTimeout(){},fetch:async()=>Response.json(data)})
+      await button.onclick()
+      assert.deepEqual(destinations,accepted?['/login']:[])
+    }
     await assert.rejects(probeMaintenance(origin, async () => Response.json({ code: 'OTHER' },
       { status: 503, headers: { 'cache-control': 'no-store', 'retry-after': '60' } })), /CANONICAL_PROBE_FAILED/)
   } finally { await new Promise(resolve => server.close(resolve)) }

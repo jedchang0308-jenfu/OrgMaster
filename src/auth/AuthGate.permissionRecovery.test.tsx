@@ -74,15 +74,16 @@ it('keeps a known hold beyond 90 seconds through 404, expired signals and schedu
       if (state === 'missing') return new Response(null, { status: 404 })
       const now = Date.now()
       return Response.json({ version: 1, eventId: 'event', scope: 'all', code: 'SERVICE_MAINTENANCE',
-        updatedAt: new Date(now - 1000), expiresAt: new Date(now + (state === 'expired' ? -1 : 90000)),
-        startsAt: new Date(now + 10000), state: state === 'expired' ? 'ready' : state,
+        updatedAt: new Date(now + (state === 'future' ? 2001 : state === 'ready' ? 2000 : state === 'expired' ? -1000 : 40)),
+        expiresAt: new Date(now + (state === 'expired' ? 0 : state === 'invalid' ? 40 : 90000)),
+        startsAt: new Date(now + 10000), state: ['expired','future','invalid'].includes(state) ? 'ready' : state,
       }, { status: state === 'maintenance' ? 503 : 200 })
     })
     await mount()
     const advance = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
     await advance(1010)
     expect(writesBlocked()).toBe(true)
-    for (state of ['missing','expired','scheduled']) {
+    for (state of ['missing','expired','scheduled','future','invalid']) {
       await advance(100000)
       expect(writesBlocked()).toBe(true)
     }

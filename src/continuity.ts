@@ -16,7 +16,7 @@ export async function readStatus(signal: AbortSignal): Promise<{ state: string; 
   if (response.status === 503 && text === '系統維護中，請稍後重新整理。\n') return { state: 'maintenance', retry: 60 }
   const data = JSON.parse(text)
   const now = Date.now()
-  if (data.version !== 1 || !data.eventId || !(Date.parse(data.updatedAt) <= now && Date.parse(data.expiresAt) > now) ||
+  if (data.version !== 1 || !data.eventId || !(Date.parse(data.updatedAt) <= now + 2000 && Date.parse(data.updatedAt) < Date.parse(data.expiresAt) && Date.parse(data.expiresAt) > now) ||
       !['all','writes'].includes(data.scope)) throw Error('invalid status')
   if (response.status === 503) {
     if (data.state !== 'maintenance' || data.scope !== 'all' || data.code !== 'SERVICE_MAINTENANCE') throw Error('invalid hold')
