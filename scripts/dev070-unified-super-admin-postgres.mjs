@@ -1,0 +1,164 @@
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { readFile, readdir } from 'node:fs/promises'
+import assert from 'node:assert/strict'
+import { createServer } from 'vite'
+import { withAdministrationPostgresFixture, createAdditionalAdministrationTargetFixture, prepareAdministrationInitializationFixture,
+  drainAdministrationFixtureEvents, createAdministrativeHumanFixture } from './lib/dev070-administration-postgres-fixture.mjs'
+import { installPdmNativeFixture } from './lib/dev057-pdm-native-fixture.mjs'
+
+// Compose the owner fixture in its nonce cluster only. Never accept a database URL.
+export async function withUnifiedAdministration(callback, {
+  platformRoot = resolve(process.env.DEV070_PLATFORM_FIXTURE_ROOT ?? '../dev022-super-admin-spec-1221'),
+  greaseRoot = resolve(process.env.DEV070_GREASE_FIXTURE_ROOT ?? '../022-Grease-Trap-Design-System'),
+  projedRoot = resolve(process.env.ORGMASTER_DEV057_PROJED_ROOT ?? '../022-ProJED'),
+  pdmRoot = resolve(process.env.ORGMASTER_DEV057_PDM_ROOT ?? '../022-AI_PDM'),
+  erpRoot = resolve(process.env.ORGMASTER_DEV057_ERP_ROOT ?? '../022-erp'),
+} = {}) {
+  await withAdministrationPostgresFixture(async fixture => {
+    const {admin,handle} = fixture
+    assert.match(handle.databaseName, /^dev014_[a-f0-9]{20}$/)
+    assert.equal(handle.host, '127.0.0.1')
+    console.log('DEV070 isolated cluster', {pid:handle.process.pid,port:handle.port})
+    await admin.query("SET work_mem='1MB'; SET max_parallel_workers_per_gather=0; SET jit=off")
+    await admin.query(`CREATE ROLE projed_owner_disposable NOLOGIN;
+      CREATE ROLE projed_runtime_disposable LOGIN;
+      CREATE ROLE projed_importer_disposable NOLOGIN;
+      CREATE ROLE jenfu_grease_trap_runtime NOLOGIN;
+      CREATE ROLE jenfu_grease_trap_migrator NOLOGIN;
+      CREATE SCHEMA grease_trap_core; CREATE SCHEMA grease_trap_contract;
+      GRANT USAGE ON SCHEMA grease_trap_core,grease_trap_contract TO jenfu_grease_trap_runtime;
+      GRANT USAGE ON SCHEMA grease_trap_contract TO jenfu_orgmaster_migrator,jenfu_platform_migrator;
+      CREATE ROLE jenfu_erp_runtime NOLOGIN;
+      CREATE ROLE jenfu_erp_authority_reader NOLOGIN;
+      GRANT USAGE ON SCHEMA orgmaster_contract TO jenfu_erp_authority_reader,jenfu_erp_runtime;
+      CREATE ROLE jenfu_projed_runtime NOLOGIN`)
+    const apply = async (root,file) => {
+      try { await admin.query((await readFile(resolve(root,'db/migrations',file),'utf8')).replaceAll('\r\n','\n')) }
+      catch (error) {
+        await admin.query('ROLLBACK')
+        throw new Error(file+': '+error.message+' '+(error.where??'')+' '+(error.position??''),{cause:error})
+      }
+    }
+    const all=(await readdir('db/migrations')).filter(name=>/^\d{3}_.*\.sql$/.test(name)).sort()
+    for(const file of all.filter(name=>name>='051' && name<'070')) await apply('.',file)
+    await admin.query(`GRANT CREATE ON DATABASE "${handle.databaseName}" TO projed_owner_disposable; SET ROLE projed_owner_disposable`)
+    try {
+      for(const file of (await readdir(resolve(projedRoot,'db/migrations'))).filter(n=>/^\d{4}_.*\.sql$/.test(n)).sort()) await apply(projedRoot,file)
+    } finally { await admin.query('RESET ROLE') }
+    for(const file of all.filter(name=>name>='070' && name<'079')) await apply('.',file)
+    for(const file of ['001_cases.sql','002_platform_sessions.sql','003_session_scope_audit.sql','004_local_persistent_sessions.sql']) await apply(greaseRoot,file)
+    const profile=JSON.parse(await readFile('config/release/dev040-orgmaster-independent-production-v3.json','utf8'))
+    const files=profile.migrations.entries.map(entry=>entry.path.slice('db/migrations/'.length)).filter(file=>file>='079' && file<'124')
+    for(const file of files) {
+      if(file.startsWith('090_dev057_unified')) await installPdmNativeFixture({admin,handle,pdmRoot})
+      await apply('.',file)
+    }
+    await admin.query(`CREATE ROLE erp_fixture_owner NOLOGIN;
+      GRANT CREATE ON DATABASE "${handle.databaseName}" TO erp_fixture_owner; SET ROLE erp_fixture_owner`)
+    try {
+      for(const name of ['erp-schema.sql','erp-lifecycle.sql']) await admin.query(await readFile(resolve(erpRoot,'integration',name),'utf8'))
+    } finally { await admin.query('RESET ROLE') }
+    await admin.query('DROP FUNCTION IF EXISTS platform_contract.read_projed_principal_state_v1(text,text,text); ALTER ROLE projed_runtime_disposable NOLOGIN')
+    for(const file of (await readdir(resolve(platformRoot,'db/migrations'))).filter(n=>/^\d{3}_.*\.sql$/.test(n)&&n>='012'&&n<'030').sort()) await apply(platformRoot,file)
+    for(const file of ['030_dev015_target_authorization_version.sql','031_dev015_portal_session_policy_storage_compatibility.sql','032_dev007_projed_portal_source.sql']) await apply(platformRoot,file)
+    const {ERP_EXPENSE_ENTRIES}=await import('./lib/dev057-erp-expense-migration.mjs')
+    for(const entry of ERP_EXPENSE_ENTRIES) await apply('.',entry.path.slice('db/migrations/'.length))
+    await apply('.','137_projed_employee_name.sql')
+    await apply('.','138_dev070_unified_platform_super_admin.sql')
+    await callback({...fixture,platformRoot})
+  },{platformRoot,maxConnections:24})
+}
+
+async function loadFinancialCatalog() {
+  const fmsRoot=resolve(process.env.DEV070_FMS_FIXTURE_ROOT??'../022-fms').replaceAll('\\','/')
+  const loader=await createServer({root:process.cwd(),configFile:false,appType:'custom',logLevel:'silent',
+    resolve:{alias:{'@':fmsRoot}},server:{middlewareMode:true,watch:null},optimizeDeps:{noDiscovery:true}})
+  try {
+    const {validateAndNormalizeFinancialCatalogRelease}=await loader.ssrLoadModule('/server/financialCatalogReleaseStore.ts')
+    const {createLocalSandboxFmsCatalog}=await loader.ssrLoadModule('/@fs/'+fmsRoot+'/lib/server/integration/local-sandbox-catalog.ts')
+    const {release,catalog}=await createLocalSandboxFmsCatalog({catalogSeedId:'dev070-unified-admin'})
+    return validateAndNormalizeFinancialCatalogRelease(release,
+      {...catalog.publishedBy,issuer:'isolated-unified-admin',subject:'isolated-unified-admin',bootstrap:false})
+  } finally { await loader.close() }
+}
+
+export async function prepareUnifiedUsers(fixture) {
+  const {admin,handle,connect,platformRoot}=fixture
+  assert.equal(handle.targetClass,'task-owned-local')
+  assert.equal(handle.host,'127.0.0.1')
+  assert.match(handle.databaseName,/^dev014_[a-f0-9]{20}$/)
+  const adapter=await import(pathToFileURL(resolve(platformRoot,'scripts/lib/dev022-administration-lifecycle-fixture.mjs')).href)
+  const platform=await connect('platform-prod-runtime@jenfu-platform-prod.iam')
+  const dispatch=adapter.createAdministrationLifecycleFixtureDispatch({database:platform,handle})
+  const drain=()=>drainAdministrationFixtureEvents(fixture,dispatch)
+  const snapshot=await loadFinancialCatalog()
+  await admin.query(`UPDATE orgmaster_core.persistence_artifacts SET payload=jsonb_set(payload,'{state,employees}',
+    (SELECT jsonb_agg(person || jsonb_build_object('name','Synthetic '||(person->>'id')) ORDER BY ord)
+     FROM jsonb_array_elements(payload#>'{state,employees}') WITH ORDINALITY employee(person,ord)))
+    WHERE batch_id=(SELECT active_batch_id FROM orgmaster_core.persistence_authority WHERE singleton)
+    AND artifact_key='orgmaster-versions/current.json'`)
+  const init=await prepareAdministrationInitializationFixture(fixture,{acceptedCatalogs:[snapshot]})
+  const second=await createAdditionalAdministrationTargetFixture(fixture)
+  const third=await createAdditionalAdministrationTargetFixture(fixture,{employeeId:'employee-three',email:'third@example.invalid'})
+  await init.initialize()
+  await drain()
+  for(const principalId of ['principal-legacy',second.principalId,third.principalId])
+    await adapter.initializePrincipalForAdministrationFixture({database:platform,handle,principalId})
+  const first=await createAdministrativeHumanFixture(fixture)
+  const run=async(operation,params)=>{
+    const response=await first.commit(await first.command(operation,params))
+    assert.equal(response.result,'applied')
+    await drain()
+  }
+  await run('grant_platform_administrator',{target:{principalId:second.principalId,employeeId:second.employeeId,
+    applicationId:null,validFrom:'2026-01-01T00:00:00.000Z',validTo:null}})
+  const user=async id=>{
+    const {rows}=await admin.query(`SELECT principal_id "principalId",employee_id "employeeId",
+      principal_issuer issuer,principal_subject subject FROM orgmaster_contract.v_active_principal_accounts_v1
+      WHERE principal_id=$1 ORDER BY principal_issuer LIMIT 1`,[id])
+    assert.equal(rows.length,1)
+    return rows[0]
+  }
+  const alpha=await user('principal-legacy'), beta=await user(second.principalId), ordinary=await user(third.principalId)
+  const grantId=(await admin.query('SELECT grant_id FROM orgmaster_contract.v_platform_administrator_grants_v1 WHERE principal_id=$1',[second.principalId])).rows[0].grant_id
+  return {alpha,beta,ordinary,revokeBeta:()=>run('revoke_platform_administrator',{grantId})}
+}
+
+if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
+  await withUnifiedAdministration(async fixture => {
+    const {admin}=fixture
+    const {rows}=await admin.query("SELECT * FROM orgmaster_contract.read_platform_super_admin_v1('missing','missing','ai-pdm')")
+    assert.deepEqual(rows,[])
+    console.log('DEV070 isolated migration and missing-principal denial OK')
+    const {alpha,beta,ordinary,revokeBeta}=await prepareUnifiedUsers(fixture)
+    for(const u of [alpha,beta,ordinary]) {
+      const {rows}=await admin.query('SELECT application_id FROM orgmaster_contract.read_portal_principal_visibility_v1($1,$2,$3)',[u.principalId,u.issuer,u.subject])
+      assert.deepEqual(rows.map(x=>x.application_id).sort(),u===ordinary?[]:
+        ['ai-pdm','erp-hcm','financial-management-system','grease-trap','orgmaster','projed'])
+      const proof=await admin.query("SELECT grant_id FROM orgmaster_contract.read_platform_super_admin_v1($1,$2,'financial-management-system')",[u.principalId,u.employeeId])
+      assert.equal(proof.rowCount,u===ordinary?0:1)
+      assert.equal((await admin.query("SELECT * FROM orgmaster_contract.read_platform_super_admin_v1($1,'wrong','financial-management-system')",[u.principalId])).rowCount,0)
+      if(u===ordinary) continue
+      for(const [key,sql,bind] of [
+        ['effective','select application_id from orgmaster_contract.v_application_administrator_effective_grants_v2 where principal_id=$1',[u.principalId]],
+        ['portal-candidate',"select grant_payload->>'applicationId' as id from orgmaster_core.read_portal_effective_admin_for_principal_v1($1)",[u.principalId]],
+        ['erp','select role_codes from orgmaster_contract.read_erp_session_authority_v2($1,$2,$3,$4)',[u.principalId,u.employeeId,u.issuer,u.subject]],
+        ['display','select employee_name from orgmaster_contract.v_principal_display_profiles_v1 where principal_id=$1',[u.principalId]],
+        ['pdm','select role_code from orgmaster_contract.read_ai_pdm_principal_effective_grants_v6($1,$2)',[u.principalId,u.employeeId]],
+        ['fms',"select full_access_grant->>'grantId' as id from orgmaster_contract.read_fms_authority_for_principal_v5($1,'financial-management-system')",[u.principalId]],
+        ['projed',"select grant_id from orgmaster_contract.read_projed_application_administrators_v1($1,$2)",[u.principalId,u.employeeId]],
+        ['target',"select t.application_id from unnest(array['ai-pdm','financial-management-system','grease-trap']) a cross join lateral orgmaster_contract.read_portal_target_visibility_v1($1,a) t",[u.principalId]]
+      ]) {
+        const result=(await admin.query(sql,bind)).rows
+        assert.ok(result.length>0,key)
+        if(key==='erp') assert.ok(result[0].role_codes.includes('ERP_ADMINISTRATOR'))
+        if(key==='target') assert.equal(result.length,3)
+        if(key==='fms') assert.deepEqual(result,[{id:proof.rows[0].grant_id}])
+        if(key==='projed') assert.deepEqual(result,[{grant_id:proof.rows[0].grant_id}])
+      }
+    }
+    await revokeBeta()
+    assert.equal((await admin.query("SELECT * FROM orgmaster_contract.read_platform_super_admin_v1($1,$2,'ai-pdm')",[beta.principalId,beta.employeeId])).rowCount,0)
+  })
+}

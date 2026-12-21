@@ -5,7 +5,7 @@ import { currentPublishedPolicyV3 } from '../src/governance/evaluatePermission'
 import { hasCrossAppOverride } from '../src/governance/privilegedAssignments'
 import type { GovernanceActorContext, GovernanceCommandReceiptV2, GovernanceDocumentV3, GovernanceRoleAssignmentV3, ManagementGrantV1 } from '../src/governance/types'
 import { isActiveAt } from '../src/governance/validation'
-import {administrationPolicy,hasAdministrativeGrant} from '../src/governance/administration'
+import {administrationPolicy,hasDirectAdministrativeGrant} from '../src/governance/administration'
 import {withAdministrativePrincipalSource} from './orgmasterAdministrationIdentity'
 import {usesCloudSqlPersistence,withPersistenceTransaction,currentPersistenceTransactionDatabase} from './orgmasterPersistenceRepository'
 import {
@@ -73,13 +73,13 @@ function validateOperation(operation: FinancialManagementGrantOperation, documen
   const bootstrap = selfTargeted && isSolePrivilegedFinancialOwnerBootstrap(operation, document, actor, new Date().toISOString())
   const policy=currentPublishedPolicyV3(document),at=new Date().toISOString(),initialized=policy&&administrationPolicy(policy).initializedByCommandId!==null
   const catalogOperations=new Set(['financial-management-system.catalog.read','financial-management-system.catalog.edit','financial-management-system.catalog.publish','financial-management-system.catalog.import','financial-management-system.catalog.activate'])
-  const explicitRootSelf=initialized&&operation.operation==='upsert'&&operation.principalId===actor.principalId&&operation.employeeId===actor.employeeId&&hasCrossAppOverride(document,actor,at)&&hasAdministrativeGrant(policy,actor.principalId,actor.employeeId!,FINANCIAL_APPLICATION_ID,at)&&operation.capabilities.every(capability=>catalogOperations.has(capability))
+  const explicitRootSelf=initialized&&operation.operation==='upsert'&&operation.principalId===actor.principalId&&operation.employeeId===actor.employeeId&&hasCrossAppOverride(document,actor,at)&&hasDirectAdministrativeGrant(policy,actor.principalId,actor.employeeId!,FINANCIAL_APPLICATION_ID,at)&&operation.capabilities.every(capability=>catalogOperations.has(capability))
   if (selfTargeted && !bootstrap&&!explicitRootSelf) throw new ApplicationEntitlementError('SELF_GRANT_FORBIDDEN')
   const native=source.administrativePrincipals?.filter(value=>value.principalId===operation.principalId&&value.employeeId===operation.employeeId)
   const admission = source.administrativePrincipals!==undefined?(native?.length===1?native[0]:null):activeAdmission(document, operation.principalId, operation.employeeId)
   if (!admission) throw new ApplicationEntitlementError('PRINCIPAL_NOT_FOUND')
   if (initialized?!['human_personal','human_privileged'].includes(admission.accountType):admission.accountType !== (bootstrap ? 'human_privileged' : 'human_personal')) throw new ApplicationEntitlementError('UNSUPPORTED_SUBJECT')
-  if(initialized&&operation.operation==='upsert'&&operation.capabilities.some(capability=>catalogOperations.has(capability))&&!hasAdministrativeGrant(policy,operation.principalId,operation.employeeId,FINANCIAL_APPLICATION_ID,at))throw new ApplicationEntitlementError('APP_MANAGEMENT_GRANT_REQUIRED')
+  if(initialized&&operation.operation==='upsert'&&operation.capabilities.some(capability=>catalogOperations.has(capability))&&!hasDirectAdministrativeGrant(policy,operation.principalId,operation.employeeId,FINANCIAL_APPLICATION_ID,at))throw new ApplicationEntitlementError('APP_MANAGEMENT_GRANT_REQUIRED')
   const from = Date.parse(operation.validFrom)
   const until = operation.validUntil === null ? null : Date.parse(operation.validUntil)
   if (!Number.isFinite(from) || (operation.validUntil !== null && !Number.isFinite(until)) || (until !== null && from >= until)) throw new ApplicationEntitlementError('INVALID_VALIDITY')

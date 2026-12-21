@@ -3,7 +3,7 @@ import { buildOrganizationSnapshot, isActiveAt } from '../src/governance/validat
 import { canonicalJson, sha256, GOVERNANCE_PUBLICATION_HASH_FORMAT, publicationSnapshotHash } from '../src/governance/commands'
 import { currentPublishedPolicyV3 } from '../src/governance/evaluatePermission'
 import { hasCrossAppOverride } from '../src/governance/privilegedAssignments'
-import { hasAdministrativeGrant,administrationPolicy,assertAdministrativeAuthentication } from '../src/governance/administration'
+import { hasAdministrativeGrant,hasPlatformAppointment,administrationPolicy,assertAdministrativeAuthentication } from '../src/governance/administration'
 import { isEffectiveFullAccessGrant } from '../src/governance/administrativeDefinitions'
 import type { ExternalRoleCatalogSnapshotV1, GovernanceActorContext, GovernanceAssignmentVersionV3, GovernanceDocumentV3, GovernanceOrgSource, GovernancePolicyDataV3, GovernanceRoleAssignmentV3, ManagementGrantV1 } from '../src/governance/types'
 
@@ -124,6 +124,7 @@ export function hasFinancialOwnerRole(document: GovernanceDocumentV3, actor: Gov
 export function hasFinancialManagementGrant(document: GovernanceDocumentV3, actor: GovernanceActorContext, capability: FinancialManagementCapability, at = new Date().toISOString()) {
   const policy = currentPublishedPolicyV3(document)
   if (!actor.principalId || !actor.employeeId || !policy) return false
+  if (hasPlatformAppointment(policy,actor.principalId,actor.employeeId,at)) return true
   if ((capability === FINANCIAL_ROLE_ASSIGNMENT_MANAGE || capability === FINANCIAL_ROLE_ASSIGNMENT_PUBLISH)
     && policy.applications?.some(app => app.id === FINANCIAL_APPLICATION_ID && app.status === 'active')
     && administrationPolicy(policy).grants.some(grant => isEffectiveFullAccessGrant(grant, FINANCIAL_APPLICATION_ID,

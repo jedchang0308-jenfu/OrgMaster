@@ -229,7 +229,7 @@ describe('workspace writer actor plumbing', () => {
     expect(update).not.toHaveBeenCalled()
   })
 
-  it('denies the ordinary workspace to a verified platform-only administrator', async () => {
+  it('opens the workspace for a verified platform-only administrator', async () => {
     const fixture = publishedWorkspaceRole()
     const version = fixture.document.publishedVersions[0]
     if (version.kind !== 'assignment-governance-v3') throw Error('fixture')
@@ -240,16 +240,16 @@ describe('workspace writer actor plumbing', () => {
     administration.grants[0].employeeId = 'employee-1'
     version.policy.administration = administration
     vi.spyOn(persistence, 'readCurrentGovernanceArtifact').mockResolvedValue({ payload: { ...fixture.document }, revision: 'a'.repeat(64) })
-    const readIndex = vi.spyOn(workspaceStore, 'getWorkspaceIndex')
-    const readVersion = vi.spyOn(workspaceStore, 'getWorkspaceVersion')
+    const readIndex = vi.spyOn(workspaceStore, 'getWorkspaceIndex').mockResolvedValue({ currentVersionId: 'current-1' } as never)
+    const readVersion = vi.spyOn(workspaceStore, 'getWorkspaceVersion').mockResolvedValue({ version: { revision: 'current' }, document: createOrgDocumentFile(screenshotOrganizationState, 'document') } as never)
     await withPersistenceMode('cloud-sql', async () => {
       expect(await dispatchWorkspaceRequest('GET', '/api/orgmaster/workspace', {}, principalSession()))
-        .toMatchObject({ statusCode: 403, body: expect.stringContaining('WORKSPACE_ACCESS_FORBIDDEN') })
+        .toMatchObject({ statusCode: 200 })
       expect(await dispatchWorkspaceRequest('GET', '/api/orgmaster/workspace/versions/current-1', {}, principalSession()))
-        .toMatchObject({ statusCode: 403, body: expect.stringContaining('WORKSPACE_ACCESS_FORBIDDEN') })
+        .toMatchObject({ statusCode: 200 })
     })
-    expect(readIndex).not.toHaveBeenCalled()
-    expect(readVersion).not.toHaveBeenCalled()
+    expect(readIndex).toHaveBeenCalled()
+    expect(readVersion).toHaveBeenCalled()
   })
 
   it('rejects an in-flight write when the final authority check no longer allows it', async () => {

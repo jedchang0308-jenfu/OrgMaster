@@ -270,7 +270,9 @@ export function governancePublishBlockersV2(
   }
   const activeInternalRoles = new Set(draft.applicationRoles.filter((role) => role.applicationId === 'orgmaster' && role.status === 'active').map((role) => role.id))
   const appointedAdministrator = draft.applications.some(app => app.id === 'orgmaster' && app.status === 'active')
-    && draft.administration?.grants.some(grant => isEffectiveFullAccessGrant(grant,'orgmaster',actor.principalId,actor.employeeId,at))
+    && draft.administration?.grants.some(grant => isEffectiveFullAccessGrant(grant,'orgmaster',actor.principalId,actor.employeeId,at)
+      || (grant.roleCode === 'platform_super_admin' && grant.principalId === actor.principalId && grant.employeeId === actor.employeeId
+        && grant.applicationId === null && grant.scope.kind === 'platform' && activeAt(grant.status,grant.validFrom,grant.validTo,at)))
   const assigned = draft.roleAssignments.filter((assignment) => {
     const subject = assignment as typeof assignment & { subjectKind?: 'employee' | 'principal'; targetPrincipalId?: string | null }
     return assignment.applicationId === 'orgmaster' && assignment.employeeId === actor.employeeId

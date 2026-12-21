@@ -7,7 +7,28 @@ import {administrationFixture,adminAt} from './administration.fixtures'
 describe('administration authoritative policy',()=>{
  it('normalizes old snapshots without changing their bytes',()=>{const policy={} as GovernancePolicyDataV3;const before=JSON.stringify(policy);expect(administrationPolicy(policy).version).toBe(0);expect(JSON.stringify(policy)).toBe(before)})
  it('accepts an authenticated AAL1 or AAL2 session beyond five minutes',()=>{const {policy,source,actor}=administrationFixture();expect(administrativeTargetEligible(policy,source,'p-a','e-a',adminAt)).toBe(true);expect(()=>assertAdministrativeAuthentication(actor,adminAt)).not.toThrow();expect(()=>assertAdministrativeAuthentication({...actor,assuranceLevel:'aal2'},adminAt)).not.toThrow();expect(()=>assertAdministrativeAuthentication({...actor,authenticatedAt:'2026-11-04T00:00:00.000Z'},adminAt)).not.toThrow();expect(()=>assertAdministrativeAuthentication({...actor,authenticatedAt:'2026-11-05T01:00:00.001Z'},adminAt)).toThrow('IDENTITY_CONTEXT_REQUIRED')})
- it('never fans a grant to the same Employee other Principal, or derives app access from root',()=>{const {policy}=administrationFixture();expect(hasAdministrativeGrant(policy,'p-other','e-a',null,adminAt)).toBe(false);expect(hasAdministrativeGrant(policy,'p-a','e-a','ai-pdm',adminAt)).toBe(false)})
+ it('keeps the direct seat after removing an overlapping platform appointment',()=>{
+  const {policy}=administrationFixture()
+  const grants=policy.administration!.grants
+  const seat=grants.find(g=>g.applicationId==='orgmaster')!
+  const root=grants.find(g=>g.roleCode==='platform_super_admin')!
+  expect(root.principalId).toBe(seat.principalId)
+  root.status='revoked'
+  expect(hasAdministrativeGrant(policy,seat.principalId,seat.employeeId,'orgmaster',adminAt)).toBe(true)
+  expect(hasAdministrativeGrant(policy,seat.principalId,seat.employeeId,null,adminAt)).toBe(false)
+ })
+ it('derives every app for the exact root only, without writing grants',()=>{
+  const {policy}=administrationFixture()
+  policy.administration!.grants=policy.administration!.grants.slice(0,1)
+  for(const app of ['orgmaster','ai-pdm','projed','grease-trap','financial-management-system','erp-hcm'] as const){
+   expect(hasAdministrativeGrant(policy,'p-other','e-a',app,adminAt)).toBe(false)
+   expect(hasAdministrativeGrant(policy,'p-a','e-other',app,adminAt)).toBe(false)
+   expect(hasAdministrativeGrant(policy,'p-a','e-a',app,adminAt)).toBe(true)
+  }
+  expect(policy.administration!.grants).toHaveLength(1)
+  policy.administration!.grants[0].status='revoked'
+  expect(hasAdministrativeGrant(policy,'p-a','e-a','ai-pdm',adminAt)).toBe(false)
+ })
  it('accepts canonical aliases but rejects service/shared/inactive targets',()=>{const {policy,source}=administrationFixture();policy.identityLinks.push({...policy.identityLinks[0],id:'alias',subject:'alias'});policy.principalAdmissions!.push({...policy.principalAdmissions![0],id:'alias-admission',identityLinkId:'alias'});expect(administrativeTargetEligible(policy,source,'p-a','e-a',adminAt)).toBe(true);policy.principalAdmissions![0].accountType='service';expect(administrativeTargetEligible(policy,source,'p-a','e-a',adminAt)).toBe(false)})
  it('rejects extra fields, mismatched root scope, overlapping grants and expiry roots',()=>{const {policy}=administrationFixture();const value=policy.administration!;expect(administrationPolicySchema.safeParse({...value,bootstrap:true}).success).toBe(false);expect(administrationPolicySchema.safeParse({...value,grants:[{...value.grants[0],scope:{kind:'global'}}]}).success).toBe(false);expect(administrationPolicySchema.safeParse({...value,grants:[{...value.grants[0],validTo:adminAt}]}).success).toBe(false);expect(administrationPolicySchema.safeParse({...value,grants:[...value.grants,{...value.grants[0],id:'00000000-0000-4000-8000-000000000009'}]}).success).toBe(false)})
  it('keeps appointments available with every application seat vacant and protects the last platform administrator',()=>{
