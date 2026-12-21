@@ -411,7 +411,7 @@ function handleWorkspaceRequest(root: string, request: IncomingMessage, response
         revision,
         body.mode === 'current-maintenance' ? 'current-maintenance' : 'draft-edit',
         actorPrincipalId,
-        actorPrincipalId && typeof digest === 'string' ? receiptDigest(actorPrincipalId, versionId, digest) : undefined,
+        ...(actorPrincipalId && typeof digest === 'string' ? [receiptDigest(actorPrincipalId, versionId, digest)] as const : []),
       )
     }, {
       key: body => body.mode === 'current-maintenance' ? 'workspace:' + versionId + ':' +
