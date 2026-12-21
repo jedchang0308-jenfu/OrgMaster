@@ -1,6 +1,4 @@
-import { isLinkedPortal, watchSignedOut } from './platformLogout'
-import { fromPlatformLaunch } from './platformLogout'
-import { requestPlatformLogout } from './platformLogout'
+import { isLinkedPortal, watchSignedOut, fromPlatformLaunch, requestPlatformLogout } from './platformLogout'
 import { InlineSpinner } from '../components/InlineSpinner'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { AuthApiError, getAuthMode, getCurrentSession, getDevelopmentAuthMode, loginDevelopmentProfile, logoutCurrentSession, type AuthModeResponse, type AuthSessionView, type DevelopmentAuthMode, type DevelopmentAuthProfileView } from './authApiClient'
@@ -49,7 +47,6 @@ type GateState =
 function blockedState(error: unknown): GateState {
   if (!(error instanceof AuthApiError)) return { kind: 'unavailable' }
   if (error.code === 'principal_not_active' || error.code === 'principal_ambiguous') return { kind: 'blocked', code: error.code, correlationId: error.correlationId }
-  if (error.status === 503 || error.code === 'auth_contract_mismatch') return { kind: 'unavailable', correlationId: error.correlationId }
   return { kind: 'unavailable', correlationId: error.correlationId }
 }
 
@@ -68,7 +65,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     mounted.current = true
     let active = true
-    void (async () => {
+    void Promise.resolve().then(async () => {
+      if (!active) return
+      const discovery = getAuthMode().then(mode => ({ mode }), error => ({ error }))
       try {
         const session = await getCurrentSession()
         if (!active) return
@@ -77,17 +76,14 @@ export function AuthGate({ children }: { children: ReactNode }) {
           if (active) setState({ kind: 'authenticated', session, mode: null, employeeNumberManagementEnabled: developmentMode?.employeeNumberManagementEnabled === true })
           return
         }
-        // A resumed session needs the same server capability information as a new login.
-        // If mode discovery fails, retain the verified session with new features disabled.
-        const mode = await getAuthMode().catch(() => null)
+        const result = await discovery
+        const mode = 'mode' in result ? result.mode : null
         if (active) setState({ kind: 'authenticated', session, mode, employeeNumberManagementEnabled: mode?.employeeNumberManagementEnabled === true })
       } catch (error) {
         if (!active) return
         if (error instanceof AuthApiError && error.status === 401) {
           if (import.meta.env.DEV) {
             try {
-              // The server exposes this only in pure local role mode. An
-              // existing real SSO session never reaches this fallback.
               const developmentMode = await getDevelopmentAuthMode()
               if (!active) return
               if (developmentMode) {
@@ -101,7 +97,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
             }
           }
           try {
-            const mode = await getAuthMode()
+            const result = await discovery
+            if ('error' in result) throw result.error
+            const { mode } = result
             if (active && mode.ssoHandoffEnabled && error.code !== 'auth_epoch_stale' && fromPlatformLaunch()) {
               window.location.assign('/api/auth/jenfu-sso/start?returnTo=' + encodeURIComponent(ssoLoginReturnTo()))
               return
@@ -114,7 +112,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
         }
         setState(blockedState(error))
       }
-    })()
+    })
     return () => { active = false; mounted.current = false }
   }, [])
 
