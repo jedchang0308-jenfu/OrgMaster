@@ -31,6 +31,10 @@ RUN mkdir -p /rootfs/etc/apk /rootfs/nodejs/bin /rootfs/tmp /packages \
     && cp -r /etc/apk/keys /rootfs/etc/apk/ \
     && apk fetch --no-cache --recursive --output /packages musl=1.2.6-r7 libgcc=15.2.0-r9 libstdc++=15.2.0-r9 ca-certificates-bundle=20261020-r0 tzdata=2026f-r0 \
     && apk --root /rootfs --initdb --no-network --no-scripts add /packages/*.apk \
+    && cp -L /etc/os-release /etc/alpine-release /rootfs/etc/ \
+    && printf 'nonroot:x:65532:65532:nonroot:/home/nonroot:/sbin/nologin\n' > /rootfs/etc/passwd \
+    && printf 'nonroot:x:65532:\n' > /rootfs/etc/group \
+    && mkdir -p /rootfs/home/nonroot && chown 65532:65532 /rootfs/home/nonroot \
     && cp /usr/local/bin/node /rootfs/nodejs/bin/node
 
 FROM scratch AS runtime-smoke

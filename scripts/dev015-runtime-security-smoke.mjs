@@ -36,13 +36,21 @@ assert.deepEqual(privateDecrypt({ key: rsa.privateKey, padding: constants.RSA_PK
 // This runs after the final application COPY. A missing app or unloadable addon
 // fails instead of silently accepting a base-image-only probe.
 const nativeModules = baseRuntime ? [] : loader.collectNativeModules()
-const sharedObjects = loader.collectSharedObjectRows(process.report.getReport().sharedObjects)
+// musl omits the kernel vDSO from dl_iterate_phdr. Verify it directly in the live process.
+const maps = readFileSync('/proc/self/maps', 'utf8')
+assert.equal(maps.match(/\s\[vdso\]$/gmu)?.length, 1)
+const objects = process.report.getReport().sharedObjects
+if (!objects.includes('linux-vdso.so.1')) objects.push('linux-vdso.so.1')
+const sharedObjects = loader.collectSharedObjectRows(objects)
 const osOpenSSL = /\/(?:libssl|libcrypto)\.so(?:\.|$)|\/engines-3\//u
 for (const row of sharedObjects) {
   assert.doesNotMatch(row.path, osOpenSSL)
   if (row.physicalPath) assert.doesNotMatch(row.physicalPath, osOpenSSL)
 }
-assert.doesNotMatch(readFileSync('/proc/self/maps', 'utf8'), osOpenSSL)
+assert.doesNotMatch(maps, osOpenSSL)
+assert.match(readFileSync('/etc/os-release', 'utf8'), /^ID=alpine$/mu)
+assert.match(readFileSync('/lib/apk/db/installed', 'utf8'), /^P:musl$/mu)
+assert.equal(readFileSync('/usr/share/zoneinfo/Asia/Taipei', 'utf8').slice(0, 4), 'TZif')
 console.log(JSON.stringify({ result: 'PASS', mode: baseRuntime ? 'base-runtime' : 'application',
   node: process.versions.node, nodeOpenSSL: process.versions.openssl, uid: process.getuid(), gid: process.getgid(),
   removedPaths, caBundle: 'PASS', tlsContext: 'PASS', authenticatedEncryption: 'PASS', rsaOaep: 'PASS',
