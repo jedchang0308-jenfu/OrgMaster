@@ -79,7 +79,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     if (!principal) return
     const controller = new AbortController()
     let timer: number | undefined, pending = false, restricted = false, after = 0
-    let recheck = false, paused = false
+    let recheck = false, paused = false, held = false
     async function check(identity: boolean) {
       if (document.hidden || controller.signal.aborted) return
       if (pending) { recheck ||= identity; return }
@@ -101,7 +101,15 @@ export function AuthGate({ children }: { children: ReactNode }) {
           .catch(() => ({ state: 'unknown', retry: undefined, startsAt: undefined }))
         if (controller.signal.aborted) return
         if (status.state === 'unknown' && !identity && !restricted) throw Error('status unavailable')
+        // An older revision may not implement the status route. Once the
+        // service has stopped writes, neither a 404 nor the clock lifts it.
+        if (held && ['unknown', 'legacy', 'scheduled'].includes(status.state)) {
+          setNotice('尚未確認服務恢復，請保留輸入。')
+          seconds = 15 + Math.random() * 5
+          return
+        }
         const pause = status.state === 'writes'
+        if (pause || ['maintenance', 'all'].includes(status.state)) held = true
         if (['maintenance', 'all'].includes(status.state) || (pause && (!restricted || paused) && !identity)) {
           paused = pause
           restricted = true
@@ -127,6 +135,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
             setConcealed(false)
             return
           }
+          if (status.state === 'ready') held = false
           paused = pause
           restricted = pause
           blockWrites(pause)
