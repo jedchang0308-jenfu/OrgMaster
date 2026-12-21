@@ -23,13 +23,14 @@ for(const entry of UNIFIED_ROOT_ENTRIES) files.set(entry.path,readFileSync(entry
 const pkg=buildOrgmasterPackage(read('config/dev-010/n1c-orgmaster.json'))
 const revision='a'.repeat(40)
 const current=buildDev040MigrationBundle(profile,pkg,files,revision,{releaseMode:UNIFIED_ROOT_MODE,executionMode:'full_release'}).bundle
-test('only 134 to 136 with exact immutable predecessor, no mixed modes',()=>{
-  assert.equal(assertUnifiedRootAppend(complete,current).pendingMigrationCount,2)
-  assert.deepEqual(UNIFIED_ROOT_TARGET.allowedExistingLedgerCounts,[134,135,136])
+test('only 134 to 137 with exact immutable predecessor, no mixed modes',()=>{
+  assert.equal(assertUnifiedRootAppend(complete,current).pendingMigrationCount,3)
+  assert.deepEqual(UNIFIED_ROOT_TARGET.allowedExistingLedgerCounts,[134,135,136,137])
   assert.throws(()=>assertUnifiedRootAppend(current,current))
   assert.throws(()=>assertUnifiedRootAppend({...complete,entries:complete.entries.slice(0,124)},current))
   assert.throws(()=>assertUnifiedRootAppend(complete,{...current,entries:current.entries.slice(0,135)}))
-  for(const index of [0,133,134,135]){
+  assert.throws(()=>assertUnifiedRootAppend(complete,{...current,entries:current.entries.slice(0,136)}))
+  for(const index of [0,133,134,135,136]){
     const drift=structuredClone(current)
     drift.entries[index].sourceSha256='0'.repeat(64)
     assert.throws(()=>assertUnifiedRootAppend(complete,drift))
@@ -38,6 +39,20 @@ test('only 134 to 136 with exact immutable predecessor, no mixed modes',()=>{
   assert.equal(selectDeployMigrationMode(parseDeployProductionArgs([flag]),profile,complete),UNIFIED_ROOT_MODE)
   assert.equal(selectDeployMigrationMode({},profile,current),UNIFIED_ROOT_MODE)
   for(const other of ['--migration-only','--dev057-erp-expense-append'])assert.throws(()=>parseDeployProductionArgs([flag,other]))
+})
+test('140 preserves the DEV-006 owner writer except schema names and final publication order',()=>{
+  const previous=readFileSync('db/migrations/003_dev006_orgmaster_runtime_repository.sql','utf8').replaceAll('\r\n','\n')
+  const updated=files.get(UNIFIED_ROOT_ENTRY.path).toString('utf8').replaceAll('\r\n','\n')
+  function writer(sql) {
+    const block=sql.match(/CREATE OR REPLACE FUNCTION \w+\.write_active_persistence_artifacts_v1\([\s\S]*?\n\$function\$;/u)
+    assert.ok(block)
+    return block[0].replaceAll('orgmaster.','orgmaster_core.').replace(/\s+/gu,' ')
+  }
+  const original=writer(previous)
+  const retirement="UPDATE orgmaster_core.persistence_batches SET status = 'retired', retired_at = v_now WHERE id = v_active_batch.id; "
+  const pointer='UPDATE orgmaster_core.persistence_authority SET active_batch_id'
+  assert.ok(original.includes(retirement+pointer))
+  assert.equal(writer(updated),original.replace(retirement,'').replace('RETURN QUERY SELECT',retirement+'RETURN QUERY SELECT'))
 })
 test('reconstruct both sealed generations and reject modified SQL',()=>{
   for(const bundle of [complete,current]){
@@ -56,8 +71,8 @@ test('only the scope-bound owner readiness and authorization permit an append',(
  assert.throws(()=>assertUnifiedRootReleaseAuthority(ready,{...auth,appArtifactReuse:true}))
 })
 
-test('138 and 139 require the complete ledger and exact planned append count and retained cross-database denials',()=>{
- const pendingCount=2,entryCount=136
+test('138 through 140 require the complete ledger and exact planned append count and retained cross-database denials',()=>{
+ const pendingCount=3,entryCount=137
  const intent={sourceRevision:'a'.repeat(40),migrationManifestSha256:current.manifestSha256}
  const base={schemaVersion:'jenfu.dev012.migration-receipt.v1',ownerApplicationId:'orgmaster',sourceRevision:intent.sourceRevision,manifestSha256:current.manifestSha256,status:'PASS',boundaryStatus:'PASS',database:'jenfu_prod',ledger:'orgmaster_core.schema_migrations',baselineCount:10,minimumLedgerCount:10,ledgerCount:entryCount,applied:pendingCount,replayed:134,crossDatabaseDenials:[{database:'jenfu_dev',denied:true},{database:'jenfu_stg',denied:true}]}
  const check=(core,pendingMigrationCount=pendingCount)=>assertMigrationReceipt({...core,receiptSha256:sha256(canonicalize(core))},{application:{id:'orgmaster'}},intent,{allowForward:true,forwardPlan:{releaseMode:UNIFIED_ROOT_MODE,pendingMigrationCount}})

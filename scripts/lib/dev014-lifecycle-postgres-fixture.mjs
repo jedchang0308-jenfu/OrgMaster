@@ -393,10 +393,18 @@ async function bootstrap(handle) {
   }
 }
 
-async function seedPersistence(handle, capacityIdentities = []) {
+async function seedPersistence(handle, capacityIdentities = [], httpsIssuer = false) {
   const client = handle.client
   const batchId = '47000000-0000-4000-8000-000000000001'
   const artifacts = persistenceFixture(capacityIdentities).artifacts
+  if (httpsIssuer) {
+    const policy = artifacts.find(([key]) => key === 'orgmaster-governance.v3.json')[2]
+    for (const publication of policy.publishedVersions) {
+      for (const link of publication.policy.identityLinks ?? []) {
+        if (link.issuer === 'issuer-legacy') link.issuer = 'https://securetoken.google.com/isolated-native-project'
+      }
+    }
+  }
   try {
     await client.query('BEGIN')
     const prior = await client.query(
@@ -534,7 +542,7 @@ async function verifyLocalSessionUser(handle, login) {
 export async function initializeLifecycleFixture(handle, options) {
   const target = assertTaskOwnedHandle(handle)
   if (!options || typeof options !== 'object' || Array.isArray(options) ||
-      Object.keys(options).some((key) => !['platformRoot', 'orgmasterRoot', 'capacityPopulation'].includes(key))) {
+      Object.keys(options).some((key) => !['platformRoot', 'orgmasterRoot', 'capacityPopulation', 'httpsIssuer'].includes(key))) {
     throw fail('DEV014_FIXTURE_OPTIONS_INVALID')
   }
   if (Object.hasOwn(options, 'capacityPopulation') && options.capacityPopulation !== SYNTHETIC_CAPACITY_POPULATION) {
@@ -554,7 +562,7 @@ export async function initializeLifecycleFixture(handle, options) {
   let persistenceSeeded = false
   for (const migration of plan) {
     if (migration.repo === 'orgmaster' && migration.path === 'db/migrations/012_dev047_managed_identity_bridge.sql') {
-      await seedPersistence(handle, capacityIdentities)
+      await seedPersistence(handle, capacityIdentities, options.httpsIssuer === true)
       persistenceSeeded = true
     }
     try {

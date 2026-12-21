@@ -4,6 +4,7 @@ import {administrativeDefinitionBindings} from './administrativeDefinitions'
 import type {GovernancePolicyDataV3} from './types'
 import {administrationFixture,adminAt} from './administration.fixtures'
 import {evaluateVerifiedPrincipalPermission} from './evaluatePermission'
+import {ORGMASTER_PERMISSIONS,ORGMASTER_BUSINESS_PERMISSIONS} from './aiPdmCatalog'
 import type {GovernanceDocumentV3} from './types'
 
 describe('administration authoritative policy',()=>{
@@ -23,6 +24,15 @@ describe('administration authoritative policy',()=>{
   expect(check('c').status).toBe('denied')
   version.policy.permissions[0].status='inactive'
   for(const id of ['a','b']) expect(check(id).status).toBe('denied')
+  const active=[...ORGMASTER_PERMISSIONS,...ORGMASTER_BUSINESS_PERMISSIONS].filter(p=>p.status==='active')
+  version.policy.permissions.push(...active)
+  const expected=active.map(p=>p.code).sort()
+  expect(new Set(expected).size).toBeGreaterThan(10)
+  for(const id of ['a','b','c']){
+    const actual=active.filter(p=>evaluateVerifiedPrincipalPermission(document,
+      {principalId:'p-'+id,employeeId:'e-'+id},p.code,{now:adminAt}).status==='allowed').map(p=>p.code).sort()
+    expect(actual).toEqual(id==='c'?[]:expected)
+  }
   expect(policy.administration).toEqual(before)
  })
  it('rejects an inactive employee or changed canonical binding even with an unchanged root grant',()=>{

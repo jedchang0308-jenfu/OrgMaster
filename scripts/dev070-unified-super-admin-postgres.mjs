@@ -1,4 +1,5 @@
 import { resolve } from 'node:path'
+import { createHash } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { readFile, readdir } from 'node:fs/promises'
 import assert from 'node:assert/strict'
@@ -67,8 +68,9 @@ export async function withUnifiedAdministration(callback, {
     await apply('.','137_projed_employee_name.sql')
     await apply('.','138_dev070_unified_platform_super_admin.sql')
     await apply('.','139_dev070_pdm_session_erp_handoff.sql')
+    await apply('.','140_dev070_consistent_employee_publication.sql')
     await callback({...fixture,platformRoot})
-  },{platformRoot,maxConnections:24})
+  },{platformRoot,maxConnections:24,httpsIssuer:true})
 }
 
 async function loadFinancialCatalog() {
@@ -262,8 +264,78 @@ export async function verifyLifecycle(fixture,users) {
       'SELECT grant_id FROM orgmaster_contract.v_application_administrator_effective_grants_v2 WHERE principal_id=$1',
       [alpha.principalId])
     assert.deepEqual(effective.rows,[retained])
+    await verifyEmployeePublication(fixture,users)
     console.log('DEV-022 OrgMaster appointment, pending delivery, reordered replay, isolated site, overlap and downgrade passed')
   } finally { await second.runtime.end() }
+}
+
+// Use the owner writer on the disposable cluster, never mutate a shared DB.
+// Read ProJet guards through the two versioned contract views, not private tables.
+async function verifyEmployeePublication({admin,handle},{alpha,beta}) {
+  assert.equal(handle.targetClass,'task-owned-local')
+  assert.equal(handle.host,'127.0.0.1')
+  const one=async (sql,params=[])=>{
+    const result=await admin.query(sql,params)
+    assert.equal(result.rowCount,1,sql)
+    return result.rows[0]
+  }
+  const guard=async user=>{
+    const {google_subject}=await one("SELECT google_subject FROM orgmaster_core.projed_principal_admissions WHERE principal_id=$1 AND status='active'",[user.principalId])
+    await admin.query("SELECT set_config('projed.revocation_google_subject',$1,true)",[google_subject])
+    const {local_user_id}=await one('SELECT local_user_id FROM projed_contract.v_google_session_accounts_v1 WHERE google_subject=$1',[google_subject])
+    await admin.query("SELECT set_config('projed.revocation_local_user_id',$1,true)",[local_user_id])
+    return BigInt((await one('SELECT revision FROM projed_contract.v_account_session_guards_v1 WHERE local_user_id=$1',[local_user_id])).revision)
+  }
+  const relation=async user=>(await one('SELECT status FROM orgmaster_contract.read_principal_employee_relationship_v1($1)',[user.principalId])).status
+  const state=()=>one(`SELECT b.id,b.artifact_count,b.media_count,a.authority_version,
+      p.artifact_key,p.artifact_kind,p.payload,trim(p.canonical_sha256) revision,
+      (SELECT count(*)::int FROM orgmaster_core.persistence_artifacts f WHERE f.batch_id=b.id) actual_count
+      FROM orgmaster_core.persistence_authority a JOIN orgmaster_core.persistence_batches b
+        ON b.id=a.active_batch_id AND b.status='active'
+      JOIN orgmaster_core.persistence_artifacts p ON p.batch_id=b.id
+      WHERE a.singleton AND p.artifact_key='orgmaster-versions/current.json'`)
+  const publish=async (source,status,mode)=>{
+    const payload=structuredClone(source.payload)
+    payload.state.employees.find(e=>e.id===alpha.employeeId).status=status
+    const text=JSON.stringify(payload)
+    const hash=createHash('sha256').update(text).digest('hex')
+    const item={artifactKey:source.artifact_key,artifactKind:source.artifact_kind,payload,
+      expectedCanonicalSha256:mode==='stale'?'0'.repeat(64):source.revision,nextCanonicalSha256:hash,
+      sourceSha256:hash,sourceBytes:Buffer.byteLength(text)}
+    await admin.query("SELECT * FROM orgmaster_core.write_active_persistence_artifacts_v1($1::jsonb,$2,'isolated-employee','employee-status')",
+      [JSON.stringify(mode==='duplicate'?[item,item]:[item]),hash])
+  }
+  await admin.query('BEGIN')
+  try {
+    const initial=await state()
+    const first=await guard(alpha), second=await guard(beta)
+    assert.equal(await relation(alpha),'ACTIVE')
+    assert.equal(await relation(beta),'ACTIVE')
+    for(const [mode,error] of [['stale',/PERSISTENCE_REVISION_CONFLICT/],['duplicate',/PERSISTENCE_CHANGE_KEY_DUPLICATE/]]){
+      await admin.query('SAVEPOINT invalid_publication')
+      await assert.rejects(publish(initial,'inactive',mode),error)
+      await admin.query('ROLLBACK TO SAVEPOINT invalid_publication')
+      assert.deepEqual(await state(),initial)
+    }
+    await publish(initial,'active')
+    const same=await state()
+    assert.notEqual(same.id,initial.id)
+    assert.equal(BigInt(same.authority_version),BigInt(initial.authority_version)+1n)
+    assert.equal(await guard(alpha),first)
+    assert.equal(await guard(beta),second)
+    await publish(same,'inactive')
+    const inactive=await state()
+    for(const output of [same,inactive]){
+      assert.equal(output.actual_count,initial.actual_count)
+      assert.equal(Number(output.artifact_count),initial.actual_count)
+      assert.equal(output.media_count,initial.media_count)
+    }
+    assert.equal(await relation(alpha),'NONE')
+    assert.equal(await relation(beta),'ACTIVE')
+    assert.ok(await guard(alpha)>first)
+    assert.equal(await guard(beta),second)
+    console.log('DEV-022 publication CAS, duplicate keys, counts, unchanged sessions and actual employee deactivation passed')
+  } finally { await admin.query('ROLLBACK') }
 }
 
 if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {

@@ -10,6 +10,8 @@ AI-PDM 沿用 read_ai_pdm_session_authority_v1 的單次登入快照。只有繼
 
 ERP 的交接候選查詢 read_erp_handoff_staff_v1() 僅授予 jenfu_erp_authority_reader，供交接業務選人。只列在職、當前 ERP 職務有效且身分唯一的人員，回傳 principal_id、employee_id、display_name、role_codes。員工同有普通及特權身分時優先使用普通業務身分，同級有歧義時排除。名冊不替代登入或交接操作判權。
 
+140 號修正發布過程的員工關係判讀。原先先退休舊批次，權威指標尚未切往新批次時，在職關係暫時消失，ProJet 會撤銷未受影響者的主站與 Quick 工作階段。現在同交易內先啟用新批次並切換指標，再退休舊批次。關係比較等現行員工狀態同步後執行，保留原有鎖定、來源版本核對、任免檢查與變更撤銷。停用、改綁或效期真的發生變動時仍需撤銷。
+
 隔離驗證使用 scripts/dev070-unified-super-admin-postgres.mjs，由 Platform 的 DEV-022 驗收入口載入合成的兩名超管及一般員工。版本、各站結果與待驗範圍見 Platform DEV-022。發布前另依 db/migrations/README.md 核對不可變的遷移前綴。禁止用正式資料庫執行測試。
 
 ## 2026-12-02：本次治理介面發布準備

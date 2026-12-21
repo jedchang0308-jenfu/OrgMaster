@@ -68,7 +68,7 @@ export const FULL_ACCESS_TARGET = Object.freeze({...TARGET,entryCount:74,allowed
 export const AI_CONNECTION_TARGET=Object.freeze({...TARGET,entryCount:118,allowedExistingLedgerCounts:AI_CONNECTION_LEDGER_COUNTS})
 export const LOGIN_PERFORMANCE_TARGET = Object.freeze({...TARGET,entryCount:LOGIN_PERFORMANCE_ENTRY.order,allowedExistingLedgerCounts:LOGIN_LEDGER_COUNTS})
 export const GOVERNANCE_READ_TARGET = Object.freeze({...TARGET,entryCount:GOVERNANCE_READ_ENTRY.order,allowedExistingLedgerCounts:Object.freeze(Array.from({length:GOVERNANCE_READ_ENTRY.order-90+1},(_,index)=>90+index))})
-export const UNIFIED_ROOT_TARGET = Object.freeze({ ...TARGET, entryCount: UNIFIED_ROOT_ENTRY.order, allowedExistingLedgerCounts: Object.freeze([134,135,136]) })
+export const UNIFIED_ROOT_TARGET = Object.freeze({ ...TARGET, entryCount: UNIFIED_ROOT_ENTRY.order, allowedExistingLedgerCounts: Object.freeze([134,135,136,137]) })
 export const PROJET_NAME_TARGET = Object.freeze({ ...TARGET, entryCount: PROJET_NAME_ENTRY.order, allowedExistingLedgerCounts: Object.freeze([133,134]) })
 export const ERP_EXPENSE_TARGET = Object.freeze({ ...TARGET, entryCount: ERP_EXPENSE_ENTRY.order, allowedExistingLedgerCounts: Object.freeze([124, ...ERP_EXPENSE_ENTRIES.filter(entry=>entry.order>124).map(entry => entry.order)]) })
 export const EMPLOYEE_DEADLINE_TARGET = Object.freeze({...TARGET,entryCount:EMPLOYEE_DEADLINE_ENTRY.order,allowedExistingLedgerCounts:Object.freeze([89,90])})

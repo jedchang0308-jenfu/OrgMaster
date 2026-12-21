@@ -175,12 +175,12 @@ const fullAccessFixtureMigrations = [
 ]
 
 /** One task-owned disposable cluster; the callback owns no persistent database. */
-export async function withAdministrationPostgresFixture(callback, { orgmasterRoot = process.cwd(), platformRoot = 'C:/VIBE CODING/Jenfu-Platform', capacityPopulation, includeScopedReaders = true, includeV2Definitions = true, includeFullAccess = false, maxConnections=16 } = {}) {
+export async function withAdministrationPostgresFixture(callback, { orgmasterRoot = process.cwd(), platformRoot = 'C:/VIBE CODING/Jenfu-Platform', capacityPopulation, includeScopedReaders = true, includeV2Definitions = true, includeFullAccess = false, maxConnections=16, httpsIssuer=false } = {}) {
  const manager = createDisposablePostgresManager({maxConnections})
  const handle = await manager.startDisposablePostgres({ purpose: 'DEV-070 administration isolated owner transaction' })
  const clients = []
  try {
-  const baseline = await initializeLifecycleFixture(handle, { orgmasterRoot, platformRoot,
+  const baseline = await initializeLifecycleFixture(handle, { orgmasterRoot, platformRoot, httpsIssuer,
     ...(capacityPopulation === undefined ? {} : { capacityPopulation }) })
   await handle.client.query('CREATE ROLE fms_runtime LOGIN; GRANT jenfu_orgmaster_migrator TO postgres')
   if (includeFullAccess) await handle.client.query('CREATE ROLE jenfu_grease_trap_runtime NOLOGIN')

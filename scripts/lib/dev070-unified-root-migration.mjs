@@ -8,12 +8,17 @@ const ROOT_BASE_ENTRY = Object.freeze({
   sourceSha256: '2990fd32bbfa4f515ee8c87fddfa97a50dff4e783fc307aff3063d14ac3e3b9b',
   appliedSha256: '474e6da8092ff0abb0844e325762fbc1cce1944e031ec94b17c1d445b3c1e796',
 })
-export const UNIFIED_ROOT_ENTRY = Object.freeze({
+const ROOT_HANDOFF_ENTRY = Object.freeze({
   order: 136, version: 'dev070-orgmaster-139', path: 'db/migrations/139_dev070_pdm_session_erp_handoff.sql',
   sourceSha256: 'c22b20a1895516bc8dca681ab3912415d90c96277a694a66a41a64d48bdd7efa',
   appliedSha256: 'b49c024a12b70c584cf0aedbbb6791c20bc703a33b1607c493c7db8a193a1217',
 })
-export const UNIFIED_ROOT_ENTRIES = Object.freeze([ROOT_BASE_ENTRY, UNIFIED_ROOT_ENTRY])
+export const UNIFIED_ROOT_ENTRY = Object.freeze({
+  order: 137, version: 'dev070-orgmaster-140', path: 'db/migrations/140_dev070_consistent_employee_publication.sql',
+  sourceSha256: 'cf80fe38b441d654b95b16002a4ef86afa2dac3ddf8cb69baaab303b4ca9ab20',
+  appliedSha256: 'c0b76657991b0f0f655360b77b599c886babeb9ee9cada671f0599393015ef64',
+})
+export const UNIFIED_ROOT_ENTRIES = Object.freeze([ROOT_BASE_ENTRY, ROOT_HANDOFF_ENTRY, UNIFIED_ROOT_ENTRY])
 export const UNIFIED_ROOT_REMEDIATION = Object.freeze({
   kind: 'UNIFIED_ROOT', migrationEntries: UNIFIED_ROOT_ENTRIES,
   contractVersion: 'orgmaster.platform-super-admin.v1',
@@ -26,7 +31,7 @@ function identity({ order, version, path, sourceSha256, appliedSha256 }) {
 
 
 export function assertUnifiedRootEntries(entries) {
-  if (entries?.length !== 136 || !same(entries.slice(134).map(identity), UNIFIED_ROOT_ENTRIES)) fail('MIGRATION_SET_DRIFT')
+  if (entries?.length !== 137 || !same(entries.slice(134).map(identity), UNIFIED_ROOT_ENTRIES)) fail('MIGRATION_SET_DRIFT')
   assertProjetNameEntries(entries.slice(0,134))
 }
 
