@@ -70,6 +70,9 @@ export function administrativeTargetEligible(policy: GovernancePolicyDataV3, sou
   return admissions.length === links.length && admissions.every(admission => admission.status === 'active' && ['human_personal', 'human_privileged'].includes(admission.accountType))
 }
 export function hasAdministrativeGrant(policy: GovernancePolicyDataV3, principalId: string, employeeId: string, applicationId: AdministrativeApplicationId | null, at: string) {
+  return hasPlatformAppointment(policy,principalId,employeeId,at) || hasDirectAdministrativeGrant(policy,principalId,employeeId,applicationId,at)
+}
+export function hasDirectAdministrativeGrant(policy: GovernancePolicyDataV3, principalId: string, employeeId: string, applicationId: AdministrativeApplicationId | null, at: string) {
   return administrationPolicy(policy).grants.some(grant => grant.principalId === principalId && grant.employeeId === employeeId && grant.applicationId === applicationId && administrativeGrantActive(grant, at))
 }
 export function hasPlatformAppointment(policy: GovernancePolicyDataV3, principalId: string, employeeId: string | null, at: string) {
@@ -79,7 +82,8 @@ export function hasPlatformAppointment(policy: GovernancePolicyDataV3, principal
 }
 export function hasFullOrgmasterAccess(policy: GovernancePolicyDataV3, principalId: string, employeeId: string, at: string) {
   return policy.applications.some(app => app.id === 'orgmaster' && app.status === 'active')
-    && administrationPolicy(policy).grants.some(grant => isEffectiveFullAccessGrant(grant,'orgmaster',principalId,employeeId,at))
+    && (hasPlatformAppointment(policy,principalId,employeeId,at)
+      || administrationPolicy(policy).grants.some(grant => isEffectiveFullAccessGrant(grant,'orgmaster',principalId,employeeId,at)))
 }
 
 export function assertAdministrativeAuthentication(actor: GovernanceActorContext, at: string) {

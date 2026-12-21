@@ -19,11 +19,17 @@ export function GovernanceAdministratorRow({ applicationId, grants, employeeName
     (applicationId === 'platform' ? grant.roleCode === 'platform_super_admin' : grant.roleCode === 'application_system_admin' && grant.applicationId === applicationId)
     && grant.status === 'active' && Date.parse(grant.validFrom) <= at && (!grant.validTo || at < Date.parse(grant.validTo))
   ).map(grant => grant.employeeId))]
+  const inherited = applicationId === 'platform' ? [] : [...new Set(grants.filter(grant =>
+    grant.roleCode === 'platform_super_admin' && grant.status === 'active'
+    && Date.parse(grant.validFrom) <= at && (!grant.validTo || at < Date.parse(grant.validTo))
+  ).map(grant => grant.employeeId))]
   const role = applicationId === 'platform' ? '平台超級管理員' : '管理員'
   return <tr><th scope="row">{role}</th><td>
     {unavailable ? <span role="status">管理員名單尚未載入</span> : assignees.length ? <ul className="governance-matrix__people">{assignees.map(id =>
       <li key={id}>{canManage ? <button type="button" className="governance-matrix__person-name" onClick={() => onOpen({ applicationId, employeeId: id })}>{employeeName(id)}</button> : employeeName(id)}</li>
-    )}</ul> : <span className="governance-matrix__admin-warning" role="status"><AlertTriangle size={14} aria-hidden="true" />{applicationId === 'platform' ? '尚無有效平台超級管理員' : '尚無有效管理員，請指定人選'}</span>}
+    )}</ul> : inherited.length ? <span>尚無直接任用的本站管理員</span> : <span className="governance-matrix__admin-warning" role="status"><AlertTriangle size={14} aria-hidden="true" />{applicationId === 'platform' ? '尚無有效平台超級管理員' : '尚無有效管理員，請指定人選'}</span>}
+    {!unavailable && applicationId === 'platform' && assignees.length > 0 && <small>平台超級管理員 · 全系統全部權限</small>}
+    {!unavailable && inherited.length > 0 && <div><small>繼承自平台超管 · {inherited.map(employeeName).join('、')}。移除本站任用不會取消超管權限。</small></div>}
     {canManage && !unavailable && <button type="button" className="governance-matrix__add" aria-label={applicationId === 'platform' ? '新增 平台超級管理員指派' : `新增 ${systemNames[applicationId]} ${role}指派`} onClick={() => onOpen({ applicationId })}>＋ 新增</button>}
   </td></tr>
 }

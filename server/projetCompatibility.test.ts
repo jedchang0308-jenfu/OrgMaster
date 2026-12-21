@@ -27,6 +27,8 @@ it('shares request hash and grant id across upgrade and rollback',()=>{
   grant.status='revoked'
   expect(projetPolicy(first.administration).grants.filter(g=>g.applicationId==='projet'))
     .toEqual([{...grant,applicationId:'projet'}])
+  expect(hasAdministrativeGrant(policy,'p-a','e-a','projed',adminAt)).toBe(true)
+  first.administration.grants.find(g=>g.roleCode==='platform_super_admin')!.status='revoked'
   expect(hasAdministrativeGrant(policy,'p-a','e-a','projed',adminAt)).toBe(false)
 })
 it('maps only application fields on single commands',()=>{

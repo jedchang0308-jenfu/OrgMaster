@@ -2,6 +2,7 @@ import { AI_CONNECTION_MODE, AI_CONNECTION_ENTRIES, AI_PRODUCTION_ENV, assertAiC
 import { LOGIN_RELEASED_COUNTS, assertPriorLoginEntries, LOGIN_PERFORMANCE_ENTRIES, LOGIN_PERFORMANCE_ENTRY, LOGIN_PERFORMANCE_MODE, LOGIN_PERFORMANCE_SLICE, assertLoginPerformanceEntries, assertLoginPerformanceAppend, assertLoginPerformanceReleaseAuthority } from './dev057-login-performance-migration.mjs'
 import { GOVERNANCE_READ_ENTRIES, GOVERNANCE_READ_MODE, assertGovernanceReadEntries } from './dev057-governance-read-migration.mjs'
 import { ERP_EXPENSE_ENTRIES, ERP_EXPENSE_ENTRY, ERP_EXPENSE_MODE, assertErpExpenseEntries } from './dev057-erp-expense-migration.mjs'
+import { UNIFIED_ROOT_ENTRY, UNIFIED_ROOT_ENTRIES, UNIFIED_ROOT_MODE, assertUnifiedRootEntries } from './dev070-unified-root-migration.mjs'
 import { PROJET_NAME_ENTRY, PROJET_NAME_MODE, assertProjetNameEntries } from './dev057-projet-name-migration.mjs'
 import { EMPLOYEE_DEADLINE_MODE, EMPLOYEE_DEADLINE_ENTRY, PROJET_SIGNIN_ENTRY, PROJET_SIGNIN_MODE, assertCurrentOrgmasterMigrationEntries, assertProjetSigninEntries } from './dev057-projet-signin-migration.mjs'
 import { UNIFIED_PDM_ENTRY, UNIFIED_PDM_MODE, assertUnifiedPdmEntries } from './dev057-unified-pdm-migration.mjs'
@@ -276,9 +277,10 @@ export function unwrapMigrationTransaction(bytes) {
 export function buildDev040MigrationBundle(profile, n1cPackage, files, sourceRevision, selection = {}) {
   if (!selection || typeof selection !== 'object' || Array.isArray(selection)
     || Object.keys(selection).some(key => !['releaseMode', 'expectedManifestSha256', 'executionMode'].includes(key))
-    || ![undefined, null, AI_CONNECTION_MODE, LOGIN_PERFORMANCE_MODE, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE,FULL_ACCESS_MODE,CANONICAL_WRITE_MODE,GREASE_ADMIN_MODE,EMPLOYEE_LINK_MODE,GOVERNANCE_UPDATE_MODE,APP_ADMIN_FULL_MODE,CENTRAL_EMPLOYEE_MODE,EMPLOYEE_DEADLINE_MODE,GOVERNANCE_READ_MODE,PROJET_NAME_MODE,ERP_EXPENSE_MODE,PROJET_SIGNIN_MODE,UNIFIED_PDM_MODE].includes(selection.releaseMode)
+    || ![undefined, null, AI_CONNECTION_MODE, LOGIN_PERFORMANCE_MODE, DEV057_PROJED_RELEASE_MODE, DEV057_EXTERNAL_RELEASE_MODE,FMS_PROJECTION_CURRENT_RELEASE_MODE,ADMIN_SCOPE_MODE,GREASE_TRAP_MODE,FULL_ACCESS_MODE,CANONICAL_WRITE_MODE,GREASE_ADMIN_MODE,EMPLOYEE_LINK_MODE,GOVERNANCE_UPDATE_MODE,APP_ADMIN_FULL_MODE,CENTRAL_EMPLOYEE_MODE,EMPLOYEE_DEADLINE_MODE,GOVERNANCE_READ_MODE,UNIFIED_ROOT_MODE,PROJET_NAME_MODE,ERP_EXPENSE_MODE,PROJET_SIGNIN_MODE,UNIFIED_PDM_MODE].includes(selection.releaseMode)
     || ![undefined, 'full_release', 'migration_only'].includes(selection.executionMode)
     || (selection.expectedManifestSha256 != null && !H64.test(selection.expectedManifestSha256))) fail('MIGRATION_SELECTION_INVALID')
+  if (selection.releaseMode === UNIFIED_ROOT_MODE && selection.executionMode === 'migration_only') fail('UNIFIED_ROOT_FULL_RELEASE_REQUIRED')
   if (selection.releaseMode === PROJET_NAME_MODE && selection.executionMode === 'migration_only') fail('PROJET_NAME_FULL_RELEASE_REQUIRED')
   if (selection.releaseMode === ERP_EXPENSE_MODE && selection.executionMode === 'migration_only') fail('ERP_EXPENSE_FULL_RELEASE_REQUIRED')
   if (selection.releaseMode === PROJET_SIGNIN_MODE && selection.executionMode !== 'migration_only') fail('PROJET_SIGNIN_MIGRATION_ONLY_REQUIRED')
@@ -286,7 +288,7 @@ export function buildDev040MigrationBundle(profile, n1cPackage, files, sourceRev
   // Validate the entire current generation, including the deferred 069 SQL.
   // A selected release must never hide an unreviewed or corrupted suffix.
   assertProfileMigrationEntries(profile.migrations.entries)
-  const authorities = selection.releaseMode === LOGIN_PERFORMANCE_MODE ? [...profile.migrations.entries.slice(0,90),...GOVERNANCE_READ_ENTRIES,...LOGIN_PERFORMANCE_ENTRIES] : selection.releaseMode === GOVERNANCE_READ_MODE ? [...profile.migrations.entries.slice(0,90), ...GOVERNANCE_READ_ENTRIES] : selection.releaseMode === PROJET_NAME_MODE ? [...profile.migrations.entries, ...ERP_EXPENSE_ENTRIES, PROJET_NAME_ENTRY] : selection.releaseMode === ERP_EXPENSE_MODE ? [...profile.migrations.entries, ...ERP_EXPENSE_ENTRIES] : profile.migrations.entries
+  const authorities = selection.releaseMode === LOGIN_PERFORMANCE_MODE ? [...profile.migrations.entries.slice(0,90),...GOVERNANCE_READ_ENTRIES,...LOGIN_PERFORMANCE_ENTRIES] : selection.releaseMode === GOVERNANCE_READ_MODE ? [...profile.migrations.entries.slice(0,90), ...GOVERNANCE_READ_ENTRIES] : selection.releaseMode === UNIFIED_ROOT_MODE ? [...profile.migrations.entries,...ERP_EXPENSE_ENTRIES,PROJET_NAME_ENTRY,...UNIFIED_ROOT_ENTRIES] : selection.releaseMode === PROJET_NAME_MODE ? [...profile.migrations.entries, ...ERP_EXPENSE_ENTRIES, PROJET_NAME_ENTRY] : selection.releaseMode === ERP_EXPENSE_MODE ? [...profile.migrations.entries, ...ERP_EXPENSE_ENTRIES] : profile.migrations.entries
   const selectedFiles = new Map(authorities.filter(entry => files.has(entry.path)).map(entry => [entry.path, files.get(entry.path)]))
   verifyDev040MigrationBytes({...profile,migrations:{...profile.migrations,entries:authorities}}, selectedFiles)
   if (!Array.isArray(n1cPackage?.entries) || n1cPackage.entries.length !== profile.migrations.baselineCount) fail('MIGRATION_PACKAGE_INVALID')
@@ -303,6 +305,7 @@ export function buildDev040MigrationBundle(profile, n1cPackage, files, sourceRev
   if (selection.releaseMode === AI_CONNECTION_MODE) assertAiConnectionEntries(entries)
     else if (selection.releaseMode === LOGIN_PERFORMANCE_MODE) assertLoginPerformanceEntries(entries)
   else if (selection.releaseMode === GOVERNANCE_READ_MODE) assertGovernanceReadEntries(entries)
+  else if (selection.releaseMode === UNIFIED_ROOT_MODE) assertUnifiedRootEntries(entries)
   else if (selection.releaseMode === PROJET_NAME_MODE) assertProjetNameEntries(entries)
   else if (selection.releaseMode === ERP_EXPENSE_MODE) assertErpExpenseEntries(entries)
   else assertProfileMigrationEntries(entries)
@@ -340,7 +343,7 @@ export function buildDev040OwnerMigrationBundle(profile, n1cPackage, files, sour
     const historicalProfile = {...profile,migrations:{...profile.migrations,entries:profile.migrations.entries.slice(0,90)}}
     const historical = buildDev040MigrationBundle(historicalProfile,n1cPackage,files,sourceRevision,{executionMode})
     if (historical.bundle.manifestSha256 === expectedManifestSha256) return historical
-    for (const [mode, suffix] of [[AI_CONNECTION_MODE,[...GOVERNANCE_READ_ENTRIES,...LOGIN_PERFORMANCE_ENTRIES,...AI_CONNECTION_ENTRIES]],[LOGIN_PERFORMANCE_MODE,[...GOVERNANCE_READ_ENTRIES,...LOGIN_PERFORMANCE_ENTRIES]],[GOVERNANCE_READ_MODE,GOVERNANCE_READ_ENTRIES],[ERP_EXPENSE_MODE,ERP_EXPENSE_ENTRIES],[PROJET_NAME_MODE,[...ERP_EXPENSE_ENTRIES,PROJET_NAME_ENTRY]]]) {
+    for (const [mode, suffix] of [[AI_CONNECTION_MODE,[...GOVERNANCE_READ_ENTRIES,...LOGIN_PERFORMANCE_ENTRIES,...AI_CONNECTION_ENTRIES]],[LOGIN_PERFORMANCE_MODE,[...GOVERNANCE_READ_ENTRIES,...LOGIN_PERFORMANCE_ENTRIES]],[GOVERNANCE_READ_MODE,GOVERNANCE_READ_ENTRIES],[ERP_EXPENSE_MODE,ERP_EXPENSE_ENTRIES],[UNIFIED_ROOT_MODE,[...ERP_EXPENSE_ENTRIES,PROJET_NAME_ENTRY,...UNIFIED_ROOT_ENTRIES]],[PROJET_NAME_MODE,[...ERP_EXPENSE_ENTRIES,PROJET_NAME_ENTRY]]]) {
       if (!suffix.every(entry => files.has(entry.path))) continue
       const adopted = buildDev040MigrationBundle(profile,n1cPackage,files,sourceRevision,{releaseMode:mode,executionMode})
       if (adopted.bundle.manifestSha256 === expectedManifestSha256) return adopted
@@ -348,7 +351,7 @@ export function buildDev040OwnerMigrationBundle(profile, n1cPackage, files, sour
     fail('MIGRATION_MANIFEST_MISMATCH')
   }
   return buildDev040MigrationBundle(profile, n1cPackage, files, sourceRevision, {
-    releaseMode: [AI_CONNECTION_MODE,LOGIN_PERFORMANCE_MODE,GOVERNANCE_READ_MODE,PROJET_NAME_MODE,ERP_EXPENSE_MODE, EMPLOYEE_DEADLINE_MODE, PROJET_SIGNIN_MODE, DEV057_PROJED_RELEASE_MODE].includes(releaseMode) ? releaseMode : null,
+    releaseMode: [AI_CONNECTION_MODE,LOGIN_PERFORMANCE_MODE,GOVERNANCE_READ_MODE,UNIFIED_ROOT_MODE,PROJET_NAME_MODE,ERP_EXPENSE_MODE, EMPLOYEE_DEADLINE_MODE, PROJET_SIGNIN_MODE, DEV057_PROJED_RELEASE_MODE].includes(releaseMode) ? releaseMode : null,
     executionMode, expectedManifestSha256,
   })
 }
@@ -376,6 +379,13 @@ export function buildDev040MigrationBundleForIntent(profile, n1cPackage, files, 
   if (GOVERNANCE_READ_ENTRIES.every(entry => files.has(entry.path))) {
     const governance = buildDev040OwnerMigrationBundle(profile,n1cPackage,files,intent.sourceRevision,{releaseMode:GOVERNANCE_READ_MODE,executionMode})
     if (governance.bundle.manifestSha256 === intent.migrationManifestSha256) return governance
+  }
+  if (UNIFIED_ROOT_ENTRIES.every(entry=>files.has(entry.path))) {
+    const names = buildDev040OwnerMigrationBundle(profile,n1cPackage,files,intent.sourceRevision,{releaseMode:UNIFIED_ROOT_MODE,executionMode:'full_release'})
+    if (names.bundle.manifestSha256 === intent.migrationManifestSha256) {
+      if (executionMode !== 'full_release') fail('UNIFIED_ROOT_FULL_RELEASE_REQUIRED')
+      return names
+    }
   }
   if (files.has(PROJET_NAME_ENTRY.path)) {
     const names = buildDev040OwnerMigrationBundle(profile,n1cPackage,files,intent.sourceRevision,{releaseMode:PROJET_NAME_MODE,executionMode:'full_release'})

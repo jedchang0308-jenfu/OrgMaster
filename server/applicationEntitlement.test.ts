@@ -67,7 +67,7 @@ async function writeDocument(root: string, document: Awaited<ReturnType<typeof r
 }
 
 describe('DEV-039 generic Financial entitlement v2', () => {
-  it('includes role assignment management and publication only for the current exact FMS full-access appointment', async () => {
+  it('inherits assignment management and publication from the platform, then requires an exact FMS appointment after revocation', async () => {
     const root = await fixtureRoot()
     const { document } = await readGovernanceStore(root)
     await writeDocument(root, document)
@@ -77,10 +77,15 @@ describe('DEV-039 generic Financial entitlement v2', () => {
     version.policy.administration = policy.administration
     version.policy.applications.push({ id: 'financial-management-system', name: 'JF-FMS', status: 'active' })
     const grant = version.policy.administration!.grants[1]
+    const platform = version.policy.administration!.grants[0]
     for (const capability of [FINANCIAL_ROLE_ASSIGNMENT_MANAGE, FINANCIAL_ROLE_ASSIGNMENT_PUBLISH]) {
       grant.status = 'active'
       grant.applicationId = 'orgmaster'
       grant.catalogBinding = fullAccessDefinitionBindings.orgmaster
+      platform.status = 'active'
+      expect(() => assertFinancialAuthority(document, actor, capability, adminAt)).not.toThrow()
+      expect(() => assertFinancialAuthority(document, { ...actor, principalId: 'other-account' }, capability, adminAt)).toThrow()
+      platform.status = 'revoked'
       expect(() => assertFinancialAuthority(document, actor, capability, adminAt)).toThrow()
       grant.applicationId = 'financial-management-system'
       grant.catalogBinding = administrativeDefinitionBindings['financial-management-system']

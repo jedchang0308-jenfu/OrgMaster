@@ -90,7 +90,7 @@ describe('DEV-009 privileged assignment policy', () => {
     expect(hasCrossAppOverride(document, actor, now)).toBe(false)
   })
 
-  it('keeps a platform-only administrator out of the old privileged assignment entry', () => {
+  it('lets a platform administrator manage assignments with or without direct app grants', () => {
     const document = fixture()
     const version = document.publishedVersions[0]
     if (version.kind !== 'assignment-governance-v3') throw Error('fixture')
@@ -99,7 +99,7 @@ describe('DEV-009 privileged assignment policy', () => {
     administration.grants[0].principalId = actor.principalId
     administration.grants[0].employeeId = actor.employeeId!
     version.policy.administration = administration
-    expect(hasCrossAppOverride(document, actor, now)).toBe(false)
+    expect(hasCrossAppOverride(document, actor, now)).toBe(true)
     version.policy.administration.grants.push({ ...administrationFixture().policy.administration!.grants[1], principalId: actor.principalId, employeeId: actor.employeeId! })
     expect(hasCrossAppOverride(document, actor, now)).toBe(true)
   })

@@ -138,10 +138,10 @@ export async function readAdministrationStoreFixtureSnapshot({admin,handle}){
 
 /** A second independent native target for command/concurrency cases. Arrange
  * isolated Directory observations, then use the existing native bind command. */
-export async function createAdditionalAdministrationTargetFixture({admin,handle},{employeeId='employee-two'}={}){
+export async function createAdditionalAdministrationTargetFixture({admin,handle},{employeeId='employee-two',email='second@example.invalid'}={}){
  if(handle.targetClass!=='task-owned-local'||handle.host!=='127.0.0.1'||!/^dev014_[a-f0-9]{20}$/.test(handle.databaseName))throw new Error('DEV070_FIXTURE_TARGET_REQUIRED')
  if((await admin.query('SELECT 1 FROM orgmaster_contract.v_principal_alias_history_v1 WHERE employee_id=$1',[employeeId])).rows.length)throw new Error('DEV070_FIXTURE_EMPLOYEE_ALREADY_HAS_HISTORY')
- const identityId=randomUUID(),principalId=`principal-managed:${identityId}`,issuer='https://securetoken.google.com/isolated-native-project',subject=randomUUID(),email='second@example.invalid'
+ const identityId=randomUUID(),principalId=`principal-managed:${identityId}`,issuer='https://securetoken.google.com/isolated-native-project',subject=randomUUID()
  await enableFixtureNativeAdmission(admin)
  await admin.query(`INSERT INTO orgmaster_core.managed_daily_identities(identity_record_id,employee_id,principal_id,directory_customer_id,directory_user_id,last_verified_primary_email,link_state,created_by,updated_by)
  VALUES($1,$2,$3,'fixture-customer',$4,$5,'directory_linked_pending_auth','dev070-fixture','dev070-fixture')`,[identityId,employeeId,principalId,randomUUID(),email])
@@ -175,12 +175,12 @@ const fullAccessFixtureMigrations = [
 ]
 
 /** One task-owned disposable cluster; the callback owns no persistent database. */
-export async function withAdministrationPostgresFixture(callback, { orgmasterRoot = process.cwd(), platformRoot = 'C:/VIBE CODING/Jenfu-Platform', capacityPopulation, includeScopedReaders = true, includeV2Definitions = true, includeFullAccess = false, maxConnections=16 } = {}) {
+export async function withAdministrationPostgresFixture(callback, { orgmasterRoot = process.cwd(), platformRoot = 'C:/VIBE CODING/Jenfu-Platform', capacityPopulation, includeScopedReaders = true, includeV2Definitions = true, includeFullAccess = false, maxConnections=16, httpsIssuer=false } = {}) {
  const manager = createDisposablePostgresManager({maxConnections})
  const handle = await manager.startDisposablePostgres({ purpose: 'DEV-070 administration isolated owner transaction' })
  const clients = []
  try {
-  const baseline = await initializeLifecycleFixture(handle, { orgmasterRoot, platformRoot,
+  const baseline = await initializeLifecycleFixture(handle, { orgmasterRoot, platformRoot, httpsIssuer,
     ...(capacityPopulation === undefined ? {} : { capacityPopulation }) })
   await handle.client.query('CREATE ROLE fms_runtime LOGIN; GRANT jenfu_orgmaster_migrator TO postgres')
   if (includeFullAccess) await handle.client.query('CREATE ROLE jenfu_grease_trap_runtime NOLOGIN')

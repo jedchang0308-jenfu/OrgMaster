@@ -16,6 +16,7 @@ import * as persistence from './orgmasterPersistenceRepository'
 import type { OrgmasterSession } from './orgmasterSessionRepository'
 import { LOCAL_IDENTITY_ISSUER } from '../contracts/local-principal-sandbox/v1/protocol.mjs'
 import { administrationFixture } from '../src/governance/administration.fixtures'
+import { writeSyntheticWorkspaceFixture } from './syntheticWorkspaceFixture'
 describe('governance API boundary', () => { it('registers the plugin and accepts only the fixed loopback dev identity', () => { expect(orgmasterGovernanceApiPlugin().name).toBe('orgmaster-local-governance-api'); const request = { socket: { remoteAddress: '127.0.0.1' }, headers: { 'x-orgmaster-dev-issuer': DEV_ISSUER, 'x-orgmaster-dev-subject': DEV_SUBJECT } } as any; expect(resolveDevelopmentIdentity(request, true)?.principalId).toBe('dev-principal-local-admin'); expect(resolveDevelopmentIdentity(request, false)).toBeNull() }) })
 
 describe('governance API failure mapping', () => {
@@ -431,8 +432,9 @@ describe('DEV-060 app permission projection HTTP contract', () => {
       await rm(root, { recursive: true, force: true })
     }
   })
-  it('projects a platform-only Principal to the isolated appointment entry and rejects ordinary governance reads', async () => {
+  it('projects a platform-only Principal to all governance operations and removes access on revocation', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dev070-root-only-http-'))
+    await writeSyntheticWorkspaceFixture(root)
     const current = await ensureGovernanceStore(root)
     const document = current.document
     const policy = structuredClone(document.draft)
@@ -457,10 +459,10 @@ describe('DEV-060 app permission projection HTTP contract', () => {
     try {
       const base = `http://127.0.0.1:${address.port}/api/orgmaster/governance`
       const projection = await (await fetch(`${base}/session`)).json()
-      expect(projection.management).toMatchObject({ administrationAccess: true, workspaceAccess: false, crossAppOverride: false })
-      expect(Object.values(projection.permissions).every(value => value === false)).toBe(true)
+      expect(projection.management).toMatchObject({ administrationAccess: true, workspaceAccess: true, crossAppOverride: true, financialAssignmentAccess:true })
+      expect(Object.values(projection.permissions).every(value => value === true)).toBe(true)
       for (const path of ['/', '/audit', '/versions/published-root-only', '/commands/known-command', '/privileged-assignments?applicationId=ai-pdm&stableRoleId=role-system-admin', '/applications/ai-pdm/role-capabilities', '/applications/financial-management-system/management-grants']) {
-        expect((await fetch(`${base}${path}`)).status).toBe(403)
+        expect((await fetch(`${base}${path}`)).status,path).toBe(200)
       }
       document.publishedVersions[0].policy.administration!.grants[0].status = 'revoked'
       await writeFile(getGovernancePaths(root).current, JSON.stringify(document))

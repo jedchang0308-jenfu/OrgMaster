@@ -72,6 +72,10 @@ ERP production source alignment (2026-12-11): master now owns formal `093_dev057
 
 ERP late admission (2026-12-14) supersedes the 12/11 prefix above. After the exact 118-entry profile including DEV-074, the ERP-only full release appends 124, 094, 095, 125 and 126 in ledger order 119–123. Each commit must leave the existing Portal readable. See [DEV-057](../../ai-doc/specs/DEV-057-identity-and-grant-contract-boundary.md#erp-after-login-1214). Never sort these by filename.
 
+### 平台超管統一權限（DEV-070 / Platform DEV-022，138、139、140）
+
+候選模式 `--dev070-unified-root-append` 限完整發布，只能在 137 號已核對的 134 筆之後依序追加第 135 至 137 筆。來源與執行雜湊、前綴、授權及收據由原有執行器驗證，拒絕混合模式、單獨遷移及重送。若中斷在第 135 或 136 筆，僅允許執行器核對已提交前綴後續行剩餘遷移。後續沿用已採用的 137 筆。測試入口為 `node --test scripts/dev070-unified-root-migration.test.mjs`。目前僅隔離驗證。回復應用時保留已套用遷移，跨站權限回復須另行核准前向修正。
+
 ### ProJet 本人中文姓名查詢（DEV-057，137）
 
 `orgmaster_contract.read_projed_employee_name_v1(text,text)` 僅回傳有效的 Principal、Google subject 及員工連結一致的顯示資料。不得作為授權依據。既有查詢與授權保留。ProJet 只在建立工作階段時讀取，無中文姓名時維持原暱稱。

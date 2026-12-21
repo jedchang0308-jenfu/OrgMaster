@@ -3,6 +3,7 @@ import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
 import {GovernanceAdministrators} from './GovernanceAdministrators'
+import {GovernanceAdministratorRow} from './GovernanceAdministratorAssignments'
 import {GovernanceApiError} from '../governance/apiClient'
 const api=vi.hoisted(()=>({loadAdministrationWorkspace:vi.fn(),previewAdministration:vi.fn(),commitAdministration:vi.fn(),loadAdministrationCommand:vi.fn()}))
 vi.mock('../governance/apiClient',async original=>({...await original<typeof import('../governance/apiClient')>(),...api}))
@@ -13,6 +14,19 @@ const button=(text:string)=>[...host.querySelectorAll('button')].find(value=>val
 beforeEach(()=>{vi.clearAllMocks();(globalThis as Record<string,unknown>).IS_REACT_ACT_ENVIRONMENT=true;host=document.createElement('div');document.body.append(host);root=createRoot(host);api.loadAdministrationWorkspace.mockResolvedValue({payload:workspace});api.previewAdministration.mockResolvedValue({payload:{previewHash:'c'.repeat(64),diff:{result:'applied',employeeId:'e-a',applicationId:'orgmaster',operation:'grant_application_administrator'}}});api.commitAdministration.mockResolvedValue({payload:{commandId:'id',administrationVersion:2,activation:'pending'}})})
 afterEach(()=>{act(()=>root.unmount());host.remove()})
 const render=()=>act(async()=>root.render(<GovernanceAdministrators employees={[{id:'e-a',name:'張仕杰'}] as never}/>))
+it('distinguishes inherited access from direct appointments and hides revoked roots', async () => {
+ const grants=['active','revoked'].map((status,i)=>({status,roleCode:'platform_super_admin',employeeId:'e-'+i,
+   validFrom:'2026-01-01T00:00:00Z',validTo:null}))
+ const show=async(applicationId:'platform'|'financial-management-system')=>act(async()=>root.render(
+   <table><tbody><GovernanceAdministratorRow applicationId={applicationId} grants={grants as never}
+    employeeName={id=>id} at={Date.parse('2026-12-21T00:00:00Z')} canManage onOpen={vi.fn()} /></tbody></table>))
+ await show('platform')
+ expect(host.textContent).toContain('全系統全部權限')
+ await show('financial-management-system')
+ expect(host.textContent).toContain('繼承自平台超管 · e-0')
+ expect(host.textContent).not.toContain('e-1')
+ expect(host.querySelectorAll('.governance-matrix__person-name')).toHaveLength(0)
+})
 async function select(index:number,value:string){await act(async()=>{const element=host.querySelectorAll('select')[index];element.value=value;element.dispatchEvent(new Event('change',{bubbles:true}))})}
 async function reason(value:string){await act(async()=>{const element=host.querySelector('input')!;Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(element,value);element.dispatchEvent(new Event('input',{bubbles:true}))})}
 it('shows owner initialization without a public self-grant action',async()=>{api.loadAdministrationWorkspace.mockResolvedValue({payload:{...workspace,initialized:false,admission:{read:true,mutate:false}}});await render();expect(host.textContent).toContain('一次性初始化');expect(host.querySelector('form')).toBeNull();expect(api.commitAdministration).not.toHaveBeenCalled()})

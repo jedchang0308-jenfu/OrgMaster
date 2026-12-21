@@ -1,5 +1,19 @@
 # DEV-070：平台超級管理員權威與首次初始化
 
+## 2026-12-21 · Platform DEV-022 統一權限（候選，未發布）
+
+本節取代下文平台任用不繼承業務權限的舊決策。每一位有效平台超管都擁有 Portal 與六應用的全部業務及管理權限。任免仍沿用既有原生操作，平台任用只接受已驗證的 Principal 與在職 Employee 精確配對，不依姓名、電子郵件、資料庫角色或前端宣告推定。直接任用獨立保存，與繼承重疊時使用平台來源一次。撤任後只剩仍有效的直接任用與一般業務授權。
+
+登入時各應用由其 runtime 以 orgmaster_contract.read_platform_super_admin_v1(principal,employee,application) 交叉核對。回傳至多一筆，含平台任用 ID、任用版本與效期。站別採 orgmaster、ai-pdm、financial-management-system、projed、grease-trap、erp-hcm。Portal 讀取各站可見性。平台任免的 lifecycle 事件不指定 affectedApplicationIds，代表全部站點。本站在同交易撤銷本人舊工作階段，投影在交付完成前保持關閉。無新增正式任用、授予雲端權限或直接改寫其他站資料。
+
+AI-PDM 沿用 read_ai_pdm_session_authority_v1 的單次登入快照。只有繼承自有效平台任用、與來源任用編號相同的全域管理員項目附布林欄位 `platform_super_admin: true`，直接管理員及其他授權都省略。來源版本隨任免寫入更新，平台任用的未來生效與到期時間納入 next_boundary。不可由本站管理員角色反推平台身分。
+
+ERP 的交接候選查詢 read_erp_handoff_staff_v1() 僅授予 jenfu_erp_authority_reader，供交接業務選人。只列在職、當前 ERP 職務有效且身分唯一的人員，回傳 principal_id、employee_id、display_name、role_codes。員工同有普通及特權身分時優先使用普通業務身分，同級有歧義時排除。名冊不替代登入或交接操作判權。
+
+140 號修正發布過程的員工關係判讀。原先先退休舊批次，權威指標尚未切往新批次時，在職關係暫時消失，ProJet 會撤銷未受影響者的主站與 Quick 工作階段。現在同交易內先啟用新批次並切換指標，再退休舊批次。關係比較等現行員工狀態同步後執行，保留原有鎖定、來源版本核對、任免檢查與變更撤銷。停用、改綁或效期真的發生變動時仍需撤銷。
+
+隔離驗證使用 scripts/dev070-unified-super-admin-postgres.mjs，由 Platform 的 DEV-022 驗收入口載入合成的兩名超管及一般員工。版本、各站結果與待驗範圍見 Platform DEV-022。發布前另依 db/migrations/README.md 核對不可變的遷移前綴。禁止用正式資料庫執行測試。
+
 ## 2026-12-02：本次治理介面發布準備
 
 本次發布包含此對話已提交的角色指派即時發布、使用者管理與管理員介面整併、變更紀錄彈窗與排版，以及舊入口移除。工作樹中另案情境草稿與職掌圖未提交內容不納入。本機合成身分與 local/051 adapter 不加入正式 migration 清單，也不執行初始化或任用轉移。
