@@ -67,9 +67,10 @@ it('keeps a known hold beyond 90 seconds through 404, expired signals and schedu
   vi.useFakeTimers()
   try {
     api.getCurrentSession.mockResolvedValue(session)
+    const permissions = globalThis.fetch
     let state = 'maintenance'
     vi.stubGlobal('fetch', (path: string) => {
-      if (path !== '/api/service-status') return fetcher()
+      if (path !== '/api/service-status') return permissions(path)
       if (state === 'missing') return new Response(null, { status: 404 })
       const now = Date.now()
       return Response.json({ version: 1, eventId: 'event', scope: 'all', code: 'SERVICE_MAINTENANCE',
