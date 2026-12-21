@@ -707,9 +707,10 @@ export async function probeMaintenance(origin, read = fetch) {
     if (!old && type === accept && path === '/') valid = body.includes('<h1>OrgMaster 維護中</h1>') && body.includes('60 秒')
     if (!old && type === accept && path !== '/') {
       const data = JSON.parse(body)
+      const now = Date.now()
       valid = data.code === 'SERVICE_MAINTENANCE' && data.retryAfterSeconds === 60 &&
         (path !== '/api/service-status' || (data.version === 1 && data.scope === 'all' && data.state === 'maintenance' &&
-          data.eventId === 'orgmaster-hold' && Date.parse(data.updatedAt) < Date.parse(data.expiresAt) && Date.parse(data.expiresAt) > Date.now()))
+          data.eventId === 'orgmaster-hold' && Date.parse(data.updatedAt) <= now + 2000 && Date.parse(data.updatedAt) < Date.parse(data.expiresAt) && Date.parse(data.expiresAt) > now))
     }
     if (!valid || old !== legacy || result.status !== 503 || result.headers.has('set-cookie') ||
         result.headers.get('cache-control') !== 'no-store' || result.headers.get('retry-after') !== '60')
