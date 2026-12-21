@@ -37,6 +37,16 @@ describe('duty domain', () => {
     expect(deriveDutyAnomalies(withExecutor)).toEqual([{ id: 'duty:duty-a:missing-primary', type: 'missing-primary-executor', severity: 'medium', dutyId: 'duty-a' }])
   })
 
+  it('keeps primary execution independent of the order of other assignees', () => {
+    const relations: OrgDirectoryState['dutyPositionRelations'] = ['a', 'b'].map(id => ({
+      id, dutyId: 'duty-a', relationType: 'execute', target: { kind: 'position', positionId: 'pos-' + id },
+      isPrimaryExecutor: id === 'a', order: 0,
+    }))
+    for (const dutyPositionRelations of [relations, [...relations].reverse()]) {
+      expect(deriveDutyAnomalies({ ...baseState, dutyPositionRelations })).toEqual([])
+    }
+  })
+
   it('preserves one row while filtering by any matching anomaly', () => {
     const state = { ...baseState, dutyPositionRelations: [{ id: 'rel-a', dutyId: 'duty-a', relationType: 'execute' as const, target: { kind: 'pending-reassignment' as const, formerPositionId: 'gone', formerPositionTitle: '舊職位', formerDepartmentId: 'dept-a', formerDepartmentName: '製造部' }, isPrimaryExecutor: true, order: 4 }] }
     const anomalies = deriveDutyAnomalies(state)

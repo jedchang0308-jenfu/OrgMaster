@@ -1,3 +1,4 @@
+import { firstById, groupBy } from '../collections'
 import type { OrgDirectoryState } from '../types'
 import { aiPdmRoleSelectable } from './assignmentSurface'
 import type { ExternalRoleCatalogRoleV1, GovernanceRoleAssignmentV2, GovernanceScopeV1 } from './types'
@@ -71,14 +72,19 @@ export function recommendationSources(state: OrgDirectoryState, assignments: Gov
   const assignedPositions = new Set(currentAssignments.map(value => value.positionId))
   const positions = state.positions.filter(position => position.status === 'active' && assignedPositions.has(position.id)
     && (request.scope.kind !== 'department' || position.departmentId === request.scope.value))
+  const roles = firstById(state.roles)
+  const departments = firstById(state.departments)
+  const parents = firstById(state.positions.filter(p => p.status === 'active'))
+  const duties = firstById(state.duties)
+  const relations = groupBy(state.dutyPositionRelations, r => r.target.kind === 'position' ? r.target.positionId : null)
   const context: RecommendationPosition[] = positions.map(position => ({
     positionId: position.id, title: position.title,
-    organizationRole: state.roles.find(role => role.id === position.roleId)?.name ?? '',
-    department: state.departments.find(department => department.id === position.departmentId)?.name ?? '',
-    parentTitle: state.positions.find(parent => parent.id === position.parentPositionId && parent.status === 'active')?.title ?? null,
-    duties: state.dutyPositionRelations.flatMap(relation => {
-      if (relation.target.kind !== 'position' || relation.target.positionId !== position.id || (relation.relationType !== 'execute' && relation.relationType !== 'review')) return []
-      const duty = state.duties.find(value => value.id === relation.dutyId)
+    organizationRole: roles.get(position.roleId)?.name ?? '',
+    department: departments.get(position.departmentId)?.name ?? '',
+    parentTitle: parents.get(position.parentPositionId)?.title ?? null,
+    duties: (relations.get(position.id) ?? []).flatMap(relation => {
+      if (relation.relationType !== 'execute' && relation.relationType !== 'review') return []
+      const duty = duties.get(relation.dutyId)
       return duty ? [{ dutyId: duty.id, title: duty.title, description: duty.description ?? '', relation: relation.relationType }] : []
     }),
   }))
@@ -115,17 +121,22 @@ export function ruleRecommendationMatches(context: RecommendationPosition[], rol
 }
 
 export function expandRecommendationMatches(sources: ReturnType<typeof recommendationSources>, matches: RecommendationMatch[]) {
+  if (!matches.length) return []
   const candidates = new Map<string, EmployeeRecommendationCandidate>()
+  const employees = firstById(sources.employees)
+  const assignments = groupBy(sources.currentAssignments, a => a.positionId)
+  const positions = groupBy(sources.context, p => p.positionId)
   for (const match of matches) {
-    const position = sources.context.find(value => value.positionId === match.positionId)
+    const position = positions.get(match.positionId)?.[0]
     if (!position) continue
     const duties = position.duties.filter(duty => match.dutyIds.includes(duty.dutyId))
     const reason = duties.length ? `職掌：${duties.slice(0, 2).map(duty => duty.title).join('、')}` : `職位：${position.title}${position.organizationRole && position.organizationRole !== position.title ? `（${position.organizationRole}）` : ''}`
-    for (const assignment of sources.currentAssignments.filter(value => value.positionId === match.positionId)) {
-      const employee = sources.employees.find(value => value.id === assignment.employeeId)
+    for (const assignment of assignments.get(match.positionId) ?? []) {
+      const employee = employees.get(assignment.employeeId)
       if (!employee || candidates.has(employee.id)) continue
       candidates.set(employee.id, { employeeId: employee.id, name: employee.name, departmentName: position.department || '未設定部門', positionTitle: position.title, positionId: position.positionId, reason, basis: duties.length ? 'duty' : 'position' })
+      if (candidates.size === 8) return [...candidates.values()]
     }
   }
-  return [...candidates.values()].slice(0, 8)
+  return [...candidates.values()]
 }

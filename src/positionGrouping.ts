@@ -17,6 +17,7 @@ export function groupByDepartmentAndLevel<T>(
   organizationLevels: OrganizationLevel[],
   getPosition: (item: T) => Pick<PositionView, 'departmentId' | 'organizationLevelId'>,
 ): DepartmentLevelGroup<T>[] {
+  if (!items.length) return []
   const departmentOrder = new Map(departments.map((department, index) => [department.id, index]))
   const levelOrder = new Map(
     [...organizationLevels]
@@ -32,23 +33,25 @@ export function groupByDepartmentAndLevel<T>(
     const departmentId = position.departmentId ?? null
     const levelId = position.organizationLevelId ?? null
     const key = `${departmentId ?? 'unassigned-department'}:${levelId ?? 'unassigned-level'}`
-    const department = departmentId ? departmentById.get(departmentId) : undefined
+    const existing = groups.get(key)
+    if (existing) {
+      existing.items.push(item)
+      continue
+    }
     const level = levelId ? levelById.get(levelId) : undefined
-    const departmentLabel = department ? getDepartmentLabel(departments, department.id) : '未設定部門'
+    const departmentLabel = getDepartmentLabel(departmentById, departmentId)
     const levelLabel = level ? `L${level.order + 1} ${level.name}` : '未設定階級'
-    const group = groups.get(key) ?? {
+    groups.set(key, {
       key,
       departmentId,
       departmentLabel,
       levelId,
       levelLabel,
       label: `${departmentLabel} · ${levelLabel}`,
-      items: [],
+      items: [item],
       departmentIndex: departmentId ? departmentOrder.get(departmentId) ?? departments.length : departments.length,
       levelIndex: levelId ? levelOrder.get(levelId) ?? organizationLevels.length : organizationLevels.length,
-    }
-    group.items.push(item)
-    groups.set(key, group)
+    })
   }
 
   return [...groups.values()]

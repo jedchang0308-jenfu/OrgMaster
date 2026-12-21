@@ -402,10 +402,10 @@ export type OrgmasterLocalPrincipalSandbox = ReturnType<typeof createOrgmasterLo
 export function createOrgmasterLocalPrincipalSandbox({
   environment = process.env,
   listenerVerifier = createOrgmasterLocalListenerVerifier(),
-  poolFactory = (connectionString: string) => new pg.Pool({
+  poolFactory = (connectionString: string, connectionWaitMs = 2500) => new pg.Pool({
     connectionString,
     application_name: 'orgmaster-local-principal-sandbox',
-    connectionTimeoutMillis: 2500,
+    connectionTimeoutMillis: connectionWaitMs,
     idleTimeoutMillis: 30_000,
     query_timeout: 5000,
     statement_timeout: 5000,
@@ -429,14 +429,17 @@ export function createOrgmasterLocalPrincipalSandbox({
       catch { throw new OrgmasterLocalPrincipalSandboxError(browserMutation ? 403 : 403, 'auth_origin_invalid') }
     }
     if (pool && poolUrl !== config.databaseUrl) return unavailable()
-    pool ??= poolFactory(config.databaseUrl)
+    // This local profile checks the portal while holding a client. Allow adjacent
+    // panel requests to queue through the same bounded introspection window.
+    const portalTimeoutMs = profile.sandboxId === 'shared-daily' && config.origin === 'http://localhost:1010' ? 15000 : undefined
+    pool ??= poolFactory(config.databaseUrl, portalTimeoutMs)
     poolUrl ||= config.databaseUrl
     const client = await pool.connect()
     try {
       await assertLocalDatabaseTarget(client, config, profile)
       return { config, profile, listenAddress, client, pool: pool!, localClient: createLocalSandboxClient({
         config, clientId: 'orgmaster', key: profile.key, fetch: fetchImpl,
-        ...(profile.sandboxId === 'shared-daily' && config.origin === 'http://localhost:1010' ? { timeoutMs: 15000 } : {}),
+        ...(portalTimeoutMs && { timeoutMs: portalTimeoutMs }),
       }) }
     } catch (error) {
       client.release()

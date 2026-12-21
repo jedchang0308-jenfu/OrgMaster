@@ -1,3 +1,4 @@
+import { groupBy } from './collections'
 import { getActiveAssignments, type AssignmentOptions } from './assignments'
 import type { Assignment, Department, OrgMember, Position, PositionView } from './types'
 
@@ -10,12 +11,7 @@ export function buildPositionViews(
   asOf = TODAY,
 ): PositionView[] {
   const positionById = new Map(positions.map((position) => [position.id, position]))
-  const assignmentsByPosition = new Map<string, Assignment[]>()
-  for (const assignment of getActiveAssignments(assignments, asOf)) {
-    const current = assignmentsByPosition.get(assignment.positionId) ?? []
-    current.push(assignment)
-    assignmentsByPosition.set(assignment.positionId, current)
-  }
+  const assignmentsByPosition = groupBy(getActiveAssignments(assignments, asOf), a => a.positionId)
 
   return members.flatMap((member) => {
     const position = positionById.get(member.id)
@@ -37,38 +33,34 @@ export function getDepartmentName(departments: Department[], departmentId: strin
   return departments.find((department) => department.id === departmentId)?.name ?? '未設定部門'
 }
 
-export function getDepartmentPath(departments: Department[], departmentId: string | null) {
+export function getDepartmentPath(departments: Department[] | ReadonlyMap<string, Department>, departmentId: string | null) {
   if (!departmentId) return []
-  const byId = new Map(departments.map((department) => [department.id, department]))
+  const byId = Array.isArray(departments) ? new Map(departments.map(d => [d.id, d])) : departments
   const path: Department[] = []
   const visited = new Set<string>()
   let current = byId.get(departmentId)
 
   while (current && !visited.has(current.id)) {
     visited.add(current.id)
-    path.unshift(current)
+    path.push(current)
     current = current.parentId ? byId.get(current.parentId) : undefined
   }
 
-  return path
+  return path.reverse()
 }
 
-export function getDepartmentLabel(departments: Department[], departmentId: string | null) {
+export function getDepartmentLabel(departments: Department[] | ReadonlyMap<string, Department>, departmentId: string | null) {
   return getDepartmentPath(departments, departmentId).map((department) => department.name).join(' / ') || '未設定部門'
 }
 
 export function getDepartmentDescendantIds(departments: Department[], departmentId: string) {
   const descendants = new Set<string>()
-  let changed = true
-  while (changed) {
-    changed = false
-    for (const department of departments) {
-      if (department.parentId && (department.parentId === departmentId || descendants.has(department.parentId)) && !descendants.has(department.id)) {
-        descendants.add(department.id)
-        changed = true
-      }
-    }
+  const children = groupBy(departments, department => department.parentId)
+  const visit = (id: string) => {
+    if (id) for (const child of children.get(id) ?? []) descendants.add(child.id)
   }
+  visit(departmentId)
+  for (const id of descendants) visit(id)
   return descendants
 }
 

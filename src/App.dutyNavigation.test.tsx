@@ -185,12 +185,15 @@ describe('App duty navigation handoff', () => {
     expect(capture.map!.onCreateDraft).toBeUndefined()
   })
 
-  it('withholds position commands during current maintenance and on touch devices', async () => {
+  it('enables position commands during authorized current maintenance and revokes them on exit or touch devices', async () => {
     await render()
     await act(async () => capture.toolbar!.onToggleCurrentMaintenance())
     expect(capture.toolbar!.workspaceMode).toBe('current-maintenance')
-    expect(capture.map!.onPositionCommand).toBeUndefined()
+    const maintenanceCommand = capture.map!.onPositionCommand
+    expect(maintenanceCommand).toBeTypeOf('function')
     await act(async () => capture.toolbar!.onToggleCurrentMaintenance())
+    expect(capture.map!.onPositionCommand).toBeUndefined()
+    expect(maintenanceCommand!({ type: 'PATCH_DUTY', dutyId: 'shared', title: 'blocked' })).toBeNull()
     expect(capture.map!.onOpenDraftWorkspace).toBeTypeOf('function')
     await selectVersion(draft.id)
     const command = capture.map!.onPositionCommand!

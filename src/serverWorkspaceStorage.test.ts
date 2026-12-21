@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { loadWorkspaceIndex, loadWorkspaceVersion, saveWorkspaceDocument } from './serverWorkspaceStorage'
-import { createOrgDocumentFile } from './documentStorage'
+import { sections, type SectionTags } from './workspace/sections'
+import { createWorkspaceManifest } from './versionWorkspace'
+import { createOrgDocumentFile, orgStateSignature } from './documentStorage'
 import { screenshotOrganizationState } from './screenshotData'
 
 afterEach(() => {
@@ -35,7 +37,7 @@ describe('workspace read cancellation', () => {
     await loadWorkspaceVersion('draft/1', controller.signal)
     await saveWorkspaceDocument('draft/1', createOrgDocumentFile(screenshotOrganizationState, 'copy'), 'rev-1', 'draft-edit')
     expect(fetchMock.mock.calls[0]).toEqual(['/api/orgmaster/workspace', { cache: 'no-store', signal: controller.signal }])
-    expect(fetchMock.mock.calls[1]).toEqual(['/api/orgmaster/workspace/versions/draft%2F1', { cache: 'no-store', signal: controller.signal }])
+    expect(fetchMock.mock.calls[1]).toEqual(['/api/orgmaster/workspace/versions/draft%2F1', { cache: 'no-store', signal: controller.signal, headers: { 'x-orgmaster-sections': 'v1' } }])
     expect(fetchMock.mock.calls[2][1]).toMatchObject({ method: 'PUT' })
     expect(fetchMock.mock.calls[2][1]).not.toHaveProperty('signal')
   })
@@ -52,4 +54,47 @@ describe('workspace read cancellation', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0][1]).not.toHaveProperty('method')
   })
+})
+
+describe('first workspace read', () => {
+  const time = '2026-12-01T00:00:00.000Z'
+  const version = { ...createWorkspaceManifest('current-1', time).entries[0], revision: 'rev-1', updatedAt: time }
+  const document = createOrgDocumentFile(screenshotOrganizationState, 'document')
+  const index = { app: 'OrgMaster', workspaceVersion: 1, currentVersionId: version.id, versions: [version], manifestRevision: 'rev-m' }
+
+  it('validates a bundled document without retaining a duplicate in the index', async () => {
+    const fetcher = vi.fn(async () => Response.json({ ...index, opening: { document, version } }))
+    vi.stubGlobal('fetch', fetcher)
+    const loaded = await loadWorkspaceIndex(undefined, null)
+    expect(fetcher).toHaveBeenCalledWith('/api/orgmaster/workspace', expect.objectContaining({ headers: { 'X-OrgMaster-Open': '*', 'x-orgmaster-sections': 'v1' } }))
+    expect(loaded).toMatchObject({ status: 'loaded', value: index, opening: { version } })
+    if (loaded.status !== 'loaded' || !loaded.opening) throw new Error('no valid document')
+    expect(loaded.value).not.toHaveProperty('opening')
+    expect(loaded.opening.signature).toBe(orgStateSignature(loaded.opening.document.state))
+  })
+
+  it('reuses only matching sections of the same version and never restores hidden links', async () => {
+    const sectionTags = Object.fromEntries(sections.map(key => [key, 'a'.repeat(64)])) as SectionTags
+    const base = { document, version, sectionTags }
+    const partial = { version, sectionTags, partial: 'v1', document: { ...document, state: {} } }
+    const fetcher = vi.fn().mockResolvedValueOnce(Response.json(partial))
+      .mockResolvedValueOnce(Response.json({ ...partial, sectionTags: { ...sectionTags, positions: 'b'.repeat(64) } }))
+      .mockResolvedValueOnce(Response.json(partial))
+    vi.stubGlobal('fetch', fetcher)
+    const result = await loadWorkspaceVersion(version.id, undefined, base)
+    expect(result.status).toBe('loaded')
+    if (result.status === 'loaded') {
+      expect(result.value.document.state.employees).toEqual(document.state.employees)
+      expect(result.value.document.state.dutyMap).toBeUndefined()
+    }
+    expect((await loadWorkspaceVersion(version.id, undefined, base)).status).toBe('failed')
+    expect((await loadWorkspaceVersion('other', undefined, base)).status).toBe('failed')
+  })
+
+  it.each([undefined, { document, version: { ...version, revision: 'old' } }, { document: {}, version }])(
+    'keeps the original version read path for missing or inconsistent openings %#', async opening => {
+      vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ...index, opening })))
+      expect(await loadWorkspaceIndex(undefined, 'current-1')).toEqual({ status: 'loaded', value: index })
+    },
+  )
 })

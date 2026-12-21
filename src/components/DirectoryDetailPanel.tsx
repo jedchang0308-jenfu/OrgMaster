@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { firstById, groupBy } from '../collections'
+import { useMemo, useState } from 'react'
 import { BriefcaseBusiness, Building2, ChevronDown, ChevronRight, UserRound } from 'lucide-react'
 import { groupByDepartmentAndLevel } from '../positionGrouping'
 import { resolveDirectSupervisor, type DirectSupervisorUnresolvedReason } from '../directSupervisor'
@@ -49,6 +50,19 @@ export function DirectoryDetailPanel({
   const employeeNumberManagementEnabled = useAuthSession()?.employeeNumberManagementEnabled === true
   const [expandedPositionIds, setExpandedPositionIds] = useState<Set<string>>(() => new Set())
 
+  const departmentId = selection.kind === 'departments' ? selection.id : null
+  const departmentData = useMemo(() => {
+    if (!departmentId) return
+    const department = departments.find(d => d.id === departmentId)
+    if (!department) return
+    const departmentEmployees = employees.filter(e => e.departmentIds.includes(departmentId))
+    const departmentPositions = members.filter(m => m.departmentId === departmentId)
+    const departmentPositionGroups = groupByDepartmentAndLevel(departmentPositions, departments, organizationLevels, p => p)
+    return { department, departmentEmployees, departmentPositions, departmentPositionGroups }
+  }, [departmentId, departments, employees, members, organizationLevels])
+  const expanded = expandedPositionIds.size > 0
+  const employeeById = useMemo(() => expanded && departmentId ? firstById(employees) : null, [expanded, departmentId, employees])
+
   const togglePositionEmployees = (positionId: string) => {
     setExpandedPositionIds((current) => {
       const next = new Set(current)
@@ -58,49 +72,51 @@ export function DirectoryDetailPanel({
     })
   }
 
-  if (selection.kind === 'employees') {
-    const employee = employees.find((item) => item.id === selection.id)
+  const employeeId = selection.kind === 'employees' ? selection.id : null
+  const employeeData = useMemo(() => {
+    if (!employeeId) return null
+    const employee = employees.find(item => item.id === employeeId)
     if (!employee) return null
-    const employeeAssignments = members.flatMap((member) => member.activeAssignments
-      .filter((assignment) => assignment.employeeId === employee.id)
-      .map((assignment) => ({ assignment, position: member })))
-      .sort((first, second) => (
-        Number(second.assignment.id === employee.primaryAssignmentId) - Number(first.assignment.id === employee.primaryAssignmentId)
-        || first.position.title.localeCompare(second.position.title, 'zh-Hant')
-      ))
-    const employeeDepartmentIds = Array.from(new Set([
-      ...employee.departmentIds,
-      ...employeeAssignments
-        .map(({ position }) => position.departmentId)
-        .filter((departmentId): departmentId is string => Boolean(departmentId)),
-    ]))
-    const primaryDepartmentId = employeeAssignments.find(({ assignment }) => assignment.id === employee.primaryAssignmentId)?.position.departmentId ?? null
-    const employeeDepartments = employeeDepartmentIds
-      .map((departmentId) => departments.find((department) => department.id === departmentId))
-      .filter((department): department is Department => Boolean(department))
-      .sort((first, second) => (
-        Number(second.id === primaryDepartmentId) - Number(first.id === primaryDepartmentId)
-      ))
+    const primary: EmployeeAssignmentItem[] = []
+    const secondary: EmployeeAssignmentItem[] = []
+    const departmentIds = new Set(employee.departmentIds)
+    for (const position of members) {
+      for (const assignment of position.activeAssignments) {
+        if (assignment.employeeId !== employee.id) continue
+        const group = assignment.id === employee.primaryAssignmentId ? primary : secondary
+        group.push({ assignment, position })
+        if (position.departmentId) departmentIds.add(position.departmentId)
+      }
+    }
+    const byId = new Map(departments.map(({ id, name }, index) => [id, { name, index }]))
+    const departmentCount = [...departmentIds].filter(id => byId.has(id)).length
     const directSupervisor = resolveDirectSupervisor(members, employees, employee.id)
     const assignmentRoleGroups = [
-      {
-        key: 'primary',
-        label: '主職',
-        items: employeeAssignments.filter(({ assignment }) => assignment.id === employee.primaryAssignmentId),
-      },
-      {
-        key: 'secondary',
-        label: '兼職',
-        items: employeeAssignments.filter(({ assignment }) => assignment.id !== employee.primaryAssignmentId),
-      },
-    ].map((group) => ({ ...group, departmentGroups: groupEmployeeAssignmentsByDepartment(group.items, departments) }))
-      .filter((group) => group.items.length > 0)
+      { key: 'primary', label: '主職', items: primary },
+      { key: 'secondary', label: '兼職', items: secondary },
+    ].filter(group => group.items.length).map(({ key, label, items }) => {
+      items.sort((a, b) => a.position.title.localeCompare(b.position.title, 'zh-Hant'))
+      const departmentGroups = [...groupBy(items, item => item.position.departmentId)].map(([departmentId, items]) => {
+        const department = departmentId ? byId.get(departmentId) : undefined
+        return {
+          departmentId, items, key: departmentId ?? 'unassigned-department',
+          departmentLabel: department?.name ?? '未設定部門', order: department?.index ?? departments.length,
+        }
+      }).sort((a, b) => a.order - b.order || a.key.localeCompare(b.key))
+      return { key, label, departmentGroups }
+    })
 
+    return { employee, departmentCount, directSupervisor, assignmentRoleGroups, positionCount: primary.length + secondary.length }
+  }, [employeeId, employees, members, departments])
+
+  if (selection.kind === 'employees') {
+    if (!employeeData) return null
+    const { employee, departmentCount, directSupervisor, assignmentRoleGroups, positionCount } = employeeData
     return (
       <aside className="inspector directory-detail-panel" aria-label={`員工 ${employee.name} 細節`} data-workspace-panel="inspector" tabIndex={-1}>
         <DetailHeader title={employee.name} onClose={onClose} />
         <section className="inspector__section">
-          <DetailSectionHeading label="部門與任職" count={`${employeeDepartments.length} 部門 · ${employeeAssignments.length} 職位`} />
+          <DetailSectionHeading label="部門與任職" count={`${departmentCount} 部門 · ${positionCount} 職位`} />
           {assignmentRoleGroups.length > 0 ? (
             <div className="directory-detail__assignment-tree">
               {assignmentRoleGroups.map((roleGroup) => (
@@ -173,11 +189,8 @@ export function DirectoryDetailPanel({
     )
   }
 
-  const department = departments.find((item) => item.id === selection.id)
-  if (!department) return null
-  const departmentEmployees = employees.filter((employee) => employee.departmentIds.includes(department.id))
-  const departmentPositions = members.filter((member) => member.departmentId === department.id)
-  const departmentPositionGroups = groupByDepartmentAndLevel(departmentPositions, departments, organizationLevels, (position) => position)
+  if (!departmentData) return null
+  const { department, departmentEmployees, departmentPositions, departmentPositionGroups } = departmentData
 
   return (
     <aside className="inspector directory-detail-panel" aria-label={`部門 ${department.name} 細節`} data-workspace-panel="inspector" tabIndex={-1}>
@@ -212,8 +225,8 @@ export function DirectoryDetailPanel({
                   {group.items.map((position) => {
                     const isExpanded = expandedPositionIds.has(position.id)
                     const employeeListId = `department-position-employees-${position.id}`
-                    const positionEmployees = position.activeAssignments
-                      .map((assignment) => employees.find((employee) => employee.id === assignment.employeeId))
+                    const positionEmployees = !isExpanded || !employeeById ? [] : position.activeAssignments
+                      .map((assignment) => employeeById.get(assignment.employeeId))
                       .filter((employee): employee is Employee => Boolean(employee))
 
                     return (
@@ -303,38 +316,6 @@ function DetailEmpty({ children }: { children: string }) {
 type EmployeeAssignmentItem = {
   assignment: Assignment
   position: PositionView
-}
-
-type EmployeeAssignmentDepartmentGroup = {
-  key: string
-  departmentId: string | null
-  departmentLabel: string
-  items: EmployeeAssignmentItem[]
-}
-
-function groupEmployeeAssignmentsByDepartment(items: EmployeeAssignmentItem[], departments: Department[]): EmployeeAssignmentDepartmentGroup[] {
-  const departmentOrder = new Map(departments.map((department, index) => [department.id, index]))
-  const departmentById = new Map(departments.map((department) => [department.id, department]))
-  const groups = new Map<string, EmployeeAssignmentDepartmentGroup & { departmentIndex: number }>()
-
-  for (const item of items) {
-    const departmentId = item.position.departmentId
-    const key = departmentId ?? 'unassigned-department'
-    const department = departmentId ? departmentById.get(departmentId) : undefined
-    const group = groups.get(key) ?? {
-      key,
-      departmentId,
-      departmentLabel: department?.name ?? '未設定部門',
-      items: [],
-      departmentIndex: departmentId ? departmentOrder.get(departmentId) ?? departments.length : departments.length,
-    }
-    group.items.push(item)
-    groups.set(key, group)
-  }
-
-  return [...groups.values()]
-    .sort((first, second) => first.departmentIndex - second.departmentIndex || first.key.localeCompare(second.key))
-    .map(({ departmentIndex: _departmentIndex, ...group }) => group)
 }
 
 function unresolvedDirectSupervisorLabel(reason: DirectSupervisorUnresolvedReason) {

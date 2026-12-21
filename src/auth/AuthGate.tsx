@@ -68,6 +68,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     mounted.current = true
     let active = true
+    // Public mode discovery is independent of session verification.
+    const discovery = import.meta.env.DEV ? null : getAuthMode()
+    const optionalMode = discovery?.catch(() => null)
     void (async () => {
       try {
         const session = await getCurrentSession()
@@ -77,9 +80,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
           if (active) setState({ kind: 'authenticated', session, mode: null, employeeNumberManagementEnabled: developmentMode?.employeeNumberManagementEnabled === true })
           return
         }
-        // A resumed session needs the same server capability information as a new login.
-        // If mode discovery fails, retain the verified session with new features disabled.
-        const mode = await getAuthMode().catch(() => null)
+        const mode = await (optionalMode ?? getAuthMode().catch(() => null))
         if (active) setState({ kind: 'authenticated', session, mode, employeeNumberManagementEnabled: mode?.employeeNumberManagementEnabled === true })
       } catch (error) {
         if (!active) return
@@ -101,7 +102,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
             }
           }
           try {
-            const mode = await getAuthMode()
+            const mode = await (discovery ?? getAuthMode())
             if (active && mode.ssoHandoffEnabled && error.code !== 'auth_epoch_stale' && fromPlatformLaunch()) {
               window.location.assign('/api/auth/jenfu-sso/start?returnTo=' + encodeURIComponent(ssoLoginReturnTo()))
               return

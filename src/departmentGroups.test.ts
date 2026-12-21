@@ -69,6 +69,15 @@ describe('department group derivation', () => {
     expect(groups.every((group) => group.bounds.width > 0 && group.bounds.height > 0)).toBe(true)
   })
 
+  it('does not move a single branch repeatedly for a disconnected legacy department', () => {
+    const roots = ['dept-a', 'dept-b', 'dept-a', 'dept-b'].map((departmentId, order) => ({
+      ...nodes[0], id: String(order), departmentId, order,
+    }))
+    const { positions } = layoutOrganization(roots)
+    expect(roots.map(node => positions[node.id].y)).toEqual([0, 0, 0, 0])
+    expect(positions['1'].x).toBeLessThan(positions['2'].x)
+  })
+
   it('returns stable order and palette for identical inputs', () => {
     const layout = layoutOrganization(nodes)
     const first = buildDepartmentGroups({ nodes, layout, departments })

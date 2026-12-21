@@ -7,6 +7,8 @@
 權威範圍：DEV-020 的產品、版本生命週期、資料、API、UI、相容性、RD、QA 與 QC 契約  
 執行邊界：DEV-021 已完成並建立 V4 canonical baseline；S1→S4 已在本機完成驗證。未授權 deploy、release 或 production 操作
 
+2026-12-11 新增[工作區修訂摘要與跨視窗同步驗收](DEV-057-governance-read-performance.md#workspace-summary)。此效能增量單獨追蹤。
+
 ## 1. 目的與成功結果
 
 OrgMaster 現況已由 DEV-021 升為 V4 canonical document；版本工作區將 `data/orgmaster-document.v4.json`（並保留 V3／V2 migration sources）包覆為一份受保護的現行版與多份相互隔離的具名草稿。「存副本」仍可下載 JSON，但工作區現在可建立、切換與比較方案。

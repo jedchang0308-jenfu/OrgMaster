@@ -1,8 +1,9 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { getWorkspacePaths, getWorkspaceVersionPath, getWorkspaceIndex, getWorkspaceVersion, createWorkspaceDraft, saveWorkspaceVersion, saveWorkspaceVersionUnlocked, updateWorkspaceEntry, WorkspaceStoreError } from './orgmasterWorkspaceStore'
+import { openWorkspace, getCurrentWorkspaceSource, getWorkspacePaths, getWorkspaceVersionPath, getWorkspaceIndex, getWorkspaceVersion, readExistingWorkspaceVersion, createWorkspaceDraft, saveWorkspaceVersion, saveWorkspaceVersionUnlocked, updateWorkspaceEntry, WorkspaceStoreError } from './orgmasterWorkspaceStore'
+import * as migrationGate from './orgmasterMigrationGate'
 import * as persistenceRepository from './orgmasterPersistenceRepository'
 import { createOrgDocumentFile } from '../src/documentStorage'
 import { createDutyMapSeed } from '../src/dutyMapSeed'
@@ -97,6 +98,86 @@ describe('workspace disk store', () => {
       expect(snapshot).toHaveBeenCalledTimes(6)
       expect(reader).not.toHaveBeenCalled()
     })
+  })
+
+  it('opens the preferred draft in one pass, falls back to current, and isolates large validated snapshots', async () => {
+    const path = await root()
+    await mkdir(join(path, 'data'))
+    const file = createOrgDocumentFile(screenshotOrganizationState, 'document')
+    await writeFile(join(path, 'data', 'orgmaster-document.v7.json'), JSON.stringify(file))
+    const first = await getWorkspaceIndex(path)
+    const draft = await createWorkspaceDraft(path, first.currentVersionId, '設備', first.manifestRevision)
+    const reads = vi.spyOn(persistenceRepository, 'readPersistenceArtifact')
+    const opened = await openWorkspace(path, draft.createdVersionId)
+    expect(opened.index).toEqual(draft.workspace)
+    expect(opened.opening?.version.id).toBe(draft.createdVersionId)
+    expect(reads.mock.calls.filter(([input]) => input.artifactKind === 'workspace-version')).toHaveLength(2)
+    const current = getWorkspaceVersionPath(path, first.currentVersionId)
+    await writeFile(current, JSON.stringify(file) + ' '.repeat(70000))
+    const recovered = await openWorkspace(path, 'missing')
+    expect(recovered.opening?.version.id).toBe(first.currentVersionId)
+    recovered.opening!.document.state.employees.length = 0
+    reads.mockClear()
+    expect((await getCurrentWorkspaceSource(path)).document.state.employees.length).toBeGreaterThan(0)
+    expect(reads.mock.calls.filter(([input]) => input.artifactKind === 'workspace-version')).toHaveLength(1)
+    const indexOnly = await getWorkspaceIndex(path)
+    expect(indexOnly).toEqual(recovered.index)
+    const cached = await getCurrentWorkspaceSource(path)
+    expect(cached.document).toBe(cached.document)
+    cached.document.state.employees.length = 0
+    expect((await getCurrentWorkspaceSource(path)).document.state.employees.length).toBeGreaterThan(0)
+    await writeFile(current, '{}' + ' '.repeat(70000))
+    const invalid = await openWorkspace(path, '*')
+    expect(invalid.opening).toBeUndefined()
+    expect(invalid.index.versions.find(item => item.id === first.currentVersionId)?.loadStatus).toBe('failed')
+  })
+
+  it('reads one manifest and gates once for the whole index, with at most two version reads in flight', async () => {
+    const path = await root()
+    await mkdir(join(path, 'data'))
+    await writeFile(join(path, 'data', 'orgmaster-document.v4.json'), JSON.stringify(createOrgDocumentFile(screenshotOrganizationState, 'document')))
+    let index = await getWorkspaceIndex(path)
+    for (const name of ['A', 'B', 'C']) {
+      index = (await createWorkspaceDraft(path, index.currentVersionId, name, index.manifestRevision)).workspace
+    }
+    const assertAllowed = vi.spyOn(migrationGate, 'assertMigrationWritesAllowed')
+    const exists = vi.spyOn(persistenceRepository, 'persistenceArtifactExists')
+    const read = persistenceRepository.readPersistenceArtifact
+    let active = 0
+    let peak = 0
+    const reads = vi.spyOn(persistenceRepository, 'readPersistenceArtifact').mockImplementation(async input => {
+      if (input.artifactKind !== 'workspace-version') return read(input)
+      peak = Math.max(peak, ++active)
+      try { return await read(input) } finally { --active }
+    })
+    // Force a cold local summary read even if a previous request primed one.
+    for (const version of index.versions) {
+      const file = getWorkspaceVersionPath(path, version.id)
+      await utimes(file, 1, 1)
+    }
+    expect(await getWorkspaceIndex(path)).toEqual(index)
+    expect(assertAllowed).toHaveBeenCalledTimes(1)
+    expect(exists).not.toHaveBeenCalled()
+    expect(reads.mock.calls.map(([input]) => input.artifactKind)).toEqual(['workspace-manifest', ...index.versions.map(() => 'workspace-version')])
+    expect(peak).toBeGreaterThan(0)
+    expect(peak).toBeLessThanOrEqual(2)
+
+    reads.mockClear()
+    const archived = await updateWorkspaceEntry(path, index.versions[1].id, 'archive', undefined, index.manifestRevision)
+    expect(reads.mock.calls.filter(([input]) => input.artifactKind === 'workspace-manifest')).toHaveLength(1)
+    expect(await getWorkspaceIndex(path)).toEqual(archived)
+  })
+
+  it('blocks the whole index before any artifact read during migration; an advisory read never initializes a missing workspace', async () => {
+    const path = await root()
+    await mkdir(join(path, 'data'))
+    await writeFile(join(path, 'data', 'orgmaster-document.v4.json'), JSON.stringify(createOrgDocumentFile(screenshotOrganizationState, 'document')))
+    await expect(readExistingWorkspaceVersion(path, 'current')).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(readFile(getWorkspacePaths(path).manifest)).rejects.toMatchObject({ code: 'ENOENT' })
+    await writeFile(migrationGate.migrationSentinelPath(path), '{}')
+    const reads = vi.spyOn(persistenceRepository, 'readPersistenceArtifact')
+    await expect(getWorkspaceIndex(path)).rejects.toMatchObject({ code: 'EMPLOYEE_REKEY_IN_PROGRESS' })
+    expect(reads).not.toHaveBeenCalled()
   })
   it('preserves the map when an older editor saves a document without its optional field', async () => {
     const path = await root()
@@ -237,7 +318,11 @@ describe('workspace disk store', () => {
     await writeFile(legacyPath, `${JSON.stringify(createOrgDocumentFile(screenshotOrganizationState, 'document'), null, 2)}\n`, 'utf8')
 
     const index = await getWorkspaceIndex(path)
-    const created = await createWorkspaceDraft(path, index.currentVersionId, 'Actor draft', index.manifestRevision, 'principal-actor')
+    const creationRequestId = 'a0b1c2d3-1234-4567-890a-b1c2d3e4f567'
+    await expect(createWorkspaceDraft(path, index.currentVersionId, 'Actor draft', index.manifestRevision, 'principal-actor', 'invalid')).rejects.toMatchObject({ code: 'WORKSPACE_ENTRY_INVALID' })
+    const created = await createWorkspaceDraft(path, index.currentVersionId, 'Actor draft', index.manifestRevision, 'principal-actor', creationRequestId)
+    expect(created.createdVersionId).toBe('draft-' + creationRequestId)
+    expect(created.workspace.versions.find(version => version.id === created.createdVersionId)).toMatchObject({ creationRequestId, createdByPrincipalId: 'principal-actor' })
     const draft = await getWorkspaceVersion(path, created.createdVersionId)
     const saved = await saveWorkspaceVersion(path, created.createdVersionId, draft.document, draft.version.revision, 'draft-edit', 'principal-actor')
     const afterSave = await getWorkspaceIndex(path)

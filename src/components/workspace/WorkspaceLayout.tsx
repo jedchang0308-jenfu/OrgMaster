@@ -315,7 +315,11 @@ export function WorkspaceLayout({ layout, session, mobileSingleSurface, dispatch
   }, [layout, session.focusedPanel, singleSurface])
   const root = singleSurface ? tabNode : responsiveNode ?? layout.root
   const renderNode = (node: WorkspaceLayoutNodeV1, path: number[]): React.ReactNode => {
-    if (node.kind === 'stack') return <PanelRegion key={path.join('.') || 'root'} node={node} path={path} session={session} mobileSingleSurface={mobileSingleSurface} singleSurface={singleSurface} projectedDesktop={singleSurface && !mobileSingleSurface} draggingModuleId={draggingModuleId} setDraggingModuleId={setDraggingModuleId} dispatch={dispatch} requestClose={requestClose} renderPanel={renderPanel} />
+    if (node.kind === 'stack') {
+      const region = <PanelRegion key={path.join('.') || '0'} node={node} path={path} session={session} mobileSingleSurface={mobileSingleSurface} singleSurface={singleSurface} projectedDesktop={singleSurface && !mobileSingleSurface} draggingModuleId={draggingModuleId} setDraggingModuleId={setDraggingModuleId} dispatch={dispatch} requestClose={requestClose} renderPanel={renderPanel} />
+      // Preserve the first pane when opening or closing its sibling.
+      return path.length ? region : <div key="root" style={{ display: 'contents' }}>{region}</div>
+    }
     return (
       <div key={path.join('.') || 'root'} className={`workspace-split is-${node.axis}`} style={node.axis === 'horizontal' ? { gridTemplateColumns: `${node.ratio}fr auto ${1 - node.ratio}fr` } : { gridTemplateRows: `${node.ratio}fr auto ${1 - node.ratio}fr` }}>
         {renderNode(node.first, [...path, 0])}

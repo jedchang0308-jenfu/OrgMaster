@@ -19,6 +19,7 @@ import * as persistence from './orgmasterPersistenceRepository'
 import { setTrustedRequestIdentityRevalidator, setVerifiedRequestIdentity } from './orgmasterRequestIdentity'
 import type { OrgmasterSession } from './orgmasterSessionRepository'
 import * as workspaceStore from './orgmasterWorkspaceStore'
+import { mockMapScenario } from './scenarioMethod.testFixture'
 
 // RD integration boundary: real middleware, private authorizeWorkspace callback,
 // permission evaluator and projection; mocked persistence and verified identity.
@@ -95,8 +96,9 @@ function setup(reviewScope: 'none' | 'department') {
     payload: { ...structuredClone(document) }, revision: governanceStore.documentRevision(JSON.stringify(document)),
   }))
   const exists = vi.spyOn(persistence, 'persistenceArtifactExists').mockResolvedValue(true)
-  const readVersion = vi.spyOn(workspaceStore, 'getWorkspaceVersion').mockImplementation(async () => structuredClone(version))
+  const readVersion = vi.spyOn(workspaceStore, 'readExistingWorkspaceVersion').mockImplementation(async () => structuredClone(version))
   const method = sharedMethod()
+  mockMapScenario(version, [method])
   const store = { app: 'OrgMasterManagementMethods' as const, schemaVersion: 1 as const, nextMethodNumber: 2, methods: [method], mediaAssets: [], commandReceipts: [] }
   const readMethods = vi.spyOn(methodStore, 'readManagementMethodStore').mockResolvedValue({ store, raw: JSON.stringify(store), revision: 'methods-r1' })
   const session: OrgmasterSession = { id: '00000000-0000-4000-8000-000000000071', principalId, employeeId,

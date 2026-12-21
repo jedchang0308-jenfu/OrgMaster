@@ -1,3 +1,4 @@
+import { firstById } from './collections'
 import { closeAssignmentsForEmployee } from './assignments'
 import { reconcileEmployeeResponsibilities } from './employeeResponsibilities'
 import { canSetDepartmentParent, getDepartmentDescendantIds } from './organization'
@@ -21,6 +22,7 @@ export function summarizeDepartments(
   const positionCounts = new Map<string, number>()
   const assignedPositionCounts = new Map<string, number>()
   const childCounts = new Map<string, number>()
+  const positionById = firstById(positions)
   const activePositionIds = new Set<string>()
 
   for (const employee of employees) {
@@ -40,7 +42,7 @@ export function summarizeDepartments(
   for (const assignment of assignments) {
     if (assignment.validFrom > asOf || (assignment.validTo !== null && asOf >= assignment.validTo)) continue
     if (!activePositionIds.has(assignment.positionId)) continue
-    const position = positions.find((item) => item.id === assignment.positionId)
+    const position = positionById.get(assignment.positionId)
     if (position?.departmentId) {
       assignedPositionCounts.set(position.departmentId, (assignedPositionCounts.get(position.departmentId) ?? 0) + 1)
     }
@@ -64,11 +66,12 @@ export function removeEmployeeFromDirectory(
   employeeId: string,
   asOf = new Date().toISOString().slice(0, 10),
 ): OrgDirectoryState {
-  if (!state.employees.some((employee) => employee.id === employeeId)) return state
+  const employees = state.employees.filter(employee => employee.id !== employeeId)
+  if (employees.length === state.employees.length) return state
 
   return reconcileEmployeeResponsibilities({
     ...state,
-    employees: state.employees.filter((employee) => employee.id !== employeeId),
+    employees,
     assignments: closeAssignmentsForEmployee(state.assignments, employeeId, { asOf }),
   }, asOf)
 }

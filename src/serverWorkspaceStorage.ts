@@ -1,10 +1,12 @@
+import { validTags, sectionHeader, selectSections, restoreSections, type SectionDocument } from './workspace/sections'
 import { parseOrgDocument, type OrgDocumentFile } from './documentStorage'
 import type {
   OrgWorkspaceIndex,
   OrgWorkspaceVersionSummary,
   WorkspaceDocumentResult,
 } from './versionWorkspace'
-import { validateWorkspaceIndex, validateWorkspaceVersionSummary } from './versionWorkspace'
+import { parseOpening, type Opening } from './workspace/opening'
+import { isValidWorkspaceId, validateWorkspaceVersionSummary } from './versionWorkspace'
 
 export const SERVER_WORKSPACE_API = '/api/orgmaster/workspace'
 
@@ -32,30 +34,69 @@ function failure(response: Response, payload: Record<string, unknown>, fallback:
   return { status: 'failed', message: `版本工作區無法完成操作：${reason}`, statusCode: response.status, code }
 }
 
-export async function loadWorkspaceIndex(signal?: AbortSignal): Promise<WorkspaceClientResult<OrgWorkspaceIndex>> {
-  try {
-    const response = await fetch(SERVER_WORKSPACE_API, { cache: 'no-store', signal })
-    const payload = await readJson(response)
-    if (!response.ok) return failure(response, payload, 'WORKSPACE_READ_FAILED')
-    const parsed = validateWorkspaceIndex(payload)
-    return parsed.ok
-      ? { status: 'loaded', value: parsed.value }
-      : { status: 'failed', message: `版本工作區索引驗證失敗：${parsed.code}`, code: parsed.code }
-  } catch {
-    return { status: 'failed', message: '無法連線到本機版本工作區' }
+function openingWorker() {
+  if (typeof Worker !== 'undefined') {
+    try { return new Worker(new URL('./workspace/opening.worker.ts', import.meta.url), { type: 'module' }) }
+    catch { /* CSP or unsupported module worker. */ }
   }
 }
 
-export async function loadWorkspaceVersion(versionId: string, signal?: AbortSignal): Promise<WorkspaceClientResult<WorkspaceDocumentResult>> {
+export async function loadWorkspaceIndex(signal?: AbortSignal, preferred?: string | null): Promise<WorkspaceClientResult<OrgWorkspaceIndex> & { opening?: Opening }> {
+  const worker = preferred !== undefined && openingWorker()
+  let unavailable = false
+  if (worker) worker.onerror = () => { unavailable = true }
   try {
-    const response = await fetch(`${SERVER_WORKSPACE_API}/versions/${encodeURIComponent(versionId)}`, { cache: 'no-store', signal })
+    const headers = preferred === undefined ? undefined : { [sectionHeader]: 'v1', 'X-OrgMaster-Open': preferred && isValidWorkspaceId(preferred) ? preferred : '*' }
+    const response = await fetch(SERVER_WORKSPACE_API, { cache: 'no-store', signal, headers })
+    if (!response.ok) return failure(response, await readJson(response), 'WORKSPACE_READ_FAILED')
+    if (!worker) return parseOpening(await readJson(response))
+    const text = await response.text()
+    if (!unavailable && !signal?.aborted) {
+      try {
+        return await new Promise<ReturnType<typeof parseOpening>>((resolve, reject) => {
+          const cancel = () => reject(new Error('Opening canceled'))
+          const cleanup = () => signal?.removeEventListener('abort', cancel)
+          signal?.addEventListener('abort', cancel, { once: true })
+          worker.onmessage = event => { cleanup(); resolve(event.data) }
+          worker.onerror = worker.onmessageerror = () => { cleanup(); cancel() }
+          worker.postMessage(text)
+        })
+      } catch (error) {
+        if (signal?.aborted) throw error
+      }
+    }
+    return parseOpening(JSON.parse(text))
+  } catch {
+    return { status: 'failed', message: '無法連線到本機版本工作區' }
+  } finally {
+    if (worker) worker.terminate()
+  }
+}
+
+function versionResponse(payload: Record<string, unknown>, id: string, base?: WorkspaceDocumentResult): WorkspaceClientResult<WorkspaceDocumentResult> {
+  const version = validateWorkspaceVersionSummary(payload.version)
+  if (!version.ok) return { status: 'failed', message: `版本摘要驗證失敗：${version.code}`, code: version.code }
+  const tags = payload.sectionTags
+  const prior = base?.sectionTags
+  const document = payload.partial === undefined ? payload.document
+    : payload.partial === 'v1' && validTags(tags) && base && prior && base.version.id === id && version.value.id === id
+      ? restoreSections(payload.document as SectionDocument, base.document, key => tags[key] === prior[key])
+      : undefined
+  const parsed = parseOrgDocument(document)
+  if (!parsed.ok) return { status: 'failed', message: `版本文件驗證失敗：${parsed.code}`, code: parsed.code }
+  if (version.value.id !== id) return { status: 'failed', message: '回傳版本與選取的版本不符' }
+  return { status: 'loaded', value: { version: version.value, document: parsed.document, ...(validTags(tags) ? { sectionTags: tags } : {}) } }
+}
+
+export async function loadWorkspaceVersion(versionId: string, signal?: AbortSignal, base?: WorkspaceDocumentResult): Promise<WorkspaceClientResult<WorkspaceDocumentResult>> {
+  try {
+    const response = await fetch(`${SERVER_WORKSPACE_API}/versions/${encodeURIComponent(versionId)}`, {
+      cache: 'no-store', signal,
+      headers: { [sectionHeader]: base?.version.id === versionId && base.sectionTags ? JSON.stringify(base.sectionTags) : 'v1' },
+    })
     const payload = await readJson(response)
     if (!response.ok) return failure(response, payload, 'VERSION_READ_FAILED')
-    const documentResult = parseOrgDocument(payload.document)
-    if (!documentResult.ok) return { status: 'failed', message: `版本文件驗證失敗：${documentResult.code}`, code: documentResult.code }
-    const versionResult = validateWorkspaceVersionSummary(payload.version)
-    if (!versionResult.ok) return { status: 'failed', message: `版本摘要驗證失敗：${versionResult.code}`, code: versionResult.code }
-    return { status: 'loaded', value: { version: versionResult.value, document: documentResult.document } }
+    return versionResponse(payload, versionId, base)
   } catch {
     return { status: 'failed', message: '無法載入選取的組織版本' }
   }
@@ -86,20 +127,33 @@ export async function saveWorkspaceDocument(
   document: OrgDocumentFile,
   expectedVersionRevision: string,
   mode: 'draft-edit' | 'current-maintenance',
+  base?: WorkspaceDocumentResult,
 ): Promise<WorkspaceClientResult<WorkspaceDocumentResult>> {
   try {
+    const prior = base?.version.id === versionId && base.version.revision === expectedVersionRevision && base.sectionTags ? base : undefined
+    const json = JSON.stringify(prior ? {
+      delta: selectSections(document, key => document.state[key] === prior.document.state[key] ||
+        JSON.stringify(document.state[key]) === JSON.stringify(prior.document.state[key])),
+      partial: 'v1', expectedVersionRevision, mode,
+    } : { document, expectedVersionRevision, mode })
+    let body: string | Blob = json
+    if (json.length >= 65536 && typeof CompressionStream !== 'undefined') {
+      const plain = new Blob([json])
+      if (plain.size <= 32 * 1024 * 1024) {
+        const compressed = await new Response(plain.stream().pipeThrough(new CompressionStream('gzip'))).blob()
+        if (compressed.size < plain.size) body = compressed
+      }
+    }
     const response = await fetch(`${SERVER_WORKSPACE_API}/versions/${encodeURIComponent(versionId)}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json', 'X-OrgMaster-Revision': expectedVersionRevision },
-      body: JSON.stringify({ document, expectedVersionRevision, mode }),
+      headers: { 'Content-Type': 'application/json', 'X-OrgMaster-Revision': expectedVersionRevision,
+        ...(prior ? { [sectionHeader]: JSON.stringify(prior.sectionTags) } : {}),
+        ...(typeof body === 'string' ? {} : { 'Content-Encoding': 'gzip' }) },
+      body,
     })
     const payload = await readJson(response)
     if (!response.ok) return failure(response, payload, 'VERSION_SAVE_FAILED')
-    const parsed = parseOrgDocument(payload.document)
-    if (!parsed.ok) return { status: 'failed', message: `保存後版本驗證失敗：${parsed.code}`, code: parsed.code }
-    const versionResult = validateWorkspaceVersionSummary(payload.version)
-    if (!versionResult.ok) return { status: 'failed', message: `保存後版本摘要驗證失敗：${versionResult.code}`, code: versionResult.code }
-    return { status: 'loaded', value: { version: versionResult.value, document: parsed.document } }
+    return versionResponse(payload, versionId, prior)
   } catch {
     return { status: 'failed', message: '無法保存組織版本' }
   }

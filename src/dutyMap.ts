@@ -144,11 +144,20 @@ export function validateDutyMap(state: Pick<OrgDirectoryState, 'dutyMap' | 'depa
   return { ok: true }
 }
 
+function removedIds(before: { id: string }[], after: { id: string }[]) {
+  const removed = new Set<string>()
+  if (before !== after) {
+    for (const item of before) removed.add(item.id)
+    for (const item of after) removed.delete(item.id)
+  }
+  return removed
+}
+
 /** Only prunes links to objects deliberately deleted by an organization command. */
 export function reconcileDutyMap(previous: OrgDirectoryState, next: OrgDirectoryState): OrgDirectoryState {
   if (!next.dutyMap) return next
-  const removedDepartments = new Set(previous.departments.filter(value => !next.departments.some(current => current.id === value.id)).map(value => value.id))
-  const removedDuties = new Set(previous.duties.filter(value => !next.duties.some(current => current.id === value.id)).map(value => value.id))
+  const removedDepartments = removedIds(previous.departments, next.departments)
+  const removedDuties = removedIds(previous.duties, next.duties)
   if (!removedDepartments.size && !removedDuties.size) return next
   const map = next.dutyMap
   const removedGroups = new Set(map.groups.filter(value => removedDepartments.has(value.departmentId)).map(value => value.id))

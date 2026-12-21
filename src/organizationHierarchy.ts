@@ -51,20 +51,7 @@ function duplicateIds<T extends { id: string }>(items: T[]) {
 }
 
 export function buildHierarchyNodes(state: OrgDirectoryState): HierarchyNode[] {
-  const memberById = new Map(state.members.map((member) => [member.id, member]))
-  return state.positions
-    .filter((position) => position.status === 'active')
-    .flatMap((position) => {
-      const member = memberById.get(position.id)
-      if (!member) return []
-      return [{
-        ...member,
-        parentId: position.parentPositionId,
-        organizationLevelId: position.organizationLevelId,
-        departmentId: position.departmentId,
-        title: position.title,
-      }]
-    })
+  return buildHierarchyNodesFromParts(state.positions, state.members)
 }
 
 export function buildHierarchyNodesFromParts(

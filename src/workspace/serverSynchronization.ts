@@ -11,6 +11,7 @@ interface WorkspaceSynchronizationState {
 
 interface WorkspaceSynchronizationOptions {
   current: () => WorkspaceSynchronizationState
+  base?: () => WorkspaceDocumentResult | undefined
   onIndex: (index: OrgWorkspaceIndex) => void
   onIncoming: (incoming: WorkspaceDocumentResult, signature: string, replace: boolean) => void
   onConflict: () => void
@@ -30,7 +31,8 @@ async function synchronize(options: WorkspaceSynchronizationOptions, signal: Abo
   // failure metadata and back off instead of downloading a known-broken body.
   if (version?.loadStatus === 'failed') return false
   if (!version || version.revision === requested.revision) return true
-  const incoming = await loadWorkspaceVersion(version.id, signal)
+  const base = options.base?.()
+  const incoming = base ? await loadWorkspaceVersion(version.id, signal, base) : await loadWorkspaceVersion(version.id, signal)
   if (signal.aborted) return false
   if (incoming.status !== 'loaded') return false
   const current = options.current()

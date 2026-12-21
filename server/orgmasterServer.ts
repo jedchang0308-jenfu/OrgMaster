@@ -1,8 +1,9 @@
+import { sendBody } from './responseBody'
 import { createProjedExternalMiddleware } from './orgmasterProjedExternalApi'
 import { createAiAppMiddleware } from './aiAppApi'
 import { createAiAppRuntime } from './aiAppRuntime'
 import { createUsersMiddleware } from './orgmasterUsersApi'
-import { readFile, stat } from 'node:fs/promises'
+import { access, readFile, stat } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { extname, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -92,11 +93,16 @@ async function sendStatic(root: string, request: IncomingMessage, response: Serv
     file = resolve(dist, 'index.html')
   }
   try {
-    const body = await readFile(file)
+    const body = request.method === 'HEAD' ? await access(file) : await readFile(file)
     response.statusCode = 200
     response.setHeader('Content-Type', contentTypes[extname(file)] ?? 'application/octet-stream')
     response.setHeader('X-Content-Type-Options', 'nosniff')
-    response.end(request.method === 'HEAD' ? undefined : body)
+    if (file === safeCandidate && /^\/assets\/[^/]+-[\w-]{8,}\.(?:js|css|woff2?)$/.test(pathname)) {
+      response.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
+    }
+    if (!body) response.end()
+    else if (/\.(?:js|css|svg)$/i.test(file)) sendBody(response, body)
+    else response.end(body)
   } catch {
     response.statusCode = 503
     response.setHeader('Content-Type', 'text/plain; charset=utf-8')

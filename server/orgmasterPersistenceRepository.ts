@@ -299,11 +299,15 @@ export async function persistenceArtifactExists(localPath: string, artifactKey: 
   }
 }
 
-export async function readPersistenceArtifact(input: { localPath: string; artifactKey: string; artifactKind: PersistenceArtifactKind; database?: Queryable }): Promise<PersistenceArtifactRead> {
+export async function readPersistenceArtifact(input: { localPath: string; artifactKey: string; artifactKind: PersistenceArtifactKind; database?: Queryable; deferLocalPayload?: boolean }): Promise<PersistenceArtifactRead> {
   if (!usesCloudSqlPersistence() && !input.database) {
     try {
       const raw = await readFile(input.localPath, 'utf8')
-      return { artifactKey: input.artifactKey, artifactKind: input.artifactKind, payload: objectPayload(JSON.parse(raw)), raw, revision: sha256(raw), sourceRevision: null }
+      const metadata = { artifactKey: input.artifactKey, artifactKind: input.artifactKind, raw, revision: sha256(raw), sourceRevision: null }
+      const parse = () => objectPayload(JSON.parse(raw))
+      if (!input.deferLocalPayload) return { ...metadata, payload: parse() }
+      let parsed: ReturnType<typeof parse> | undefined
+      return { ...metadata, get payload() { return parsed ??= parse() } }
     } catch (error) {
       warnOrgmasterLocalPersistenceDiagnostic('persistence_artifact_read', error, input.artifactKey)
       throw error
@@ -364,7 +368,11 @@ export async function readPersistenceWorkspaceSnapshot(knownRevisions: string[])
 export async function writePersistenceArtifacts(changes: PersistenceArtifactWrite[], input?: { database?: Queryable; updatedBy?: string; reasonCode?: string; operationId?: string; entitlementChanges?: PersistenceEntitlementChange[] }) {
   if (!changes.length) throw new OrgmasterPersistenceError('PERSISTENCE_WRITE_FAILED')
   if (!usesCloudSqlPersistence() && !input?.database) {
-    for (const change of changes) await writeVerifiedAtomicFile(change.localPath, change.raw)
+    for (const change of changes) {
+      const revision = change.artifactKind === 'workspace-version' ? change.expectedRevision : null
+      if (revision) await writeVerifiedAtomicFile(change.localPath, change.raw, revision)
+      else await writeVerifiedAtomicFile(change.localPath, change.raw)
+    }
     return { authorityVersion: null, sourceRevision: null, outboxCount: null, revisions: Object.fromEntries(changes.map((change) => [change.artifactKey, sha256(change.raw)])) }
   }
   const prepared = changes.map((change) => ({

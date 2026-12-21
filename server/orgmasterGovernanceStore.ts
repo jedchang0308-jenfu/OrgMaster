@@ -6,7 +6,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
-import { getWorkspaceIndex, getWorkspaceVersion } from './orgmasterWorkspaceStore'
+import { getCurrentWorkspaceSource } from './orgmasterWorkspaceStore'
 import { readStoredDocument } from './orgmasterApi'
 import { applyGovernanceCommandV3, canonicalJson, commandHash, sha256, GOVERNANCE_PUBLICATION_HASH_FORMAT, publicationSnapshotHash } from '../src/governance/commands'
 import { ALL_SEED_PERMISSIONS, GOVERNANCE_APPLICATIONS, GOVERNANCE_ROLE_TEMPLATES, ORGMASTER_PERMISSIONS, createAiPdmRoleCatalog } from '../src/governance/aiPdmCatalog'
@@ -204,9 +204,8 @@ function assertActorEmployeeActive(source: GovernanceOrgSource, actor: Governanc
   }
 }
 async function readCurrentWorkspaceSource(root: string): Promise<GovernanceOrgSource> {
-  const index = await getWorkspaceIndex(root)
-  const current = await getWorkspaceVersion(root, index.currentVersionId)
-  return { workspaceVersionId: index.currentVersionId, workspaceRevision: current.version.revision,
+  const current = await getCurrentWorkspaceSource(root)
+  return { workspaceVersionId: current.version.id, workspaceRevision: current.version.revision,
     sourceDataAt: current.document.savedAt, state: current.document.state }
 }
 export async function loadOrganizationSource(root = process.cwd()): Promise<GovernanceOrgSource> {

@@ -25,6 +25,8 @@ export interface MindMapViewportOptions {
   resetKey: string
   anchorKey?: string
   anchorPoint?: MindMapWorldPoint
+  /** Keep this scene point at the same screen position when the viewport resizes. */
+  resizeAnchorPoint?: MindMapWorldPoint
 }
 
 export interface MindMapViewport {
@@ -163,10 +165,14 @@ function createController(
     const width = surface.clientWidth, height = surface.clientHeight
     const reset = !model || applied?.resetKey !== options.resetKey
     const old = model
+    const resized = !!old && (old.width !== width || old.height !== height)
+    const resizeAnchorClient = resized && options.resizeAnchorPoint
+      ? worldToClient(options.resizeAnchorPoint, old!.layout, localViewport(old!))
+      : undefined
     const anchorChanged = applied?.anchorKey === options.anchorKey && applied?.anchorPoint && options.anchorPoint && (
       applied.anchorPoint.x !== options.anchorPoint.x || applied.anchorPoint.y !== options.anchorPoint.y
     )
-    const changed = reset || !old || old.width !== width || old.height !== height
+    const changed = reset || !old || resized
       || applied?.scene.width !== options.scene.width || applied?.scene.height !== options.scene.height || anchorChanged
     if (changed) {
       const center = old ? clientToWorld({ x: old.width / 2, y: old.height / 2 }, old.layout, localViewport(old)) : options.center
@@ -175,8 +181,8 @@ function createController(
       const anchorClient = !reset && old && anchorChanged && applied?.anchorPoint
         ? worldToClient(applied.anchorPoint, old.layout, localViewport(old)) : undefined
       model = { width, height, left: 0, top: 0, layout: derivePaddedMindMapLayout(options.scene, { width, height }, reset ? 1 : old!.layout.scale) }
-      place(reset ? options.center : anchorClient ? options.anchorPoint! : center,
-        anchorClient ?? { x: width / 2, y: height / 2 }, model.layout.scale)
+      place(reset ? options.center : resizeAnchorClient ? options.resizeAnchorPoint! : anchorClient ? options.anchorPoint! : center,
+        resizeAnchorClient ?? anchorClient ?? { x: width / 2, y: height / 2 }, model.layout.scale)
       // A stale pointer origin must not jump the viewport after layout/reset changes.
       stopGestures()
     }

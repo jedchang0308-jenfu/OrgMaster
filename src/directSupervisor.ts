@@ -35,74 +35,39 @@ export function resolveDirectSupervisor(
   employees: Employee[],
   employeeId: string,
 ): DirectSupervisorResolution {
-  const employee = employees.find((candidate) => candidate.id === employeeId)
-  const primaryAssignmentId = employee?.primaryAssignmentId ?? null
-  if (!employee || !primaryAssignmentId) {
-    return {
-      status: 'unresolved',
-      employeeId,
-      reason: 'NO_PRIMARY_ASSIGNMENT',
-      supervisorPositionId: null,
-      supervisorPositionTitle: null,
-    }
+  const unresolved = (reason: DirectSupervisorUnresolvedReason, supervisorPositionId: string | null = null,
+    supervisorPositionTitle: string | null = null): DirectSupervisorResolution => ({
+    status: 'unresolved', employeeId, reason, supervisorPositionId, supervisorPositionTitle,
+  })
+  const primaryId = employees.find(candidate => candidate.id === employeeId)?.primaryAssignmentId
+  if (!primaryId) return unresolved('NO_PRIMARY_ASSIGNMENT')
+  let primaryAssignment
+  for (const member of members) {
+    primaryAssignment = member.activeAssignments.find(a => a.id === primaryId && a.employeeId === employeeId)
+    if (primaryAssignment) break
   }
-
-  const primaryAssignment = members
-    .flatMap((member) => member.activeAssignments)
-    .find((assignment) => assignment.id === primaryAssignmentId && assignment.employeeId === employeeId)
-  if (!primaryAssignment) {
-    return {
-      status: 'unresolved',
-      employeeId,
-      reason: 'PRIMARY_ASSIGNMENT_UNAVAILABLE',
-      supervisorPositionId: null,
-      supervisorPositionTitle: null,
-    }
-  }
+  if (!primaryAssignment) return unresolved('PRIMARY_ASSIGNMENT_UNAVAILABLE')
 
   const primaryPosition = members.find((member) => member.id === primaryAssignment.positionId)
-  if (!primaryPosition?.parentPositionId) {
-    return {
-      status: 'unresolved',
-      employeeId,
-      reason: 'NO_DIRECT_SUPERVISOR_POSITION',
-      supervisorPositionId: null,
-      supervisorPositionTitle: null,
-    }
-  }
+  const parentId = primaryPosition?.parentPositionId
+  if (!parentId) return unresolved('NO_DIRECT_SUPERVISOR_POSITION')
+  const supervisor = members.find(member => member.id === parentId)
+  if (!supervisor) return unresolved('DIRECT_SUPERVISOR_POSITION_UNAVAILABLE', parentId)
 
-  const supervisorPosition = members.find((member) => member.id === primaryPosition.parentPositionId)
-  if (!supervisorPosition) {
-    return {
-      status: 'unresolved',
-      employeeId,
-      reason: 'DIRECT_SUPERVISOR_POSITION_UNAVAILABLE',
-      supervisorPositionId: primaryPosition.parentPositionId,
-      supervisorPositionTitle: null,
+  let other: string | undefined
+  for (const assignment of supervisor.activeAssignments) {
+    if (assignment.employeeId === employeeId) continue
+    if (other !== undefined && other !== assignment.employeeId) {
+      return unresolved('DIRECT_SUPERVISOR_MULTIPLE', parentId, supervisor.title)
     }
+    other = assignment.employeeId
   }
-
-  const supervisorEmployeeIds = [...new Set(supervisorPosition.activeAssignments.map((assignment) => assignment.employeeId))]
-  const otherSupervisorEmployeeIds = supervisorEmployeeIds.filter((candidate) => candidate !== employeeId)
-  if (otherSupervisorEmployeeIds.length === 1) {
-    return {
-      status: 'resolved',
-      employeeId,
-      supervisorEmployeeId: otherSupervisorEmployeeIds[0],
-      supervisorPositionId: supervisorPosition.id,
-      supervisorPositionTitle: supervisorPosition.title,
-    }
+  if (other === undefined) {
+    return unresolved(supervisor.activeAssignments.length ? 'DIRECT_SUPERVISOR_SELF_ONLY' : 'DIRECT_SUPERVISOR_VACANT',
+      parentId, supervisor.title)
   }
-
   return {
-    status: 'unresolved',
-    employeeId,
-    reason: supervisorEmployeeIds.length === 0
-      ? 'DIRECT_SUPERVISOR_VACANT'
-      : otherSupervisorEmployeeIds.length === 0
-        ? 'DIRECT_SUPERVISOR_SELF_ONLY'
-        : 'DIRECT_SUPERVISOR_MULTIPLE',
-    supervisorPositionId: supervisorPosition.id,
-    supervisorPositionTitle: supervisorPosition.title,
+    status: 'resolved', employeeId, supervisorEmployeeId: other,
+    supervisorPositionId: parentId, supervisorPositionTitle: supervisor.title,
   }
 }

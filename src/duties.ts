@@ -1,3 +1,4 @@
+import { groupBy } from './collections'
 import type {
   Duty,
   DutyPositionRelation,
@@ -197,20 +198,20 @@ export function validateDutyState(state: OrgDirectoryState): DutyValidationResul
   return { ok: true }
 }
 
-export function deriveDutyAnomalies(state: OrgDirectoryState): DutyAnomaly[] {
+export function deriveDutyAnomalies(state: Pick<OrgDirectoryState, 'duties' | 'dutyPositionRelations'>): DutyAnomaly[] {
   const result: DutyAnomaly[] = []
+  const executors = new Map<string, boolean>()
   for (const relation of state.dutyPositionRelations) {
     if (isPendingTarget(relation.target)) {
       result.push({ id: `relation:${relation.id}`, type: 'pending-reassignment', severity: 'reminder', dutyId: relation.dutyId, relationId: relation.id })
+    } else if (relation.target.kind === 'position' && relation.relationType === 'execute') {
+      executors.set(relation.dutyId, relation.isPrimaryExecutor || executors.get(relation.dutyId) === true)
     }
   }
   for (const duty of state.duties) {
-    const activeRelations = state.dutyPositionRelations.filter((relation) => relation.dutyId === duty.id && relation.target.kind === 'position')
-    const executeRelations = activeRelations.filter((relation) => relation.relationType === 'execute')
-    const primary = executeRelations.filter((relation) => relation.isPrimaryExecutor)
-    if (executeRelations.length === 0) {
+    if (!executors.has(duty.id)) {
       result.push({ id: `duty:${duty.id}:no-executor`, type: 'no-executor', severity: 'high', dutyId: duty.id })
-    } else if (primary.length === 0) {
+    } else if (!executors.get(duty.id)) {
       result.push({ id: `duty:${duty.id}:missing-primary`, type: 'missing-primary-executor', severity: 'medium', dutyId: duty.id })
     }
   }
@@ -219,11 +220,14 @@ export function deriveDutyAnomalies(state: OrgDirectoryState): DutyAnomaly[] {
 
 const severityOrder: Record<DutyAnomalySeverity, number> = { high: 0, medium: 1, reminder: 2 }
 
+function highestSeverityOf(anomalies: DutyAnomaly[]) {
+  return anomalies.reduce<DutyAnomalySeverity | null>((highest, { severity }) =>
+    !highest || severityOrder[severity] < severityOrder[highest] ? severity : highest, null)
+}
+
 export function summarizeDutyAnomalies(anomalies: DutyAnomaly[]): DutyAnomalySummary {
   const uniqueDutyIds = new Set(anomalies.map((anomaly) => anomaly.dutyId))
-  const highestSeverity = anomalies.length === 0
-    ? null
-    : [...anomalies].sort((a, b) => severityOrder[a.severity] - severityOrder[b.severity])[0].severity
+  const highestSeverity = highestSeverityOf(anomalies)
   return { anomalies, anomalyCount: anomalies.length, dutyCount: uniqueDutyIds.size, highestSeverity }
 }
 
@@ -233,19 +237,13 @@ export function filterAndSortDutyRows(
   type?: DutyAnomalyType,
 ) {
   const dutyById = new Map(state.duties.map((duty) => [duty.id, duty]))
-  const grouped = new Map<string, DutyAnomaly[]>()
-  for (const anomaly of anomalies) {
-    if (type && anomaly.type !== type) continue
-    const list = grouped.get(anomaly.dutyId) ?? []
-    list.push(anomaly)
-    grouped.set(anomaly.dutyId, list)
-  }
-  return [...grouped.entries()]
-    .map(([dutyId, matchedAnomalies]) => {
-      const allAnomalies = anomalies.filter((anomaly) => anomaly.dutyId === dutyId)
-      const highest = [...allAnomalies].sort((a, b) => severityOrder[a.severity] - severityOrder[b.severity])[0]
-      return { duty: dutyById.get(dutyId)!, anomalies: allAnomalies, matchedAnomalies, highestSeverity: highest?.severity ?? null }
-    })
+  const grouped = groupBy(anomalies, a => a.dutyId)
+  return [...grouped].flatMap(([dutyId, all]) => {
+    const matchedAnomalies = type ? all.filter(a => a.type === type) : all
+    return matchedAnomalies.length
+      ? [{ duty: dutyById.get(dutyId)!, anomalies: all, matchedAnomalies, highestSeverity: highestSeverityOf(all) }]
+      : []
+  })
     .sort((a, b) => severityOrder[a.highestSeverity ?? 'reminder'] - severityOrder[b.highestSeverity ?? 'reminder']
       || a.duty.title.localeCompare(b.duty.title, 'zh-Hant')
       || a.duty.id.localeCompare(b.duty.id))

@@ -6,7 +6,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { resolveDevLocalInvocation } from './lib/dev-local-invocation.mjs'
 
-test('npm dev:local forwards solo/joint to native host and keeps legacy flags', () => {
+test('npm default, solo and status use the native host without a Platform checkout', () => {
   const root = mkdtempSync(path.join(tmpdir(), 'dev021-cli-'))
   try {
     mkdirSync(path.join(root, 'scripts/lib'), { recursive: true })
@@ -18,18 +18,30 @@ test('npm dev:local forwards solo/joint to native host and keeps legacy flags', 
     const bundledNpm = path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js')
     const npm = process.env.npm_execpath ?? (existsSync(bundledNpm) ? bundledNpm : undefined)
     const invoke = args => npm ? spawnSync(process.execPath, [npm, 'run', '--silent', 'dev:local', ...args], { cwd: root, encoding: 'utf8', windowsHide: true }) : spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', '--silent', 'dev:local', ...args], { cwd: root, encoding: 'utf8', windowsHide: true, shell: process.platform === 'win32' })
-    for (const args of [[], ['solo'], ['joint'], ['--', 'solo', '--no-browser'], ['--', '--status'], ['--', '--legacy-binding', 'fixture.json']]) {
+    const cases = [
+      [[], ['--standalone']], [['solo'], ['--standalone']], [['joint'], ['--integrated']],
+      [['--', 'solo', '--no-browser'], ['--standalone', '--no-browser']],
+      [['--', '--status'], ['--standalone', '--status']], [['solo', '--', '--stop'], ['--standalone', '--stop']],
+    ]
+    for (const [args, expected] of cases) {
       const result = invoke(args)
       assert.equal(result.status, 0, result.stderr)
       const actual = JSON.parse(result.stdout.trim())
-      const expected = resolveDevLocalInvocation(args[0] === '--' ? args.slice(1) : args)
-      assert.equal(actual.entry, expected.entry)
-      assert.deepEqual(actual.args, expected.args)
+      assert.equal(actual.entry, '../local-host.mjs')
+      assert.deepEqual(actual.args, expected)
     }
     const invalid = invoke(['wrong-mode'])
     assert.notEqual(invalid.status, 0)
     assert.match(invalid.stderr, /DEV_LOCAL_MODE_INVALID/)
   } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('Windows daily entry explicitly chooses native solo for start and stop', () => {
+  const start = readFileSync(new URL('../啟動本系統.bat', import.meta.url), 'utf8')
+  const stop = readFileSync(new URL('../停止本系統.bat', import.meta.url), 'utf8')
+  assert.match(start, /call npm\.cmd run dev:local solo\s/)
+  assert.match(stop, /call npm\.cmd run dev:local solo -- --stop/)
+  assert.equal(existsSync(new URL('./local-sandbox-client.mjs', import.meta.url)), false)
 })
 
 import { resolveLocalHostMode } from './lib/local-host-mode.mjs'

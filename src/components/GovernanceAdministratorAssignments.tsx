@@ -50,6 +50,7 @@ export function GovernanceAdministratorDialog({ target, employees, canManage, on
 /** The independent appointment entry only reads administration metadata. */
 export function GovernanceAdministrationAssignments() {
   const [workspace, setWorkspace] = useState<AdministrationWorkspace | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
   const readFlight = useRef<Promise<AdministrationWorkspace> | null>(null)
   const [error, setError] = useState(''), [target, setTarget] = useState<AdministratorTarget | null>(null)
   const [mobile, setMobile] = useState(false), [at, setAt] = useState(Date.now())
@@ -57,9 +58,10 @@ export function GovernanceAdministrationAssignments() {
   async function refresh() {
     const flight = readFlight.current ??= loadAdministrationWorkspace().then(result => result.payload)
     setError('')
+    setRefreshing(true)
     try { setWorkspace(await flight) }
     catch { setError('無法讀取管理員名單，請重新載入。') }
-    finally { if (readFlight.current === flight) readFlight.current = null }
+    finally { setRefreshing(false); if (readFlight.current === flight) readFlight.current = null }
   }
   useEffect(() => { void refresh() }, [])
   useEffect(() => {

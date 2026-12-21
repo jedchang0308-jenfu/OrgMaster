@@ -8,43 +8,19 @@ import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 
-test('linked checkout forwards its source and user arguments to the common Platform controller', () => {
+test('linked checkout defaults to its native host without a sibling controller', () => {
   const fixture = mkdtempSync(path.join(tmpdir(), 'orgmaster-owner-entry-'))
   try {
-    const primary = path.join(fixture, 'OrgMaster')
     const checkout = path.join(fixture, 'linked OrgMaster')
-    mkdirSync(primary)
-    execFileSync('git', ['init', '--quiet', primary])
-    const config = ['-c', 'core.hooksPath=' + fixture, '-c', 'user.name=Fixture',
-      '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false']
-    execFileSync('git', ['-C', primary, ...config, 'commit', '--allow-empty', '--quiet', '-m', 'fixture'])
-    execFileSync('git', ['-C', primary, ...config, 'worktree', 'add', '--quiet', '--detach', checkout, 'HEAD'])
-    const platform = path.join(fixture, 'Jenfu-Platform')
-    mkdirSync(path.join(platform, 'scripts'), { recursive: true })
-    writeFileSync(path.join(platform, 'scripts/dev-local-daily.mjs'),
-      'export function runDailyLocal(args, root, owner) { console.log(JSON.stringify({args, root, owner})); }')
-    mkdirSync(path.join(checkout, 'scripts'))
-    const client = path.join(checkout, 'scripts/dev-local-entry.mjs')
-    mkdirSync(path.join(checkout, 'scripts/lib'))
+    mkdirSync(path.join(checkout, 'scripts/lib'), { recursive: true })
     for (const file of ['dev-local-entry.mjs', 'lib/dev-local-invocation.mjs']) copyFileSync(path.join(root, 'scripts', file), path.join(checkout, 'scripts', file))
-    copyFileSync(path.join(root, 'scripts/local-sandbox-client.mjs'), path.join(checkout, 'scripts/local-sandbox-client.mjs'))
-    const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
-    assert.equal(pkg.scripts['dev:local'], 'node scripts/dev-local-entry.mjs')
-    assert.equal(pkg.scripts['dev:local:window'], undefined)
+    writeFileSync(path.join(checkout, 'scripts/local-host.mjs'), 'console.log(JSON.stringify({args:process.argv.slice(2)}))')
     for (const args of [[], ['--no-browser'], ['--status'], ['--stop']]) {
-      const result = JSON.parse(execFileSync(process.execPath, [client, ...args], {
-        cwd: fixture, encoding: 'utf8', windowsHide: true,
-      }))
-      assert.deepEqual(result.args, args)
-      const normalizePath = value => process.platform === 'win32' ? value.toLowerCase() : value
-      assert.equal(normalizePath(result.root), normalizePath(platform))
-      assert.equal(normalizePath(result.owner.ownerWorktree), normalizePath(checkout))
-      assert.equal(result.owner.app, 'orgmaster')
-      assert.deepEqual(Object.keys(result.owner).sort(), ['app', 'ownerWorktree'])
+      const result = JSON.parse(execFileSync(process.execPath, [path.join(checkout, 'scripts/dev-local-entry.mjs'), ...args], { cwd: fixture, encoding: 'utf8', windowsHide: true }))
+      assert.deepEqual(result.args, ['--standalone', ...args])
     }
   } finally { rmSync(fixture, { recursive: true, force: true }) }
 })
-
 test('server preflight binds mode and checks dependencies in the executing checkout', () => {
   const fixture = mkdtempSync(path.join(tmpdir(), 'orgmaster-owner-preflight-'))
   try {

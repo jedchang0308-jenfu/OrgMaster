@@ -1,3 +1,4 @@
+import { sendBody } from './responseBody'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Connect } from 'vite'
 import { buildDutyMapProjection, type DutyMapMethodLinkResult, type DutyMapProjection } from '../src/dutyMap'
@@ -5,13 +6,14 @@ import { evaluateVerifiedPrincipalPermission } from '../src/governance/evaluateP
 import type { GovernanceActorContext } from '../src/governance/types'
 import type { ManagementMethodV1 } from '../src/managementMethods/types'
 import type { WorkspaceDocumentResult } from '../src/versionWorkspace'
-import { capabilityFor } from './managementMethodAuthorization'
+import { scenarioMethodPermissions } from './managementMethodAuthorization'
+import { readScenario, scenarioMap } from './scenarioMethodStore'
 import { getManagementMethodPaths, readManagementMethodStore } from './managementMethodStore'
 import { developmentPermissionForActor } from './orgmasterGovernanceIdentity'
 import { readStoredGovernanceDocument } from './orgmasterGovernanceStore'
 import { persistenceArtifactExists } from './orgmasterPersistenceRepository'
 import { verifiedGovernanceActor, revalidateVerifiedRequestIdentity, RequestIdentityRevalidationError } from './orgmasterRequestIdentity'
-import { getWorkspacePaths, getWorkspaceVersion, WorkspaceStoreError } from './orgmasterWorkspaceStore'
+import { readExistingWorkspaceVersion, WorkspaceStoreError } from './orgmasterWorkspaceStore'
 import { DutyMapError, dutyMapReviewInputSchema, reviewDutyMap, type DutyMapReviewDependencies } from './dutyMapReviewService'
 
 export const DUTY_MAP_API_PATH = '/api/orgmaster/duty-map'
@@ -25,11 +27,13 @@ export interface DutyMapApiDependencies {
 }
 
 async function readVersion(root: string, versionId: string) {
-  // Do not let an advisory read bootstrap/migrate a missing local workspace.
-  if (!await persistenceArtifactExists(getWorkspacePaths(root).manifest, 'orgmaster-workspace.v1.json')) {
-    throw new DutyMapError(503, 'DUTY_MAP_SOURCE_UNAVAILABLE')
+  try {
+    return await readExistingWorkspaceVersion(root, versionId)
+  } catch (error) {
+    const code = (error as { code?: string })?.code
+    if (code === 'ENOENT' || code === 'PERSISTENCE_ARTIFACT_NOT_FOUND') throw new DutyMapError(503, 'DUTY_MAP_SOURCE_UNAVAILABLE')
+    throw error
   }
-  return getWorkspaceVersion(root, versionId)
 }
 async function readMethods(root: string) {
   if (!await persistenceArtifactExists(getManagementMethodPaths(root).current, 'orgmaster-management-methods.v1.json')) return []
@@ -47,7 +51,9 @@ function send(response: ServerResponse, status: number, payload: unknown) {
   response.statusCode = status
   response.setHeader('Content-Type', 'application/json; charset=utf-8')
   response.setHeader('Cache-Control', 'no-store')
-  response.end(JSON.stringify(payload))
+  const body = JSON.stringify(payload)
+  if (status === 200) sendBody(response, body)
+  else response.end(body)
 }
 export function mapDutyMapError(error: unknown): { status: number; code: string } {
   if (error instanceof DutyMapError) return { status: error.status, code: error.code }
@@ -107,7 +113,6 @@ function methodLinks(projection: DutyMapProjection, methodId: string): DutyMapMe
 /** Reads use exactly the existing workspace read boundary, never governance write access. */
 export function createOrgmasterDutyMapMiddleware(root: string, authorizeWorkspace: AuthorizeDutyMapWorkspace,
   dependencies: DutyMapApiDependencies = {}): Connect.NextHandleFunction {
-  const mayReadMethod = dependencies.canReadMethod ?? ((directory, actor) => capabilityFor(directory, actor, 'readReadable'))
   const mayReview = dependencies.canReview ?? canReview
   const loadVersion = dependencies.readVersion ?? readVersion
   const loadMethods = dependencies.readMethods ?? readMethods
@@ -130,19 +135,32 @@ export function createOrgmasterDutyMapMiddleware(root: string, authorizeWorkspac
       const url = new URL(request.url ?? '/', 'http://orgmaster.local')
       const projectionFor = async (versionId: string, includeMethods: boolean) => {
         const selected = await loadVersion(root, versionId)
-        const reviewAllowed = await mayReview(root, actor)
-        const methods = includeMethods ? await loadMethods(root) : []
+        const [reviewAllowed, methods, data] = await Promise.all([
+          mayReview(root, actor), includeMethods ? loadMethods(root) : [],
+          includeMethods && selected.version.kind === 'draft' ? readScenario(root, versionId) : null,
+        ])
+        const hasPrivate = data?.store.methods.some(method => method.scenarioOnly)
+        const access = hasPrivate || !dependencies.canReadMethod && methods.some(method => method.readableSnapshot)
+          ? await scenarioMethodPermissions(root, actor) : null
         const readable = []
         for (const method of methods) {
-          if (method.readableSnapshot && await mayReadMethod(root, actor, method)) {
+          if (method.readableSnapshot && (dependencies.canReadMethod ? await dependencies.canReadMethod(root, actor, method) : access?.readReadable)) {
             readable.push({ id: method.id, code: method.code, title: method.readableSnapshot.title })
           }
         }
-        const projection = buildDutyMapProjection(selected.document.state, {
+        let visibleMethods = readable
+        let state = selected.document.state
+        if (includeMethods && selected.version.kind === 'draft') {
+          const sharedIds = new Set(readable.map(method => method.id))
+          const frozen = scenarioMap(data?.store, state, (id, scenarioOnly) => scenarioOnly ? !!access?.readDraft : sharedIds.has(id))
+          visibleMethods = frozen.methods
+          if (state.dutyMap) state = { ...state, dutyMap: { ...state.dutyMap, methodLinks: frozen.links } }
+        }
+        const projection = buildDutyMapProjection(state, {
           versionId: selected.version.id, versionName: selected.version.name,
           versionKind: selected.version.kind, revision: selected.version.revision,
-        }, readable, reviewAllowed)
-        const readableIds = new Set(readable.map(method => method.id))
+        }, visibleMethods, reviewAllowed)
+        const readableIds = new Set(visibleMethods.map(method => method.id))
         if (projection.map) projection.map.methodLinks = projection.map.methodLinks.filter(link => readableIds.has(link.methodId))
         return projection
       }

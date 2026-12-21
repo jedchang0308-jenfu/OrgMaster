@@ -108,6 +108,29 @@ describe('DEV-071 actual server and SDK wire RD self-check', () => {
     expect(await readFile(join(f.root, 'data', 'orgmaster-versions', 'current-1.json'), 'utf8')).toBe(f.raw)
   })
 
+  it('routes an authenticated scenario save through the actual workspace, map and private reader endpoints', async () => {
+    const { base } = await setup()
+    const admin = await login(base, 'administrator')
+    const employee = await login(base, 'employee')
+    const headers = { cookie: admin, origin: base, 'content-type': 'application/json' }
+    const index = await (await fetch(base + '/api/orgmaster/workspace', { headers })).json()
+    const create = await fetch(base + '/api/orgmaster/workspace/versions', { headers, method: 'POST',
+      body: JSON.stringify({ sourceVersionId: index.currentVersionId, expectedManifestRevision: index.manifestRevision, name: '方案' }) })
+    expect(create.status).toBe(201)
+    const { createdVersionId } = await create.json()
+    const url = base + '/api/orgmaster/scenario-methods/' + createdVersionId
+    const before = await (await fetch(url, { headers })).json()
+    expect(before.canCreate).toBe(true)
+    const save = await fetch(url, { headers, method: 'POST', body: JSON.stringify({ expectedRevision: before.revision,
+      command: { type: 'create', title: '限定草稿條文', body: { type: 'doc', content: [{ type: 'paragraph' }] } } }) })
+    expect(save.status).toBe(200)
+    const visible = await (await fetch(base + '/api/orgmaster/duty-map?versionId=' + createdVersionId, { headers })).json()
+    expect(visible.methods.map((m: { title: string }) => m.title)).toEqual(['限定草稿條文'])
+    const restricted = await fetch(url, { headers: { cookie: employee } })
+    expect(restricted.headers.get('cache-control')).toBe('no-store')
+    expect(await restricted.json()).toMatchObject({ methods: [], canCreate: false })
+  })
+
   it.each(['employee', 'governance-manager', 'method-manager'])('lets trusted %s read the graph but denies review without its dedicated permission', async profileId => {
     const f = await setup()
     const cookie = await login(f.base, profileId)

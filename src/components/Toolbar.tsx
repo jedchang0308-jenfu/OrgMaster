@@ -16,6 +16,7 @@ import { AccountMenu } from './AccountMenu'
 interface ToolbarProps {
   members: PositionView[]
   employees: Employee[]
+  employeeById: ReadonlyMap<string, Employee>
   departments: Department[]
   organizationLevels: OrganizationLevel[]
   searchFocusToken: number
@@ -53,6 +54,7 @@ function AgentSettings() {
 export function Toolbar({
   members,
   employees,
+  employeeById,
   departments,
   organizationLevels,
   searchFocusToken,
@@ -78,26 +80,26 @@ export function Toolbar({
   const [query, setQuery] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
   const searchRef = useRef<HTMLInputElement>(null)
-  const employeeById = useMemo(() => new Map(employees.map((employee) => [employee.id, employee])), [employees])
 
   useEffect(() => {
     if (searchFocusToken > 0) {
-      searchRef.current?.focus()
+      const input = searchRef.current
+      if (input && !input.getClientRects().length) input.parentElement?.focus()
+      input?.focus()
       setSearchOpen(true)
     }
   }, [searchFocusToken])
 
   const results = useMemo(() => {
-    const keyword = query.trim().toLocaleLowerCase('zh-Hant')
+    const keyword = query.trim().toLowerCase()
     if (!keyword) return []
-    return members
-      .filter((member) => {
-        const employeeNames = member.activeAssignments
-          .map((assignment) => employeeById.get(assignment.employeeId)?.name ?? '')
-          .join(' ')
-        return `${member.title} ${employeeNames}`.toLocaleLowerCase('zh-Hant').includes(keyword)
-      })
-      .slice(0, 6)
+    const matches: typeof members = []
+    for (const member of members) {
+      const names = member.activeAssignments.map(a => employeeById.get(a.employeeId)?.name ?? '').join(' ')
+      if (`${member.title} ${names}`.toLowerCase().includes(keyword)) matches.push(member)
+      if (matches.length === 6) break
+    }
+    return matches
   }, [employeeById, members, query])
   const resultGroups = useMemo(
     () => groupByDepartmentAndLevel(results, departments, organizationLevels, (position) => position),
@@ -142,7 +144,10 @@ export function Toolbar({
           onSaveCopy={onSaveCopy}
           onBackup={onBackup}
         />
-        <div className="search-box">
+        <div className="search-box" tabIndex={-1} onFocus={event => {
+          // On narrow screens :focus-within reveals the native input.
+          if (event.target === event.currentTarget) searchRef.current?.focus()
+        }}>
           <Search size={16} aria-hidden="true" />
           <input
             ref={searchRef}
@@ -170,7 +175,12 @@ export function Toolbar({
                 <div className="search-results__group" key={group.key}>
                   <div className="search-results__group-header">{group.label}</div>
                   {group.items.map((member) => (
-                    <button type="button" key={member.id} onMouseDown={() => chooseResult(member.id)}>
+                    <button type="button" key={member.id} onMouseDown={event => {
+                      // The result is removed on selection. Suppress the native
+                      // focus transfer back to the compact search container.
+                      event.preventDefault()
+                      chooseResult(member.id)
+                    }}>
                       <span>{member.title}</span>
                       <small>
                         {member.activeAssignments.length > 0

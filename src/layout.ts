@@ -11,7 +11,7 @@ function departmentOf(member: HierarchyInput) {
 }
 
 // High-density canvas metrics: keep text legible while reducing empty routing space.
-export const ORG_NODE_WIDTH = 106
+export const ORG_NODE_WIDTH = 128
 export const ORG_NODE_HEIGHT = 60
 export const LEVEL_GAP = 20
 export const SIBLING_GAP = 4
@@ -104,7 +104,7 @@ function collectVisibleDescendants(
   const result = new Set<string>()
   const queue = [anchorId]
   while (queue.length) {
-    const current = queue.shift()!
+    const current = queue.pop()!
     if (!visibleIds.has(current) || result.has(current)) continue
     result.add(current)
     for (const child of children.get(current) ?? []) queue.push(child.id)
@@ -125,11 +125,12 @@ function getNodeDepth(byId: Map<string, HierarchyInput>, id: string) {
   return depth
 }
 
-function buildDepartmentFrameRects(
+export function buildDepartmentFrameRects(
   members: HierarchyInput[],
   positions: Record<string, Point>,
   visibleIds: Set<string>,
   nodeHeights: Record<string, number>,
+  preferBoundary = true,
 ) {
   const byId = new Map(members.map((member) => [member.id, member]))
   const grouped = new Map<string, HierarchyInput[]>()
@@ -141,12 +142,13 @@ function buildDepartmentFrameRects(
     grouped.set(departmentId, group)
   }
 
+  const depths = new Map(members.map(m => [m.id, getNodeDepth(byId, m.id)]))
   return [...grouped.entries()].map(([departmentId, group]) => {
     const anchor = [...group].sort((first, second) => {
       const firstHasForeignParent = parentOf(first) === null || departmentOf(byId.get(parentOf(first)! ) ?? first) !== departmentId
       const secondHasForeignParent = parentOf(second) === null || departmentOf(byId.get(parentOf(second)! ) ?? second) !== departmentId
-      return Number(secondHasForeignParent) - Number(firstHasForeignParent)
-        || getNodeDepth(byId, first.id) - getNodeDepth(byId, second.id)
+      return (preferBoundary ? Number(secondHasForeignParent) - Number(firstHasForeignParent) : 0)
+        || depths.get(first.id)! - depths.get(second.id)!
         || first.order - second.order
         || first.id.localeCompare(second.id)
     })[0]
@@ -163,12 +165,13 @@ function buildDepartmentFrameRects(
     return {
       departmentId,
       anchorId: anchor.id,
+      group,
       x: bounds.minX - DEPARTMENT_FRAME_PADDING_X,
       y: bounds.minY - DEPARTMENT_FRAME_PADDING_TOP,
       width: bounds.maxX - bounds.minX + DEPARTMENT_FRAME_PADDING_X * 2,
       height: bounds.maxY - bounds.minY + DEPARTMENT_FRAME_PADDING_TOP + DEPARTMENT_FRAME_PADDING_BOTTOM,
     }
-  }).sort((first, second) => getNodeDepth(byId, first.anchorId) - getNodeDepth(byId, second.anchorId)
+  }).sort((first, second) => depths.get(first.anchorId)! - depths.get(second.anchorId)!
     || (byId.get(first.anchorId)?.order ?? 0) - (byId.get(second.anchorId)?.order ?? 0)
     || first.anchorId.localeCompare(second.anchorId)
     || first.departmentId.localeCompare(second.departmentId))
@@ -194,6 +197,7 @@ function resolveDepartmentFrameOverlaps(
 ): LayoutResult {
   if (!members.some((member) => departmentOf(member))) return layout
   const positions = Object.fromEntries(Object.entries(layout.positions).map(([id, point]) => [id, { x: point.x + ORGANIZATION_LEVEL_LABEL_WIDTH, y: point.y }]))
+  // Disconnected legacy departments cannot be separated by moving one branch.
   const maxPasses = Math.max(1, members.length * members.length * 4)
 
   for (let pass = 0; pass < maxPasses; pass += 1) {
@@ -207,7 +211,7 @@ function resolveDepartmentFrameOverlaps(
         if (!framesOverlap(fixed, moving)) continue
 
         const movedIds = collectVisibleDescendants(moving.anchorId, children, layout.visibleIds)
-        if (movedIds.has(fixed.anchorId)) continue
+        if (movedIds.has(fixed.anchorId) || moving.group.some(node => !movedIds.has(node.id))) continue
         const moveRight = fixed.x + fixed.width + DEPARTMENT_FRAME_GAP - moving.x
         const moveDown = fixed.y + fixed.height + DEPARTMENT_FRAME_GAP - moving.y
         const offset = moveRight <= moveDown
@@ -252,7 +256,7 @@ function applyOrganizationLevelBands(
   levels: OrganizationLevel[],
 ): LayoutResult {
   const positions = Object.fromEntries(Object.entries(layout.positions).map(([id, point]) => [id, { ...point }]))
-  const originalPositions = Object.fromEntries(Object.entries(layout.positions).map(([id, point]) => [id, { ...point }]))
+  const originalPositions = layout.positions
   const visibleMembers = members.filter((member) => layout.visibleIds.has(member.id) && positions[member.id])
   const memberByLevel = new Map<string, HierarchyInput[]>()
   for (const member of visibleMembers) {
@@ -328,8 +332,8 @@ function applyPositionYOverrides(
   nodeHeights: Record<string, number>,
   positionYOverrides: Record<string, number> | undefined,
 ): LayoutResult {
-  if (!positionYOverrides) return layout
-  const positions = Object.fromEntries(Object.entries(layout.positions).map(([id, point]) => [id, { ...point }]))
+  if (!positionYOverrides || !Object.keys(positionYOverrides).length) return layout
+  const positions = { ...layout.positions }
   for (const member of members) {
     const override = positionYOverrides[member.id]
     if (!layout.visibleIds.has(member.id) || !Number.isFinite(override)) continue
@@ -485,19 +489,7 @@ export function isDescendant(
 }
 
 export function getDepth(members: HierarchyInput[], id: string) {
-  const byId = new Map(members.map((member) => [member.id, member]))
-  let depth = 1
-  let cursor = byId.get(id)
-  const visited = new Set<string>()
-
-  while (cursor && parentOf(cursor) && !visited.has(parentOf(cursor)!)) {
-    const parentId = parentOf(cursor)!
-    visited.add(parentId)
-    cursor = byId.get(parentId)
-    depth += 1
-  }
-
-  return depth
+  return 1 + getNodeDepth(new Map(members.map(member => [member.id, member])), id)
 }
 
 export function normalizeOrders(members: HierarchyInput[], parentId: string | null) {

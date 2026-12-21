@@ -16,7 +16,7 @@ interface DocumentMenuProps {
 }
 
 function formatSavedAt(savedAt: string | null) {
-  if (!savedAt) return '尚未儲存到這台電腦'
+  if (!savedAt) return '尚無儲存紀錄'
   const date = new Date(savedAt)
   if (Number.isNaN(date.getTime())) return '已有本機儲存版本'
   return `最後儲存 ${date.toLocaleString('zh-TW', { hour: '2-digit', minute: '2-digit' })}`
@@ -56,6 +56,9 @@ export function DocumentMenu({
     action()
     setOpen(false)
   }
+  const saveStatus = autoSaveError ? '儲存失敗・重試'
+    : autoSavePending ? '儲存中…' : isDirty ? '尚未儲存'
+    : savedAt ? persistenceKind === 'draft' ? '已存至草稿' : '已存至現行版' : ''
 
   return (
     <div ref={menuRef} className="document-menu">
@@ -65,10 +68,11 @@ export function DocumentMenu({
         aria-label={mutationAllowed ? '儲存與備份' : '備份下載'}
         aria-expanded={open}
         aria-haspopup="menu"
-        title={mutationAllowed && isDirty ? '儲存與備份（有未儲存變更）' : mutationAllowed ? '儲存與備份' : '備份下載'}
+        title={saveStatus || (mutationAllowed ? '儲存與備份' : '備份下載')}
         onClick={() => setOpen((current) => !current)}
       >
         <Save size={17} />
+        {mutationAllowed && <span className="document-menu__destination" role="status">{autoSavePending && !autoSaveError && <InlineSpinner />}{saveStatus}</span>}
       </button>
 
       {open && (
@@ -76,21 +80,21 @@ export function DocumentMenu({
           <div className={isDirty ? 'document-menu__status is-dirty' : 'document-menu__status'} role="status">
             <strong>
               {autoSaveError
-                ? '自動保存失敗'
+                ? '儲存失敗'
                 : autoSavePending
                   ? <><InlineSpinner />自動保存中…</>
                   : isDirty
                     ? '有未儲存變更'
                     : persistenceKind === 'draft'
-                      ? '已自動保存到電腦'
-                      : '目前版本已儲存到電腦'}
+                      ? '已存至草稿'
+                      : '已存至現行版'}
             </strong>
             <span>{formatSavedAt(savedAt)}</span>
           </div>
           <div className="position-context-menu__separator" role="separator" />
           {mutationAllowed && <>
             <button type="button" role="menuitem" onClick={() => run(onSave)}>
-              <Save size={15} /><span>儲存</span><kbd>Ctrl+S</kbd>
+              <Save size={15} /><span>{autoSaveError ? '重試儲存' : '儲存'}</span><kbd>Ctrl+S</kbd>
             </button>
             <button type="button" role="menuitem" onClick={() => run(onSaveCopy)}>
               <Copy size={15} /><span>存副本</span>
