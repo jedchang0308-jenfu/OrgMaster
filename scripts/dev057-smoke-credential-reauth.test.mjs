@@ -92,7 +92,7 @@ test('QA handoff accepts only the exact new actor and legacy revocation proof', 
   const { receiptSha256: oldHash, ...platformCore } = fixture.platformCredential
   Object.assign(platformCore, { identityPairSha256: identityPairHash(EXPECTED.issuer, uid),
     principalId: 'principal-managed:c6243d36-acca-4d62-9ddd-ed663633f19f', employeeId: '01a29b79-49f5-77d5-ad7d-2fbaf3dbbb1e' })
-  Object.assign(platformCore.secret, { previousVersion: '21', newVersion: '22' })
+  Object.assign(platformCore.secret, { previousVersion: '22', newVersion: '23' })
   const receipt = { ...platformCore, receiptSha256: sha256(platformCore) }
   const legacy = { identityPairSha256: 'a'.repeat(64), principalId: 'principal-firebase-b71682bf0d7cc5596b48dfad991e4096',
     employeeId: 'employee-shijie', localLogout: true }
@@ -100,9 +100,14 @@ test('QA handoff accepts only the exact new actor and legacy revocation proof', 
   const handoff = { ...core, receiptSha256: sha256(core) }
   const { receiptSha256: ignored, ...identityCore } = fixture.identity
   identityCore.uid = uid
-  identityCore.smokeRefreshTokenSecretVersions.platform = '22'
+  identityCore.smokeRefreshTokenSecretVersions.platform = '23'
+  const bridge = { ...fixture.platformCredential, secret: { ...fixture.platformCredential.secret, previousVersion: '21', newVersion: '22' } }
+  assert.equal(unwrapQaReleaseHandoff(bridge).actor.employeeId, 'employee-shijie')
+  assert.throws(() => unwrapQaReleaseHandoff({...bridge, employeeId: 'different'}))
+  assert.throws(() => unwrapQaReleaseHandoff({...bridge, secret: {...bridge.secret,previousVersion:'20'}}))
+  assert.throws(() => unwrapQaReleaseHandoff({...receipt, secret:bridge.secret}))
   assert.throws(() => unwrapQaReleaseHandoff(receipt))
-  const renewal = { ...receipt, secret: { ...receipt.secret, previousVersion: '22', newVersion: '23' } }
+  const renewal = { ...receipt, secret: { ...receipt.secret, previousVersion: '23', newVersion: '24' } }
   assert.equal(unwrapQaReleaseHandoff(renewal).actor.subject, uid)
   assert.throws(() => unwrapQaReleaseHandoff({ ...renewal, employeeId: 'employee-shijie' }))
   const identity = { ...identityCore, receiptSha256: sha256(JSON.stringify(identityCore)) }

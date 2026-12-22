@@ -101,6 +101,7 @@ export function validateSharedSmokeCredentialEvidence({ identity, platformCreden
       observedAt < platform.observedAt || (!hasBinding && observedAt - platform.observedAt > 180000) ||
       !owners.every(id => VERSION.test(versions[id] ?? '') && github[id] === true) ||
       versions.platform !== platform.receipt.secret.newVersion ||
+      (versions.platform === '22' && (ownerKeys !== 'orgmaster,platform' || versions.orgmaster !== '29')) ||
       identityPairHash(identity.issuer, identity.uid) !== platform.receipt.identityPairSha256 ||
       receiptSha256 !== sha256(JSON.stringify(producerCore)) ||
       keys(identity) !== ['assuranceEvidence', 'assuranceLevel', 'credentialMaterialPresent', 'emailSha256', 'emailVerified',
