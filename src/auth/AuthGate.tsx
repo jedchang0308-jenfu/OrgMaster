@@ -150,7 +150,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
           blockWrites(true)
           restricted = true
           setNotice('正在確認目前身分…')
-          const session = await getCurrentSession(controller.signal)
+          const session = await getCurrentSession(controller.signal, true)
           if (controller.signal.aborted) return
           if (session.user.principalId !== principal) { setState({ kind: 'expired' }); return }
           invalidateOrgMasterPermissions('permissions-changed')
@@ -258,7 +258,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       const discovery = import.meta.env.DEV ? null : getAuthMode()
       const optionalMode = discovery?.catch(() => null)
       try {
-        const session = await getCurrentSession(controller.signal)
+        const session = await getCurrentSession(controller.signal, attempt > 0)
         if (!active) return
         if (import.meta.env.DEV && session.developmentProfile) {
           const developmentMode = await getDevelopmentAuthMode().catch(() => null)
@@ -328,7 +328,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     const current = () => mounted.current && !request.signal.aborted
     const flight = (async () => {
       try {
-        const session = await getCurrentSession(request.signal)
+        const session = await getCurrentSession(request.signal, true)
         if (!current()) return
         if (session.user.principalId !== previous.session.user.principalId) { setState({ kind: 'expired' }); return }
         setState({ kind: 'authenticated', session, mode: previous.mode, employeeNumberManagementEnabled: previous.employeeNumberManagementEnabled })

@@ -70,8 +70,11 @@ export function getDevelopmentAuthMode() {
   return json<DevelopmentAuthMode>('/api/auth/development/profiles')
 }
 
-export function getCurrentSession(signal?: AbortSignal) {
-  return json<AuthSessionView>('/api/auth/me', signal ? { signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]) } : undefined)
+export function getCurrentSession(signal?: AbortSignal, passive = false) {
+  return json<AuthSessionView>('/api/auth/me', {
+    ...(signal && { signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]) }),
+    ...(passive && { headers: { 'x-jenfu-session-probe': 'v1' } }),
+  })
 }
 
 export function exchangeFirebaseToken(idToken: string, managedIdentifier?: string) {

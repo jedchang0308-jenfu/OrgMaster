@@ -47,6 +47,50 @@ async function listen(runtime: OrgmasterAuthRuntime, businessRead: () => void = 
 }
 
 describe('OrgMaster auth middleware', () => {
+  it.each(['joint','production'])('A12 %s passive probes and user requests across the original deadline', async mode => {
+    const local = mode === 'joint'
+    vi.stubEnv('NODE_ENV',local ? 'development' : 'production')
+    vi.stubEnv('JENFU_LOCAL_HOST_MODE',local ? 'integrated' : '')
+    vi.stubEnv('K_SERVICE',local ? '' : 'orgmaster')
+    vi.stubEnv('K_REVISION','')
+    const {runtime,config,sessions} = configuredRuntime()
+    const base = await listen(runtime)
+    config.publicBaseUrl = new URL(base)
+    config.postgresUrl = 'postgres://127.0.0.1/jenfu_local_qa12'
+    vi.stubEnv('ORGMASTER_PUBLIC_BASE_URL',base)
+    const deadline = Date.parse('2030-01-01T08:00:00Z')
+    const clock = vi.spyOn(Date,'now').mockReturnValue(deadline - 1)
+    const key = hashSessionToken(config.sessionHashPepper,'a12')
+    const session: OrgmasterSession = {id:'row',identityIssuer:local?'urn:jenfu:local-principal-sandbox':config.identityIssuer,
+      identitySubject:'uid-1',principalId:'principal-1',employeeId:'employee-1',authEpoch:0,sessionSchemaVersion:2,epochKind:'principal',
+      principalAuthEpoch:0,issuedAt:'2030-01-01T00:00:00Z',authenticatedAt:'2030-01-01T00:00:00Z',revokedAt:null,
+      expiresAt:new Date(deadline).toISOString(),assuranceLevel:'aal1',
+      ...(local ? {localPersistent:true,localPolicyVersion:'jenfu.local-session-policy.v1'} : {})}
+    sessions.set(key,session)
+    const cookie = cookieFor(runtime,'a12')
+    const read = (path: string, passive: boolean) => fetch(base+path,{headers:{cookie,...(passive?{'x-jenfu-session-probe':'v1'}:{})}})
+    for (const time of [deadline - 1, deadline, deadline + 1]) {
+      clock.mockReturnValue(time)
+      const valid = local || time < deadline
+      for (const [path,passive] of [['/api/auth/me',true],['/api/orgmaster/governance/session',true],['/api/protected',false],['/api/auth/me',false]] as const) {
+        const reply = await read(path,passive)
+        expect(reply.status).toBe(valid ? 200 : 401)
+        expect(reply.headers.has('set-cookie')).toBe(local && !passive)
+        if (valid && path === '/api/auth/me') expect((await reply.json()).session.expiresAt).toBe(local?null:session.expiresAt)
+      }
+    }
+    expect(session.expiresAt).toBe(new Date(deadline).toISOString())
+    sessions.set(key,{...session,revokedAt:new Date(deadline).toISOString()})
+    expect((await read('/api/auth/me',true)).status).toBe(401)
+    if (local) {
+      sessions.set(key,session)
+      vi.stubEnv('K_SERVICE','orgmaster')
+      const leaked = await fetch(base+'/api/auth/me',{headers:{cookie:cookieFor(runtime,'a12'),'x-jenfu-session-probe':'v1'}})
+      expect(leaked.status).toBe(401)
+      expect(runtime.sessions!.findByHash).toHaveBeenLastCalledWith(key,true)
+    }
+  })
+
   it('reuses database-fenced admission on normal reads while enforcing live epoch, revocation and expiry', async () => {
     const {runtime,config,sessions}=configuredRuntime()
     const key=hashSessionToken(config.sessionHashPepper,'snapshot-session')

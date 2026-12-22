@@ -163,6 +163,8 @@ describe('foreground and reconnect checks', () => {
     await visibility(true)
     await visibility(false)
     await act(async () => stale.resolve(status('maintenance')))
+    expect(api.getCurrentSession.mock.calls[0]?.[1]).toBe(false)
+    expect(api.getCurrentSession.mock.calls[1]?.[1]).toBe(true)
     expect(host.textContent).toContain('請先儲存')
     expect(probe).toHaveBeenCalledTimes(2)
     expect(writesBlocked()).toBe(false)
@@ -248,4 +250,20 @@ describe('foreground and reconnect checks', () => {
     expect(host.querySelector('[data-phase]')).not.toBeNull()
     expect(api.getCurrentSession).toHaveBeenCalledTimes(2)
   })
+})
+
+it('A12 sends no credentials on service checks and labels passive session probes only', async () => {
+  const actual = await vi.importActual<typeof import('./authApiClient')>('./authApiClient')
+  const { readStatus } = await import('../continuity')
+  const signal = new AbortController().signal
+  const transport = vi.fn(async (_path: string, _options: RequestInit) => Response.json(session))
+  transport.mockResolvedValueOnce(Response.json({ version:1, state:'ready', scope:'all', eventId:'site',
+    updatedAt:new Date(), expiresAt:new Date(Date.now()+90000) }))
+  vi.stubGlobal('fetch',transport)
+  await readStatus(signal)
+  await actual.getCurrentSession(signal,true)
+  await actual.getCurrentSession(signal)
+  expect(transport.mock.calls[0]).toMatchObject(['/api/service-status',{credentials:'omit',cache:'no-store'}])
+  expect(transport.mock.calls[1]).toMatchObject(['/api/auth/me',{credentials:'same-origin',headers:{'x-jenfu-session-probe':'v1'}}])
+  expect(transport.mock.calls[2][1].headers).toBeUndefined()
 })

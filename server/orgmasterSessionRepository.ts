@@ -45,7 +45,7 @@ export type OrgmasterSessionRepository = {
   readAdmissionState?(sessionId: string): Promise<{ admissionValid: boolean; principalId: string; authEpoch: number; revokedBefore: string | null }>
   create(input: Omit<OrgmasterSession, 'id' | 'revokedAt' | 'sessionSchemaVersion' | 'epochKind' | 'principalAuthEpoch'> &
     { sessionIdHash: string; sessionSchemaVersion: 2; epochKind: 'principal'; principalAuthEpoch: number; localPersistent?: boolean; localPolicyVersion?: string | null }): Promise<OrgmasterSession>
-  findByHash(sessionIdHash: string): Promise<OrgmasterSession | null>
+  findByHash(sessionIdHash: string, passive?: boolean): Promise<OrgmasterSession | null>
   revokeByHash(sessionIdHash: string, reason: string): Promise<void>
 }
 
@@ -135,7 +135,7 @@ export function createOrgmasterSessionRepository(database: Pick<OrgmasterDatabas
       `, [randomUUID(), input.sessionIdHash, input.identityIssuer, input.identitySubject, input.principalId, input.employeeId, input.authEpoch, input.issuedAt, input.authenticatedAt, input.expiresAt, input.assuranceLevel, now, input.sessionSchemaVersion, input.epochKind, input.principalAuthEpoch, ...policyValues])
       return mapSession(result.rows[0])
     },
-    async findByHash(sessionIdHash) {
+    async findByHash(sessionIdHash, passive = false) {
       // A locking read observes the latest row after a concurrent revoker commits.
       // A data-modifying CTE with a SELECT fallback could instead return its old
       // statement snapshot when the UPDATE recheck rejected the revoked row.
@@ -147,7 +147,7 @@ export function createOrgmasterSessionRepository(database: Pick<OrgmasterDatabas
         FOR SHARE
       `, [sessionIdHash])
       const row = result.rows[0]
-      if (row?.heartbeat_due && !row.revoked_at) {
+      if (!passive && row?.heartbeat_due && !row.revoked_at) {
         // This write is advisory and cannot restore a revoked session. Recheck
         // the interval so concurrent readers produce at most one heartbeat.
         await database.query(`
