@@ -169,8 +169,8 @@ export function createManagedIdentityService(input: {
   }
   const domain = input.managedDomain ?? (input.devEnabled ? 'orgmaster.test' : 'jenfu.com.tw')
   const customerId = input.directoryCustomerId ?? (input.devEnabled ? 'local-customer' : '')
-  const readGovernance = async () => {
-    try { return await readExistingGovernanceStore(input.root) } catch { throw new ManagedIdentityServiceError('GOVERNANCE_READ_FAILED', { retryable: true }) }
+  const readGovernance = async (displayOnly = false) => {
+    try { return await readExistingGovernanceStore(input.root, displayOnly) } catch { throw new ManagedIdentityServiceError('GOVERNANCE_READ_FAILED', { retryable: true }) }
   }
   const readEmployee = async (employeeId: string) => {
     requireEmployeeId(employeeId)
@@ -184,8 +184,8 @@ export function createManagedIdentityService(input: {
       throw new ManagedIdentityServiceError('GOVERNANCE_READ_FAILED', { retryable: true })
     }
   }
-  const viewFor = async (employeeId: string, actor: GovernanceActorContext, internal = false): Promise<ManagedIdentityReadModelV1> => {
-    const governance = await readGovernance()
+  const viewFor = async (employeeId: string, actor: GovernanceActorContext, internal = false, displayOnly = false): Promise<ManagedIdentityReadModelV1> => {
+    const governance = await readGovernance(displayOnly)
     if (!internal && !hasPermission(governance.document, actor, VIEW) && !hasPermission(governance.document, actor, MANAGE_NUMBER)) throw new ManagedIdentityServiceError('IDENTITY_VIEW_REQUIRED')
     const { employee, workspaceRevision } = await readEmployee(employeeId)
     if (repository.mode === 'postgresql') {
@@ -402,7 +402,7 @@ export function createManagedIdentityService(input: {
     } catch { return { allowed: false, correctionRequired: false } }
   }
   return {
-    read: viewFor,
+    read: (employeeId, actor) => viewFor(employeeId, actor, false, true),
     readNumbers,
     assignNumber,
     findCandidate,
