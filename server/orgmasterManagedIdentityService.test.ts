@@ -477,6 +477,7 @@ describe('employee-number command fencing and Directory readiness', () => {
         : operation === 'candidate'
           ? managedIdentityService.findCandidate(employeeId, actor, candidateRequest)
           : managedIdentityService.confirmLink(employeeId, actor, confirmationRequest)
+      if (operation === 'read') expect(readExistingGovernanceStore).toHaveBeenLastCalledWith(expect.anything(), true)
       const expectedCode = operation === 'read' ? 'IDENTITY_VIEW_REQUIRED' : 'IDENTITY_LINK_REQUIRED'
       await expect(action).rejects.toMatchObject({ code: expectedCode })
 

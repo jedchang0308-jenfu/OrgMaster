@@ -442,11 +442,12 @@ async function executeSmokeWorkflowCorrection({ root, profile, git, sourceProof,
   const attemptIntent = assertDev040ReleaseIntent(JSON.parse(attempted.bytes.toString('utf8')), profile)
   const controlProof = await readSmokeReuseControl({ profile, transport, baselineIntentRef, baseline })
   if (!same(controlProof.ref, head.ref)) fail('SMOKE_WORKFLOW_CORRECTION_CONTROL_INVALID')
-  if (!attemptIntent.infraReceiptRef?.uri?.startsWith('gs://' + bucket + '/receipts/tool-rotations/')) fail('SMOKE_WORKFLOW_CORRECTION_TOOL_BASELINE_INVALID')
-  const toolRead = await transport.readJson(attemptIntent.infraReceiptRef, bucket, ['receipts/tool-rotations'])
-  const toolRotation = await assertOrdinaryToolRotation({ root, profile, transport, intent: attemptIntent, receipt: toolRead.value,
+  const toolRead = await transport.readJson(attemptIntent.infraReceiptRef, bucket, ['receipts/tool-rotations', 'receipts/releases'])
+  const reused = toolRead.value.mutationProfile === 'APP_INFRA_REUSE'
+  if (!reused && !attemptIntent.infraReceiptRef.uri.startsWith('gs://' + bucket + '/receipts/tool-rotations/')) fail('SMOKE_WORKFLOW_CORRECTION_TOOL_BASELINE_INVALID')
+  const toolRotation = reused ? toolRead.value : await assertOrdinaryToolRotation({ root, profile, transport, intent: attemptIntent, receipt: toolRead.value,
     baseline, readLiveJob: true, readHistoricalBaseline: readRoutineBaseline })
-  const { prior, before, version } = await readSmokeWorkflowCorrectionBaseline({ root, profile, transport, priorRef,
+  const { prior, before, version, workflowSourceRevision } = await readSmokeWorkflowCorrectionBaseline({ root, profile, transport, priorRef,
     baselineIntentRef, baseline, sourceRevision: git.sourceRevision, toolRotationRef: attemptIntent.infraReceiptRef,
     toolRotationReceipt: toolRead.value, toolAttemptIntent: attemptIntent,
     toolVersion: toolRotation.candidateSmokeRefreshTokenSecretVersion })
@@ -494,11 +495,11 @@ async function executeSmokeWorkflowCorrection({ root, profile, git, sourceProof,
   await terraform.initialize()
   const infraProfile = JSON.parse(readGitBlob(root, 'config/release/dev040-production-release-infra-plan.json', git.sourceRevision))
   const checkPlan = plan => assertSmokeCredentialRotationPlan({ root, profile, sourceRevision: git.sourceRevision,
-    previousSourceRevision: toolRead.value.sourceRevision, plan, infraProfile, previousVersion: version, nextVersion: version,
+    previousSourceRevision: workflowSourceRevision, plan, infraProfile, previousVersion: version, nextVersion: version,
     contractCorrection: true })
   const checkBefore = async state => {
     if (state.stateMeta.lineage !== correctionBaseline.stateLineage || state.stateMeta.serial !== correctionBaseline.stateSerial ||
-        state.manifest.source_revision !== toolRead.value.sourceRevision ||
+        state.manifest.source_revision !== workflowSourceRevision ||
         state.manifest.migration_runner_digest !== correctionBaseline.migrationRunnerDigest ||
         state.manifest.controller_image_digest !== correctionBaseline.controllerImageDigest ||
         state.manifest.foundation_manifest_sha256 !== correctionBaseline.foundationManifestSha256 ||

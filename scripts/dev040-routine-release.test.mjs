@@ -2311,8 +2311,13 @@ test('immutable-ref corruption or provider transport fault fails closed and neve
 })
 
 test('Workflow source renderer reproduces the reviewed callback-timeout Org numeric-7 source bytes', () => {
-  const value = expectedSmokeWorkflowSource({ root: '.', sourceRevision: newSource, profile, version: '7', readSourceFile: (_root, _revision, file) => fs.readFileSync(file) })
+  const value = expectedSmokeWorkflowSource({ root: '.', sourceRevision: '5bd6a30c522a57aa5b522e3a207cc2e4ddb18b2a', profile, version: '7' })
   assert.equal(sha256(value), 'f2a777d8dc35839a66d91e8efd41a5c84dc6529766bf8c3893f42b61331471c8')
+})
+
+test('Workflow renderer pins the session employee probe at numeric version 7', () => {
+  const value = expectedSmokeWorkflowSource({ root: '.', sourceRevision: newSource, profile, version: '7', readSourceFile: (_root, _revision, file) => fs.readFileSync(file) })
+  assert.equal(sha256(value), '2090eb05852fcb3d9185fb7aad3d908b953a6b8f6ffa90e11b7db7bbc63aec17')
 })
 
 
@@ -2760,7 +2765,7 @@ test('DEV-014 abort continuation preserves complete-set image proof and has no n
 })
 
 test('smoke credential rotation plan admits exactly one Workflow version update across the complete address set', () => {
-  const sourceRevision = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim()
+  const sourceRevision = '5bd6a30c522a57aa5b522e3a207cc2e4ddb18b2a'
   const infraProfile = JSON.parse(fs.readFileSync('config/release/dev040-production-release-infra-plan.json', 'utf8'))
   const addresses = [...infraProfile.stageA, ...infraProfile.stageBAdditional].sort()
   const workflowAddress = 'google_workflows_workflow.candidate_smoke[0]'
@@ -2797,6 +2802,18 @@ test('smoke credential rotation plan admits exactly one Workflow version update 
     plan: correctionPlan, infraProfile, previousVersion: '11', nextVersion: '11' }
   assert.throws(() => assertSmokeCredentialRotationPlan(correction), /SMOKE_ROTATION_PLAN_INVALID/u)
   assert.equal(assertSmokeCredentialRotationPlan({ ...correction, contractCorrection: true }).addressActions.length, 75)
+  const current = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim()
+  const selfPlan = structuredClone(correctionPlan)
+  selfPlan.variables.source_revision.value = current
+  const self = selfPlan.resource_changes.find(row => row.address === workflowAddress)
+  self.change.before.source_contents = afterSource
+  self.change.after.source_contents = expectedSmokeWorkflowSource({ root: process.cwd(), profile, sourceRevision: current, version: '11' })
+  assert.equal(self.change.after.source_contents.split('"/api/orgmaster/employees/" + smoke_employee').length, 3)
+  assert.match(self.change.after.source_contents, /managed_identity_response.body, \["employee", "id"\]\) != smoke_employee/u)
+  const probe = { ...correction, sourceRevision: current, previousSourceRevision: sourceRevision, plan: selfPlan, contractCorrection: true }
+  assert.equal(assertSmokeCredentialRotationPlan(probe).addressActions.length, 75)
+  self.change.after.source_contents = self.change.after.source_contents.replace('!= 401', '!= 200')
+  assert.throws(() => assertSmokeCredentialRotationPlan(probe))
   workflow.change.after.service_account = 'other@example.invalid'
   assert.throws(() => assertSmokeCredentialRotationPlan({ ...correction, contractCorrection: true }),
     /SMOKE_ROTATION_NON_VERSION_CHANGE_DENIED/u)

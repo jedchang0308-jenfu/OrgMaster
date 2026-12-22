@@ -110,3 +110,7 @@ The installed-031 continuation must consume the native sealed `APP_INFRA_IMAGE_R
 ### Retained Job across a released service and its successor
 
 For RELEASED control with the same recorded infra reference, the exact older Job may remain until a protected descendant of the live service builds its replacement. Require the sealed before-state source to equal the original infra source, Git ancestry across both transitions, identical infrastructure entries and production profiles at all three revisions, and a replacement built at the exact rotation SHA. Continue checking the saved plan, live Job, lineage and build independently. Resume an existing apply fence by readback only. No change to aborted releases or artifact reuse.
+
+### DEV-025 員工刪除後的候選驗證
+
+僅允許已驗證 APP_INFRA_REUSE 指回同一份有效憑證輪替與相同 state，精確限定 callback90s → sessionEmployee 版本。完整 75 位址僅更新 candidate_smoke 來源，禁止合併憑證或映像異動。重載後依本人員工 ID 查詢，須與回傳員工一致，匿名仍須 401。失效草稿指派僅於讀取隔離，管理寫入維持完整驗證。

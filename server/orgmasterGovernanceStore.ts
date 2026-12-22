@@ -460,7 +460,7 @@ export async function readGovernanceForDisplay(root: string) {
 }
 
 /** Additive pure read used by account enrollment. Never seeds or migrates a missing store. */
-export async function readExistingGovernanceStore(root = process.cwd()) { return readV3Raw(root) }
+export async function readExistingGovernanceStore(root = process.cwd(), displayOnly = false) { return readV3Raw(root, displayOnly) }
 type GovernanceWriteContext = { expectedOrganizationRevision?: string; expectedCatalog?: GovernanceExpectedCatalogV1 }
 
 export const GOVERNANCE_COMMAND_HASH_FORMAT = 'orgmaster.governance-command.v2' as const

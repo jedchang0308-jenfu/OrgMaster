@@ -223,6 +223,15 @@ resource "google_workflows_workflow" "candidate_smoke" {
             switch:
               - condition: $${reload_response.code != 200 or map.get(map.get(platform_session_response.body, "user"), "principalId") == null or map.get(map.get(platform_session_response.body, "user"), "principalId") != map.get(map.get(reload_response.body, "user"), "principalId")}
                 next: reject_session
+        - identify_employee:
+            assign:
+              - smoke_employee: $${map.get(reload_response.body, ["user", "employeeId"])}
+        - require_employee:
+            switch:
+              - condition: $${get_type(smoke_employee) != "string"}
+                next: reject_session
+              - condition: $${not(text.match_regex(smoke_employee, "^[A-Za-z0-9_-]{1,255}$"))}
+                next: reject_session
         - authenticated_probe:
             call: http.get
             args:
@@ -246,7 +255,7 @@ resource "google_workflows_workflow" "candidate_smoke" {
         - managed_identity_read:
             call: http.get
             args:
-              url: $${candidate_origin + "/api/orgmaster/employees/01a0c82b-11c6-77ab-887f-58df9d243e63/managed-identity"}
+              url: $${candidate_origin + "/api/orgmaster/employees/" + smoke_employee + "/managed-identity"}
               auth:
                 type: OIDC
               headers:
@@ -255,7 +264,7 @@ resource "google_workflows_workflow" "candidate_smoke" {
             result: managed_identity_response
         - validate_governance_reads:
             switch:
-              - condition: $${governance_session_response.code != 200 or managed_identity_response.code != 200}
+              - condition: $${governance_session_response.code != 200 or managed_identity_response.code != 200 or map.get(managed_identity_response.body, ["employee", "id"]) != smoke_employee}
                 next: reject_governance
         - init_governance_negative:
             assign:
@@ -291,7 +300,7 @@ resource "google_workflows_workflow" "candidate_smoke" {
                 - call_managed_identity_unauthenticated:
                     call: http.get
                     args:
-                      url: $${candidate_origin + "/api/orgmaster/employees/01a0c82b-11c6-77ab-887f-58df9d243e63/managed-identity"}
+                      url: $${candidate_origin + "/api/orgmaster/employees/" + smoke_employee + "/managed-identity"}
                       auth:
                         type: OIDC
                       timeout: 20

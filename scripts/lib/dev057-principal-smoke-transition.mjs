@@ -7,6 +7,7 @@ export const DEV057_PRINCIPAL_SMOKE_BLOBS = Object.freeze({
   principal: 'b8d6b8a92a044bcd59e11efd8a6c0f7f2e319b55',
   corrected: 'b9c6bfeca843c6ef551d95834b59f5471c097abc',
   managedLogin: '1d5ee4a8bd0958ef59ebe8db05a19e24b1837851',
+  sessionEmployee: '7c538dfa958d254c68cffd9c6950b0de4d03da73',
   callback90s: 'e583b9eade69df39c415cd13c6686a2e5231f1e5',
 })
 
