@@ -1,7 +1,7 @@
 import { isLinkedPortal, watchAgentStatus } from './platformLogout'
 import { fromPlatformLaunch } from './platformLogout'
 import { requestPlatformLogout } from './platformLogout'
-import { readStatus, blockWrites, watchMaintenance, type ScheduledNotice } from '../continuity'
+import { readStatus, blockWrites, watchInterruption, type ScheduledNotice } from '../continuity'
 import { invalidateOrgMasterPermissions } from './permissionInvalidation'
 import { InlineSpinner } from '../components/InlineSpinner'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
@@ -226,20 +226,21 @@ export function AuthGate({ children }: { children: ReactNode }) {
     }
     timer = window.setTimeout(() => check(false), 1000)
     const unwatch = watchPage(suspend, resume)
-    const stopMaintenance = watchMaintenance(retry => {
+    const stopInterruption = watchInterruption((reason, retry) => {
       cancel()
-      held = restricted = true
+      held ||= reason === 'maintenance'
+      restricted = true
       paused = false
       blockWrites(true)
       setConcealed(true)
-      setNotice('OrgMaster 維護中，請保留此頁。')
-      after = Date.now() + retry * 1000
-      timer = window.setTimeout(() => check(false), retry * 1000 + 10)
+      setNotice(reason === 'identity' ? '目前無法確認身分，請保留此頁，稍後會再試。' : 'OrgMaster 維護中，請保留此頁。')
+      after = Math.max(after, Date.now() + retry * 1000)
+      timer = window.setTimeout(() => check(false), after - Date.now() + 10)
     })
     window.addEventListener('vite:preloadError', assets)
     return () => {
       unwatch()
-      stopMaintenance()
+      stopInterruption()
       cancel()
       blockWrites(false)
       window.removeEventListener('vite:preloadError', assets)

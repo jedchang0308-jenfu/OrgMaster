@@ -240,6 +240,41 @@ describe('foreground and reconnect checks', () => {
     expect(api.getCurrentSession).toHaveBeenCalledTimes(3)
     expect(api.logoutCurrentSession).toHaveBeenCalledTimes(1)
   })
+  it.each([
+    ['auth_server_not_configured', 'principal-a'],
+    ['principal_directory_unavailable', 'principal-a'],
+    ['auth_epoch_unavailable', 'principal-b'],
+  ])('A05 protects edits on %s until the original person is confirmed (returning %s)', async (code, returning) => {
+    const { dutyMapClient } = await import('../dutyMapClient')
+    const { orgMasterPermissionFetch } = await import('./permissionInvalidation')
+    await act(async () => root.render(<AuthGate><input defaultValue="保留職掌" /></AuthGate>))
+    const input = host.querySelector('input')!
+    const native = await vi.importActual<typeof import('./authApiClient')>('./authApiClient')
+    api.getCurrentSession.mockImplementation(native.getCurrentSession)
+    fetcher.mockResolvedValueOnce(Response.json({ code }, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ code }, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ ...session, user: { ...session.user, principalId: returning } }))
+    await act(async () => { await expect(dutyMapClient.get('v1')).rejects.toBeDefined() })
+    expect(writesBlocked()).toBe(true)
+    expect(input.closest('[hidden]')).not.toBeNull()
+    expect((await orgMasterPermissionFetch('/api/example',{method:'PUT'})).status).toBe(503)
+    await act(async () => { await vi.advanceTimersByTimeAsync(21000) })
+    expect(writesBlocked()).toBe(true)
+    expect(host.textContent).toContain('目前無法確認身分')
+    await act(async () => { await vi.advanceTimersByTimeAsync(21000) })
+    expect(fetcher.mock.calls.map(call => call[0])).toEqual([expect.stringContaining('/api/orgmaster/duty-map'), '/api/auth/me', '/api/auth/me'])
+    expect(api.logoutCurrentSession).not.toHaveBeenCalled()
+    if (returning !== session.user.principalId) {
+      expect(host.textContent).toContain('登入已失效或帳號已變更')
+      expect(host.querySelector('input')).toBeNull()
+      return
+    }
+    expect(writesBlocked()).toBe(false)
+    expect(host.querySelector('input')).toBe(input)
+    expect(input.closest('[hidden]')).toBeNull()
+    expect(input.value).toBe('保留職掌')
+  })
+
   it('requires fresh readiness through the identity check after a duty map hold and read-only recovery', async () => {
     const { dutyMapClient } = await import('../dutyMapClient')
     const { orgMasterPermissionFetch } = await import('./permissionInvalidation')

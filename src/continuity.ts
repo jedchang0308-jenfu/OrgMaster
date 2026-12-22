@@ -1,11 +1,17 @@
-export async function maintenanceResponse(response: Response) {
+type Interruption = 'maintenance' | 'identity'
+async function classifyInterruption(response: Response): Promise<Interruption | false> {
   if (response.status !== 503) return false
   const text = await response.text()
-  if (text === '系統維護中，請稍後重新整理。\n') return true
+  if (text === '系統維護中，請稍後重新整理。\n') return 'maintenance'
   try {
     const data = JSON.parse(text)
-    return data?.code === 'SERVICE_MAINTENANCE' || data?.error === 'EMPLOYEE_REKEY_IN_PROGRESS'
+    if (data?.code === 'SERVICE_MAINTENANCE' || data?.error === 'EMPLOYEE_REKEY_IN_PROGRESS') return 'maintenance'
+    return ['auth_server_not_configured', 'auth_epoch_unavailable', 'principal_directory_unavailable'].includes(data?.code) ? 'identity' : false
   } catch { return false }
+}
+
+export async function maintenanceResponse(response: Response) {
+  return await classifyInterruption(response) === 'maintenance'
 }
 
 export type ScheduledNotice = { key: string; startsAt: string; scope: 'all' | 'writes' }
@@ -47,15 +53,21 @@ export function blockWrites(value: boolean) {
   for (const listener of listeners) listener()
 }
 
-const holds = new Set<(retry: number) => void>()
-export function watchMaintenance(listener: (retry: number) => void) {
+type Listener = (reason: Interruption, retry: number) => void
+const holds = new Set<Listener>()
+export function watchInterruption(listener: Listener) {
   holds.add(listener)
   return () => { holds.delete(listener) }
 }
-export async function observeMaintenance(response: Response, signal?: AbortSignal | null) {
-  if (response.status !== 503 || !holds.size) return
+
+export function captureInterruption() {
   const recipients = [...holds]
-  if (!await maintenanceResponse(response.clone()) || signal?.aborted) return
-  const retry = Number(response.headers.get('retry-after'))
-  for (const listener of recipients) if (holds.has(listener)) listener(Number.isSafeInteger(retry) && retry > 0 ? retry : 60)
+  return async (response: Response, signal?: AbortSignal | null) => {
+    if (response.status !== 503 || !recipients.length) return
+    const reason = await classifyInterruption(response.clone())
+    if (!reason || signal?.aborted) return
+    const seconds = Number(response.headers.get('retry-after'))
+    const retry = Number.isSafeInteger(seconds) && seconds > 0 ? seconds : reason === 'identity' ? 15 : 60
+    for (const listener of recipients) if (holds.has(listener)) listener(reason, retry)
+  }
 }
