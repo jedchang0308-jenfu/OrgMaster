@@ -1,5 +1,5 @@
 import { validErpExpenseAssignment } from './erpExpenses'
-import { historicalAiPdmRoleSnapshotMatches, ORGMASTER_WORKSPACE_VIEWER_ROLE, validateExternalRoleCatalog } from './aiPdmCatalog'
+import { historicalAiPdmRoleSnapshotMatches, ORGMASTER_WORKSPACE_VIEWER_ROLE, RELEASE_READER, RELEASE_PERMISSION, requiresExpiry, validateExternalRoleCatalog } from './aiPdmCatalog'
 import { historicalFinancialRoleSnapshotMatches, validateFinancialExternalRoleCatalog } from './financialCatalog'
 import { classifyAssignmentSurface, genericV2AssignmentSurfaceIssue, isSystemAdminRoleIdentity } from './assignmentSurface'
 import type { ExternalRoleCatalogSnapshotV1, GovernanceDocumentV1, GovernanceDocumentV2, GovernanceDocumentV3, GovernanceOrgSource, GovernancePolicyDataV1, GovernancePolicyDataV2, GovernancePolicyDataV3, GovernancePolicyVersionV1, GovernanceRoleAssignmentV2, GovernanceRoleDelegationV2, GovernanceScopeV1 } from './types'
@@ -83,13 +83,22 @@ export function validateGenericV2AssignmentSurface(assignment: GovernanceRoleAss
 export function validatePolicyDataV2(data: GovernancePolicyDataV2, source?: GovernanceOrgSource, catalogs: ExternalRoleCatalogSnapshotV1[] = [], at = new Date().toISOString()): GovernanceValidationIssue[] {
   const issues: GovernanceValidationIssue[] = []
   const add = (code: string, path: string, message: string) => issues.push({ code, path, message })
+  const reader = data.applicationRoles.find(role => role.id === RELEASE_READER.id)
+  if (reader) {
+    const grants = data.rolePermissionGrants.filter(grant => grant.roleId === reader.id && grant.effect === 'allow')
+    if (reader.applicationId !== 'orgmaster' || reader.code !== RELEASE_READER.code ||
+        grants.some(grant => grant.permissionId !== RELEASE_PERMISSION.id ||
+          !data.permissions.some(p => p.id === grant.permissionId && p.applicationId === 'orgmaster' && p.code === RELEASE_PERMISSION.code))) {
+      add('RELEASE_READER_PERMISSION_INVALID', 'rolePermissionGrants', '發布驗證僅可查詢員工登入帳號')
+    }
+  }
   const viewerRoleId = ORGMASTER_WORKSPACE_VIEWER_ROLE.id
   if (data.rolePermissionGrants.some(grant => grant.roleId === viewerRoleId && grant.effect === 'allow')) {
     add('WORKSPACE_VIEWER_PERMISSION_INVALID', 'rolePermissionGrants', '工作區唯讀角色不可授予其他操作權限')
   }
   for (const [index, assignment] of data.roleAssignments.entries()) {
-    if (assignment.roleId === viewerRoleId && assignment.validTo === null) {
-      add('EFFECTIVE_PERIOD_INVALID', `roleAssignments[${index}].validTo`, '工作區唯讀指派必須設定截止時間')
+    if (requiresExpiry(assignment.roleId) && !assignment.validTo) {
+      add('EFFECTIVE_PERIOD_INVALID', `roleAssignments[${index}].validTo`, assignment.roleId === viewerRoleId ? '工作區唯讀指派必須設定截止時間' : '發布驗證必須設定截止時間')
     }
   }
   const ids = <T extends { id: string }>(items: T[], path: string) => { const seen = new Set<string>(); items.forEach((item, index) => { if (!item.id || seen.has(item.id)) add('DUPLICATE_ID', `${path}[${index}].id`, 'id 必須唯一'); seen.add(item.id) }) }

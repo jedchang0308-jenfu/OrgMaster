@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { loadGovernance, loadGovernanceUserLinks, type GovernanceUserLinks, loadGovernanceCommandResult, patchGovernanceDraft, publishGovernanceChange, validateGovernanceAssignment, type GovernanceApiSnapshot } from '../governance/apiClient'
 import { describeGovernanceFailure, formatGovernanceDateTime, type GovernanceFailureView } from '../governance/governancePresentation'
 import { aiPdmRoleSelectable, isRetiredAssignmentRole, isSystemAdminRoleIdentity } from '../governance/assignmentSurface'
-import { historicalAiPdmRoleSnapshotMatches, ORGMASTER_WORKSPACE_VIEWER_ROLE, GOVERNANCE_APPLICATIONS } from '../governance/aiPdmCatalog'
+import { historicalAiPdmRoleSnapshotMatches, ORGMASTER_WORKSPACE_VIEWER_ROLE, GOVERNANCE_APPLICATIONS, RELEASE_READER, requiresExpiry } from '../governance/aiPdmCatalog'
 import type { GovernanceCommandV2, GovernanceRoleAssignmentV2, GovernanceRoleDelegationV2, ExternalRoleCatalogSnapshotV1 } from '../governance/types'
 import type { Department, Employee, Role } from '../types'
 import { GovernanceEmployeeRecommendations } from './GovernanceEmployeeRecommendations'
@@ -198,6 +198,8 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
     } finally { checkingIdentity.current = false; setBusy(false) }
   }
   const mutationAllowed = identityMutationAllowed && allows('orgmaster.governance.publish') && catalogReady
+  const canCreateReader = identityMutationAllowed && allows('orgmaster.governance.publish') && effectivePolicy
+    && !effectivePolicy.applicationRoles.some(role => role.id === RELEASE_READER.id)
   const canCreateWorkspaceViewer = identityMutationAllowed && allows('orgmaster.governance.publish') && effectivePolicy
     && !effectivePolicy.applicationRoles.some(role => role.id === ORGMASTER_WORKSPACE_VIEWER_ROLE.id)
   const internalRoles = useMemo(() => effectivePolicy?.applicationRoles.filter((role) => role.applicationId === 'orgmaster' && role.status === 'active') ?? [], [effectivePolicy])
@@ -414,9 +416,9 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   async function submitAssignment() {
     const from = Date.parse(assignmentValidFrom)
     const to = assignmentValidTo ? Date.parse(assignmentValidTo) : null
-    const isWorkspaceViewer = assignmentApplicationId === 'orgmaster' && assignmentRoleId === ORGMASTER_WORKSPACE_VIEWER_ROLE.id
-    if (!Number.isFinite(from) || (to !== null && (!Number.isFinite(to) || to <= from)) || (isWorkspaceViewer && to === null)) {
-      recordFailure({ code: 'GOVERNANCE_VALIDATION_FAILED', issues: [{ code: 'EFFECTIVE_PERIOD_INVALID', message: isWorkspaceViewer ? '工作區唯讀指派必須設定截止時間' : '有效期間設定不正確。' }] })
+    const needsExpiry = assignmentApplicationId === 'orgmaster' && requiresExpiry(assignmentRoleId)
+    if (!Number.isFinite(from) || (to !== null && (!Number.isFinite(to) || to <= from)) || (needsExpiry && to === null)) {
+      recordFailure({ code: 'GOVERNANCE_VALIDATION_FAILED', issues: [{ code: 'EFFECTIVE_PERIOD_INVALID', message: needsExpiry ? '此角色必須設定截止時間' : '有效期間設定不正確。' }] })
       return
     }
     const value = assignmentValue()
@@ -531,6 +533,9 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
         <caption><span className="governance-matrix__caption-content">
           <span id={`assignment-system-${application.id}`} className="governance-matrix__caption-title">{application.id === 'financial-management-system' ? 'JF-FMS' : application.name}</span>
           {application.id === 'orgmaster' && canCreateWorkspaceViewer && <button type="button" className="governance-matrix__caption-action" disabled={busy} onClick={() => void createWorkspaceViewer()}>新增工作區唯讀角色</button>}
+          {application.id === 'orgmaster' && canCreateReader && <button type="button" className="governance-matrix__caption-action" disabled={busy}
+            onClick={() => void runCommand({ type: 'UPSERT_APPLICATION_ROLE', commandId: crypto.randomUUID(), reason: '建立限期發布驗證角色，僅可查看員工登入帳號', value: RELEASE_READER }, '已建立發布驗證角色，尚未指派員工。')}>新增發布驗證角色（僅查看員工登入帳號）</button>}
+
           {application.id === 'ai-pdm' && catalogUpdatePending && publishMutationAllowed && <button type="button" className="governance-matrix__caption-action" disabled={busy || !catalogReady} onClick={() => void adoptCatalog()}>更新角色目錄</button>}
         </span></caption>
         <thead><tr><th scope="col">角色</th><th scope="col">指派員工</th></tr></thead>
@@ -585,7 +590,7 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
                   roleCodeSnapshot: applicationId === 'ai-pdm' && role ? role.code : roleCodeSnapshot,
                   catalogVersion: applicationId === 'erp-hcm' ? erpRoleVersion(roleId) : applicationId === 'ai-pdm' ? catalog?.catalogVersion ?? null : null}, '調整角色指派期限')
               }}>
-                <label>到期時間<input type="datetime-local" step="0.001" value={expiryEdit.value} required={assignment.roleId === ORGMASTER_WORKSPACE_VIEWER_ROLE.id} onChange={event => setExpiryEdit({id: assignment.id, value: event.target.value})} /></label>
+                <label>到期時間<input type="datetime-local" step="0.001" value={expiryEdit.value} required={requiresExpiry(assignment.roleId)} onChange={event => setExpiryEdit({id: assignment.id, value: event.target.value})} /></label>
                 <button type="submit" disabled={busy}>確認並發布</button>
               </form> : <button type="button" className="button button--quiet" onClick={() => {
                 const end = assignment.validTo && new Date(assignment.validTo)
@@ -688,7 +693,7 @@ function AssignmentForm({ employees, departments, applicationId, onApplicationCh
       <input value={scopeValue} onChange={(event) => onScopeValueChange(event.target.value)} disabled={busy} required />
     </label>}
     <label>生效時間<input type="datetime-local" value={validFrom} onChange={(event) => onValidFrom(event.target.value)} disabled={busy} required /></label>
-    <label>{applicationId === 'orgmaster' && roleId === ORGMASTER_WORKSPACE_VIEWER_ROLE.id ? '截止時間（必填）' : '截止時間（可選）'}<input type="datetime-local" value={validTo} onChange={(event) => onValidTo(event.target.value)} disabled={busy} required={applicationId === 'orgmaster' && roleId === ORGMASTER_WORKSPACE_VIEWER_ROLE.id} /></label>
+    <label>{applicationId === 'orgmaster' && requiresExpiry(roleId) ? '截止時間（必填）' : '截止時間（可選）'}<input type="datetime-local" value={validTo} onChange={(event) => onValidTo(event.target.value)} disabled={busy} required={applicationId === 'orgmaster' && requiresExpiry(roleId)} /></label>
     <button type="submit" className="button button--primary" disabled={busy || !employeeId || !roleId}>確認並發布</button>
   </form>
 }
