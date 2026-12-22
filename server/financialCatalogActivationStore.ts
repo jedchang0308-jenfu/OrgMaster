@@ -258,7 +258,7 @@ export async function activateFinancialCatalog(root: string, actor: GovernanceAc
     return { document: { ...document, commandReceipts: [...document.commandReceipts, receipt] },
       reasonCode: ACTIVATE, updatedBy: actor.principalId, validationCatalogs }
   }, actor, document => normalActivation(document, actor) ? assertActivationAuthority(document, actor) : catalogInitializationRoot(document, observedSource, actor),
-  { commandId: request.commandId, request: { request, release } })
+  { commandId: request.commandId, request: { request, release }, batch: 'catalog-activation' })
   const receipt = ownReceipt(committed.document, request.commandId, actor)
   if (!receipt) throw new ApplicationEntitlementError('COMMAND_NOT_OBSERVED')
   return receipt

@@ -317,7 +317,10 @@ async function handle(request: IncomingMessage, response: ServerResponse, root: 
   const inspect = path === '/draft/missing-assignments' && request.method === 'GET' && !!readVerifiedRequestIdentity(request)
   const assignmentsView = request.method === 'GET' && path === '/' && url.searchParams.get('view') === 'assignments'
   const effectiveCommand = path === '/changes' || path === '/validate/assignment' || path === '/employee-recommendations'
-  const readStore = () => inspect || cleanup || ((effectiveCommand || assignmentsView || usersView || path === '/session') && readVerifiedRequestIdentity(request))
+  const applicationCommand = path.startsWith('/applications/') || path.startsWith('/privileged-assignments')
+  const readStore = () => applicationCommand && !catalogOptions.persistence && readVerifiedRequestIdentity(request)
+    ? readGovernanceStore(root, 'publication')
+    : inspect || cleanup || ((effectiveCommand || assignmentsView || usersView || path === '/session') && readVerifiedRequestIdentity(request))
     ? readGovernanceForDisplay(root) : readCurrent(root)
   const governanceRead = actor.issuer === LOCAL_IDENTITY_ISSUER
     ? withOrgmasterLocalPrincipalDiagnosticContext(readStore)

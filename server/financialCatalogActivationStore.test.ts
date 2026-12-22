@@ -225,8 +225,11 @@ describe('native FMS catalog activation lifecycle', () => {
       const observed = await fetch(origin + path + '/commands/' + command.commandId)
       expect(observed.status).toBe(200)
       expect(await observed.json()).toMatchObject({ requestHash: command.requestHash, previewHash: command.previewHash, receiptStatus: 'applied' })
-      const general = await (await fetch(origin + '/api/orgmaster/governance')).json()
-      expect(general.document.commandReceipts.find((item: { commandId: string }) => item.commandId === command.commandId)).not.toHaveProperty('financialCatalogActivation')
+      // A financial catalog owner can read this exact application receipt.
+      // That role does not grant access to the full OrgMaster draft/history.
+      const general = await fetch(origin + '/api/orgmaster/governance')
+      expect(general.status).toBe(403)
+      expect(await general.text()).not.toMatch(/financialCatalogActivation|commandReceipts|draft/)
       expect((await fetch(origin + path + '/commands/missing')).status).toBe(404)
       const unauthenticated = await fetch(origin + path + '/unauthenticated')
       // This mounted-store fixture has no Firebase provider; the outer auth

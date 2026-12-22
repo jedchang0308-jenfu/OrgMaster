@@ -140,7 +140,7 @@ function buildPreview(document: GovernanceDocumentV3, organizationRevision: stri
 }
 
 export async function previewFinancialInitialAuthority(root: string, actor: GovernanceActorContext, input: FinancialInitialAuthorityInput) {
-  const current = await readGovernanceStore(root)
+  const current = await readGovernanceStore(root, 'publication')
   const source = await loadOrganizationSource(root)
   assertExpectedRevisions(input, current.revision, source.workspaceRevision)
   const catalog = validateInput(current.document, source, actor, input)
@@ -156,7 +156,7 @@ function replayReceipt(document: GovernanceDocumentV3, request: FinancialInitial
 
 export async function publishFinancialInitialAuthority(root: string, actor: GovernanceActorContext, request: FinancialInitialAuthorityPublishInput) {
   if (!request.commandId.trim()) throw new ApplicationEntitlementError('INVALID_COMMAND')
-  const observed = await readGovernanceStore(root)
+  const observed = await readGovernanceStore(root, 'publication')
   const replay = replayReceipt(observed.document, request)
   if (replay) return replay
   const committedAt = new Date().toISOString()
@@ -201,7 +201,7 @@ export async function publishFinancialInitialAuthority(root: string, actor: Gove
 function inputEntityId(employeeId: string) { return `${FINANCIAL_APPLICATION_ID}:${employeeId}` }
 
 export async function readFinancialInitialAuthorityReceipt(root: string, commandId: string) {
-  const current = await readGovernanceStore(root)
+  const current = await readGovernanceStore(root, 'publication')
   return current.document.commandReceipts.find((entry) => entry.commandId === commandId) ?? {
     contractVersion: 'orgmaster.governance-command-receipt.v2' as const, commandId, requestHash: '', previewHash: '', receiptStatus: 'not_found' as const,
     acceptedAt: null, terminalAt: null, decisionCode: 'COMMAND_NOT_FOUND', auditReference: null, securityAlertReference: null,

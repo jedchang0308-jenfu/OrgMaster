@@ -158,7 +158,7 @@ function buildPreview(document: GovernanceDocumentV3, organizationRevision: stri
 }
 
 export async function readFinancialRoleAssignmentWorkspace(root: string, actor: GovernanceActorContext) {
-  const current = await readGovernanceStore(root)
+  const current = await readGovernanceStore(root, 'publication')
   const catalogs = await readApplicationRoleCatalogs(root, { requirePublishedFinancial: true })
   const catalog = financialCatalog(catalogs)
   assertFinancialAuthority(current.document, actor, FINANCIAL_ROLE_ASSIGNMENT_MANAGE)
@@ -180,7 +180,7 @@ export async function readFinancialRoleAssignmentWorkspace(root: string, actor: 
 }
 
 export async function previewFinancialRoleAssignment(root: string, actor: GovernanceActorContext, input: FinancialRoleAssignmentInput) {
-  const current = await readGovernanceStore(root)
+  const current = await readGovernanceStore(root, 'publication')
   const source = await loadOrganizationSource(root)
   const catalog = financialCatalog(await readApplicationRoleCatalogs(root, { requirePublishedFinancial: true }))
   assertFinancialAuthority(current.document, actor, FINANCIAL_ROLE_ASSIGNMENT_MANAGE)
@@ -205,7 +205,7 @@ function replayReceipt(document: GovernanceDocumentV3, request: FinancialRoleAss
 
 export async function publishFinancialRoleAssignment(root: string, actor: GovernanceActorContext, request: FinancialRoleAssignmentPublishInput) {
   if (!request.commandId.trim()) throw new ApplicationEntitlementError('INVALID_COMMAND')
-  const observed = await readGovernanceStore(root)
+  const observed = await readGovernanceStore(root, 'publication')
   assertFinancialAuthority(observed.document, actor, FINANCIAL_ROLE_ASSIGNMENT_PUBLISH)
   const replay = replayReceipt(observed.document, request)
   if (replay) return replay
@@ -244,7 +244,7 @@ export async function publishFinancialRoleAssignment(root: string, actor: Govern
 
 export async function readFinancialRoleAssignmentReceipt(root: string, commandId: string, actor: GovernanceActorContext) {
   if (!commandId.trim() || commandId.length > 128) throw new ApplicationEntitlementError('INVALID_COMMAND')
-  const current = await readGovernanceStore(root)
+  const current = await readGovernanceStore(root, 'publication')
   assertFinancialAuthority(current.document, actor, FINANCIAL_ROLE_ASSIGNMENT_MANAGE)
   const receipt = current.document.commandReceipts.find((entry) => entry.commandId === commandId)
   const ownNamespace = receipt && financialAssignmentReceipt(current.document, receipt)

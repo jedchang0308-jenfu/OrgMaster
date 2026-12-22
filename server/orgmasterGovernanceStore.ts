@@ -365,20 +365,26 @@ type GovernanceMutation = {
 export async function commitGovernanceMutation(root: string, expectedRevision: string,
   mutate: (current: GovernanceStoreRead, source: GovernanceOrgSource) => Promise<GovernanceMutation> | GovernanceMutation,
   actor: GovernanceActorContext, authorize: (document: GovernanceDocumentV3) => void,
-  publication?: { commandId: string; request: unknown }) {
+  publication?: { commandId: string; request: unknown; batch?: 'catalog-activation' }) {
   const write = () => withActorWrite(root, actor, async authorizeBeforeCommit => {
-    const current = await readV3Raw(root)
+    // Catalog activation explicitly previews a batch rebase of both versions.
+    // A single-person grant or revocation must never read pending assignments.
+    const catalogBatch = publication?.batch === 'catalog-activation'
+    const { current, pending, follows } = catalogBatch
+      ? {current: await readV3Raw(root), pending: undefined, follows: true}
+      : await publicationInput(root)
     authorizeBeforeCommit(() => authorize(current.document))
     if (current.revision !== expectedRevision) throw new GovernanceStoreError('REVISION_CONFLICT')
     const source = await loadGovernanceWriteSource(root)
     assertActorEmployeeActive(source, actor)
     authorize(current.document)
     const mutation = await mutate(current, source)
-    return persistV3(root, current, mutation.document, source, mutation, mutation.validationCatalogs)
+    const document = follows ? mutation.document : { ...mutation.document, draft: pending! }
+    return persistV3(root, current, document, source, mutation, mutation.validationCatalogs, !catalogBatch)
   })
   if (!publication || !orgmasterFmsPublicationConfigured()) return write()
   const replay = () => withActorWrite(root, actor, async authorizeBeforeCommit => {
-    const current = await readV3Raw(root)
+    const { current } = await publicationInput(root)
     authorize(current.document)
     authorizeBeforeCommit(() => authorize(current.document))
     return { status: 'applied' as const, ...current }
@@ -430,7 +436,22 @@ export async function ensureGovernanceStore(root = process.cwd()) {
     }
   })
 }
-export async function readGovernanceStore(root = process.cwd()) {
+async function publicationInput(root: string) {
+  const { document, raw, revision } = await readStoredGovernanceDocument(root, false)
+  const active = proveEffectivePolicy(document)
+  return {
+    current: { document: activeEditingView(document), raw, revision },
+    pending: document.draft,
+    follows: !!document.draft && document.draft.basePolicyVersionId === active.id && sameGovernancePolicy(active.policy, document.draft),
+  }
+}
+
+export async function readGovernanceStore(root = process.cwd(), view: 'editor' | 'publication' = 'editor') {
+  if (view === 'publication') {
+    const { document, raw, revision } = await readStoredGovernanceDocument(root, false)
+    proveEffectivePolicy(document)
+    return { document: activeEditingView(standalonePolicy(document)), raw, revision }
+  }
   const current = await readV3Raw(root)
   return { ...current, document: standalonePolicy(current.document) }
 }

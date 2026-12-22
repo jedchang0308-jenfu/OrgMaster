@@ -1,3 +1,4 @@
+import { bindActiveFixture } from './effectiveGovernance.fixture'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -63,7 +64,7 @@ function dynamicCatalogFixture() {
 }
 
 describe('privileged assignment store transaction', () => {
-  it('publishes one immutable V3 effect with audit, alert and invalidation, then terminal-replays after freshness expires', async () => {
+  it.each([true, false])('publishes one immutable V3 effect with audit, alert and invalidation, then terminal-replays after freshness expires (pending edit %s)', async pending => {
     const root = await fixtureRoot()
     const seeded = await ensureGovernanceStore(root)
     const source = await loadOrganizationSource(root)
@@ -95,6 +96,9 @@ describe('privileged assignment store transaction', () => {
       publishReason: 'fixture', snapshotHash: 'fixture', effectState: 'not-synchronized',
       policy, externalRoleCatalogs: [readAiPdmRoleCatalog()], organizationSnapshot: buildOrganizationSnapshot(source) })
     seeded.document.activePolicyVersionId = 'published-override-fixture'
+    seeded.document.draft.basePolicyVersionId = seeded.document.activePolicyVersionId
+    bindActiveFixture(seeded.document)
+    if (pending) seeded.document.draft.managementGrants[0].reason = 'unpublished edit'
     await writeFile(getGovernancePaths(root).current, `${JSON.stringify(seeded.document, null, 2)}\n`)
 
     const current = await readGovernanceStore(root)
@@ -117,7 +121,11 @@ describe('privileged assignment store transaction', () => {
 
     const persisted = await readGovernanceStore(root)
     expect(persisted.document.publishedVersions.at(-1)?.kind).toBe('assignment-governance-v3')
-    expect(persisted.document.draft.roleAssignments.at(-1)).toMatchObject({ employeeId: targetEmployeeId, targetPrincipalId, subjectKind: 'principal', basis: 'manual', status: 'revoked', validTo: expect.any(String) })
+    if (pending) {
+      expect(persisted.document.draft).toEqual(seeded.document.draft)
+      expect(JSON.stringify(persisted.document.publishedVersions.at(-1))).not.toContain('unpublished edit')
+    } else expect(persisted.document.draft.roleAssignments.at(-1)?.status).toBe('revoked')
+    expect(persisted.document.publishedVersions.at(-1)?.policy.roleAssignments.at(-1)).toMatchObject({ employeeId: targetEmployeeId, targetPrincipalId, subjectKind: 'principal', basis: 'manual', status: 'revoked', validTo: expect.any(String) })
     expect(persisted.document.auditEvents.filter((event) => event.commandId === publishRequest.commandId && event.entityType === 'roleAssignment')).toHaveLength(1)
     const version = persisted.document.publishedVersions.at(-1)!
     const bindingEvents = persisted.document.auditEvents.filter(event =>

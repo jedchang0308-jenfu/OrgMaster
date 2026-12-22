@@ -197,7 +197,7 @@ export async function publishFinancialCatalog(root: string, actor: GovernanceAct
   const catalog = snapshotFromRelease(releaseValue, actor)
   const releaseRequestHash = commandRequestHash({ applicationId: FINANCIAL_APPLICATION_ID, version: catalog.catalogVersion, contentSha256: catalog.contentSha256, artifactSha256: catalog.artifactSha256, sourceDraftId: catalog.sourceDraftId, sourceDraftRevision: catalog.sourceDraftRevision })
   const auditType = `financial_catalog_release_publish:${releaseRequestHash}`
-  const observed = await readGovernanceStore(root)
+  const observed = await readGovernanceStore(root, 'publication')
   assertFinancialAuthority(observed.document, actor, 'financial-management-system.catalog.import')
   assertFinancialAuthority(observed.document, actor, 'financial-management-system.catalog.publish')
   assertFinancialAuthority(observed.document, actor, 'financial-management-system.catalog.activate')

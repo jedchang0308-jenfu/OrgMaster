@@ -274,7 +274,7 @@ describe('DEV-060 app permission projection HTTP contract', () => {
     current.policy.administration = structuredClone(administrationFixture().policy.administration)
     document.publishedVersions = [historical, current]; document.activePolicyVersionId = current.id
     Object.assign(document.draft, { unpublishedBusinessMarker: 'DRAFT_PRIVATE_SENTINEL' })
-    Object.assign(document, { commandReceipts: [{ id: 'COMMAND_RECEIPT_SENTINEL' }] })
+    Object.assign(document, { commandReceipts: [{ id: 'COMMAND_RECEIPT_SENTINEL', financialCatalogActivation: { id: 'PRIVATE_ACTIVATION_PROOF' } }] })
     const raw = JSON.stringify(bindActiveFixture(document))
     await writeFile(getGovernancePaths(root).current, raw)
     const session: OrgmasterSession = { id: 'summary-session', principalId: 'principal-a', employeeId: 'employee-a', identityIssuer: 'issuer-a', identitySubject: 'subject-a',
@@ -307,6 +307,8 @@ describe('DEV-060 app permission projection HTTP contract', () => {
         revision: snapshot.revision, links: expect.any(Array) })
       expect(JSON.stringify(snapshot)).toContain('DRAFT_PRIVATE_SENTINEL')
       expect(JSON.stringify(snapshot)).toContain('COMMAND_RECEIPT_SENTINEL')
+      expect(snapshot.document.commandReceipts[0]).not.toHaveProperty('financialCatalogActivation')
+      expect(JSON.stringify(snapshot)).not.toContain('PRIVATE_ACTIVATION_PROOF')
       expect(JSON.stringify(users)).not.toMatch(/historic-without-snapshot|DRAFT_PRIVATE_SENTINEL|COMMAND_RECEIPT_SENTINEL|auditEvents/)
       for (const path of [url, url + '?view=current']) {
         const anonymous = await fetch(path)
