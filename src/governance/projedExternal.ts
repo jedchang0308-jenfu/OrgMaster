@@ -8,6 +8,7 @@ export type ProjedExternalNotification =
   | { contractVersion: typeof PROJED_EXTERNAL_VERSION; action: 'bind'; requestId: string; principalId: string; googleSubject: string }
   | { contractVersion: typeof PROJED_EXTERNAL_VERSION; action: 'withdraw'; requestId: string }
 export type ProjedExternalRecord = ProjedExternalRequest & {
+  recognizedAccount?: { name: string }
   principalId: string | null; googleSubject: string | null; revision: string
   status: 'PENDING' | 'ACTIVE' | 'INACTIVE' | 'REJECTED' | 'WITHDRAWN'
   decision: 'PENDING' | 'APPROVED' | 'REJECTED'; approvedBy: string | null; approvedAt: string | null

@@ -51,11 +51,11 @@ async function fixture(uncertain = false) {
 
 it('clicks the actual owner component over loopback HTTP and preserves pre-bind pending status', async () => {
   const { operator } = await fixture()
-  expect(operator.text()).toContain('尚未驗證身分')
+  expect(operator.text()).toContain('尚未確認受邀帳號')
   await operator.click({ boardId: 'board-local-fixture', contactEmail: 'local-fixture@example.invalid', label: '核准' })
   expect(operator.requests.map((entry: { status: number }) => entry.status)).toEqual([200, 200, 200])
   expect(operator.requests[1].command).toMatchObject({ requestId, expectedRevision: '1', action: 'approve' })
-  expect(operator.text()).toContain('已核准，等待身分驗證')
+  expect(operator.text()).toContain('已核准，等待受邀者登入並接受邀請')
 })
 
 it('shows the late CAS denial and reloads the withdrawn terminal state through the existing controls', async () => {
