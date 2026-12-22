@@ -98,7 +98,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }, [state.kind])
   const [attempt, setAttempt] = useState(0)
   const [notice, setNotice] = useState<string | ScheduledNotice>('')
-  const [dismissed, setDismissed] = useState('')
+  const [dismissed, setDismissed] = useState(dismissedSchedule)
   const [concealed, setConcealed] = useState(false)
   const [needsLogin, setNeedsLogin] = useState(false)
   const checkLogin = useRef<() => void>(() => {})
@@ -498,7 +498,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       {typeof notice === 'string' ? notice && <div role="status" className="orgmaster-permission-feedback">{notice}</div> :
         notice.key !== dismissed && <div role="status" className="orgmaster-permission-feedback">
           OrgMaster 預計於 {new Date(notice.startsAt).toLocaleString()} {notice.scope === 'writes' ? '暫停儲存' : '暫停服務'}，請先儲存目前工作。
-          <button type="button" onClick={() => setDismissed(notice.key)}>收起</button>
+          <button type="button" aria-label="關閉維護預告" title="關閉維護預告" onClick={() => { rememberDismissal(notice.key); setDismissed(notice.key); }}>×</button>
         </div>}
       <div hidden={concealed} inert={concealed} style={{ display: concealed ? 'none' : 'contents' }}>{children}</div>
     </AuthSessionContext.Provider>
@@ -544,4 +544,14 @@ export function AuthGate({ children }: { children: ReactNode }) {
     </section>
   </main>
   return <main className="auth-gate"><h1>登入服務暫時無法使用</h1><p>Platform 單一登入尚未啟用，請稍後再試。</p></main>
+}
+
+const dismissalKey = "jenfu.org.dismissedSchedule.v1";
+function dismissedSchedule() {
+  try { return window.localStorage.getItem(dismissalKey) ?? ""; }
+  catch { return ""; }
+}
+function rememberDismissal(key: string) {
+  try { window.localStorage.setItem(dismissalKey, key); }
+  catch { /* Storage is optional. Keep the page-local dismissal. */ }
 }
