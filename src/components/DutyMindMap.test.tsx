@@ -405,20 +405,21 @@ describe('DutyMindMap RD UI checks', () => {
     expect(host.querySelector('[aria-label="選定職掌明細"]')?.textContent).toContain(duty.description)
     expect(host.querySelector('[data-duty-map-node]')).toBeNull()
   })
-  it.each([true, false])('opens an unplaced existing duty and keeps description editing writable=%s', async writable => {
+  it.each([true, false])('keeps live duty descriptions across maintenance and unrelated read failures, writable=%s', async writable => {
     let id = 0
     const initial = createDutyMapSeed({ ...screenshotOrganizationState, departments: [], duties: [], dutyPositionRelations: [], dutyMap: undefined }, () => 'fixture-' + ++id)
     const duty = { id: 'dev021-duty', title: 'DEV021 測試職掌', description: '原職掌說明' }
     initial.duties = [...initial.duties, duty]
     const p = buildDutyMapProjection(initial, { versionId: 'v1', versionName: '原草稿', versionKind: 'draft', revision: 'r1' }, [], true)
-    vi.spyOn(dutyMapClient, 'get').mockResolvedValue(p)
+    const read = vi.fn(async () => Response.json(p))
+    vi.stubGlobal('fetch',read)
     const host = document.createElement('div'); document.body.append(host)
     const root = createRoot(host); mounts.push({ root, host })
     let latest = initial
-    function Harness() {
+    function Harness({refresh = 0}) {
       const [state, setState] = useState(initial), [context, setContext] = useState<DutyMapViewState>({ ...DEFAULT_DUTY_MAP_VIEW })
       latest = state
-      return <DutyMindMap versionId="v1" context={context} onContextChange={setContext} onOpenMethod={() => undefined}
+      return <DutyMindMap methodRefresh={refresh} versionId="v1" context={context} onContextChange={setContext} onOpenMethod={() => undefined}
         editableState={writable ? state : undefined} onEdit={writable ? edit => { setState(editDutyMap(state, edit)); return true } : undefined} />
     }
     await act(async () => root.render(<Harness />)); await flush()
@@ -436,6 +437,25 @@ describe('DutyMindMap RD UI checks', () => {
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, '更新職掌說明')
         textarea.dispatchEvent(new Event('input', { bubbles: true }))
       })
+      let refresh = 0
+      for (const [response, expected] of [
+        [new Response('系統維護中，請稍後重新整理。\n',{status:503}),'維護中'],
+        [Response.json({code:'SERVICE_MAINTENANCE'},{status:503}),'維護中'],
+        [Response.json({error:'TEMPORARY'},{status:503}),'暫時無法更新'],
+        [new Response('slow',{status:429}),'過於頻繁'],
+        [new Response('<html>error</html>'),'暫時無法更新'],
+        [new DOMException('timeout','TimeoutError'),'逾時'],
+        [new TypeError('offline'),'連線'],
+      ] as const) {
+        if (response instanceof Response) read.mockResolvedValueOnce(response)
+        else read.mockRejectedValueOnce(response)
+        await act(async () => root.render(<Harness refresh={++refresh} />))
+        expect(host.querySelector('[role="alert"]')?.textContent).toContain(expected)
+        expect(host.querySelector('[aria-label="編輯職掌說明"]')).toBe(textarea)
+        expect(textarea.value).toBe('更新職掌說明')
+      }
+      await act(async () => root.render(<Harness refresh={++refresh} />))
+      expect(host.querySelector('[role="alert"]')).toBeNull()
       act(() => textarea.dispatchEvent(new FocusEvent('focusout', { bubbles: true })))
       expect(host.querySelector('[role="alert"]')).toBeNull()
       expect(host.querySelector('[aria-label="選定職掌明細"]')?.textContent).toContain('更新職掌說明')

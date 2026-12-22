@@ -62,6 +62,18 @@ describe('first workspace read', () => {
   const document = createOrgDocumentFile(screenshotOrganizationState, 'document')
   const index = { app: 'OrgMaster', workspaceVersion: 1, currentVersionId: version.id, versions: [version], manifestRevision: 'rev-m' }
 
+  it.each(['系統維護中，請稍後重新整理。\n', JSON.stringify({code:'SERVICE_MAINTENANCE'})])('allows a manual retry after an explicit hold without replay: %s', async body => {
+    const storage = new Map<string,string>()
+    vi.stubGlobal('sessionStorage',{getItem:storage.get.bind(storage), setItem:storage.set.bind(storage),removeItem:storage.delete.bind(storage)})
+    const request = vi.fn().mockResolvedValueOnce(new Response(body,{status:503})).mockResolvedValueOnce(Response.json({version,document}))
+    vi.stubGlobal('fetch',request)
+    const save = () => saveWorkspaceDocument(version.id,document,'rev-0','current-maintenance',undefined,'actor-a')
+    expect(await save()).toMatchObject({status:'failed',code:'WRITE_PAUSED'})
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(storage.size).toBe(0)
+    expect(await save()).toMatchObject({status:'loaded'})
+    expect(request.mock.calls.map(([,init])=>init.method)).toEqual(['PUT','PUT'])
+  })
   it('checks a lost acknowledgement without submitting new input or replaying the write', async () => {
     const storage = new Map<string, string>()
     vi.stubGlobal('sessionStorage', { getItem: storage.get.bind(storage), setItem: storage.set.bind(storage), removeItem: storage.delete.bind(storage) })

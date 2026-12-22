@@ -1,5 +1,6 @@
+import { watchWrites, writesBlocked } from '../continuity'
 import { InlineSpinner } from './InlineSpinner'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Archive, Copy, Save } from 'lucide-react'
 import type { OrgDocumentKind } from '../documentStorage'
 
@@ -56,7 +57,8 @@ export function DocumentMenu({
     action()
     setOpen(false)
   }
-  const saveStatus = autoSaveError ? '儲存失敗・重試'
+  const paused = useSyncExternalStore(watchWrites, writesBlocked, writesBlocked)
+  const saveStatus = paused ? '暫停儲存' : autoSaveError ? '儲存失敗・重試'
     : autoSavePending ? '儲存中…' : isDirty ? '尚未儲存'
     : savedAt ? persistenceKind === 'draft' ? '已存至草稿' : '已存至現行版' : ''
 
@@ -93,10 +95,10 @@ export function DocumentMenu({
           </div>
           <div className="position-context-menu__separator" role="separator" />
           {mutationAllowed && <>
-            <button type="button" role="menuitem" onClick={() => run(onSave)}>
+            <button type="button" role="menuitem" disabled={paused} onClick={() => run(onSave)}>
               <Save size={15} /><span>{autoSaveError ? '重試儲存' : '儲存'}</span><kbd>Ctrl+S</kbd>
             </button>
-            <button type="button" role="menuitem" onClick={() => run(onSaveCopy)}>
+            <button type="button" role="menuitem" disabled={paused} onClick={() => run(onSaveCopy)}>
               <Copy size={15} /><span>存副本</span>
             </button>
           </>}

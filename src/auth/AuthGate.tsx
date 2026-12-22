@@ -1,7 +1,7 @@
 import { isLinkedPortal, watchAgentStatus } from './platformLogout'
 import { fromPlatformLaunch } from './platformLogout'
 import { requestPlatformLogout } from './platformLogout'
-import { readStatus, blockWrites, type ScheduledNotice } from '../continuity'
+import { readStatus, blockWrites, watchMaintenance, type ScheduledNotice } from '../continuity'
 import { invalidateOrgMasterPermissions } from './permissionInvalidation'
 import { InlineSpinner } from '../components/InlineSpinner'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
@@ -124,7 +124,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       let startsIn = Infinity
       try {
         const status = await readStatus(AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
-          .catch(() => ({ state: 'unknown', retry: undefined, schedule: undefined }))
+          .catch(() => ({ state: 'unknown', retry: undefined, schedule: undefined, validUntil: undefined }))
         if (controller.signal.aborted) return
         if (status.state === 'unknown' && !identity && !restricted) throw Error('status unavailable')
         // An older revision may not implement the status route. Once the
@@ -146,6 +146,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
           return
         }
         if (restricted || identity) {
+          if (held) paused = false // Keep the editor concealed until identity succeeds again.
           setConcealed(true)
           blockWrites(true)
           restricted = true
@@ -153,6 +154,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
           const session = await getCurrentSession(controller.signal, true)
           if (controller.signal.aborted) return
           if (session.user.principalId !== principal) { setState({ kind: 'expired' }); return }
+          if (status.state === 'ready' && !(Number(status.validUntil) > Date.now())) {
+            setNotice('服務確認已逾時，請保留輸入。')
+            seconds = 15
+            return
+          }
           invalidateOrgMasterPermissions('permissions-changed')
           if (status.state === 'unknown') {
             setNotice('暫時無法確認服務狀態，請保留輸入。')
@@ -172,6 +178,13 @@ export function AuthGate({ children }: { children: ReactNode }) {
         if (status.schedule) startsIn = Math.max(1000, Date.parse(status.schedule.startsAt) - Date.now())
       } catch (error) {
         if (controller.signal.aborted) return
+        if (error instanceof AuthApiError && error.code === 'SERVICE_MAINTENANCE') {
+          held = restricted = true
+          paused = false
+          setNotice('OrgMaster 維護中，請保留此頁。')
+          seconds = 60
+          return
+        }
         if (error instanceof AuthApiError && [401,403].includes(error.status)) {
           setState({ kind: 'expired' })
           return
@@ -213,9 +226,20 @@ export function AuthGate({ children }: { children: ReactNode }) {
     }
     timer = window.setTimeout(() => check(false), 1000)
     const unwatch = watchPage(suspend, resume)
+    const stopMaintenance = watchMaintenance(retry => {
+      cancel()
+      held = restricted = true
+      paused = false
+      blockWrites(true)
+      setConcealed(true)
+      setNotice('OrgMaster 維護中，請保留此頁。')
+      after = Date.now() + retry * 1000
+      timer = window.setTimeout(() => check(false), retry * 1000 + 10)
+    })
     window.addEventListener('vite:preloadError', assets)
     return () => {
       unwatch()
+      stopMaintenance()
       cancel()
       blockWrites(false)
       window.removeEventListener('vite:preloadError', assets)

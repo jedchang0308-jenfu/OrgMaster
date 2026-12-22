@@ -88,7 +88,7 @@ export function DutyMindMap({ versionId, revision, methodRefresh, comparisonTarg
   }, [positionState])
 
   const [loaded, setLoaded] = useState<{ requested: string | null; requestedRevision: string | null | undefined; projection: DutyMapProjection } | null>(null)
-  const [interrupted, setInterrupted] = useState(false)
+  const [interrupted, setInterrupted] = useState('')
   const [loadError, setLoadError] = useState(false), [retry, setRetry] = useState(0)
   useEffect(() => {
     if (!interrupted) return
@@ -330,15 +330,19 @@ export function DutyMindMap({ versionId, revision, methodRefresh, comparisonTarg
     const controller = new AbortController(), current = ++generation.current
     reviewController.current?.abort(); requestLock.current = false; restore.current = null
     if (loaded && loaded.requested !== versionId) { setLoaded(null); setPositionDutyId(null); setNavigationNotice(''); setCollapsedDepartments([]); setDetailOpen(false); setMenu(null); setCanvasSelection(null); selection.setSelection([]); setSelectionCount(0); pendingSelection.current = null; setClipboard(null); setRelationshipSource(undefined); setEditing(null); editSession.current = null; setEditError(null) }
-    setInterrupted(false); setLoadError(false); setResult(null); setReviewing(false); setReviewError(false); setSelectedFinding(null); setFindingFilter(''); setCreateError(null)
-    dutyMapClient.get(versionId, controller.signal).then(value => {
+    setInterrupted(''); setLoadError(false); setResult(null); setReviewing(false); setReviewError(false); setSelectedFinding(null); setFindingFilter(''); setCreateError(null)
+    dutyMapClient.get(versionId, AbortSignal.any([controller.signal, AbortSignal.timeout(30000)])).then(value => {
       if (controller.signal.aborted || current !== generation.current) return
       if (versionId !== null && value.versionId !== versionId) { setLoadError(true); return }
       setLoaded({ requested: versionId, requestedRevision: revision, projection: value })
     }).catch(error => {
       if (controller.signal.aborted || current !== generation.current) return
       if (error?.status === 401 || error?.status === 403) { setLoaded(null); setLoadError(true) }
-      else setInterrupted(true)
+      else setInterrupted(error?.code === 'SERVICE_MAINTENANCE' ? 'OrgMaster 維護中'
+        : error?.status === 429 ? '職掌圖讀取過於頻繁，請稍後再試'
+        : error?.name === 'TimeoutError' ? '職掌圖讀取逾時'
+        : error instanceof TypeError ? '職掌圖連線失敗'
+        : '職掌圖暫時無法更新')
     })
     return () => { controller.abort(); reviewController.current?.abort(); generation.current++ }
   }, [versionId, revision, retry, methodRefresh])
@@ -969,7 +973,7 @@ export function DutyMindMap({ versionId, revision, methodRefresh, comparisonTarg
       {projection?.map && !onEdit && onOpenDraftWorkspace && <button type="button" className="duty-mind-map__edit-draft" onClick={() => void openDraftWorkspace()}>草稿編輯</button>}
     </DutyPlanningTabs>
     {navigationNotice && <p role="status">{navigationNotice}</p>}
-    {interrupted && <div role="alert">職掌圖暫時無法更新，請保留目前輸入。<button type="button" onClick={() => setRetry(n => n + 1)}>重試讀取</button></div>}
+    {interrupted && <div role="alert">{interrupted}，請保留目前輸入。<button type="button" onClick={() => setRetry(n => n + 1)}>重試讀取</button></div>}
     {loadError ? <div role="alert" className="duty-mind-map__empty">職掌關係圖讀取失敗<button type="button" onClick={() => setRetry(n => n + 1)}>重新載入</button></div> : !projection ? interrupted ? null : <p role="status"><InlineSpinner />正在載入職掌關係圖…</p> : !projection.map ? <div className="duty-mind-map__empty"><p>此版本尚未建立部門職掌對應</p>{!!projection.duties.length && directorySearch}{onCreateDraft && <button type="button" disabled={creating} onClick={async () => { setCreating(true); setCreateError(null); try { await onCreateDraft() } catch (error) { setCreateError(error instanceof DutyMapSeedConflict ? error.message : '草稿建立結果未確認，請重新載入版本清單') } finally { setCreating(false) } }}>{creating ? <><InlineSpinner />建立中…</> : '建立職掌規劃草稿'}</button>}{createError && <p role="alert">{createError}</p>}</div> : <>
       {errorBanner}
       {reviewError && <p role="alert" className="duty-mind-map__error">本次 AI 盤點未完成</p>}

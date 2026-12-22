@@ -1,4 +1,4 @@
-import { writesBlocked } from '../continuity'
+import { observeMaintenance, writesBlocked } from '../continuity'
 
 export type PermissionInvalidationReason = 'unauthenticated' | 'forbidden' | 'permissions-changed'
 type Subscription = { notify: (reason: PermissionInvalidationReason) => void }
@@ -21,6 +21,7 @@ export async function orgMasterPermissionFetch(input: RequestInfo | URL, init?: 
   }
   const invalidate = captureOrgMasterPermissionInvalidation()
   const response = await fetch(input, init)
+  if (response.status === 503) await observeMaintenance(response, init?.signal)
   if (response.status === 401) invalidate('unauthenticated')
   else if (response.status === 403) invalidate('forbidden')
   return response

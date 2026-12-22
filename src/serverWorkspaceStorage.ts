@@ -1,4 +1,4 @@
-import { writesBlocked } from './continuity'
+import { maintenanceResponse, writesBlocked } from './continuity'
 import { orgMasterPermissionFetch } from './auth/permissionInvalidation'
 import { validTags, sectionHeader, selectSections, restoreSections, type SectionDocument } from './workspace/sections'
 import { parseOrgDocument, type OrgDocumentFile } from './documentStorage'
@@ -192,6 +192,10 @@ export async function saveWorkspaceDocument(
         ...(typeof body === 'string' ? {} : { 'Content-Encoding': 'gzip' }) },
       body,
     })
+    if (response.status === 503 && await maintenanceResponse(response.clone())) {
+      if (digest) sessionStorage.removeItem(key)
+      return { status: 'failed', code: 'WRITE_PAUSED', message: '暫停儲存，請保留輸入。' }
+    }
     const payload = await readJson(response)
     const result = response.ok ? versionResponse(payload, versionId, prior) : failure(response, payload, 'VERSION_SAVE_FAILED')
     if (digest) {
