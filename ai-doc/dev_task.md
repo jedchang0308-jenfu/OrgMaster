@@ -1,5 +1,7 @@
 # OrgMaster 開發任務
 
+- **DEV-057 / Platform DEV-023 P1-1**　[本人登入資格](specs/DEV-057-identity-and-grant-contract-boundary.md#login-eligibility) 候選 143。PG 18.4 合成輸入的登入與拒絕 22/22、外部資格隔離回歸 11/11、DEV-074 39+3 通過。Platform 統籌候選整合，未正式發布。
+
 - **2026-12-21 · DEV-070 / Platform DEV-022**　[平台超管全系統全部權限](specs/DEV-070-platform-super-admin-authority-contract.md)。候選 138、139、140 號沿 137 基線前向追加。跨站隔離驗收由 Platform 主控，未發布。
 
 - **2026-12-16 · DEV-057**　[ERP 於登入版之後接入](specs/DEV-057-identity-and-grant-contract-boundary.md#erp-after-login-1214) 依賴 master 8f8db471 的 118 筆基線（含 DEV-074 122、123）。隔離 PG17.10 通過 13/13。隔離候選追加 124 → 094 → 095 → 125 → 126，正式未執行。

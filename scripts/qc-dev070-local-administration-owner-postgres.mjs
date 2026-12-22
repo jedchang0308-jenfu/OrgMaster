@@ -179,6 +179,13 @@ try{
  const sessionPairDatabase=database+'_111'
  await createDatabase(sessionPairDatabase)
  process.stdout.write(JSON.stringify(await verifySessionPrincipalPairContract({admin:await connect(undefined,sessionPairDatabase),root}))+'\n')
+ const loginDatabase=database+'_143'
+ await createDatabase(loginDatabase)
+ const loginAdmin=await connect(undefined,loginDatabase)
+ const {installLoginEligibilityFixture}=await import('./lib/dev057-login-eligibility-fixture.mjs')
+ const {verifyLoginEligibility}=await import('./lib/dev057-login-eligibility-cases.mjs')
+ await installLoginEligibilityFixture(loginAdmin)
+ process.stdout.write(JSON.stringify(await verifyLoginEligibility({admin:loginAdmin,platform:await connect(platformLogin,loginDatabase)}))+'\n')
 }catch(error){
  process.stderr.write(JSON.stringify({scope:'DEV070_POSTGRES_COMPONENT_FIRST_FAILURE',code:typeof error.code==='string'?error.code:'ASSERTION',message:error.message})+'\n')
  throw error
