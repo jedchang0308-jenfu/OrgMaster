@@ -1572,4 +1572,8 @@ DEV-038 的根網址預設請求保留舊版逐字回應。另以同一 canonica
 
 開發 migration 142_release_notice_v1.sql 建立本站單筆公告。runtime 只能讀公開欄位。scripts/lib/release-notice-owner.mjs 由核實來源及目標的 owner 以原 migrator 連線使用，在同一受控發布取得 noticeGeneration 後，使用 changeNotice 發布、延期或取消。releaseDigest 必須綁定本次不可變發布識別，禁止接收瀏覽器輸入。eventId 另用公開 UUID，延期與取消保留相同識別。競爭或不明結果先由 owner 讀回核對，不以新版本號盲重送。有效期最多 24 小時。過期只撤除提示，維護仍由流量與實際服務判斷。
 
-目前未接通正式 migration manifest、排程或執行器。需先按本站既有模式完成相容 migration、發布工具綁定與回復驗證，先部署可讀公告的版本後才可預告下一次發布。舊 schema 缺表時沿用原服務狀態。
+第 139 筆為 `142_release_notice_v1.sql`，檔名 139 的既有交接遷移屬第 136 筆。`scripts/lib/dev025-release-notice-append.mjs` 在隔離測試中核對完整 138 筆前綴、來源與套用 SQL 雜湊、目標和唯一新增項。原生執行器的隔離測試涵蓋前綴異動拒絕、計入帳本失敗整筆回復及重跑零新增。`node --test scripts/dev025-release-notice.postgres.test.mjs` 另用本機拋棄式資料庫驗證 SQL、最小欄位讀取、並行競爭、錯誤發布拒絕、取消和過期。
+
+原生 138 → 139 僅適用 full_release。先核對原工具輪替計畫僅變更 migration Job 映像，沿原流程取得受保護同一來源的工具收據，使用 `npm run deploy:production -- --check --dev025-notice-append --tool-image-rotation-ref=<app-infra URI>#sha256=<digest>`。預檢通過後才移除 `--check`。禁止混合其他模式或修改既有 SQL。回復保留相容資料表並依既有程序恢復舊版流量，尚未建表的舊版環境繼續提供原服務狀態。139 已採用後的一般發布依封存 manifest 重建，不重跑追加。
+
+後續受保護發布先使用原生 `--prepare-only` 取得 release-intent.json 的 releaseId 與檔案 SHA-256。透過既有 `orgmaster-prod-migration-runner` 的 args 覆寫執行 `--operation-mode,DEV025_NOTICE,<releaseId>,<sha256>,read`。此處逗點區隔 argv。讀回 generation 後可將末項 read 改為 `schedule,<generation>,<UUIDv4>,<all|writes>,<startsAt>,<expiresAt>`、`reschedule,<generation>,<相同UUID>,<all|writes>,<startsAt>,<expiresAt>` 或 `cancel,<generation>,<相同UUID>`。UTC 時間須為未來且有效期不得超過該次發布期限。收據依執行識別寫在 `receipts/releases/<releaseId>/<sha256>/notice-<execution>.json`，結果不明先 read，禁止盲目重送。依原生 resume-capsule-ref 在期限內發布。公告起點到達即停止提示，維護只由真實服務狀態確認，公開投影不含 releaseId、摘要及 generation。

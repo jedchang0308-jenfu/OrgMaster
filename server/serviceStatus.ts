@@ -4,11 +4,11 @@ import { readReleaseNotice } from './orgmasterPersistenceRepository'
 import { existsSync } from 'node:fs'
 import { migrationSentinelPath } from './orgmasterMigrationGate'
 
-export const serviceStatus = (root: string) => async (request: IncomingMessage, response: ServerResponse, next: () => void) => {
+export const serviceStatus = (root: string, readNotice = readReleaseNotice) => async (request: IncomingMessage, response: ServerResponse, next: () => void) => {
   if (request.method !== 'GET' || request.url !== '/api/service-status') return next()
   const now = Date.now()
   const hold = existsSync(migrationSentinelPath(root))
-  const notice = hold ? null : await readReleaseNotice().catch(() => false)
+  const notice = hold ? null : await readNotice().catch(() => false)
   if (notice === false) {
     response.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
     response.end(JSON.stringify({code:'STATUS_UNAVAILABLE'}))

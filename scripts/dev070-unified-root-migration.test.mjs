@@ -102,3 +102,116 @@ test('138 through 141 require the complete ledger and exact planned append count
  for(const change of [{ledgerCount:entryCount-1},{applied:pendingCount+1,replayed:133},{crossDatabaseDenials:[]},{database:'jenfu_dev'},{replayed:135}])assert.throws(()=>check({...base,...change}),/MIGRATION_RECEIPT_INVALID/)
  for(const count of [0,1,pendingCount-1,pendingCount+1])assert.throws(()=>check(base,count),/MIGRATION_RECEIPT_INVALID/)
 })
+
+import { RELEASE_NOTICE_ENTRY, assertReleaseNoticeAppend, releaseNoticeEntry } from './lib/dev025-release-notice-append.mjs'
+
+test('notice accepts only the exact released 138 entries plus the transaction body of 142', () => {
+  const bytes = readFileSync(RELEASE_NOTICE_ENTRY.path)
+  const candidate = createMigrationBundle({ target: UNIFIED_ROOT_TARGET, sourceRevision: revision,
+    entries: [...current.entries, releaseNoticeEntry(bytes)] }).bundle
+  assert.equal(assertReleaseNoticeAppend(current, candidate, revision, bytes).pendingMigrationCount, 1)
+  assert.throws(() => assertReleaseNoticeAppend(candidate, candidate, revision, bytes))
+  assert.throws(() => assertReleaseNoticeAppend(current, candidate, 'b'.repeat(40), bytes), /NOTICE_APPEND_DRIFT/)
+  assert.throws(() => assertReleaseNoticeAppend(current, candidate, revision, Buffer.concat([bytes, Buffer.from('-- drift')])), /NOTICE_SOURCE_DRIFT/)
+  for (const index of [0, 133, 137, 138]) {
+    const entries = structuredClone(candidate.entries)
+    entries[index].name = 'other'
+    const drift = createMigrationBundle({ target: UNIFIED_ROOT_TARGET, sourceRevision: revision, entries }).bundle
+    assert.throws(() => assertReleaseNoticeAppend(current, drift, revision, bytes), /NOTICE_APPEND_DRIFT/)
+  }
+  const changed = structuredClone(current.entries)
+  changed[0].name = 'unexpected'
+  const prior = createMigrationBundle({ target: UNIFIED_ROOT_TARGET, sourceRevision: revision, entries: changed }).bundle
+  assert.throws(() => assertReleaseNoticeAppend(prior, candidate, revision, bytes))
+  for (const drift of [{ database: 'other' }, { ledger: 'other' }, { manifestSha256: '0'.repeat(64) },
+    { entries: candidate.entries.slice(0, 138) }, { entries: [...candidate.entries, candidate.entries.at(-1)] }])
+    assert.throws(() => assertReleaseNoticeAppend(current, { ...candidate, ...drift }, revision, bytes), /NOTICE_APPEND_DRIFT/)
+  assert.deepEqual(UNIFIED_ROOT_TARGET.allowedExistingLedgerCounts, [134,138])
+})
+
+test('isolated atomic notice append rejects partial ledgers and rolls back failed recording, repeat applies zero', async () => {
+  const target = NOTICE_TARGET
+  const bytes = readFileSync(RELEASE_NOTICE_ENTRY.path)
+  const bundle = createMigrationBundle({ target, sourceRevision: revision, entries: [...current.entries, releaseNoticeEntry(bytes)] }).bundle
+  assertReleaseNoticeAppend(current, bundle, revision, bytes)
+  const rows = current.entries.map(e => ({ ...e, checksum_sha256: e.appliedSha256 }))
+  let rejectInsert = true
+  const statements = []
+  const database = { async query(sql, values) {
+    statements.push(sql)
+    if (sql.startsWith('SELECT current_database')) return { rows: [{ database: 'jenfu_prod', user: target.login,
+      postgresMajor: 17, migratorMember: true, runtimeCanCreateCore: false }] }
+    if (sql.startsWith('SELECT version,')) return { rows: rows.slice() }
+    if (sql.startsWith('INSERT INTO')) {
+      if (rejectInsert) throw Error('ledger unavailable')
+      const [version, name, checksum_sha256] = values
+      rows.push({version, name, checksum_sha256})
+    }
+    return { rows: [] }
+  } }
+  const run = () => executeProductionMigration({ database, target, bundle, sourceRevision: revision, denyDatabaseConnect: async () => true })
+  const last = rows.pop()
+  await assert.rejects(run(), /MIGRATION_EXISTING_LEDGER_COUNT_INVALID/)
+  rows.push({ ...last, checksum_sha256: '0'.repeat(64) })
+  await assert.rejects(run(), /MIGRATION_LEDGER_PREFIX_MISMATCH/)
+  assert.ok(!statements.includes('BEGIN'))
+  rows[137] = last
+  await assert.rejects(run(), /ledger unavailable/)
+  assert.ok(statements.includes('ROLLBACK'))
+  rejectInsert = false
+  assert.equal((await run()).applied, 1)
+  assert.equal((await run()).applied, 0)
+  assert.equal(rows.length, 139)
+  assert.equal(statements.filter(sql => sql === 'COMMIT').length, 1)
+})
+
+test('notice owner rejects malformed generation readback, inherited input and unsafe increments', async () => {
+  const { changeNotice, noticeGeneration } = await import('./lib/release-notice-owner.mjs')
+  const cancel = { action: 'cancel', eventId: '9aec7363-62c8-4b04-bca8-bcf31a2436e0', generation: 0 }
+  const digest = 'a'.repeat(64)
+  const client = { query: async () => { throw Error('unexpected query') } }
+  for (const change of [null, Object.create(cancel), { ...cancel, generation: Number.MAX_SAFE_INTEGER }, { ...cancel, scope: 'all' }])
+    await assert.rejects(changeNotice(client, digest, change), /NOTICE_INPUT_INVALID/)
+  for (const generation of [null, '01', '-1', '9007199254740992']) {
+    const bad = { query: async () => ({ rowCount: 1, rows: [{ generation }] }) }
+    await assert.rejects(noticeGeneration(bad), /NOTICE_GENERATION_INVALID/)
+    await assert.rejects(changeNotice(bad, digest, cancel), /NOTICE_GENERATION_INVALID/)
+  }
+})
+
+import { NOTICE_TARGET } from './dev040-production-migration-runner.mjs'
+import { NOTICE_MODE, NOTICE_SLICE, NOTICE_REMEDIATION, noticeAuthority } from './lib/dev025-release-notice-contract.mjs'
+test('notice append must bind its exact tool, full release, new generation, and receipt including denials', () => {
+  const flag = '--dev025-notice-append'
+  const ref = { uri: 'gs://jenfu-platform-prod-orgmaster-release/receipts/tool-rotations/' + revision + '/app-infra.json', sha256: 'd'.repeat(64) }
+  const args = [flag, '--tool-image-rotation-ref=' + ref.uri + '#sha256=' + ref.sha256]
+  assert.equal(selectDeployMigrationMode(parseDeployProductionArgs(args), profile, current), NOTICE_MODE)
+  assert.throws(() => parseDeployProductionArgs([flag]))
+  for (const extra of [flag, '--migration-only', '--dev070-unified-root-append', '--dev057-erp-expense-append'])
+    assert.throws(() => parseDeployProductionArgs([...args, extra]))
+  const source = new Map(files).set(RELEASE_NOTICE_ENTRY.path,readFileSync(RELEASE_NOTICE_ENTRY.path))
+  const context = {releaseMode:NOTICE_MODE,executionMode:'full_release'}
+  const next = buildDev040OwnerMigrationBundle(profile,pkg,source,revision,context).bundle
+  assert.deepEqual(NOTICE_TARGET.allowedExistingLedgerCounts, [138,139])
+  assert.equal(assertReleaseNoticeAppend(current,next,revision).pendingMigrationCount, 1)
+  assert.equal(selectDeployMigrationMode({},profile,next), NOTICE_MODE)
+  assert.throws(() => buildDev040OwnerMigrationBundle(profile,pkg,source,revision,{...context,executionMode:'migration_only'}))
+  for (const bundle of [current,next]) {
+    assert.equal(buildDev040MigrationBundleForIntent(profile,pkg,source,{sourceRevision:revision,migrationManifestSha256:bundle.manifestSha256}).bundle.manifestSha256,bundle.manifestSha256)
+    assert.equal(buildDev040OwnerMigrationBundle(profile,pkg,source,revision,{expectedManifestSha256:bundle.manifestSha256,executionMode:'full_release'}).bundle.manifestSha256,bundle.manifestSha256)
+  }
+  const binding = {ownerApplicationId:'orgmaster',sourceRevision:revision,releaseId:'ORGMASTER-REL-TEST',baselineIntentRef:{uri:'old'}}
+  const common = {...binding,devId:'DEV-025',slice:NOTICE_SLICE,remediation:NOTICE_REMEDIATION,toolRotationRef:ref}
+  const intent = {...binding,infraReceiptRef:ref,migrationManifestSha256:next.manifestSha256}
+  const ready = {...common,schemaVersion:'orgmaster.routine-release-readiness.v1'}
+  const auth = {...common,schemaVersion:'orgmaster.routine-release-authorization.v1',authorizationBasis:'OPERATOR_INVOKED_DEPLOY_PRODUCTION'}
+  assert.equal(noticeAuthority(ready,auth,intent).releaseMode,NOTICE_MODE)
+  for (const change of [{toolRotationRef:null},{toolRotationRef:{...ref,uri:ref.uri.replace(revision,'e'.repeat(40))}},{releaseId:'other'},{remediation:{}},{appArtifactReuse:{}}])
+    assert.throws(() => noticeAuthority(ready,{...auth,...change},intent))
+  const base={schemaVersion:'jenfu.dev012.migration-receipt.v1',ownerApplicationId:'orgmaster',sourceRevision:revision,manifestSha256:next.manifestSha256,status:'PASS',boundaryStatus:'PASS',database:'jenfu_prod',ledger:'orgmaster_core.schema_migrations',baselineCount:10,minimumLedgerCount:10,ledgerCount:139,applied:1,replayed:138,crossDatabaseDenials:[{database:'jenfu_dev',denied:true},{database:'jenfu_stg',denied:true}]}
+  const verify=(core,pendingMigrationCount=1)=>assertMigrationReceipt({...core,receiptSha256:sha256(canonicalize(core))},{application:{id:'orgmaster'}},intent,{allowForward:true,forwardPlan:{releaseMode:NOTICE_MODE,pendingMigrationCount}})
+  verify(base)
+  verify({...base,applied:0,replayed:139})
+  for (const change of [{applied:2,replayed:137},{ledgerCount:138},{crossDatabaseDenials:[]},{database:'jenfu_dev'}]) assert.throws(()=>verify({...base,...change}))
+  assert.throws(()=>verify(base,2))
+})
