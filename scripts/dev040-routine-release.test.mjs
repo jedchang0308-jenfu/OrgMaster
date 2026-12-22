@@ -2311,8 +2311,13 @@ test('immutable-ref corruption or provider transport fault fails closed and neve
 })
 
 test('Workflow source renderer reproduces the reviewed callback-timeout Org numeric-7 source bytes', () => {
-  const value = expectedSmokeWorkflowSource({ root: '.', sourceRevision: newSource, profile, version: '7', readSourceFile: (_root, _revision, file) => fs.readFileSync(file) })
+  const value = expectedSmokeWorkflowSource({ root: '.', sourceRevision: '5bd6a30c522a57aa5b522e3a207cc2e4ddb18b2a', profile, version: '7' })
   assert.equal(sha256(value), 'f2a777d8dc35839a66d91e8efd41a5c84dc6529766bf8c3893f42b61331471c8')
+})
+
+test('Workflow renderer pins the session employee probe at numeric version 7', () => {
+  const value = expectedSmokeWorkflowSource({ root: '.', sourceRevision: newSource, profile, version: '7', readSourceFile: (_root, _revision, file) => fs.readFileSync(file) })
+  assert.equal(sha256(value), '2090eb05852fcb3d9185fb7aad3d908b953a6b8f6ffa90e11b7db7bbc63aec17')
 })
 
 
