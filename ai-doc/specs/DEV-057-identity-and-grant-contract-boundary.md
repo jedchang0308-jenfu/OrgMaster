@@ -1,5 +1,16 @@
 # DEV-057：Principal 身分與角色發布（現行契約）
 
+<a id="login-eligibility"></a>
+
+## Platform DEV-023 P1-1 本人登入資格（隔離候選）
+
+[143](../../db/migrations/143_dev057_principal_login_eligibility.sql) 供 Platform 後端用已驗證的 `issuer`、`subject` 呼叫 `orgmaster_contract.read_principal_login_eligibility_v1(text,text)`。只開放既有 Platform runtime，保留原始查詢 ACL 與舊契約。不可由前端傳入任意查詢對象，不接受 email 或員工編號替代。
+
+- 唯一列的 `contract_version` 固定為 `orgmaster.principal-login-eligibility.v1`。逐字核對 `principal_issuer`、`principal_subject`，用 `principal_id` 綁定本人。`principal_kind` 表示永久歸屬，舊版僅員工映射沿 employee。已連結員工的 personal 仍為 personal。
+- `employee_id` 和 `mapping_version` 同時存在才有該登入對的有效員工映射。依 `observed_at` 及 `employee_valid_until` 限制期限。空截止表示來源未提供排定的下一個邊界，仍須檢核原工作階段期限、撤銷與版本。`projed_revision` 只表示原有 ProJet 准入仍有效。任一資格不可替代另一項，私人登入對不可繼承另一登入對的員工關係。
+- 未知、主體衝突或無有效資格回零列。錯誤、異常多列或格式不合時停止授權，不降級到個人登入。登入及恢復由 Platform 另核對 Principal 狀態、授權版本及同意範圍。各站仍依原生規則逐次判權，逐邀請核對外部資格與到期，不以登入、入口可見性或員工關係授予業務權限。
+- `npm run test:dev-057:login-eligibility:postgres` 用獨立 PostgreSQL，組合合成輸入、原始映射與資格判定 SQL 及完整 143。Platform 可重用 [withLoginEligibilityFixture](../../scripts/lib/dev057-login-eligibility-fixture.mjs)。已接入既有 Production Source QC 的隔離資料庫。完整發布序列、正式資料及真人跨站驗收另計。143 尚未納入正式發布包，先保留舊讀取路徑，未套用或啟用新契約。
+
 <a id="unified-pdm-qualification"></a>
 
 ## 中央員工關係與 PDM 資格統一（2026-12-08，實作中）

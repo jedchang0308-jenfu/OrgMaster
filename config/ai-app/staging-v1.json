@@ -1,0 +1,14 @@
+{
+  "NODE_ENV": "production",
+  "GOOGLE_CLOUD_PROJECT": "jenfu-platform-nonprod",
+  "PORTAL_AI_ENVIRONMENT": "staging",
+  "K_SERVICE": "orgmaster-stg",
+  "ORGMASTER_DEPLOYMENT_ENV": "staging",
+  "ORGMASTER_CLOUD_SQL_CONNECTION_NAME": "jenfu-platform-nonprod:asia-east1:jenfu-platform-nonprod-pg",
+  "ORGMASTER_JENFU_SSO_BROKER_ORIGIN": "https://jenfu-platform-stg-1055054506544.asia-east1.run.app",
+  "ORGMASTER_AI_ENABLED": "1",
+  "ORGMASTER_AI_ORIGIN": "https://orgmaster-stg-1055054506544.asia-east1.run.app",
+  "ORGMASTER_AI_PLATFORM_ORIGIN": "https://jenfu-platform-stg-1055054506544.asia-east1.run.app",
+  "ORGMASTER_AI_PLATFORM_SERVICE_EMAIL": "dev010-stg-platform-runtime@jenfu-platform-nonprod.iam.gserviceaccount.com",
+  "ORGMASTER_AI_PLATFORM_SERVICE_SUBJECT": "105366197582286091124"
+}

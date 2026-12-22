@@ -10,13 +10,13 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function setup() {
+function setup(portal = 'https://jenfu-platform-prod-9536592944.asia-east1.run.app', origin='https://orgmaster-prod-9536592944.asia-east1.run.app') {
   vi.useFakeTimers()
   const postMessage = vi.fn()
   const source = { postMessage }
   const frame = { src: portal + '/ai-connections/pet?app=' + appKey, contentWindow:source, isConnected:true }
   const host = Object.assign(new EventTarget(), {
-    location:{origin:'https://orgmaster-prod-9536592944.asia-east1.run.app'}, setTimeout, clearTimeout,
+    location:{origin}, setTimeout, clearTimeout,
   })
   const page = Object.assign(new EventTarget(), { hidden:false, querySelectorAll:()=>[frame] })
   const network = { onLine:true }
@@ -115,4 +115,15 @@ it('performs one native status read per frame message and never starts a second 
   const before=await simulate(30000),after=await simulate(360000)
   expect([before,after]).toEqual([60,5])
   expect(1-after/before).toBeGreaterThanOrEqual(0.9)
+})
+
+it('pairs staging only with its own portal',async()=>{
+  const stg='https://jenfu-platform-stg-1055054506544.asia-east1.run.app'
+  const {fetch,ask,postMessage}=setup(stg,'https://orgmaster-stg-1055054506544.asia-east1.run.app')
+  ask(portal)
+  expect(fetch).not.toHaveBeenCalled()
+  fetch.mockResolvedValueOnce(Response.json({status:'empty'}))
+  const nonce=ask(stg)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(postMessage).toHaveBeenCalledWith({type:'jenfu.agent.status.v1',appKey,nonce,status:'empty'},stg)
 })

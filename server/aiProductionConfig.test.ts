@@ -18,3 +18,11 @@ describe('AI deployment workload boundary',()=>{
       expect(()=>assertAiDeploymentConfiguration({PORTAL_AI_ENVIRONMENT:'local',...env})).toThrow('ORGMASTER_AI_LOCAL_DISABLED')
   })
 })
+
+import staging from '../config/ai-app/staging-v1.json'
+it('accepts the paired staging service',()=>{
+  expect(()=>assertAiDeploymentConfiguration({...staging} as NodeJS.ProcessEnv)).not.toThrow()
+})
+it.each([...Object.keys(staging),'ORGMASTER_AI_LOCAL_DATABASE_URL','JENFU_AI_LOCAL_WORKLOAD_PRIVATE_KEY','JENFU_AI_LOCAL_WORKLOAD_PUBLIC_KEYS_JSON'])('rejects staging drift in %s',key=>{
+  expect(()=>assertAiDeploymentConfiguration({...staging,[key]:'different'} as NodeJS.ProcessEnv)).toThrow()
+})

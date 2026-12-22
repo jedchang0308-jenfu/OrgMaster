@@ -2,6 +2,7 @@
 function pairedPortal() {
   const origin = window.location.origin
   const portal = origin === 'http://localhost:1010' ? 'http://localhost:1000'
+    : origin === 'https://orgmaster-stg-1055054506544.asia-east1.run.app' ? 'https://jenfu-platform-stg-1055054506544.asia-east1.run.app'
     : ["https://orgmaster-prod-9536592944.asia-east1.run.app"].includes(origin) ? 'https://jenfu-platform-prod-9536592944.asia-east1.run.app' : null
   return portal
 }
