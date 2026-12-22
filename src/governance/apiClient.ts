@@ -119,6 +119,9 @@ async function request<T>(path: string, init: RequestInit = {}) {
   return { payload: payload as T, revision: response.headers.get('X-OrgMaster-Governance-Revision') ?? '' }
 }
 export async function loadGovernance() { return request<GovernanceApiSnapshot>('/') }
+export function cleanDraftAssignments(expectedRevision: string, count: number, employeeIds: string[]) {
+  return request('/draft/missing-assignments', { method: 'PATCH', body: JSON.stringify({ expectedRevision, count, employeeIds }) })
+}
 export type GovernanceUserLinks = {
   contractVersion: 'orgmaster.governance-user-links.v1'
   revision: string

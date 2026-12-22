@@ -1448,6 +1448,8 @@ function ProtectedApp() {
             setWorkspaceHydration({ kind: 'conflict', message })
             setAssignmentNotice(message)
             setServerReady(false)
+          } else if (String(saved.code) === 'EMPLOYEE_GOVERNANCE_REFERENCE_EXISTS') {
+            setAssignmentNotice('未儲存刪除。員工仍有帳號、角色或代理關聯，請先在權限管理核對，或改為停用。')
           } else if (saved.code === 'WORKSPACE_FILE_REPLACE_BLOCKED') {
             setAssignmentNotice('無法替換本機版本檔，請確認檔案未被占用且有寫入權限，再從儲存選單重試。')
           } else setAssignmentNotice('儲存失敗，可從儲存選單重試')

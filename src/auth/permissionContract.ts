@@ -7,6 +7,7 @@ export type OrgMasterPermissionProjectionV1 = {
   principalId: string
   generatedAt: string
   governanceRevision: string
+  missingAssignments?: { count: number; employeeIds: string[] }
   permissions: Record<OrgMasterPermissionCode, boolean>
   management: { crossAppOverride: boolean; administrationAccess?: boolean; workspaceAccess?: boolean; financialAssignmentAccess?: boolean }
 }
