@@ -251,6 +251,54 @@ async function smokeRotationAppliedPredecessor({ root, profile, transport, inten
   }
 }
 
+// Reconstruct the single unapplied-to-traffic Workflow step from the sealed
+// abort. There is no operator-supplied alternative baseline or new release.
+export async function readAbortedSmokeStep({ root, profile, transport, baselineIntentRef, baseline, head,
+  predecessor, previousVersion, binding, readSourceFile, readInfrastructureTree }) {
+  const control = await validateSmokeControl({ profile, transport, baselineIntentRef, baseline, head })
+  const bucket = profile.artifact.releaseBucket
+  if (control.result !== 'PRE_ACTIVATION_ABORTED' || !control.rollbackRef || !binding ||
+      !predecessor?.receipt?.toolRotation) fail('SMOKE_ABORT_CHAIN_INVALID')
+  const load = async ref => {
+    assertImmutableRef(ref, bucket, ['receipts'])
+    const row = await transport.readJson(ref, bucket, ['receipts'])
+    if (!same(row.ref, ref) || sha256(row.bytes) !== ref.sha256 ||
+        !same(JSON.parse(row.bytes.toString('utf8')), row.value)) fail('SMOKE_ABORT_CHAIN_INVALID')
+    return row.value
+  }
+  const attempt = await load(control.attemptIntentRef)
+  assertDev040ReleaseIntent(attempt, profile)
+  const rollback = await load(control.rollbackRef)
+  const released = await load(baseline.intent.infraReceiptRef)
+  sealedInfra(released, profile)
+  const applied = await load(attempt.infraReceiptRef)
+  const proof = applied.smokeRotation
+  const tool = predecessor.receipt.toolRotation
+  if (rollback.facts?.databaseDisposition !== 'UNCHANGED_VERIFIED' ||
+      released.mutationProfile !== 'APP_INFRA_SMOKE_CREDENTIAL_ROTATION' ||
+      !same(tool.baselineInfraRef, baseline.intent.infraReceiptRef) || !same(tool.baselineIntentRef, baselineIntentRef) ||
+      !same(proof?.toolRotationRef, predecessor.receiptRef) || !proof?.platformCredentialRef ||
+      proof.previousVersion !== released.candidateSmokeRefreshTokenSecretVersion ||
+      proof.previousVersion !== predecessor.continuationEvidence.candidateSmokeRefreshTokenSecretVersion ||
+      proof.nextVersion !== previousVersion || applied.candidateSmokeRefreshTokenSecretVersion !== previousVersion ||
+      !gitIsAncestor(root, applied.sourceRevision, attempt.sourceRevision)) fail('SMOKE_ABORT_CHAIN_INVALID')
+  assertPublishedSmokeRotationAdvance(proof.previousVersion, applied)
+  const oldIdentity = await load(applied.credentialEvidenceRef)
+  if (!Number.isSafeInteger(oldIdentity.platformCredentialBinding?.authTime) ||
+      !Number.isSafeInteger(binding.authTime) || binding.authTime <= oldIdentity.platformCredentialBinding.authTime ||
+      binding.receiptSha256 === oldIdentity.platformCredentialBinding.receiptSha256) fail('SMOKE_ABORT_CHAIN_INVALID')
+  await assertAppliedSmokeRotation({ root, profile, transport, intent: attempt, values: { infra: applied },
+    baseline, predecessor, sourceReuse: true, readSourceFile, readInfrastructureTree })
+  return { applied, workflow: await load(proof.providerWorkflowAfterRef) }
+}
+
+export function assertAbortedSmokeState(step, state, workflow) {
+  if (step && (state?.stateMeta?.serial !== step.applied.stateSerial ||
+      state.stateMeta.lineage !== step.applied.stateLineage ||
+      state.manifest?.source_revision !== step.applied.sourceRevision ||
+      !same(step.workflow, workflow))) fail('SMOKE_ABORT_STATE_DRIFT')
+}
+
 async function assertAppliedSmokeRotation({ root, profile, transport, intent, values, baseline,
   readSourceFile = readReleaseSourceFile, readInfrastructureTree = readSmokeReuseInfrastructureTree, nowMs = Date.now(), sourceReuse = false, predecessor = null, rotationHistoryDepth = 0 }) {
   assertOwner(profile)
@@ -352,6 +400,7 @@ async function assertAppliedSmokeRotation({ root, profile, transport, intent, va
   }
   if (rotation.smokeRotation) await assertNativeSmokeRotationProof({ root, profile, transport, intent, rotation, prior,
     rotationBaselineIntentRef: prior.rotationBaselineIntentRef ?? intent.baselineIntentRef,
+    baseline, predecessor, binding: credential.platformCredentialBinding, readInfrastructureTree,
     infraProfile: afterProfile, platformCredentialRef, credentialPredecessorRef, previousVersion, nextVersion, versionChain,
     readSourceFile })
   return { evidenceScope: 'OWNER_SEALED_APPLIED_ROTATION', infraReceiptRef: intent.infraReceiptRef,
@@ -368,7 +417,7 @@ async function assertAppliedSmokeRotation({ root, profile, transport, intent, va
 }
 
 async function assertNativeSmokeRotationProof({ root, profile, transport, intent, rotation, prior, rotationBaselineIntentRef, infraProfile,
-  platformCredentialRef, credentialPredecessorRef, previousVersion, nextVersion, versionChain, readSourceFile }) {
+  baseline, predecessor, binding, readInfrastructureTree, platformCredentialRef, credentialPredecessorRef, previousVersion, nextVersion, versionChain, readSourceFile }) {
   const proof = rotation.smokeRotation
   if (proof?.schemaVersion !== 'orgmaster.smoke-credential-rotation.v1' ||
       !same(proof.baselineIntentRef, rotationBaselineIntentRef) || !same(proof.toolRotationRef, prior.receiptRef) ||
@@ -420,6 +469,13 @@ async function assertNativeSmokeRotationProof({ root, profile, transport, intent
   if (workflowBefore.value.name !== workflowAfter.value.name || workflowBefore.value.serviceAccount !== workflowAfter.value.serviceAccount ||
       workflowBefore.value.revisionId === workflowAfter.value.revisionId || workflowBefore.value.sourceContents !== expectedBefore ||
       workflowAfter.value.sourceContents !== expectedAfter || workflowAfter.value.state !== 'ACTIVE') fail('SMOKE_ROTATION_NATIVE_WORKFLOW_INVALID')
+  if (platformCredentialRef && predecessor && previousVersion !== prior.candidateSmokeRefreshTokenSecretVersion &&
+      predecessor.receipt.toolRotation?.baselineInfraRef?.uri === baseline.intent.infraReceiptRef.uri) {
+    const step = await readAbortedSmokeStep({ root, profile, transport, baseline, predecessor,
+      baselineIntentRef: rotationBaselineIntentRef, previousVersion, binding, readSourceFile, readInfrastructureTree,
+      head: { ...control, metadata: { generation: proof.controlGeneration } } })
+    assertAbortedSmokeState(step, beforeState.value, workflowBefore.value)
+  }
   const { controlSha256, ...controlCore } = control.value ?? {}
   if (!same(control.ref, proof.controlSnapshotRef) || proof.controlBaseline?.sha256 !== control.ref.sha256 ||
       controlSha256 !== sha256(canonicalize(controlCore)) || controlCore.state !== 'FINALIZED' ||
@@ -732,6 +788,11 @@ export async function readSmokeReuseControl({ profile, transport, baselineIntent
   assertOwner(profile)
   const bucket = profile.artifact.releaseBucket
   const head = await transport.readBytes('gs://' + bucket + '/control/active.json', { prefixes: ['control'] })
+  return validateSmokeControl({ profile, transport, baselineIntentRef, baseline, head })
+}
+
+async function validateSmokeControl({ profile, transport, baselineIntentRef, baseline, head }) {
+  const bucket = profile.artifact.releaseBucket
   const control = JSON.parse(head.bytes.toString('utf8'))
   const { controlSha256, ...core } = control
   const keys = ['schemaVersion', 'inputFingerprint', 'ownerApplicationId', 'service', 'controlBucket', 'releaseId', 'sourceRevision',

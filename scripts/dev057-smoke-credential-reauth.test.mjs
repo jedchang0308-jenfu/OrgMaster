@@ -264,6 +264,12 @@ test('replacement runner is pinned to the released smoke, state and adjacent sha
   const input = { baselineInfraRef, baselineIntentRef, baselineInfra, toolRotationRef, toolRead: { ref: toolRotationRef, value: tool },
     toolEvidence, previousVersion: '26', nextVersion: '27', versionChain: ['26','27'], sharedCredential: true,
     binding: { receiptSha256: 'e'.repeat(64), authTime: 1234567890 } }
+  const adjacent = { ...input, previousVersion: '27', nextVersion: '28', versionChain: ['27', '28'] }
+  assert.throws(() => assertSmokeToolSuccessor(adjacent), /SMOKE_ROTATION_VERSION_BASELINE_INVALID/u)
+  const abortedStep = { applied: { candidateSmokeRefreshTokenSecretVersion: '27' } }
+  assert.doesNotThrow(() => assertSmokeToolSuccessor({ ...adjacent, abortedStep }))
+  assert.throws(() => assertSmokeToolSuccessor({ ...adjacent, abortedStep, nextVersion: '29', versionChain: ['27', '29'] }),
+    /SMOKE_ROTATION_VERSION_BASELINE_INVALID/u)
   assert.doesNotThrow(() => assertSmokeToolSuccessor(input))
   for (const change of [
     { baselineInfraRef: ref('f') }, { baselineIntentRef: ref('f') }, { toolRotationRef: ref('f') },

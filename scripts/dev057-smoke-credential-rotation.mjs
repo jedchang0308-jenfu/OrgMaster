@@ -12,7 +12,7 @@ import { assertDev040ReleaseIntent } from './lib/dev040-orgmaster-independent-re
 import { assertOrdinaryToolRotation, MIGRATION_JOB_ADDRESS } from './lib/dev040-tool-image-rotation.mjs'
 import { assertRequiredToolSourceQc } from './dev040-tool-image-rotation.mjs'
 import { createToolTerraform, terraformVariablesFromState } from './lib/dev040-tool-terraform.mjs'
-import { assertSmokeCredentialRotationPlan, expectedSmokeWorkflowSource, readSmokeReuseControl,
+import { readAbortedSmokeStep, assertAbortedSmokeState, assertSmokeCredentialRotationPlan, expectedSmokeWorkflowSource, readSmokeReuseControl,
   readSmokeWorkflowCorrectionBaseline, assertSmokeWorkflowCorrectionReadback, assertSmokeWorkflowContractCorrectionContinuation,
   assertSmokeWorkflowCorrectionState, SMOKE_WORKFLOW_CONTRACT_CORRECTION_PROFILE } from './lib/dev057-smoke-rotation-continuation.mjs'
 import { validateReauthReceipt } from './lib/dev057-smoke-credential-reauth.mjs'
@@ -57,15 +57,16 @@ export function smokeRotationToolAdmissionIntent({ baselineIntent, baselineInten
 // Join the already verified runner, released smoke and new credential evidence.
 // A replacement runner must preserve the old Workflow until its own rotation.
 export function assertSmokeToolSuccessor({ baselineInfraRef, baselineInfra, toolRotationRef, toolRead, toolEvidence,
-  baselineIntentRef, previousVersion, nextVersion, versionChain, sharedCredential, binding }) {
+  baselineIntentRef, previousVersion, nextVersion, versionChain, sharedCredential, binding, abortedStep }) {
   const tool = toolRead.value
   const proof = tool.toolRotation
   const historical = baselineInfraRef.sha256 === 'cb77dd001f6c3ed7365d1152cbf618ae11e458b2611a3565f791d3782ea649a2' &&
     toolRotationRef.sha256 === '48eeb2ea1f1c6563f63311cf5d6678d406e4684f72ad2c498ba4d6f694443cf9' &&
     previousVersion === '25' && nextVersion === '26'
+  const startingVersion = abortedStep?.applied.candidateSmokeRefreshTokenSecretVersion ?? baselineInfra.candidateSmokeRefreshTokenSecretVersion
   const successor = sharedCredential && binding && same(versionChain, [previousVersion, nextVersion]) &&
     /^[1-9][0-9]*$/u.test(previousVersion) && Number.isSafeInteger(Number(nextVersion)) &&
-    String(Number(previousVersion) + 1) === nextVersion && baselineInfra.candidateSmokeRefreshTokenSecretVersion === previousVersion &&
+    String(Number(previousVersion) + 1) === nextVersion && startingVersion === previousVersion &&
     same(proof.baselineInfraRef, baselineInfraRef) && proof.baselineSourceRevision === baselineInfra.sourceRevision &&
     proof.previousMigrationRunnerDigest === baselineInfra.migrationRunnerDigest &&
     tool.controllerImageDigest === baselineInfra.controllerImageDigest && tool.foundationManifestSha256 === baselineInfra.foundationManifestSha256 &&
@@ -221,13 +222,18 @@ export async function executeSmokeCredentialRotation({ root, profile, git, sourc
   const baselineInfraRead = await transport.readJson(baseline.intent.infraReceiptRef, bucket, ['receipts'])
   if (!same(baselineInfraRead.ref, baseline.intent.infraReceiptRef)) fail('SMOKE_ROTATION_VERSION_BASELINE_INVALID')
   const baselineInfra = baselineInfraRead.value
-  let continuation = null
+  let continuation = null, abortedStep = null
   if (baselineInfra?.mutationProfile === 'APP_INFRA_SMOKE_CREDENTIAL_ROTATION') {
     // A verified successor tool can preserve the released credential. Check the old pair against its own tool.
     const priorRef = baselineInfra.smokeRotation?.toolRotationRef
     let prior = toolRead
     if (!same(priorRef, toolRotationRef)) {
-      assertSmokeToolSuccessor({ baselineInfraRef: baselineInfraRead.ref, baselineInfra, toolRotationRef, toolRead, toolEvidence,
+      if (sharedCredential && previousVersion !== baselineInfra.candidateSmokeRefreshTokenSecretVersion) {
+        abortedStep = await readAbortedSmokeStep({ root, profile, transport, baselineIntentRef, baseline, head: controlRead,
+          predecessor: { receipt: toolRead.value, receiptRef: toolRead.ref, continuationEvidence: toolEvidence },
+          previousVersion, binding: credential.platformCredentialBinding })
+      }
+      assertSmokeToolSuccessor({ abortedStep, baselineInfraRef: baselineInfraRead.ref, baselineInfra, toolRotationRef, toolRead, toolEvidence,
         baselineIntentRef, previousVersion, nextVersion, versionChain, sharedCredential, binding: credential.platformCredentialBinding })
       prior = await transport.readJson(priorRef, bucket, ['receipts/tool-rotations'])
       if (!same(prior.ref, priorRef)) fail('SMOKE_ROTATION_VERSION_BASELINE_INVALID')
@@ -244,6 +250,7 @@ export async function executeSmokeCredentialRotation({ root, profile, git, sourc
       ? { ...baselineInfra, receiptRef: baselineInfraRead.ref } : null,
     continuation,
   })
+  if (abortedStep) baselineVersion = abortedStep.applied.candidateSmokeRefreshTokenSecretVersion
   if (baselineVersion !== previousVersion) {
     if (!sharedCredential) fail('SMOKE_ROTATION_VERSION_BASELINE_INVALID')
     assertSharedSmokeWorkflowBaseline({ root, profile, sourceRevision: workflowBaselineSourceRevision,
@@ -305,6 +312,7 @@ export async function executeSmokeCredentialRotation({ root, profile, git, sourc
         !same(savedWorkflow.ref, prepared.providerWorkflowBeforeRef) || !same(savedControl.ref, prepared.controlSnapshotRef) ||
         !savedControl.bytes.equals(controlRead.bytes)) fail('SMOKE_ROTATION_PREPARED_REF_INVALID')
     beforeState = savedState.value; beforeWorkflow = savedWorkflow.value; manifest = beforeState.manifest
+    assertAbortedSmokeState(abortedStep, beforeState, beforeWorkflow)
     planProof = assertSmokeCredentialRotationPlan({ root, profile, sourceRevision: git.sourceRevision,
       previousSourceRevision: workflowBaselineSourceRevision,
       plan: savedPlan.value, infraProfile, previousVersion, nextVersion, versionChain })
@@ -329,6 +337,7 @@ export async function executeSmokeCredentialRotation({ root, profile, git, sourc
       previousSourceRevision: workflowBaselineSourceRevision,
       plan: planResult.plan, infraProfile, previousVersion, nextVersion, versionChain })
     beforeWorkflow = await readWorkflow(transport, profile)
+    assertAbortedSmokeState(abortedStep, beforeState, beforeWorkflow)
     const expectedBeforeSource = expectedSmokeWorkflowSource({ root, profile, sourceRevision: workflowBaselineSourceRevision, version: previousVersion })
     if (beforeWorkflow.sourceContents !== expectedBeforeSource) fail('SMOKE_ROTATION_WORKFLOW_BASELINE_INVALID')
     await sameControl()

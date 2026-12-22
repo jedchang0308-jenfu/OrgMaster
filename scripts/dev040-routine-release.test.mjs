@@ -26,7 +26,7 @@ import { DEV060_FMS_CATALOG_ACTIVATION_REMEDIATION, DEV060_MIGRATION_ENTRY_COUNT
 import { assertToolRotationReleaseCompatibility, resolveToolRotationPredecessorBaselineRef } from './lib/dev040-routine-release.mjs'
 import { ownerWorkflowDispatchArgs, parseDeployProductionArgs, selectDeployInfrastructureRef, verifyDeployProductionRelease } from './dev040-deploy-production.mjs'
 import { buildReauthReceipt, EXPECTED, identityPairHash } from './lib/dev057-smoke-credential-reauth.mjs'
-import { assertPublishedSmokeRotationAdvance, assertSmokeCredentialRotationPlan, assertSmokeRotationContinuation, assertSmokeInfraReuseEvidence,assertSmokeInfraReuseContinuation,buildSmokeInfraReuseReceipt, expectedSmokeWorkflowSource, MAX_SMOKE_REUSE_CHAIN_DEPTH, readSmokeReuseProviderState, smokeInfraTemplateProjection } from './lib/dev057-smoke-rotation-continuation.mjs'
+import { readAbortedSmokeStep, assertAbortedSmokeState, assertPublishedSmokeRotationAdvance, assertSmokeCredentialRotationPlan, assertSmokeRotationContinuation, assertSmokeInfraReuseEvidence,assertSmokeInfraReuseContinuation,buildSmokeInfraReuseReceipt, expectedSmokeWorkflowSource, MAX_SMOKE_REUSE_CHAIN_DEPTH, readSmokeReuseProviderState, smokeInfraTemplateProjection } from './lib/dev057-smoke-rotation-continuation.mjs'
 import { appArtifactSourceEquivalence, assertReusableAbortedTerminal, buildAbortedAppArtifactReuse } from './lib/dev040-app-artifact-reuse.mjs'
 import { buildSourceFreeze, executePrerequisiteProducer, parsePrerequisiteProducerArgs } from './lib/dev012-owner-prerequisite-producer.mjs'
 import assert from 'node:assert/strict'
@@ -1190,7 +1190,7 @@ function smokeContinuationHarness({ controllerImageDigest = 'asia-east1-docker.p
   return Object.assign(h, { update, requests, workflow, secret, sourceEdits, addresses, rotationUri })
 }
 
-for (const includeAipdm of [true, false]) test(`shared Platform receipt is consumed by OrgMaster continuation without a second credential receipt (${includeAipdm ? 'three owners' : 'two owners'})`, async () => {
+function sharedSmokeFixture(includeAipdm) {
   const h = smokeContinuationHarness()
   const subject = 'synthetic-provider-subject-001'
   const platformCore = {
@@ -1216,9 +1216,15 @@ for (const includeAipdm of [true, false]) test(`shared Platform receipt is consu
   }
   const platformRef = h.put('gs://jenfu-platform-prod-platform-release/receipts/credential-reauth/shared.json',
     { ...platformCore, receiptSha256: sha256(canonicalize(platformCore)) })
+  identityCore.platformCredentialBinding = { receiptSha256: h.objects.get(platformRef.uri).value.receiptSha256, authTime: platformCore.authTime }
   const identityRef = h.put('gs://' + bucket + '/receipts/identity/shared-sync-shared.json',
     { ...identityCore, receiptSha256: sha256(JSON.stringify(identityCore)) })
   h.update({ rotation: { credentialEvidenceRef: identityRef, platformCredentialRef: platformRef } })
+  return { h, platformRef, identityRef }
+}
+
+for (const includeAipdm of [true, false]) test(`shared Platform receipt is consumed by OrgMaster continuation without a second credential receipt (${includeAipdm ? 'three owners' : 'two owners'})`, async () => {
+  const { h, platformRef } = sharedSmokeFixture(includeAipdm)
   const baselineRead = h.objects.get(h.input.intent.baselineIntentRef.uri)
   const result = await assertSmokeRotationContinuation({ root: h.input.root, profile: h.input.profile, transport: h.input.transport,
     intent: h.input.intent, values: h.input.values, baseline: { intent: baselineRead.value, activeRevision: h.input.intent.previousRevision },
@@ -1227,6 +1233,116 @@ for (const includeAipdm of [true, false]) test(`shared Platform receipt is consu
   assert.equal(result.newVersion, '8')
   assert.deepEqual(result.platformCredentialRef, platformRef)
   assert.equal(result.principalId, 'principal-firebase-b71682bf0d7cc5596b48dfad991e4096')
+})
+
+test('a sealed aborted candidate bridges exactly one applied shared Workflow step without replacing the release', async () => {
+  const { h, identityRef, platformRef } = sharedSmokeFixture(false)
+  const sourceRevision = spawnSync('git', ['rev-parse','HEAD'], { encoding: 'utf8' }).stdout.trim()
+  const seal = core => ({ ...core, receiptSha256: sha256(canonicalize(core)) })
+  const put = (key, value) => h.put('gs://' + bucket + '/receipts/fixture/' + key + '.json', value)
+  const { receiptSha256: _, ...base } = h.input.values.infra
+  const { stateLineage, migrationRunnerDigest, controllerImageDigest, foundationManifestSha256 } = base
+  const released = seal({ ...base, candidateSmokeRefreshTokenSecretVersion: '7', stateSerial: 4 })
+  const baseline = { intent: { ...h.objects.get(h.input.intent.baselineIntentRef.uri).value, infraReceiptRef: put('released', released) },
+    activeRevision: h.input.intent.previousRevision }
+  const baselineIntentRef = put('released-intent', baseline.intent)
+  const runner = seal({ ...base, sourceRevision, stateSerial: 5, mutationProfile: 'APP_INFRA_IMAGE_ROTATION',
+    toolRotation: { schemaVersion: 'orgmaster.ordinary-tool-image-rotation.v1', baselineIntentRef, baselineInfraRef: baseline.intent.infraReceiptRef } })
+  const predecessor = { receipt: runner, receiptRef: put('runner', runner), continuationEvidence: { candidateSmokeRefreshTokenSecretVersion: '7' } }
+  const infraProfile = JSON.parse(fs.readFileSync('config/release/dev040-production-release-infra-plan.json'))
+  const addresses = h.addresses
+  const workflowAddress = 'google_workflows_workflow.candidate_smoke[0]'
+  const makeRotation = (previousVersion, nextVersion, beforeSerial, identityRef, platformRef, control) => {
+    const put = (key, value) => h.put('gs://' + bucket + '/receipts/fixture/' + nextVersion + '-' + key + '.json', value)
+    const beforeSource = expectedSmokeWorkflowSource({ ...h.input, sourceRevision, version: previousVersion })
+    const afterSource = expectedSmokeWorkflowSource({ ...h.input, sourceRevision, version: nextVersion })
+    const resource_changes = addresses.map(address => {
+      const mode = address.startsWith('data.') ? 'data' : 'managed'
+      if (address === workflowAddress) return { address, mode, change: { actions: ['update'],
+        before: { project: profile.target.projectId, region: profile.target.region, name: profile.verification.candidateWorkflowName,
+          service_account: profile.identities.smoke, source_contents: beforeSource, revision_id: '000010-old', update_time: 'old' },
+        after: { project: profile.target.projectId, region: profile.target.region, name: profile.verification.candidateWorkflowName,
+          service_account: profile.identities.smoke, source_contents: afterSource, revision_id: null, update_time: null } } }
+      const value = { marker: address }
+      return { address, mode, change: { actions: [mode === 'data' ? 'read' : 'no-op'], before: value, after: value } }
+    })
+    const plan = { complete: true, errored: false, resource_changes, variables: {
+      candidate_smoke_refresh_token_secret_version: { value: nextVersion }, source_revision: { value: sourceRevision } } }
+    const planProof = assertSmokeCredentialRotationPlan({ ...h.input, sourceRevision, plan, infraProfile, previousVersion, nextVersion })
+    const manifest = { migration_runner_digest: migrationRunnerDigest, controller_image_digest: controllerImageDigest,
+      foundation_manifest_sha256: foundationManifestSha256, source_revision: sourceRevision }
+    const afterState = { stateMeta: { serial: beforeSerial + 1, lineage: stateLineage }, manifest }
+    const afterStateRef = put('after-state', afterState), outputManifestRef = put('output', manifest)
+    const fields = { beforeSerial, stateLineage, sourceRevision, platformCredentialRef: platformRef,
+      binaryPlanRef: put('binary', {}), planJsonRef: put('plan', plan),
+      beforeStateRef: put('before-state', { stateMeta: { serial: beforeSerial, lineage: stateLineage }, manifest }),
+      providerWorkflowBeforeRef: put('before-workflow', { ...h.workflow, sourceContents: beforeSource, revisionId: previousVersion }) }
+    const snapshot = { state: 'FINALIZED', result: 'RELEASED' }
+    const controlSnapshotRef = put('control', control ?? { ...snapshot, controlSha256: sha256(canonicalize(snapshot)) })
+    const smokeRotation = { ...fields, schemaVersion: 'orgmaster.smoke-credential-rotation.v1', baselineIntentRef,
+      toolRotationRef: predecessor.receiptRef, credentialEvidenceRef: identityRef, previousVersion, nextVersion,
+      sourceProof: { sourceRevision, branchProtected: true, status: 'OFFICIAL_MERGED_PR_VERIFIED', requiredSourceQc: 'SUCCESS' },
+      preparedRef: put('prepared', seal({ ...fields, schemaVersion: 'orgmaster.smoke-credential-rotation-prepared.v1' })),
+      planProof, afterStateRef, outputManifestRef, providerWorkflowAfterRef: put('after-workflow', { ...h.workflow, sourceContents: afterSource, revisionId: nextVersion }),
+      controlSnapshotRef, controlGeneration: '17', controlBaseline: controlSnapshotRef }
+    const applied = seal({ ...base, sourceRevision, smokeRotation, candidateSmokeRefreshTokenSecretVersion: nextVersion, stateSerial: beforeSerial + 1, binaryPlanSha256: fields.binaryPlanRef.sha256,
+      planJsonSha256: fields.planJsonRef.sha256, stateJsonSha256: afterStateRef.sha256, outputManifestSha256: outputManifestRef.sha256,
+      credentialEvidenceRef: identityRef, platformCredentialRef: platformRef })
+    return { applied, afterState, ref: h.put('gs://' + bucket + '/receipts/releases/SMOKE-STEP-' + nextVersion + '/app-infra.json', applied) }
+  }
+  const { afterState, ref } = makeRotation('7', '8', 5, identityRef, platformRef)
+  const failedIntent = { ...h.input.intent, baselineIntentRef, releaseId: 'SMOKE-ABORT-FIXTURE', sourceRevision, infraReceiptRef: ref }
+  const attemptRef = h.put('gs://' + bucket + '/receipts/releases/' + failedIntent.releaseId + '/release-intent.json', failedIntent)
+  const failedPaths = releasePaths(profile, failedIntent, attemptRef.sha256)
+  const facts = { result: 'PRE_ACTIVATION_ABORTED', previousRevision: failedIntent.previousRevision,
+    databaseDisposition: 'UNCHANGED_VERIFIED', entrypointRecovery: { changed: false, result: 'NOT_REQUIRED' } }
+  const rollbackRef = h.put(failedPaths.rollback, stageReceipt({ profile, intent: failedIntent, stage: 'rollback',
+    facts: { ...facts, recoveryOrder: ['TRAFFIC_ROLLBACK', 'TAG_CLEANUP', 'ENTRYPOINT_BASELINE_RESTORE'] }, observedAt: '2026-10-04T00:00:00Z' }))
+  h.put(failedPaths.terminal, stageReceipt({ profile, intent: failedIntent, stage: 'terminal', previousReceiptRef: rollbackRef,
+    facts, observedAt: '2026-10-04T00:00:00Z' }))
+  const controlCore = { schemaVersion: 'jenfu.dev012.owner-control-head.v1',
+    inputFingerprint: sha256(canonicalize({ ownerApplicationId: 'orgmaster', releaseId: failedIntent.releaseId,
+      sourceRevision, releaseIntentSha256: attemptRef.sha256 })), ownerApplicationId: 'orgmaster',
+    service: profile.target.serviceName, controlBucket: bucket, releaseId: failedIntent.releaseId, sourceRevision,
+    sourceLockSha256: failedIntent.sourceLockRef.sha256, candidateRevision: null, previousRevision: failedIntent.previousRevision,
+    ownerRunRef: 'https://api.github.com/repos/' + profile.application.repository + '/actions/runs/12345',
+    leaseExpiresAt: '2026-10-04T00:00:00Z', deadlineAt: failedIntent.deadlineAt, state: 'FINALIZED', result: 'PRE_ACTIVATION_ABORTED' }
+  const controlUri = 'gs://' + bucket + '/control/active.json'
+  const setControl = (changes = {}) => {
+    const core = { ...controlCore, ...changes }
+    h.put(controlUri, { ...core, controlSha256: sha256(canonicalize(core)) })
+    h.objects.get(controlUri).metadata = { generation: '17' }
+  }
+  setControl()
+  const input = { ...h.input, root: process.cwd(), baselineIntentRef, baseline, predecessor, head: h.objects.get(controlUri),
+    previousVersion: '8', binding: { authTime: 1900000000, receiptSha256: 'f'.repeat(64) } }
+  const step = await readAbortedSmokeStep(input)
+  assert.equal(step.applied.stateSerial, 6)
+  assert.equal(released.candidateSmokeRefreshTokenSecretVersion, '7')
+  assertAbortedSmokeState(step, afterState, step.workflow)
+  const { receiptSha256: _platform, ...oldPlatform } = h.objects.get(platformRef.uri).value
+  const platform = seal({ ...oldPlatform, authTime: oldPlatform.authTime + 1,
+    secret: { ...oldPlatform.secret, previousVersion: '12', newVersion: '13' } })
+  const freshPlatformRef = h.put(platformRef.uri.replace('shared.json', 'fresh.json'), platform)
+  const { receiptSha256: _identity, ...oldIdentity } = h.objects.get(identityRef.uri).value
+  const identity = { ...oldIdentity, smokeRefreshTokenSecretVersions: { platform: '13', orgmaster: '9' },
+    platformCredentialBinding: { receiptSha256: platform.receiptSha256, authTime: platform.authTime } }
+  const freshIdentityRef = h.put(identityRef.uri.replace('shared.json', 'fresh.json'),
+    { ...identity, receiptSha256: sha256(JSON.stringify(identity)) })
+  const next = makeRotation('8', '9', 6, freshIdentityRef, freshPlatformRef, input.head.value)
+  const verify = () => assertSmokeRotationContinuation({ ...input, values: { infra: next.applied },
+    intent: { ...failedIntent, infraReceiptRef: next.ref } })
+  assert.equal((await verify()).newVersion, '9')
+  for (const change of [{ previousVersion: '9' }, { binding: null }, { binding: { authTime: 1 } },
+    { baselineIntentRef: attemptRef }, { baseline: { ...baseline, activeRevision: 'other' } }])
+    await assert.rejects(readAbortedSmokeStep({ ...input, ...change }))
+  assert.throws(() => assertAbortedSmokeState(step, afterState, { ...h.workflow, revisionId: 'other' }), /SMOKE_ABORT_STATE_DRIFT/u)
+  assert.throws(() => assertAbortedSmokeState(step, { ...afterState, stateMeta: { serial: 7, lineage: stateLineage } }, h.workflow),
+    /SMOKE_ABORT_STATE_DRIFT/u)
+  h.objects.delete(rollbackRef.uri)
+  await assert.rejects(verify(), /MISSING/u)
+  await assert.rejects(readAbortedSmokeStep(input), /MISSING/u)
+  assert.equal(h.requests.length, 0)
 })
 
 test('app artifact reuse may bind a prior-source smoke receipt only when infrastructure and executable inputs are identical', async () => {
