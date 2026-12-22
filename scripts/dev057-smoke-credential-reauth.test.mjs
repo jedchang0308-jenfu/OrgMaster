@@ -7,6 +7,7 @@ import { canonicalize } from './lib/dev012-owner-release-runtime.mjs'
 import { assertOwnerProfile, assertOwnerSourceFence, createdSecretVersion, firebaseApi, githubSecretMetadataCurrent, secretVersion, verifyOldPair } from './dev057-smoke-credential-reauth.mjs'
 import { assertSmokeToolSuccessor, assertReleasedSmokeRotationBaseline, assertSharedSmokeWorkflowBaseline, smokeRotationBaselineVersion, smokeRotationToolAdmissionIntent, validateSmokeCredentialChain } from './dev057-smoke-credential-rotation.mjs'
 import { validateSharedSmokeCredentialEvidence } from './lib/dev057-shared-smoke-credential-evidence.mjs'
+import { unwrapQaReleaseHandoff } from './lib/dev057-qa-release-handoff.mjs'
 import { expectedSmokeWorkflowSource } from './lib/dev057-smoke-rotation-continuation.mjs'
 import {
   EXPECTED, REAUTH_SCHEMA, ReauthError, admitLocalRequest, assertResumeReceipt, parseResumeReceiptRef, assertFreshAuthTime, assertPlatformMe, buildReauthReceipt,
@@ -85,6 +86,33 @@ function sharedCredentialFixture() {
   }
 }
 
+test('QA handoff accepts only the exact new actor and legacy revocation proof', () => {
+  const fixture = sharedCredentialFixture()
+  const uid = 'tshwQqjEIAPUqGtRDPVfh7aa3tH2'
+  const { receiptSha256: oldHash, ...platformCore } = fixture.platformCredential
+  Object.assign(platformCore, { identityPairSha256: identityPairHash(EXPECTED.issuer, uid),
+    principalId: 'principal-managed:c6243d36-acca-4d62-9ddd-ed663633f19f', employeeId: '01a29b79-49f5-77d5-ad7d-2fbaf3dbbb1e' })
+  Object.assign(platformCore.secret, { previousVersion: '21', newVersion: '22' })
+  const receipt = { ...platformCore, receiptSha256: sha256(platformCore) }
+  const legacy = { identityPairSha256: 'a'.repeat(64), principalId: 'principal-firebase-b71682bf0d7cc5596b48dfad991e4096',
+    employeeId: 'employee-shijie', localLogout: true }
+  const core = { schemaVersion: 'jenfu.dev015.qa-release-handoff.v1', legacy, receipt, releaseAuthority: false, credentialMaterialPresent: false }
+  const handoff = { ...core, receiptSha256: sha256(core) }
+  const { receiptSha256: ignored, ...identityCore } = fixture.identity
+  identityCore.uid = uid
+  identityCore.smokeRefreshTokenSecretVersions.platform = '22'
+  assert.throws(() => unwrapQaReleaseHandoff(receipt))
+  const renewal = { ...receipt, secret: { ...receipt.secret, previousVersion: '22', newVersion: '23' } }
+  assert.equal(unwrapQaReleaseHandoff(renewal).actor.subject, uid)
+  assert.throws(() => unwrapQaReleaseHandoff({ ...renewal, employeeId: 'employee-shijie' }))
+  const identity = { ...identityCore, receiptSha256: sha256(JSON.stringify(identityCore)) }
+  assert.equal(unwrapQaReleaseHandoff(handoff).receipt.principalId, platformCore.principalId)
+  assert.equal(validateSharedSmokeCredentialEvidence({ identity, platformCredential: handoff, nowMs: NOW }).employeeId, platformCore.employeeId)
+  for (const change of [{ ...core, legacy: { ...legacy, localLogout: false } },
+    { ...core, receipt: fixture.platformCredential }, { ...core, releaseAuthority: true }]) {
+    assert.throws(() => unwrapQaReleaseHandoff({ ...change, receiptSha256: sha256(change) }))
+  }
+})
 test('single Platform reauthentication evidence authorizes the already-synced OrgMaster version without another password', () => {
   const fixture = sharedCredentialFixture()
   assert.deepEqual(validateSharedSmokeCredentialEvidence({ ...fixture, nowMs: NOW }), {

@@ -1,4 +1,5 @@
 import { identityPairHash, sha256 } from './dev057-smoke-credential-reauth.mjs'
+import { unwrapQaReleaseHandoff } from './dev057-qa-release-handoff.mjs'
 
 const H40 = /^[a-f0-9]{40}$/u
 const H64 = /^[a-f0-9]{64}$/u
@@ -17,7 +18,9 @@ const EXPECTED = Object.freeze({
 function fail(code) { throw Object.assign(new Error(code), { code }) }
 const keys = value => Object.keys(value ?? {}).sort().join(',')
 
-function validatePlatformCredential(receipt, nowMs) {
+function validatePlatformCredential(value, nowMs) {
+  let receipt, actor
+  try { ({ receipt, actor } = unwrapQaReleaseHandoff(value)) } catch { fail('SHARED_SMOKE_PLATFORM_CREDENTIAL_INVALID') }
   const { receiptSha256, ...core } = receipt ?? {}
   const observedAt = Date.parse(receipt?.observedAt)
   const authenticatedAt = Date.parse(receipt?.authenticatedAt)
@@ -25,8 +28,8 @@ function validatePlatformCredential(receipt, nowMs) {
   if (receipt?.schemaVersion !== 'jenfu.dev015.smoke-credential-reauth.v1' ||
       receipt.ownerApplicationId !== 'platform' || receipt.projectId !== EXPECTED.projectId ||
       !H40.test(receipt.sourceRevision ?? '') || receipt.identityIssuer !== EXPECTED.issuer ||
-      !H64.test(receipt.identityPairSha256 ?? '') || receipt.principalId !== EXPECTED.principalId ||
-      receipt.employeeId !== EXPECTED.employeeId || receipt.passwordAuthenticated !== true ||
+      !H64.test(receipt.identityPairSha256 ?? '') || receipt.principalId !== actor.principalId ||
+      receipt.employeeId !== actor.employeeId || receipt.passwordAuthenticated !== true ||
       receipt.emailVerified !== true || receipt.assuranceLevel !== 'aal1' || receipt.sessionReloaded !== true ||
       receipt.logoutRevoked !== true || receipt.results?.providerPairVerified !== true ||
       receipt.results?.accountEnabled !== true || receipt.results?.sessionCreated !== true ||
@@ -84,8 +87,8 @@ export function validateSharedSmokeCredentialEvidence({ identity, platformCreden
   const hasBinding = Object.hasOwn(identity ?? {}, 'platformCredentialBinding')
   const binding = identity?.platformCredentialBinding
   if (hasBinding) {
-    if (keys(binding) !== 'authTime,receiptSha256' || binding.receiptSha256 !== platformCredential.receiptSha256 ||
-        binding.authTime !== platformCredential.authTime) fail('SHARED_SMOKE_IDENTITY_EVIDENCE_INVALID')
+    if (keys(binding) !== 'authTime,receiptSha256' || binding.receiptSha256 !== platform.receipt.receiptSha256 ||
+        binding.authTime !== platform.receipt.authTime) fail('SHARED_SMOKE_IDENTITY_EVIDENCE_INVALID')
     producerCore.platformCredentialBinding = { receiptSha256: binding.receiptSha256, authTime: binding.authTime }
   }
   if (identity?.schemaVersion !== 'jenfu.dev012.firebase-identity-readback.v1' || identity.status !== 'PASS' ||
@@ -97,8 +100,8 @@ export function validateSharedSmokeCredentialEvidence({ identity, platformCreden
       identity.credentialMaterialPresent !== false || !Number.isFinite(observedAt) || observedAt > nowMs + 30000 ||
       observedAt < platform.observedAt || (!hasBinding && observedAt - platform.observedAt > 180000) ||
       !owners.every(id => VERSION.test(versions[id] ?? '') && github[id] === true) ||
-      versions.platform !== platformCredential.secret.newVersion ||
-      identityPairHash(identity.issuer, identity.uid) !== platformCredential.identityPairSha256 ||
+      versions.platform !== platform.receipt.secret.newVersion ||
+      identityPairHash(identity.issuer, identity.uid) !== platform.receipt.identityPairSha256 ||
       receiptSha256 !== sha256(JSON.stringify(producerCore)) ||
       keys(identity) !== ['assuranceEvidence', 'assuranceLevel', 'credentialMaterialPresent', 'emailSha256', 'emailVerified',
         'evidenceScope', 'firebaseUserCount', 'firstFactor', 'githubProductionEnvironmentSecrets', 'issuer', 'mfaEnrolled',
@@ -113,8 +116,8 @@ export function validateSharedSmokeCredentialEvidence({ identity, platformCreden
     previousVersion,
     nextVersion,
     versionChain: [previousVersion, nextVersion],
-    principalId: EXPECTED.principalId,
-    employeeId: EXPECTED.employeeId,
+    principalId: platform.receipt.principalId,
+    employeeId: platform.receipt.employeeId,
     assuranceLevel: 'aal1',
   }
 }
