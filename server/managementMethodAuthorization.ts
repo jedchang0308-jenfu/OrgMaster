@@ -2,7 +2,7 @@ import type { IncomingMessage } from 'node:http'
 import { evaluateVerifiedPrincipalPermission } from '../src/governance/evaluatePermission'
 import type { GovernanceActorContext } from '../src/governance/types'
 import { DEV_ISSUER, DEV_PRINCIPAL_ID, DEV_SUBJECT, developmentPermissionForActor, resolveDevelopmentIdentity } from './orgmasterGovernanceIdentity'
-import { readGovernanceStore, readStoredGovernanceDocument } from './orgmasterGovernanceStore'
+import { readStoredGovernanceDocument } from './orgmasterGovernanceStore'
 import type { ManagementMethodCapability } from '../src/managementMethods/types'
 import { verifiedGovernanceActor } from './orgmasterRequestIdentity'
 
@@ -27,7 +27,7 @@ export function actorFromRequest(request: IncomingMessage, enabled: boolean) {
 export async function capabilityFor(root: string, actor: GovernanceActorContext, capability: ManagementMethodCapability) {
   const development = developmentPermissionForActor(actor, managementMethodPermissionCodes[capability])
   if (development !== null) return development
-  const governance = await readGovernanceStore(root)
+  const governance = await readStoredGovernanceDocument(root)
   if (actor.bootstrap && !governance.document.activePolicyVersionId) return true
   return evaluateVerifiedPrincipalPermission(governance.document, actor, managementMethodPermissionCodes[capability]).status === 'allowed'
 }

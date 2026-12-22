@@ -1568,6 +1568,14 @@ PR217 合併後，normal tool rotation `--check` 在 build／Job／SQL 前因 `T
 
 DEV-038 的根網址預設請求保留舊版逐字回應。另以同一 canonical origin 探測狀態、本人 API 和 HTML 導覽，要求全部為原維護文字，或全部為 v1（狀態與 API 回 SERVICE_MAINTENANCE，畫面明示 OrgMaster 維護與重試時間）。各路徑必須 503、no-store、Retry-After 60、無 Cookie，禁止混用、重新導向或以健康檢查代替。保留容量、排空與回復程序。預告來源與實際切流待驗，不能用建置完成推定已通知。
 
+### JENFU/DEV-025 生效政策與草稿隔離
+
+第 140 筆為 `143_dev025_effective_governance.sql`。沿用下節的單筆追加流程，改用 `--dev025-effective-append`、`025-EFFECTIVE-GOVERNANCE` 及同一來源的工具映像輪替收據。只允許原生完整發布，不能混用預告追加、其他遷移、憑證輪替或純遷移模式。先以 `--check` 核對來源及原 139 筆封存內容。程式與工具依共同契約鎖定來源和交易內文，交易僅更新自有治理函式，保留員工、指派與歷史。
+
+執行器只接受既有 139 筆加一，或完整 140 筆重驗且套用數為零。查核正式收據的來源、清單、筆數及跨資料庫拒絕。採用後的一般發布沿封存清單重建，不再帶追加參數。回復時保留向前遷移，候選不相容則停止受影響操作並向前修正。維護公告仍沿第 139 筆的既有工具。
+
+本次事故另以同一工具執行 `--operation-mode,DEV025_FMS_READBACK,<releaseId>,<intent sha256>,read`。沿用下節的來源及帳本驗證，固定查台北 2026-12-22 21:29 至 21:32 前建立的財務撤權操作。唯讀交易依原命令核驗準備及終態收據，僅保留操作摘要、時間、決策及核對結果於同次發布的 `fms-receipts-<execution>.json`。空集合、收據缺漏或無法對應原事件均不得判定成功。禁止重送撤權或修改資料。
+
 ### JENFU/DEV-025 預告交接
 
 開發 migration 142_release_notice_v1.sql 建立本站單筆公告。runtime 只能讀公開欄位。scripts/lib/release-notice-owner.mjs 由核實來源及目標的 owner 以原 migrator 連線使用，在同一受控發布取得 noticeGeneration 後，使用 changeNotice 發布、延期或取消。releaseDigest 必須綁定本次不可變發布識別，禁止接收瀏覽器輸入。eventId 另用公開 UUID，延期與取消保留相同識別。競爭或不明結果先由 owner 讀回核對，不以新版本號盲重送。有效期最多 24 小時。過期只撤除提示，維護仍由流量與實際服務判斷。

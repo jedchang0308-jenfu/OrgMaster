@@ -3,7 +3,7 @@ import { usesExternalToolModelBudget } from './externalToolModelBudget'
 import { z } from 'zod'
 import { readCurrentWorkspaceVersion } from './orgmasterWorkspaceStore'
 import { readActiveAiPdmRoleCatalog } from './applicationRoleCatalogRegistry'
-import { GovernanceStoreError, readGovernanceStore } from './orgmasterGovernanceStore'
+import { GovernanceStoreError, readStoredGovernanceDocument } from './orgmasterGovernanceStore'
 import type { ExternalRoleCatalogRoleV1, GovernanceActorContext, GovernanceDocumentV3 } from '../src/governance/types'
 import {
   administrationEvidence, employeeRecommendationAllowed, expandRecommendationMatches,
@@ -108,7 +108,7 @@ export async function recommendGovernanceEmployees(root: string, body: unknown, 
       }
     }
     if (signal?.aborted) throw new GovernanceStoreError('EMPLOYEE_RECOMMENDATION_CANCELLED')
-    const [freshGovernance, freshOrganization, freshCatalog] = await Promise.all([readGovernanceStore(root), readOrganization(root), readActiveAiPdmRoleCatalog(root)])
+    const [freshGovernance, freshOrganization, freshCatalog] = await Promise.all([readStoredGovernanceDocument(root), readOrganization(root), readActiveAiPdmRoleCatalog(root)])
     if (freshGovernance.revision !== current.revision) throw new GovernanceStoreError('REVISION_CONFLICT')
     if (freshOrganization.version.id !== organization.version.id || freshOrganization.version.revision !== organization.version.revision) throw new GovernanceStoreError('ORGANIZATION_REVISION_CONFLICT')
     if (freshCatalog.validationState !== 'valid' || freshCatalog.catalogVersion !== catalog.catalogVersion || freshCatalog.payloadHash !== catalog.payloadHash) throw new GovernanceStoreError('CATALOG_BINDING_CONFLICT')

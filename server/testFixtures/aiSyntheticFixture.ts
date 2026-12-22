@@ -1,3 +1,4 @@
+import { bindActiveFixture } from '../effectiveGovernance.fixture'
 // Pure synthetic documents for native AI adapter tests; no provider or database effects.
 import { createHash } from 'node:crypto'
 import { createOrgDocumentFile, parseOrgDocument } from '../../src/documentStorage'
@@ -45,6 +46,7 @@ export function buildAiOwnerFixture() {
   const payload={kind:'assignment-governance-v3' as const,policy,externalRoleCatalogs:[],organizationSnapshot:buildOrganizationSnapshot(source,at),effectState:'not-synchronized' as const}
   const publication:GovernanceAssignmentVersionV3={...payload,id:'dev074-ai-current-policy-v1',versionNumber:1,publishedAt:at,publishedByPrincipalId:ceo.principalId,publishReason:'DEV074_ISOLATED_SYNTHETIC',snapshotHash:publicationSnapshotHash(payload),hashFormat:'orgmaster.sorted-json.v1'}
   governance.activePolicyVersionId=publication.id;governance.publishedVersions=[publication];governance.draft={...policy,basePolicyVersionId:publication.id,updatedAt:at}
+  bindActiveFixture(governance)
   const issues=validateDocumentV3(governance,source,[])
   if(issues.length)throw new Error('FIXTURE_INVALID:'+JSON.stringify(issues.map(({code,path})=>({code,path}))))
   const manifest=createWorkspaceManifest('current',at)

@@ -14,12 +14,12 @@ import type { GovernanceCommandReceiptV2 } from '../src/governance/types'
 import { readFinancialEmployeeDirectory } from './fmsEmployeeDirectory'
 
 const stores = vi.hoisted(() => ({
-  readGovernanceStore: vi.fn(),
+  readStoredGovernanceDocument: vi.fn(),
   loadOrganizationSource: vi.fn(),
   readApplicationRoleCatalogs: vi.fn(),
 }))
 vi.mock('./orgmasterGovernanceStore', async importOriginal => ({
-  ...await importOriginal<typeof import('./orgmasterGovernanceStore')>(), ...stores,
+  ...await importOriginal<typeof import('./orgmasterGovernanceStore')>(), ...stores, readGovernanceStore: stores.readStoredGovernanceDocument,
 }))
 vi.mock('./applicationRoleCatalogRegistry', () => ({ readApplicationRoleCatalogs: stores.readApplicationRoleCatalogs }))
 
@@ -59,7 +59,7 @@ beforeEach(() => {
     employeeId: actor.employeeId!, applicationId: 'financial-management-system', capability: FINANCIAL_ROLE_ASSIGNMENT_MANAGE,
     status: 'active', validFrom: at, validTo: null, grantedByPrincipalId: 'fixture-admin', reason: 'unit fixture' }]
   publish()
-  stores.readGovernanceStore.mockImplementation(async () => ({ document, revision: 'governance-r1' }))
+  stores.readStoredGovernanceDocument.mockImplementation(async () => ({ document, revision: 'governance-r1' }))
   stores.loadOrganizationSource.mockImplementation(async () => source)
   stores.readApplicationRoleCatalogs.mockImplementation(async () => [await readFinancialRoleCatalog('valid')])
 })

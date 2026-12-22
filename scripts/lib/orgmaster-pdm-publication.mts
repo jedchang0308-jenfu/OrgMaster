@@ -112,9 +112,10 @@ async function finish(database: Database, client: Client, row: Operation) {
     else await deliver(row, 'prepare', client)
   } else await deliver(row, 'prepare', client)
   const terminal = await deliver(row, row.decision, client)
-  await database.query(`UPDATE ${table} SET terminal_receipt=$2
+  const stored = await database.query(`UPDATE ${table} SET terminal_receipt=$2
     WHERE operation_id=$1 AND decision=$3 AND terminal_receipt IS NULL`,
   [row.operation_id, JSON.stringify(terminal), row.decision])
+  if (stored.rowCount !== 1) throw pending()
 }
 
 async function finishPublication(database: Database, row: Operation, pdm?: Client, fms?: FmsPublicationClient) {
@@ -132,23 +133,46 @@ export async function reconcileOrgmasterPdmPublications(database: Database, clie
     WHERE decision IS NULL AND expires_at <= clock_timestamp()`)
   const { rows } = await database.query<Operation>(`SELECT ${appColumns} FROM ${table}
     WHERE decision IS NOT NULL AND (${pdmPendingReceipt}${fms ? ` OR ${fmsPublicationPendingReceipt}` : ''})
-    ORDER BY decided_at, operation_id LIMIT 2`)
+    ORDER BY decided_at, operation_id`)
   const preparations = await database.query<Operation>(`SELECT ${appColumns} FROM ${table}
     WHERE owner_delivery AND decision IS NULL AND ((cardinality(principal_ids)>0 AND prepare_receipt IS NULL)
       ${fms ? 'OR (cardinality(fms_principal_ids)>0 AND fms_prepare_receipt IS NULL)' : ''})
       AND expires_at > clock_timestamp()
-    ORDER BY prepared_at, operation_id LIMIT 2`)
-  const outcomes = await Promise.allSettled([
-    ...rows.map(row => finishPublication(database, row, client, fms)),
-    ...preparations.rows.map(async row => {
+    ORDER BY prepared_at, operation_id`)
+  // The writer normally forbids overlapping barriers. Preserve that ordering
+  // even for historical rows and retry a failed operation only on the next run.
+  // Keep at most two active deliveries in each queue. Failures do not consume
+  // a success slot and therefore cannot starve unrelated later operations.
+  const occupied = new Set<string>()
+  async function drain(queue: Operation[], action: (row: Operation) => Promise<void>) {
+    let selected = 0, completed = 0
+    const eligible = queue.filter(row => {
+      const keys = [...row.principal_ids.map(id => 'pdm:' + id),
+        ...(row.fms_principal_ids ?? []).map(id => 'fms:' + id)]
+      const blocked = keys.some(id => occupied.has(id))
+      keys.forEach(id => occupied.add(id))
+      return !blocked
+    })
+    while (selected < eligible.length && completed < 2) {
+      const batch = eligible.slice(selected, selected + 2 - completed)
+      const results = await Promise.allSettled(batch.map(action))
+      selected += batch.length
+      completed += results.filter(r => r.status === 'fulfilled').length
+    }
+    return {selected, completed}
+  }
+  const [terminal, prepared] = await Promise.all([
+    drain(rows, row => finishPublication(database, row, client, fms)),
+    drain(preparations.rows, async row => {
       const [pdmReceipt, fmsReceipt] = await Promise.all([preparePdmPublication(row, client), prepareFmsPublication(row, fms)])
-      await database.query(`UPDATE ${table} SET prepare_receipt=COALESCE(prepare_receipt,$2::jsonb)
+      const result = await database.query(`UPDATE ${table} SET prepare_receipt=COALESCE(prepare_receipt,$2::jsonb)
         ${fms ? ', fms_prepare_receipt=COALESCE(fms_prepare_receipt,$3::jsonb)' : ''}
-        WHERE operation_id=$1 AND decision IS NULL`,
+        WHERE operation_id=$1 AND decision IS NULL AND expires_at > clock_timestamp()`,
       [row.operation_id, pdmReceipt && JSON.stringify(pdmReceipt), ...(fms ? [fmsReceipt && JSON.stringify(fmsReceipt)] : [])])
+      if (result.rowCount !== 1) throw pending()
     }),
   ])
-  return { selected: outcomes.length, completed: outcomes.filter(result => result.status === 'fulfilled').length }
+  return { selected: terminal.selected + prepared.selected, completed: terminal.completed + prepared.completed }
 }
 
 /**

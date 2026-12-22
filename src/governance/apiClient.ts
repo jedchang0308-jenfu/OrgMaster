@@ -118,7 +118,10 @@ async function request<T>(path: string, init: RequestInit = {}) {
   if (init.method === 'POST' && (path === '/versions' || path === '/active-version' || path === '/changes')) invalidate('permissions-changed')
   return { payload: payload as T, revision: response.headers.get('X-OrgMaster-Governance-Revision') ?? '' }
 }
-export async function loadGovernance() { return request<GovernanceApiSnapshot>('/') }
+export async function loadGovernance(view?: 'assignments') { return request<GovernanceApiSnapshot>(view ? '/?view=assignments' : '/') }
+export function readDraftIssues() {
+  return request<{revision: string; count: number; employeeIds: string[]}>('/draft/missing-assignments')
+}
 export function cleanDraftAssignments(expectedRevision: string, count: number, employeeIds: string[]) {
   return request('/draft/missing-assignments', { method: 'PATCH', body: JSON.stringify({ expectedRevision, count, employeeIds }) })
 }

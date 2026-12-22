@@ -1,3 +1,4 @@
+import { bindActiveFixture } from './effectiveGovernance.fixture'
 import { createServer } from 'node:http'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -222,7 +223,7 @@ describe('DEV-070 verified governance session read diagnostics', () => {
   })
 
   it('keeps unauthenticated, dev-header and local diagnostics separate from verified request classification', async () => {
-    const exists = vi.spyOn(persistence, 'persistenceArtifactExists').mockRejectedValue(new Error('private-fixture-dev-failure'))
+    const exists = vi.spyOn(persistence, 'readPersistenceArtifact').mockRejectedValue(new Error('private-fixture-dev-failure'))
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     try {
@@ -234,7 +235,7 @@ describe('DEV-070 verified governance session read diagnostics', () => {
 
       expect(await call(verifiedSession)).toEqual({ status: 503, body: { error: 'ORGMASTER_SOURCE_UNAVAILABLE' } })
       expect(warning.mock.calls.map(([value]) => JSON.parse(String(value)))).toEqual([{
-        event: 'orgmaster_governance_session_read_failed', stage: 'governance_v3_artifact_exists', code: 'UNCLASSIFIED',
+        event: 'orgmaster_governance_session_read_failed', stage: 'governance_v3_artifact_read', code: 'UNCLASSIFIED',
       }])
 
       warning.mockClear()
@@ -242,7 +243,7 @@ describe('DEV-070 verified governance session read diagnostics', () => {
         status: 503, body: { error: 'ORGMASTER_SOURCE_UNAVAILABLE' },
       })
       expect(warning.mock.calls.map(([value]) => JSON.parse(String(value)).event)).toEqual([
-        'orgmaster_local_persistence_read_failed',
+        'orgmaster_local_persistence_read_failed', 'orgmaster_local_persistence_read_failed',
       ])
     } finally {
       exists.mockRestore()
@@ -274,7 +275,7 @@ describe('DEV-060 app permission projection HTTP contract', () => {
     document.publishedVersions = [historical, current]; document.activePolicyVersionId = current.id
     Object.assign(document.draft, { unpublishedBusinessMarker: 'DRAFT_PRIVATE_SENTINEL' })
     Object.assign(document, { commandReceipts: [{ id: 'COMMAND_RECEIPT_SENTINEL' }] })
-    const raw = JSON.stringify(document)
+    const raw = JSON.stringify(bindActiveFixture(document))
     await writeFile(getGovernancePaths(root).current, raw)
     const session: OrgmasterSession = { id: 'summary-session', principalId: 'principal-a', employeeId: 'employee-a', identityIssuer: 'issuer-a', identitySubject: 'subject-a',
       authEpoch: 0, sessionSchemaVersion: 2, epochKind: 'principal', principalAuthEpoch: 1, issuedAt: at, authenticatedAt: at,
@@ -317,6 +318,25 @@ describe('DEV-060 app permission projection HTTP contract', () => {
       }
       expect(usersResponse.headers.get('cache-control')).toBe('no-store')
       expect(await readFile(getGovernancePaths(root).current, 'utf8')).toBe(raw)
+      document.draft.identityLinks = [{ id: 'draft-unpublished' }] as never
+      await writeFile(getGovernancePaths(root).current, JSON.stringify(document))
+      const freshLinks = await (await fetch(url + '?view=current', { headers: { 'x-test-session': 'a' } })).json()
+      expect(freshLinks.links).toEqual([])
+      document.draft = null as never
+      const damaged = JSON.stringify(document)
+      await writeFile(getGovernancePaths(root).current, damaged)
+      expect((await fetch(url + '?view=current', { headers: { 'x-test-session': 'a' } })).status).toBe(200)
+      const assignments = await fetch(url + '?view=assignments', { headers: { 'x-test-session': 'a' } })
+      expect(assignments.status).toBe(200)
+      expect((await assignments.json()).document.draft.roleAssignments).toHaveLength(1)
+      const permission = await fetch(url + 'session', { headers: { 'x-test-session': 'a' } })
+      expect((await permission.json()).permissions['orgmaster.governance.manage']).toBe(true)
+      expect(await readFile(getGovernancePaths(root).current, 'utf8')).toBe(damaged)
+      current.policy.identityLinks.push({ id: 'forged' })
+      await writeFile(getGovernancePaths(root).current, JSON.stringify(document))
+      expect((await fetch(url + '?view=current', { headers: { 'x-test-session': 'a' } })).status).toBe(500)
+      current.policy.identityLinks.pop()
+      document.draft = JSON.parse(raw).draft
       const currentSnapshot = current.organizationSnapshot
       delete current.organizationSnapshot
       await writeFile(getGovernancePaths(root).current, JSON.stringify(document))
@@ -403,7 +423,7 @@ describe('DEV-060 app permission projection HTTP contract', () => {
     const url = `http://127.0.0.1:${address.port}/api/orgmaster/governance/session`
     try {
       expect((await fetch(url)).status).toBe(401)
-      await writeFile(getGovernancePaths(root).current, JSON.stringify(document))
+      await writeFile(getGovernancePaths(root).current, JSON.stringify(bindActiveFixture(document)))
       const allowed = await fetch(url, { headers: { 'x-test-session': 'a' } })
       expect(allowed.status).toBe(200)
       const first = await allowed.json()
@@ -412,7 +432,7 @@ describe('DEV-060 app permission projection HTTP contract', () => {
       expect(first.management.workspaceAccess).toBe(true)
       expect(first.management.administrationAccess).toBe(false)
       policy.roleAssignments[0].status = 'revoked'
-      await writeFile(getGovernancePaths(root).current, JSON.stringify(document))
+      await writeFile(getGovernancePaths(root).current, JSON.stringify(bindActiveFixture(document)))
       const denied = await fetch(url, { headers: { 'x-test-session': 'a' } })
       expect(denied.status).toBe(200)
       const second = await denied.json()
@@ -422,7 +442,7 @@ describe('DEV-060 app permission projection HTTP contract', () => {
       organization.departments = [{ id: 'department-a', parentId: null }]
       organization.positions = [{ id: 'position-a', roleId: 'role-orgmaster-admin', departmentId: 'department-a', parentPositionId: null, status: 'active' }]
       organization.assignments = [{ id: 'position-assignment-a', employeeId: 'employee-a', positionId: 'position-a', assignmentType: 'regular', validFrom: '2026-01-01T00:00:00Z', validTo: null }]
-      await writeFile(getGovernancePaths(root).current, JSON.stringify(document))
+      await writeFile(getGovernancePaths(root).current, JSON.stringify(bindActiveFixture(document)))
       const positionOnly = await (await fetch(url, { headers: { 'x-test-session': 'a' } })).json()
       expect(Object.values(positionOnly.permissions).every(value => value === false)).toBe(true)
       await writeFile(getGovernancePaths(root).current, '{unreadable')
@@ -447,7 +467,7 @@ describe('DEV-060 app permission projection HTTP contract', () => {
       effectState: 'not-synchronized', policy, externalRoleCatalogs: [],
       organizationSnapshot: { workspaceVersionId: 'workspace-root', workspaceRevision: 'revision-root', capturedAt: '2026-11-05T01:00:00.000Z', employees: [], departments: [], organizationRoles: [], positions: [], assignments: [] },
     }]
-    await writeFile(getGovernancePaths(root).current, JSON.stringify(document))
+    await writeFile(getGovernancePaths(root).current, JSON.stringify(bindActiveFixture(document)))
     const session: OrgmasterSession = { id: 'session-root', identityIssuer: 'issuer', identitySubject: 'subject', principalId: 'p-a', employeeId: 'e-a',
       authEpoch: 0, sessionSchemaVersion: 2, epochKind: 'principal', principalAuthEpoch: 0, issuedAt: '2026-11-05T01:00:00.000Z',
       authenticatedAt: '2026-11-05T01:00:00.000Z', expiresAt: '2099-01-01T00:00:00.000Z', revokedAt: null, assuranceLevel: 'aal1' }
@@ -465,7 +485,7 @@ describe('DEV-060 app permission projection HTTP contract', () => {
         expect((await fetch(`${base}${path}`)).status,path).toBe(200)
       }
       document.publishedVersions[0].policy.administration!.grants[0].status = 'revoked'
-      await writeFile(getGovernancePaths(root).current, JSON.stringify(document))
+      await writeFile(getGovernancePaths(root).current, JSON.stringify(bindActiveFixture(document)))
       const revoked = await (await fetch(`${base}/session`)).json()
       expect(revoked.management.administrationAccess).toBe(false)
       expect(revoked.management.workspaceAccess).toBe(false)
@@ -477,6 +497,7 @@ describe('DEV-060 app permission projection HTTP contract', () => {
   })
   it('returns a versioned projection from the canonical OrgMaster catalog without external roles', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dev060-projection-'))
+    await ensureGovernanceStore(root)
     const middleware = createOrgmasterGovernanceMiddleware(root, true)
     const server = createServer((request, response) => middleware(request, response, () => { response.statusCode = 404; response.end() }))
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))

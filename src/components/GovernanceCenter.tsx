@@ -6,7 +6,7 @@ import { GovernanceGreaseTrap } from './GovernanceGreaseTrap'
 import { GovernanceProjedExternal } from './GovernanceProjedExternal'
 import { GovernanceUsers, type UserIdentityLink } from './GovernanceUsers'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { loadGovernance, loadGovernanceUserLinks, type GovernanceUserLinks, loadGovernanceCommandResult, patchGovernanceDraft, publishGovernanceChange, validateGovernanceAssignment, type GovernanceApiSnapshot } from '../governance/apiClient'
+import { cleanDraftAssignments, readDraftIssues, loadGovernance, loadGovernanceUserLinks, type GovernanceUserLinks, loadGovernanceCommandResult, patchGovernanceDraft, publishGovernanceChange, validateGovernanceAssignment, type GovernanceApiSnapshot } from '../governance/apiClient'
 import { describeGovernanceFailure, formatGovernanceDateTime, type GovernanceFailureView } from '../governance/governancePresentation'
 import { aiPdmRoleSelectable, isRetiredAssignmentRole, isSystemAdminRoleIdentity } from '../governance/assignmentSurface'
 import { historicalAiPdmRoleSnapshotMatches, ORGMASTER_WORKSPACE_VIEWER_ROLE, GOVERNANCE_APPLICATIONS, RELEASE_READER, requiresExpiry } from '../governance/aiPdmCatalog'
@@ -103,7 +103,7 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
         setLinks(loaded.payload)
         setRevision('') // A directory response carries no authoring state.
       } else {
-        const loaded = await loadGovernance()
+        const loaded = await loadGovernance('assignments')
         if (id !== requestId.current) return false
         setLinks(null)
         setSnapshot(loaded.payload)
@@ -509,6 +509,16 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   }
 
   const content = <section className="governance-center governance-center--workspace" role="region" aria-labelledby="governance-title"><h1 className="governance-visually-hidden" id="governance-title">角色指派治理</h1><div className="governance-center__body"><nav className="governance-nav" aria-label="治理區段">{NAV.map((item) => <button type="button" key={item.id} className={section === item.id ? 'is-active' : ''} onClick={() => changeSection(item.id)}>{item.label}</button>)}</nav><main className="governance-main">{mobileReadOnly && <div className="governance-readonly" role="status">手機僅供閱讀</div>}{failure && <div className="governance-error" role="alert"><span>{failure.message}</span>{failure.canReload && <button type="button" className="button" onClick={() => void refresh()}>重新載入</button>}</div>}{busy && draft && <p role="status"><InlineSpinner />處理中…</p>}{notice && <div className="governance-notice" role="status">{notice}</div>}{unconfirmedCommand && <div className="governance-readonly" role="status"><span>上一筆操作結果尚未確認，暫停新的變更。</span><button type="button" className="button" disabled={busy} onClick={() => { const pending = unconfirmedRef.current; if (!pending) return; setBusy(true); void confirmCommandResult(pending).finally(() => setBusy(false)) }}>查詢操作結果</button>{unconfirmedCommand.canRetry && <button type="button" className="button" disabled={busy} onClick={() => void retryUnconfirmedCommand()}>重送原操作</button>}</div>}{!draft && !directory && !failure && <div className="governance-loading" role="status"><InlineSpinner />載入治理資料…</div>}
+{section === 'users' && allows('orgmaster.governance.manage') && workspaceMutationAllowed &&
+  <button className="users-link" onClick={async () => {
+    try {
+      const { payload } = await readDraftIssues()
+      if (!payload.count) { setNotice('沒有失效的草稿指派。'); return }
+      if (!window.confirm(`僅移除以下員工的 ${payload.count} 筆草稿指派，保留已發布政策與稽核歷史。\n${payload.employeeIds.join('\n')}`)) return
+      await cleanDraftAssignments(payload.revision, payload.count, payload.employeeIds)
+      setNotice('失效的草稿指派已清理。')
+    } catch { window.alert('無法確認草稿狀態，請重新核對。') }
+  }}>核對失效指派</button>}
 {administratorTarget && <GovernanceAdministratorDialog key={administratorTarget.applicationId + ':' + administratorTarget.employeeId} target={administratorTarget} employees={employees} canManage={canAppointAdministrators} onChanged={() => void refresh(false)} onClose={() => setAdministratorTarget(null)} />}
 {section === 'external' && <><button className="users-link" onClick={() => { setSection('users'); onSectionChange?.('users') }}>← 使用者管理</button><GovernanceProjedExternal canManage={workspaceMutationAllowed && !mobileReadOnly && !unconfirmedCommand} principalId={actorPrincipalId} /></>}
 {section === 'users' && <GovernanceUsers projection={permissionState?.kind === 'ready' ? permissionState.projection : undefined} canManage={allows('orgmaster.governance.manage') && !mobileReadOnly && !unconfirmedCommand} principalId={actorPrincipalId} initialSystem={initialSection === 'projed-users' ? 'projed' : 'all'} identityLinks={userIdentityLinks} identityBusy={busy} onOpenEmployee={onOpenEmployee} onIdentityStatus={setIdentityStatus} onExternal={() => { setSection('external'); onSectionChange?.('external') }} onRoles={() => { setSection('assignments'); onSectionChange?.('assignments') }} />}

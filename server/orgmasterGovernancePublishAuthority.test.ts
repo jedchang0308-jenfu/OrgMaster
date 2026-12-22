@@ -49,6 +49,7 @@ function publishedDocument(): GovernanceDocumentV3 {
     },
   }
   document.activePolicyVersionId = version.id
+  document.draft.basePolicyVersionId = version.id
   document.publishedVersions.push(version)
   return document
 }
