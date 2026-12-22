@@ -170,6 +170,47 @@ describe('foreground and reconnect checks', () => {
     expect(writesBlocked()).toBe(false)
     expect(api.getCurrentSession).toHaveBeenCalledTimes(2)
   })
+  it.each(['same', 'changed', 'downgraded', 'cancelled', 'revoked'] as const)('A06 protects the live editor through expiry and %s login', async outcome => {
+    const original = { ...session, assuranceLevel: 'aal2', session: { expiresAt: new Date(Date.now() + 1500).toISOString() } }
+    api.getCurrentSession.mockResolvedValueOnce(original).mockRejectedValueOnce(new AuthApiError(401,
+      outcome === 'revoked' ? 'auth_epoch_stale' : 'auth_session_invalid'))
+    await act(async () => root.render(<AuthGate><OrgMasterPermissionProvider><input defaultValue="舊工作" /></OrgMasterPermissionProvider></AuthGate>))
+    const input = host.querySelector('input')!
+    await act(async () => { await vi.advanceTimersByTimeAsync(1600) })
+    if (outcome === 'revoked') {
+      expect(host.querySelector('input')).toBeNull()
+      expect(host.querySelector('a')).toBeNull()
+      return
+    }
+    expect(input.closest('[hidden]')).not.toBeNull()
+    expect(writesBlocked()).toBe(true)
+    const link = host.querySelector('a')!
+    expect(link.target).toBe('_blank')
+    expect(link.rel).toContain('noopener')
+    expect(new URL(link.href).pathname).toBe('/api/auth/jenfu-sso/start')
+    await act(async () => { await vi.advanceTimersByTimeAsync(95000) })
+    expect(api.getCurrentSession).toHaveBeenCalledTimes(2)
+    if (outcome === 'cancelled') api.getCurrentSession.mockRejectedValueOnce(new AuthApiError(401, 'auth_session_invalid'))
+    else api.getCurrentSession.mockResolvedValueOnce({ ...session, assuranceLevel: outcome === 'downgraded' ? 'aal1' : 'aal2',
+      user: { ...session.user, principalId: outcome === 'changed' ? 'principal-b' : 'principal-a' } })
+    await visibility(true)
+    await visibility(false)
+    if (outcome === 'cancelled') {
+      expect(host.querySelector('a')).not.toBeNull()
+      expect(input.closest('[hidden]')).not.toBeNull()
+      expect(writesBlocked()).toBe(true)
+    } else if (outcome !== 'same') {
+      expect(host.querySelector('input')).toBeNull()
+      expect(host.textContent).toContain('登入已失效')
+    } else {
+      expect(host.querySelector('input')).toBe(input)
+      expect(input.value).toBe('舊工作')
+      expect(input.closest('[hidden]')).toBeNull()
+      expect(writesBlocked()).toBe(false)
+      expect(fetcher).toHaveBeenCalledTimes(2)
+    }
+  })
+
   it('ignores an obsolete 401 after reconnect but honors a fresh revocation', async () => {
     const stale = deferred<typeof session>()
     api.getCurrentSession.mockResolvedValueOnce(session).mockReturnValueOnce(stale.promise)

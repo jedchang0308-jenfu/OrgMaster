@@ -79,7 +79,7 @@ function SessionPermissionProvider({ principalId, active, failed, recoverSession
         : visibleState.kind === 'loading' ? <><InlineSpinner />正在確認操作權限…</> : null
   return <Context.Provider value={value}>
     {feedback ? <div className="orgmaster-permission-feedback" role={visibleState.kind === 'loading' && !permissionChanged ? 'status' : 'alert'}>{feedback}</div> : null}
-    {visibleState.kind !== 'unauthenticated' && <div hidden={visibleState.kind === 'unavailable'} style={{ display: visibleState.kind === 'unavailable' ? 'none' : 'contents' }}>{children}</div>}
+    {visibleState.kind !== 'unauthenticated' && <div hidden={visibleState.kind !== 'ready'} inert={visibleState.kind !== 'ready'} style={{ display: visibleState.kind === 'ready' ? 'contents' : 'none' }}>{children}</div>}
   </Context.Provider>
 }
 export function OrgMasterPermissionProvider({ children }: { children: ReactNode }) {

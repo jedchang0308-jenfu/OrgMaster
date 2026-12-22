@@ -335,7 +335,35 @@ describe('DEV-013 OrgMaster startup, health, direct start and callback', () => {
     expect(await response.json()).toMatchObject({ code: 'sso_request_invalid' })
   })
 
-  it('restarts an expired 15-minute transaction without exchanging the stale code', async () => {
+  it.each([
+    ['/positions/../api/auth/jenfu-sso/start', '/'],
+    ['/%2e%2e/login?returnTo=/people','/'],
+    ['/api/orgmaster/duty-map','/'],
+    ['//elsewhere.invalid','/'],
+    ['https://elsewhere.invalid','/'],
+    ['/people?tab=active&code=unwanted&claim=bad','/people?tab=active'],
+    ['/?panels=governance&governanceSection=identity#chapter','/?panels=governance&governanceSection=identity#chapter'],
+  ])('A06 returns once to a safe local destination for %s', async (destination, expected) => {
+    const value = runtime()
+    const deps = dependencies('on')
+    const base = await listen(value, deps)
+    const start = await fetch(base + '/api/auth/jenfu-sso/start?returnTo=' + encodeURIComponent(destination), { redirect: 'manual' })
+    const authorize = new URL(start.headers.get('location')!)
+    expect(authorize.origin).toBe(brokerOrigin)
+    const callback = new URL('/api/auth/jenfu-sso/callback', base)
+    callback.search = new URLSearchParams({ code: 'fixture-code', state: authorize.searchParams.get('state')!, iss: brokerOrigin + '/api/sso' }).toString()
+    const accepted = await fetch(callback, { redirect: 'manual', headers: { cookie: start.headers.get('set-cookie')!.split(';')[0] } })
+    expect(accepted.headers.get('location')).toBe(publicOrigin + expected)
+    const repeated = await fetch(callback, { redirect: 'manual' })
+    const stop = new URL(repeated.headers.get('location')!)
+    expect(stop.origin).toBe(publicOrigin)
+    expect(stop.pathname).toBe('/login')
+    expect(stop.searchParams.get('auth_error')).toBe('sso_transaction_expired')
+    expect(value.sessions!.create).toHaveBeenCalledTimes(1)
+    expect(deps.fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops an expired 15-minute transaction without exchanging the stale code', async () => {
     const value = runtime()
     let clock = now
     const deps = dependencies('on')
@@ -358,7 +386,8 @@ describe('DEV-013 OrgMaster startup, health, direct start and callback', () => {
     expect(restarted.status).toBe(303)
     const restartLocation = new URL(restarted.headers.get('location')!)
     expect(restartLocation.origin).toBe(publicOrigin)
-    expect(restartLocation.pathname).toBe('/api/auth/jenfu-sso/start')
+    expect(restartLocation.pathname).toBe('/login')
+    expect(restartLocation.searchParams.get('auth_error')).toBe('sso_transaction_expired')
     expect(restartLocation.searchParams.get('returnTo')).toBe('/positions')
     expect(restarted.headers.get('set-cookie')).toContain('Max-Age=0')
     expect(deps.fetch).not.toHaveBeenCalled()

@@ -3524,10 +3524,15 @@ function ProtectedApp() {
 
 export function AppEntry() {
   const { state } = useOrgMasterPermissions()
-  if (state.kind === 'loading') return <main role="status"><InlineSpinner />正在確認操作權限…</main>
-  if (state.kind !== 'ready') return null
+  // The provider hides and disables the existing tree during revalidation.
+  // Retain only its route, never a projection or a grant from the previous check.
   const pathname = typeof window !== 'undefined' ? window.location.pathname : '/'
-  const route = appEntryRoute(pathname, state.projection.management)
+  const current = state.kind === 'ready' ? appEntryRoute(pathname, state.projection.management) : null
+  const [mountedRoute, setMountedRoute] = useState(current)
+  if (current && current !== mountedRoute) setMountedRoute(current)
+  if (state.kind === 'unauthenticated') return null
+  const route = current ?? mountedRoute
+  if (!route) return null
   if (route === 'administration') return <Suspense fallback={<InlineSpinner />}><AdministrationPage /></Suspense>
   if (route === 'fms-role-assignments') return <Suspense fallback={<InlineSpinner />}><FmsRoleAssignmentWorkspace /></Suspense>
   if (route === 'fms-catalog-activation') return <Suspense fallback={<InlineSpinner />}><FmsCatalogActivationWorkspace /></Suspense>

@@ -1,3 +1,4 @@
+import { ssoReturnTo } from './ssoReturnTo'
 import { isLinkedPortal, watchAgentStatus } from './platformLogout'
 import { fromPlatformLaunch } from './platformLogout'
 import { requestPlatformLogout } from './platformLogout'
@@ -19,15 +20,14 @@ export interface AuthSessionContextValue {
 const AuthSessionContext = createContext<AuthSessionContextValue | null>(null)
 
 function ssoLoginReturnTo() {
-  if (window.location.pathname !== '/login') return window.location.pathname + window.location.search
-  const candidate = new URLSearchParams(window.location.search).get('returnTo') ?? '/'
-  return candidate.startsWith('/') && !candidate.startsWith('//') && !candidate.startsWith('/login')
-    && !candidate.startsWith('/api/auth/') && !candidate.includes('\\') && !/[\u0000-\u001f\u007f]/u.test(candidate)
-    && candidate.length <= 1024 ? candidate : '/'
+  return ssoReturnTo(window.location.pathname === '/login'
+    ? new URLSearchParams(window.location.search).get('returnTo') ?? '/'
+    : window.location.pathname + window.location.search + window.location.hash)
 }
 
 function ssoLoginMessage() {
   const code = new URLSearchParams(window.location.search).get('auth_error')
+  if (code === 'sso_transaction_expired') return '登入連結已失效，請重新登入。'
   if (code === 'sso_access_denied') return '登入未完成，或此帳號目前沒有 OrgMaster 的使用權限。可重新登入或改用其他 Google 帳號。'
   if (code === 'sso_dependency_unavailable') return '登入服務暫時無法使用，請稍後重試。'
   return undefined
@@ -94,7 +94,14 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const [notice, setNotice] = useState<string | ScheduledNotice>('')
   const [dismissed, setDismissed] = useState('')
   const [concealed, setConcealed] = useState(false)
-  const principal = state.kind === 'authenticated' ? state.session.user.principalId : undefined
+  const [needsLogin, setNeedsLogin] = useState(false)
+  const checkLogin = useRef<() => void>(() => {})
+  const activeSession = state.kind === 'authenticated' ? state.session : null
+  const principal = activeSession?.user.principalId
+  const employee = activeSession?.user.employeeId
+  const assurance = activeSession?.assuranceLevel
+  const canHandoff = state.kind === 'authenticated' && state.mode?.ssoHandoffEnabled && !activeSession?.developmentProfile
+  const initialExpiry = canHandoff ? activeSession?.session.expiresAt : undefined
   useEffect(() => {
     if (state.kind !== 'unavailable') return
     const timer = setTimeout(() => { if (pageAvailable()) setAttempt(n => n + 1) }, state.maintenance ? 60000 : 15000)
@@ -105,6 +112,16 @@ export function AuthGate({ children }: { children: ReactNode }) {
     let flight: AbortController | undefined
     let timer: number | undefined, restricted = false, after = 0
     let paused = false, held = false, confirming = false
+    let deadline = initialExpiry ? Date.parse(initialExpiry) : Infinity
+    let deadlineTimer: number | undefined
+    let awaitingLogin = false
+    const armExpiry = () => {
+      window.clearTimeout(deadlineTimer)
+      if (!canHandoff || !Number.isFinite(deadline)) return
+      const remaining = deadline - Date.now()
+      if (remaining > 2_147_483_647) return
+      deadlineTimer = window.setTimeout(() => { if (pageAvailable()) resume() }, Math.max(0, remaining))
+    }
     async function check(identity: boolean) {
       if (!pageAvailable() || flight) return
       window.clearTimeout(timer)
@@ -153,12 +170,20 @@ export function AuthGate({ children }: { children: ReactNode }) {
           setNotice('正在確認目前身分…')
           const session = await getCurrentSession(controller.signal, true)
           if (controller.signal.aborted) return
-          if (session.user.principalId !== principal) { setState({ kind: 'expired' }); return }
+          if (session.user.principalId !== principal || session.user.employeeId !== employee ||
+              (assurance === 'aal2' && session.assuranceLevel !== 'aal2')) {
+            setState({ kind: 'expired' })
+            return
+          }
           if (status.state === 'ready' && !(Number(status.validUntil) > Date.now())) {
             setNotice('服務確認已逾時，請保留輸入。')
             seconds = 15
             return
           }
+          awaitingLogin = false
+          setNeedsLogin(false)
+          deadline = canHandoff && session.session.expiresAt ? Date.parse(session.session.expiresAt) : Infinity
+          if (deadline > Date.now()) armExpiry()
           invalidateOrgMasterPermissions('permissions-changed')
           if (status.state === 'unknown') {
             setNotice('暫時無法確認服務狀態，請保留輸入。')
@@ -185,6 +210,15 @@ export function AuthGate({ children }: { children: ReactNode }) {
           seconds = 60
           return
         }
+        // An absent cookie can mean expiry or logout. Require a user gesture and never
+        // redirect this tab away from an unsaved editor on an ambiguous 401.
+        if (canHandoff && Date.now() >= deadline && error instanceof AuthApiError &&
+            error.status === 401 && error.code === 'auth_session_invalid') {
+          awaitingLogin = true
+          setNeedsLogin(true)
+          setNotice('')
+          return
+        }
         if (error instanceof AuthApiError && [401,403].includes(error.status)) {
           setState({ kind: 'expired' })
           return
@@ -197,7 +231,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
           confirming = false
           // Only a known service restriction imposes a lower bound on a new foreground probe.
           after = held ? Date.now() + seconds * 1000 : 0
-          timer = window.setTimeout(() => check(false), Math.min(startsIn, seconds * 1000) + 10)
+          if (!awaitingLogin) timer = window.setTimeout(() => check(false), Math.min(startsIn, seconds * 1000) + 10)
         }
       }
     }
@@ -225,6 +259,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
       setNotice('版本已更新，請先保留未存變更，再從帳號選單檢查更新。')
     }
     timer = window.setTimeout(() => check(false), 1000)
+    armExpiry()
+    checkLogin.current = resume
     const unwatch = watchPage(suspend, resume)
     const stopInterruption = watchInterruption((reason, retry) => {
       cancel()
@@ -241,11 +277,13 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return () => {
       unwatch()
       stopInterruption()
+      window.clearTimeout(deadlineTimer)
+      checkLogin.current = () => {}
       cancel()
       blockWrites(false)
       window.removeEventListener('vite:preloadError', assets)
     }
-  }, [principal])
+  }, [principal, employee, assurance, initialExpiry, canHandoff])
   const recoveryFlight = useRef<Promise<void> | null>(null)
   const recoveryRequest = useRef<AbortController | null>(null)
   const mounted = useRef(false)
@@ -411,6 +449,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
       logout,
       recoverSession,
     }}>
+      {needsLogin && concealed && <main className="auth-gate">
+        <h1>登入已失效</h1>
+        <p>請保留此頁，在新分頁用原帳號登入，完成後回到此頁確認。</p>
+        <a href="/api/auth/jenfu-sso/start?returnTo=%2F" target="_blank" rel="noopener noreferrer">在新分頁登入 OrgMaster</a>
+        <button type="button" onClick={() => checkLogin.current()}>確認已登入</button>
+      </main>}
       {typeof notice === 'string' ? notice && <div role="status" className="orgmaster-permission-feedback">{notice}</div> :
         notice.key !== dismissed && <div role="status" className="orgmaster-permission-feedback">
           OrgMaster 預計於 {new Date(notice.startsAt).toLocaleString()} {notice.scope === 'writes' ? '暫停儲存' : '暫停服務'}，請先儲存目前工作。
