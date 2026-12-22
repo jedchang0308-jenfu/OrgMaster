@@ -84,7 +84,7 @@ function validateGovernedMigration(sql, filePath, config) {
     }
 
     const executableSql = stripSqlComments(sql)
-    const dev023Staging = ['009_dev023_staging_app_readers.sql','010_dev023_staging_ai_login.sql','011_dev023_staging_session.sql']
+    const dev023Staging = ['009_dev023_staging_app_readers.sql','010_dev023_staging_ai_login.sql','011_dev023_staging_session.sql','012_dev023_staging_workspace.sql']
       .some(file => label === config.stagingMigrationDir + '/' + file)
     const stagingTargetChecks = [
       [/\bcurrent_database\s*\(\s*\)[\s\S]{0,120}'jenfu_stg'/iu, 'current_database() must be pinned to jenfu_stg'],
@@ -291,6 +291,7 @@ function runSelfTest(config) {
     SELECT * FROM orgmaster_core.staging_schema_migrations;\n`
     const stagingSql = stagingHeader + stagingGuard
     const stagingCases = [
+      { name: '012 refuses former STG 17.10', sql: stagingSql, file: 'db/migrations/staging/012_dev023_staging_workspace.sql', errors: true },
       { name: '011 refuses former STG 17.10', sql: stagingSql, file: 'db/migrations/staging/011_dev023_staging_session.sql', errors: true },
       { name: '009 uses STG 17.12', sql: stagingSql.replace('170010','170012'), file: 'db/migrations/staging/009_dev023_staging_app_readers.sql', errors: false },
       { name: '010 refuses former STG 17.10', sql: stagingSql, file: 'db/migrations/staging/010_dev023_staging_ai_login.sql', errors: true },
