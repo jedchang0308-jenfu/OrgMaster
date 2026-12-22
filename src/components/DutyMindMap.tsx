@@ -111,8 +111,10 @@ export function DutyMindMap({ versionId, revision, methodRefresh, comparisonTarg
   const [detailOpen, setDetailOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false), [query, setQuery] = useState(''), [searchIndex, setSearchIndex] = useState(-1)
   const [menu, setMenu] = useState<{ x: number; y: number; key: string } | null>(null)
-  const [editing, setEditing] = useState<{ target: DutyMapNodeRef; value: string; selectAll?: boolean } | null>(null)
+  const [editing, setEditing] = useState<{ target: DutyMapNodeRef; selectAll?: boolean } | null>(null)
   const editSession = useRef<string | null>(null)
+  const draftTitle = useRef('')
+  const returnFocus = useRef<{ node?: string; input: boolean; start: number; end: number } | null>(null)
   const pendingSave = useRef(false)
   const [editError, setEditError] = useState<string | null>(null)
   const [dragging, setDragging] = useState<DutyMapNodeRef | null>(null)
@@ -353,9 +355,45 @@ export function DutyMindMap({ versionId, revision, methodRefresh, comparisonTarg
     setReviewing(false); setResult(null); setSelectedFinding(null)
   }, [hasUnsavedChanges])
 
-  useEffect(() => subscribeOrgMasterPermissionInvalidation(() => {
+  // Capture only the active control. A fresh, authorized projection may replace its DOM node.
+  useEffect(() => {
+    const remember = () => {
+      const element = document.activeElement
+      if (!element || !rootElement.current?.contains(element)) return
+      const node = element.closest<HTMLElement>('[data-duty-map-node]')?.dataset.dutyMapNode
+      if (element !== searchInput.current && (!node || !element.matches('.duty-mind-map__node-title,.duty-mind-map__title-input'))) return
+      const input = element instanceof HTMLInputElement
+      returnFocus.current = { node, input, start: input ? element.selectionStart ?? 0 : 0,
+        end: input ? element.selectionEnd ?? 0 : 0 }
+    }
+    const hidden = () => { if (document.hidden) remember() }
+    window.addEventListener('pagehide', remember, true)
+    document.addEventListener('visibilitychange', hidden, true)
+    return () => {
+      window.removeEventListener('pagehide', remember, true)
+      document.removeEventListener('visibilitychange', hidden, true)
+      returnFocus.current = null
+    }
+  }, [versionId])
+  useLayoutEffect(() => {
+    const target = returnFocus.current
+    const root = rootElement.current
+    if (!target || !projection || !root || document.hidden || root.closest('[hidden],[inert]')) return
+    const control = target.node ? [...root.querySelectorAll<HTMLElement>('[data-duty-map-node]')]
+      .find(element => element.dataset.dutyMapNode === target.node)
+      ?.querySelector<HTMLElement>(target.input ? '.duty-mind-map__title-input' : '.duty-mind-map__node-title') : searchInput.current
+    if (!control) return
+    returnFocus.current = null
+    if (document.activeElement !== document.body && document.activeElement !== control) return
+    control.focus({ preventScroll: true })
+    if (control instanceof HTMLInputElement) control.setSelectionRange(target.start, target.end)
+  })
+
+  useEffect(() => subscribeOrgMasterPermissionInvalidation(reason => {
     generation.current++; reviewController.current?.abort(); requestLock.current = false
-    setLoaded(null); setResult(null); setReviewing(false); setLoadError(true); restore.current = null
+    setLoaded(null); setResult(null); setReviewing(false); restore.current = null
+    if (reason === 'permissions-changed') setRetry(n => n + 1)
+    else { returnFocus.current = null; setLoadError(true) }
   }), [])
 
   const change = (patch: Partial<DutyMapViewState>) => onContextChange({ ...context, ...patch })
@@ -588,7 +626,8 @@ export function DutyMindMap({ versionId, revision, methodRefresh, comparisonTarg
   const beginEdit = (target: DutyMapNodeRef, value?: string, selectAll = true) => {
     if (!onEdit || !projection) return
     editSession.current = dutyMapTargetKey(target)
-    setEditing({ target, value: value ?? nodeTitle(projection, target) ?? '', selectAll })
+    draftTitle.current = value ?? nodeTitle(projection, target) ?? ''
+    setEditing({ target, selectAll })
     setMenu(null)
   }
   const commitTitle = (value: string) => {
@@ -995,7 +1034,7 @@ export function DutyMindMap({ versionId, revision, methodRefresh, comparisonTarg
                 const descriptionTooltipId = `${namespace}-duty-description-${node.ref.id}`
                 const expanded = node.ref.kind === 'department' ? context.level !== 'departments' && !collapsedDepartments.includes(node.ref.id) : node.expanded
                 const childCount = node.ref.kind === 'department' ? projection.map!.groups.filter(g => g.departmentId === node.ref.id).length : node.ref.kind === 'group' ? projection.map!.memberships.filter(m => m.groupId === node.ref.id).length : 0
-                const titleEdit = editing && dutyMapTargetKey(editing.target) === node.key ? editing : null
+                const titleEdit = onEdit && editing && dutyMapTargetKey(editing.target) === node.key ? editing : null
                 return <DutyMapSelectableNode key={node.key} selection={selection} preview={dropPreview} nodeKey={node.key} data-duty-map-node={node.key} data-parent-key={node.parentKey} data-side={node.side} className={`duty-mind-map__node duty-mind-map__node--${node.ref.kind}${dutyDescription ? ' has-description' : ''}${emphasized ? ' is-finding' : ''}${cutKeys.includes(node.key) ? ' is-cut' : ''}${relationshipSource === node.ref.id ? ' is-relationship-source' : ''}${dragging && dutyMapTargetKey(dragging) === node.key ? ' is-dragging' : ''}${query.trim() && node.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()) ? ' is-search-match' : ''}`} style={rectStyle(node)} draggable={!!onEdit && !editing} onDragStart={event => startTopicDrag(event, node)} onDragEnd={clearDrag} onDragOver={event => previewTopicDrop(event, node)} onDragLeave={event => leaveTopicDrop(event, node.key)} onDrop={event => dropTopic(event, node)} onContextMenu={e => openMenu(e, node.key)}>{selected => <>
                   <span className="duty-mind-map__title-slot" style={{ width: node.titleWidth }}>
                     <button
@@ -1014,15 +1053,18 @@ export function DutyMindMap({ versionId, revision, methodRefresh, comparisonTarg
                     {titleEdit && <input
                       className="duty-mind-map__title-input"
                       aria-label="編輯職掌名稱"
-                      defaultValue={titleEdit.value}
-                      autoFocus
+                      defaultValue={draftTitle.current}
+                      onInput={event => { draftTitle.current = event.currentTarget.value }}
+                      autoFocus={!returnFocus.current}
                       ref={element => {
                         if (!element || element.dataset.initialized) return
                         element.dataset.initialized = 'true'
                         if (titleEdit.selectAll !== false) element.select()
                         else element.setSelectionRange(element.value.length, element.value.length)
                       }}
-                      onBlur={event => commitTitle(event.currentTarget.value)}
+                      onBlur={event => {
+                        if (!document.hidden && !event.currentTarget.closest('[hidden],[inert]')) commitTitle(event.currentTarget.value)
+                      }}
                       onKeyDown={event => {
                         event.stopPropagation()
                         if (event.nativeEvent.isComposing) return
