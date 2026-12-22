@@ -1,6 +1,6 @@
 import { AI_CONNECTION_MODE, AI_CONNECTION_REMEDIATION, AI_CONNECTION_SLICE, AI_PRODUCTION_ENV } from './lib/dev074-ai-connection-migration.mjs'
 import { assertAiDeploymentAuthority, verifyAiPredecessorJob } from './lib/dev074-smoke-continuation.mjs'
-import { verifyAiAbortedMigration } from './lib/dev040-routine-release.mjs'
+import { assertSessionEmployeeProbeDelta, verifyAiAbortedMigration } from './lib/dev040-routine-release.mjs'
 import {LOGIN_APPEND_START,LOGIN_PERFORMANCE_MODE,LOGIN_PERFORMANCE_SLICE,LOGIN_PERFORMANCE_REMEDIATION} from './lib/dev057-login-performance-migration.mjs'
 import {GOVERNANCE_READ_ENTRIES,GOVERNANCE_READ_MODE,GOVERNANCE_READ_SLICE,GOVERNANCE_READ_REMEDIATION} from './lib/dev057-governance-read-migration.mjs'
 import { EMPLOYEE_DEADLINE_MODE, EMPLOYEE_DEADLINE_SLICE, EMPLOYEE_DEADLINE_REMEDIATION, PROJET_SIGNIN_MODE, PROJET_SIGNIN_SLICE, PROJET_SIGNIN_REMEDIATION } from './lib/dev057-projet-signin-migration.mjs'
@@ -3916,4 +3916,13 @@ for (const executionMode of ['full_release','migration_only']) test(`AI connecti
  assert.equal(plan.pendingMigrationCount,2)
  h.input.values.runtimeConfig.runtimeConfig.plainEnvironment.ORGMASTER_AI_PLATFORM_SERVICE_SUBJECT='wrong'
  await assert.rejects(verifyRoutineRelease(h.input),/AI_CONNECTION_RUNTIME_CHANGED/)
+})
+
+test('session employee correction requires the exact forward recipe change alone', () => {
+  const before = '5bd6a30c522a57aa5b522e3a207cc2e4ddb18b2a'
+  const after = '6e80cf99c08277fb0c6d9df768866b6d8c3d5329'
+  assertSessionEmployeeProbeDelta('.', before, after)
+  for (const pair of [[after, before], [before, before], [after, after]]) {
+    assert.throws(() => assertSessionEmployeeProbeDelta('.', ...pair), /ROUTINE_INFRA_CHANGED/u)
+  }
 })

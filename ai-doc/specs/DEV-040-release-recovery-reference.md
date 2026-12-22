@@ -114,3 +114,5 @@ For RELEASED control with the same recorded infra reference, the exact older Job
 ### DEV-025 員工刪除後的候選驗證
 
 僅允許已驗證 APP_INFRA_REUSE 指回同一份有效憑證輪替與相同 state，精確限定 callback90s → sessionEmployee 版本。完整 75 位址僅更新 candidate_smoke 來源，禁止合併憑證或映像異動。重載後依本人員工 ID 查詢，須與回傳員工一致，匿名仍須 401。失效草稿指派僅於讀取隔離，管理寫入維持完整驗證。
+
+一般發布只接受上述單檔精確差異進入收據驗證。必須取得 OWNER_SEALED_APPLIED_WORKFLOW_CONTRACT_CORRECTION，並核對未改動執行檔及正式 Workflow 版本。

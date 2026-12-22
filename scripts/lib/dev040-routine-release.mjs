@@ -25,7 +25,7 @@ import { readPrincipalOnlyRepairBaseline } from './dev057-principal-forward-repa
 import { principalOnlyRollbackRevision } from './dev057-principal-only-release.mjs'
 import { spawnSync } from 'node:child_process'
 import {normalizeCatalogPackagingResourceTree} from './dev070-catalog-packaging-inputs.mjs'
-import { isDev057PrincipalSmokeBlobTransition } from './dev057-principal-smoke-transition.mjs'
+import { DEV057_PRINCIPAL_SMOKE_BLOBS, DEV057_PRINCIPAL_SMOKE_RECIPE, isDev057PrincipalSmokeBlobTransition } from './dev057-principal-smoke-transition.mjs'
 import { assertOrdinaryToolRotation, assertToolInfrastructureTransition,
   isExactPrincipalSmokeWorkflowUpdate } from './dev040-tool-image-rotation.mjs'
 import { assertImmutableRef, assertRuntimeConfig, buildRuntimeConfig, canonicalize, releasePaths, resolvePlainEnvironment, sha256 } from './dev012-owner-release-runtime.mjs'
@@ -145,6 +145,16 @@ function revisionBlob(root, revision, file) {
   if (!/^[a-f0-9]{40}$/u.test(revision)) fail('ROUTINE_SOURCE_INVALID')
   const result = spawnSync('git', ['rev-parse', '--verify', `${revision}:${file}`], { cwd: root, encoding: 'utf8', windowsHide: true })
   return result.status === 0 ? result.stdout.trim() : null
+}
+
+export function assertSessionEmployeeProbeDelta(root, before, after) {
+  const file = DEV057_PRINCIPAL_SMOKE_RECIPE
+  if (revisionBlob(root, before, file) !== DEV057_PRINCIPAL_SMOKE_BLOBS.callback90s ||
+      revisionBlob(root, after, file) !== DEV057_PRINCIPAL_SMOKE_BLOBS.sessionEmployee) fail('ROUTINE_INFRA_CHANGED')
+  const changed = spawnSync('git', ['diff', '--no-renames', '--name-only', '-z', before, after, '--',
+    'infra/google-cloud/dev-040-production-release', 'config/dev-010/n1c-orgmaster.json',
+    'config/release/dev040-orgmaster-independent-production-v3.json'], { cwd: root, encoding: 'utf8', windowsHide: true })
+  if (changed.status !== 0 || changed.stdout !== file + '\0') fail('ROUTINE_INFRA_CHANGED')
 }
 
 export function assertDev057CutoverInfraTransition(root, baselineRevision, sourceRevision) {
@@ -1236,6 +1246,11 @@ export async function verifyRoutineRelease({ root, profile, transport, intent, v
     if (!values.infra || same(intent.infraReceiptRef, baseline.intent.infraReceiptRef)) fail('ROUTINE_INFRA_CHANGED')
     if (controlledTransition?.releaseMode === 'DEV057_CUTOVER_SOURCE_REMEDIATION') cutoverInfraTransition(root, infrastructureBaselineRevision, intent.sourceRevision)
     else if (controlledTransition?.releaseMode === 'DEV057_PRINCIPAL_GRANTS_V3_REMEDIATION') principalSmokeInfraTransition(root, infrastructureBaselineRevision, intent.sourceRevision)
+    else if (!controlledTransition && !toolRotation && !toolRotationPredecessor && !baseline.repair &&
+        values.infra.mutationProfile === SMOKE_WORKFLOW_CONTRACT_CORRECTION_PROFILE) {
+      // Only admit the exact delta to the mandatory sealed receipt verification below.
+      assertSessionEmployeeProbeDelta(root, infrastructureBaselineRevision, intent.sourceRevision)
+    }
     else if (!toolRotation && !toolRotationPredecessor &&
       !(values.infra?.mutationProfile === 'APP_INFRA_SMOKE_CREDENTIAL_ROTATION' && values.infra?.smokeRotation?.toolRotationRef)) {
       fail('ROUTINE_INFRA_CHANGED')
@@ -1391,6 +1406,8 @@ export async function verifyRoutineRelease({ root, profile, transport, intent, v
         sourceReuse: smokeRotationSourceReuse })
     }
   }
+  if (infraChanged && values.infra?.mutationProfile === SMOKE_WORKFLOW_CONTRACT_CORRECTION_PROFILE &&
+      smokeRotationContinuation?.evidenceScope !== 'OWNER_SEALED_APPLIED_WORKFLOW_CONTRACT_CORRECTION') fail('ROUTINE_INFRA_CHANGED')
   // DEV-060 combines a forward-only migration append with a previously sealed
   // smoke-credential rotation. The FORWARD_APPLY branch above must still
   // validate that rotation; otherwise the outer deploy verifier can only see
