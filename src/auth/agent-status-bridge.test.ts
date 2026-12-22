@@ -112,7 +112,7 @@ it('performs one native status read per frame message and never starts a second 
     }
     return fetch.mock.calls.length
   }
-  const before=await simulate(15000),after=await simulate(360000)
-  expect([before,after]).toEqual([120,5])
+  const before=await simulate(30000),after=await simulate(360000)
+  expect([before,after]).toEqual([60,5])
   expect(1-after/before).toBeGreaterThanOrEqual(0.9)
 })
