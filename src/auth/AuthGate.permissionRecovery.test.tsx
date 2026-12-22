@@ -121,3 +121,131 @@ it('shows a rescheduled update after dismissal and removes cancellation without 
     expect(api.getCurrentSession).toHaveBeenCalledTimes(1)
   } finally { vi.useRealTimers() }
 })
+
+describe('foreground and reconnect checks', () => {
+  function deferred<T>() {
+    let resolve!: (value: T) => void, reject!: (error: unknown) => void
+    const promise = new Promise<T>((accept, deny) => { resolve = accept; reject = deny })
+    return { promise, resolve, reject }
+  }
+  let hidden = false
+  let online = true
+  const visibility = async (value: boolean) => act(async () => {
+    hidden = value
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  const network = async (value: boolean) => act(async () => {
+    online = value
+    window.dispatchEvent(new Event(value ? 'online' : 'offline'))
+  })
+  const status = (state = 'ready') => Response.json({
+    version: 1, state, scope: 'all', eventId: 'event', code: 'SERVICE_MAINTENANCE',
+    startsAt: new Date(Date.now() + 600000), expiresAt: new Date(Date.now() + 1200000), updatedAt: new Date(),
+  }, { status: state === 'maintenance' ? 503 : 200 })
+  const probe = vi.fn(async () => status())
+  beforeEach(() => {
+    hidden = false
+    online = true
+    vi.useFakeTimers()
+    vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden)
+    vi.spyOn(navigator, 'onLine', 'get').mockImplementation(() => online)
+    api.getCurrentSession.mockResolvedValue(session)
+    const permissions = globalThis.fetch
+    vi.stubGlobal('fetch', (path: string) => path === '/api/service-status' ? probe() : permissions(path))
+  })
+  afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers() })
+
+  it('discards a delayed maintenance reply after a newer foreground schedule', async () => {
+    const stale = deferred<Response>()
+    probe.mockReturnValueOnce(stale.promise).mockResolvedValueOnce(status('scheduled'))
+    await mount()
+    await act(async () => { await vi.advanceTimersByTimeAsync(1100) })
+    await visibility(true)
+    await visibility(false)
+    await act(async () => stale.resolve(status('maintenance')))
+    expect(host.textContent).toContain('請先儲存')
+    expect(probe).toHaveBeenCalledTimes(2)
+    expect(writesBlocked()).toBe(false)
+    expect(api.getCurrentSession).toHaveBeenCalledTimes(2)
+  })
+  it('ignores an obsolete 401 after reconnect but honors a fresh revocation', async () => {
+    const stale = deferred<typeof session>()
+    api.getCurrentSession.mockResolvedValueOnce(session).mockReturnValueOnce(stale.promise)
+    await mount()
+    await visibility(true)
+    await visibility(false)
+    expect(api.getCurrentSession).toHaveBeenCalledTimes(2)
+    await network(false)
+    await network(true)
+    await act(async () => stale.reject(new AuthApiError(401,'auth_session_invalid')))
+    expect(host.querySelector('[data-phase]')).not.toBeNull()
+    expect(writesBlocked()).toBe(false)
+    expect(api.getCurrentSession).toHaveBeenCalledTimes(3)
+    api.getCurrentSession.mockRejectedValueOnce(new AuthApiError(401,'auth_session_invalid'))
+    await visibility(true)
+    await visibility(false)
+    expect(host.textContent).toContain('登入已失效')
+  })
+  it('blocks while offline, waits for visibility and refuses an old ready after maintenance', async () => {
+    const stale = deferred<Response>()
+    probe.mockReturnValueOnce(stale.promise).mockResolvedValueOnce(status('maintenance'))
+    await mount()
+    await act(async () => { await vi.advanceTimersByTimeAsync(1100) })
+    await network(false)
+    expect(writesBlocked()).toBe(true)
+    await visibility(true)
+    await network(true)
+    expect(probe).toHaveBeenCalledTimes(1)
+    await visibility(false)
+    await act(async () => stale.resolve(status()))
+    expect(probe).toHaveBeenCalledTimes(2)
+    expect(host.textContent).toContain('維護中')
+    expect(writesBlocked()).toBe(true)
+    expect(api.getCurrentSession).toHaveBeenCalledTimes(1)
+  })
+  it('does not reopen writes on stale login success after bfcache restore', async () => {
+    const stale = deferred<typeof session>()
+    api.getCurrentSession.mockResolvedValueOnce(session).mockReturnValueOnce(stale.promise)
+    probe.mockResolvedValueOnce(status()).mockResolvedValueOnce(status('maintenance'))
+    await mount()
+    await visibility(true)
+    await visibility(false)
+    await act(async () => {
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+    })
+    await act(async () => stale.resolve(session))
+    expect(host.textContent).toContain('維護中')
+    expect(writesBlocked()).toBe(true)
+    await network(false)
+    expect(host.textContent).toContain('離線')
+    await network(true)
+    expect(probe).toHaveBeenCalledTimes(2)
+    await act(async () => { await vi.advanceTimersByTimeAsync(60011) })
+    expect(probe).toHaveBeenCalledTimes(3)
+    expect(api.getCurrentSession).toHaveBeenCalledTimes(3)
+    expect(writesBlocked()).toBe(false)
+  })
+  it('rechecks after interrupted logout recovery without replaying logout or accepting its old 401', async () => {
+    const stale = deferred<typeof session>()
+    api.getCurrentSession.mockResolvedValueOnce(session).mockReturnValueOnce(stale.promise)
+    await mount()
+    await logout()
+    await network(false)
+    await network(true)
+    await act(async () => stale.reject(new AuthApiError(401, 'auth_session_invalid')))
+    expect(host.querySelector('[data-phase]')?.getAttribute('data-phase')).toBe('active')
+    expect(api.getCurrentSession).toHaveBeenCalledTimes(3)
+    expect(api.logoutCurrentSession).toHaveBeenCalledTimes(1)
+  })
+  it('drops a suspended initial login and loads the current session when visible again', async () => {
+    const stale = deferred<typeof session>()
+    api.getCurrentSession.mockReturnValueOnce(stale.promise)
+    await mount()
+    await visibility(true)
+    await visibility(false)
+    await act(async () => stale.reject(new AuthApiError(401,'auth_session_invalid')))
+    expect(host.querySelector('[data-phase]')).not.toBeNull()
+    expect(api.getCurrentSession).toHaveBeenCalledTimes(2)
+  })
+})

@@ -57,6 +57,30 @@ function blockedState(error: unknown): GateState {
   return { kind: 'unavailable', correlationId: error.correlationId }
 }
 
+function pageAvailable() {
+  return !document.hidden && navigator.onLine !== false
+}
+
+// A frozen page can resume after the account, service or notice has changed.
+// Aborting is advisory. The caller also guards each continuation, including failures.
+function watchPage(pause: () => void, resume: () => void) {
+  const changed = () => pageAvailable() ? resume() : pause()
+  const restored = (event: PageTransitionEvent) => { if (event.persisted) changed() }
+  document.addEventListener('visibilitychange', changed)
+  window.addEventListener('pagehide', pause)
+  window.addEventListener('pageshow', restored)
+  window.addEventListener('offline', pause)
+  window.addEventListener('online', changed)
+  if (!pageAvailable()) pause()
+  return () => {
+    document.removeEventListener('visibilitychange', changed)
+    window.removeEventListener('pagehide', pause)
+    window.removeEventListener('pageshow', restored)
+    window.removeEventListener('offline', pause)
+    window.removeEventListener('online', changed)
+  }
+}
+
 export function AuthGate({ children }: { children: ReactNode }) {
   const [state, setState] = useState<GateState>({ kind: 'loading' })
   const [busy, setBusy] = useState(false)
@@ -73,29 +97,29 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const principal = state.kind === 'authenticated' ? state.session.user.principalId : undefined
   useEffect(() => {
     if (state.kind !== 'unavailable') return
-    const timer = setTimeout(() => setAttempt(n => n + 1), state.maintenance ? 60000 : 15000)
+    const timer = setTimeout(() => { if (pageAvailable()) setAttempt(n => n + 1) }, state.maintenance ? 60000 : 15000)
     return () => clearTimeout(timer)
   }, [state])
   useEffect(() => {
     if (!principal) return
-    const controller = new AbortController()
-    let timer: number | undefined, pending = false, restricted = false, after = 0
-    let recheck = false, paused = false, held = false
+    let flight: AbortController | undefined
+    let timer: number | undefined, restricted = false, after = 0
+    let paused = false, held = false, confirming = false
     async function check(identity: boolean) {
-      if (document.hidden || controller.signal.aborted) return
-      if (pending) { recheck ||= identity; return }
-      if (Date.now() < after) {
-        window.clearTimeout(timer)
-        timer = window.setTimeout(() => check(identity), after - Date.now() + 10)
-        return
-      }
+      if (!pageAvailable() || flight) return
+      window.clearTimeout(timer)
       if (identity) {
         setConcealed(true)
         blockWrites(true)
         restricted = true
       }
-      pending = true
-      window.clearTimeout(timer)
+      if (Date.now() < after) {
+        timer = window.setTimeout(() => check(identity), after - Date.now() + 10)
+        return
+      }
+      const controller = new AbortController()
+      flight = controller
+      confirming = identity
       let seconds = 30
       let startsIn = Infinity
       try {
@@ -126,7 +150,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
           blockWrites(true)
           restricted = true
           setNotice('正在確認目前身分…')
-          const session = await getCurrentSession()
+          const session = await getCurrentSession(controller.signal)
           if (controller.signal.aborted) return
           if (session.user.principalId !== principal) { setState({ kind: 'expired' }); return }
           invalidateOrgMasterPermissions('permissions-changed')
@@ -155,46 +179,86 @@ export function AuthGate({ children }: { children: ReactNode }) {
         setNotice(restricted ? '目前無法確認身分，請保留此頁，稍後會再試。' : '暫時無法確認服務狀態。')
         seconds = 15 + Math.random() * 5
       } finally {
-        pending = false
         if (!controller.signal.aborted) {
-          after = Date.now() + (seconds === 30 ? 0 : seconds * 1000)
-          const verify = recheck
-          recheck = false
-          timer = window.setTimeout(() => check(verify), verify && after <= Date.now() ? 0 : Math.min(startsIn, seconds * 1000) + 10)
+          flight = undefined
+          confirming = false
+          // Only a known service restriction imposes a lower bound on a new foreground probe.
+          after = held ? Date.now() + seconds * 1000 : 0
+          timer = window.setTimeout(() => check(false), Math.min(startsIn, seconds * 1000) + 10)
         }
       }
     }
-    const resume = () => { if (!document.hidden) void check(true) }
-    const restore = (event: PageTransitionEvent) => { if (event.persisted) resume() }
+    const cancel = () => {
+      window.clearTimeout(timer)
+      flight?.abort()
+      flight = undefined
+      confirming = false
+    }
+    const suspend = () => {
+      cancel()
+      restricted = true
+      blockWrites(true)
+      setConcealed(true)
+      if (navigator.onLine === false) setNotice('目前離線，請保留此頁。連線恢復後會重新確認身分。')
+    }
+    const resume = () => {
+      if (confirming) return
+      cancel()
+      setNotice(held && Date.now() < after ? '尚未確認服務恢復，請保留輸入。' : '正在確認目前身分…')
+      void check(true)
+    }
     const assets = (event: Event) => {
       event.preventDefault()
       setNotice('版本已更新，請先保留未存變更，再從帳號選單檢查更新。')
     }
     timer = window.setTimeout(() => check(false), 1000)
-    document.addEventListener('visibilitychange', resume)
-    window.addEventListener('pageshow', restore)
+    const unwatch = watchPage(suspend, resume)
     window.addEventListener('vite:preloadError', assets)
     return () => {
-      controller.abort()
+      unwatch()
+      cancel()
       blockWrites(false)
-      window.clearTimeout(timer)
-      document.removeEventListener('visibilitychange', resume)
-      window.removeEventListener('pageshow', restore)
       window.removeEventListener('vite:preloadError', assets)
     }
   }, [principal])
   const recoveryFlight = useRef<Promise<void> | null>(null)
+  const recoveryRequest = useRef<AbortController | null>(null)
   const mounted = useRef(false)
+  useEffect(() => {
+    if (state.kind !== 'logout-failed') return
+    const cancel = () => {
+      recoveryRequest.current?.abort()
+      recoveryRequest.current = null
+      recoveryFlight.current = null
+    }
+    const unwatch = watchPage(cancel, () => { void recoverFailedSession(state) })
+    return () => { cancel(); unwatch() }
+  }, [state])
 
   useEffect(() => {
     mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+
+  const discovering = state.kind === 'loading' || state.kind === 'unavailable'
+  useEffect(() => {
+    if (!discovering) return
+    const controller = new AbortController()
     let active = true
+    const pause = () => {
+      active = false
+      controller.abort()
+      if (navigator.onLine === false) setState({ kind: 'unavailable' })
+    }
+    const unwatch = watchPage(pause, () => {
+      if (!active) setAttempt(n => n + 1)
+    })
     queueMicrotask(async () => {
       if (!active) return
       const discovery = import.meta.env.DEV ? null : getAuthMode()
       const optionalMode = discovery?.catch(() => null)
       try {
-        const session = await getCurrentSession()
+        const session = await getCurrentSession(controller.signal)
         if (!active) return
         if (import.meta.env.DEV && session.developmentProfile) {
           const developmentMode = await getDevelopmentAuthMode().catch(() => null)
@@ -237,8 +301,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
         setState(blockedState(error))
       }
     })
-    return () => { active = false; mounted.current = false }
-  }, [attempt])
+    return () => { unwatch(); active = false; controller.abort() }
+  }, [attempt, discovering])
 
   async function submitDevelopmentLogin(profileId: DevelopmentAuthProfileView['id']) {
     if (state.kind !== 'development-login' || busy) return
@@ -258,22 +322,28 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   function recoverFailedSession(previous: Extract<GateState, { session: AuthSessionView }>): Promise<void> {
     if (recoveryFlight.current) return recoveryFlight.current
+    if (!mounted.current || !pageAvailable()) return Promise.resolve()
+    const request = new AbortController()
+    recoveryRequest.current = request
+    const current = () => mounted.current && !request.signal.aborted
     const flight = (async () => {
       try {
-        const session = await getCurrentSession()
-        if (mounted.current) setState({ kind: 'authenticated', session, mode: previous.mode, employeeNumberManagementEnabled: previous.employeeNumberManagementEnabled })
+        const session = await getCurrentSession(request.signal)
+        if (!current()) return
+        if (session.user.principalId !== previous.session.user.principalId) { setState({ kind: 'expired' }); return }
+        setState({ kind: 'authenticated', session, mode: previous.mode, employeeNumberManagementEnabled: previous.employeeNumberManagementEnabled })
       } catch (error) {
-        if (!mounted.current) return
+        if (!current()) return
         if (error instanceof AuthApiError && error.status === 401) {
           try {
             if (previous.session.developmentProfile) {
               const mode = await getDevelopmentAuthMode()
-              if (mounted.current) setState({ kind: 'development-login', mode, message: '登入已失效，請重新登入。' })
+              if (current()) setState({ kind: 'development-login', mode, message: '登入已失效，請重新登入。' })
             } else {
               const mode = await getAuthMode()
-              if (mounted.current) setState({ kind: 'login', mode, message: '登入已失效，請重新登入。' })
+              if (current()) setState({ kind: 'login', mode, message: '登入已失效，請重新登入。' })
             }
-          } catch (modeError) { if (mounted.current) setState(blockedState(modeError)) }
+          } catch (modeError) { if (current()) setState(blockedState(modeError)) }
         } else setState({ kind: 'logout-failed', session: previous.session, mode: previous.mode, employeeNumberManagementEnabled: previous.employeeNumberManagementEnabled })
       }
     })()

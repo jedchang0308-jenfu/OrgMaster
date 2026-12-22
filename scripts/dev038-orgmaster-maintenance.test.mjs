@@ -305,10 +305,42 @@ test('OrgMaster actual holding service accepts navigation and API probes and rej
     assert.ok(page.headers.get('content-security-policy').includes('sha256-' + hashScript('sha256').update(script).digest('base64')))
     const vm = await import('node:vm')
     const now = Date.now()
+    for (const offline of [true,false]) {
+      const handlers = {}, button = {}, status = {}, redirects = [], navigation = {onLine:true}
+      const on = (event, handler) => { handlers[event] = handler }
+      const doc = {hidden:false,querySelector:sel=>sel==='button'?button:status,addEventListener:on}
+      const stale = Promise.withResolvers()
+      let calls = 0
+      const ready = () => Response.json({version:1,eventId:'qa',state:'ready',scope:'all',updatedAt:new Date(now),expiresAt:new Date(now+90000)})
+      vm.runInNewContext(script,{document:doc,window:{addEventListener:on},navigator:navigation,AbortSignal,AbortController,
+        Date:{now:()=>now,parse:Date.parse},location:{pathname:'/',replace:target=>redirects.push(target)},
+        clearTimeout(){},setTimeout(){},fetch:async()=>++calls===1?stale.promise:calls===2?new Response(null,{status:404}):ready()})
+      const pending = button.onclick()
+      if (offline) {
+        navigation.onLine = false
+        handlers.offline?.()
+        assert.match(status.textContent,/離線/)
+        navigation.onLine = true
+        await handlers.online?.()
+      } else {
+        doc.hidden = true
+        handlers.visibilitychange()
+        doc.hidden = false
+        await handlers.visibilitychange()
+      }
+      stale.resolve(ready())
+      await pending
+      assert.deepEqual(redirects,[])
+      assert.equal(calls,2)
+      await button.onclick()
+      assert.deepEqual(redirects,['/'])
+      await button.onclick()
+      assert.deepEqual(redirects,['/'])
+    }
     for (const [offset,expiry,accepted] of [[40,90000,true],[2000,90000,true],[2001,90000,false],[40,40,false],[40,39,false],[-1,0,false]]) {
       const destinations = [], button = {}
       const data = {version:1,eventId:'qa',state:'ready',scope:'all',updatedAt:new Date(now+offset),expiresAt:new Date(now+expiry)}
-      vm.runInNewContext(script, {Date:{now:()=>now,parse:Date.parse},AbortSignal,
+      vm.runInNewContext(script, {Date:{now:()=>now,parse:Date.parse},AbortSignal,AbortController,window:{addEventListener(){}},navigator:{onLine:true},
         document:{querySelector:sel=>sel==='button'?button:{},addEventListener(){}},
         location:{pathname:'/login',replace:target=>destinations.push(target)},
         clearTimeout(){},setTimeout(){},fetch:async()=>Response.json(data)})

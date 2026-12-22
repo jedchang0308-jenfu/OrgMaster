@@ -70,8 +70,8 @@ export function getDevelopmentAuthMode() {
   return json<DevelopmentAuthMode>('/api/auth/development/profiles')
 }
 
-export function getCurrentSession() {
-  return json<AuthSessionView>('/api/auth/me')
+export function getCurrentSession(signal?: AbortSignal) {
+  return json<AuthSessionView>('/api/auth/me', signal ? { signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]) } : undefined)
 }
 
 export function exchangeFirebaseToken(idToken: string, managedIdentifier?: string) {

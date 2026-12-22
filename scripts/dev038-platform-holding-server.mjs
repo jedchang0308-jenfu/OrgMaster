@@ -1,5 +1,67 @@
+import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import { pathToFileURL } from 'node:url'
+
+function holdingPage() {
+  const button = document.querySelector('button')
+  const message = document.querySelector('[role=status]')
+  let timer, flight, leaving = false, after = 0
+  function pause() {
+    clearTimeout(timer)
+    flight?.abort()
+    flight = undefined
+    button.disabled = !navigator.onLine || leaving
+    if (!navigator.onLine) message.textContent = '目前離線，連線恢復後會再檢查。'
+  }
+  async function verify() {
+    if (leaving || flight) return
+    if (document.hidden || !navigator.onLine) return pause()
+    clearTimeout(timer)
+    if (Date.now() < after) {
+      message.textContent = '尚未確認服務恢復，稍後會再檢查。'
+      timer = setTimeout(verify, after - Date.now())
+      return
+    }
+    const request = new AbortController()
+    flight = request
+    button.disabled = true
+    message.textContent = '正在確認服務狀態…'
+    try {
+      const response = await fetch('/api/service-status', {
+        cache:'no-store', credentials:'omit', redirect:'error',
+        signal:AbortSignal.any([request.signal, AbortSignal.timeout(8000)]),
+      })
+      if (request.signal.aborted) return
+      const seconds = Number(response.headers.get('retry-after'))
+      if (Number.isSafeInteger(seconds) && seconds > 0) after = Date.now() + seconds * 1000
+      const data = await response.json()
+      if (request.signal.aborted || document.hidden || !navigator.onLine) return
+      const now = Date.now(), updated = Date.parse(data.updatedAt), expires = Date.parse(data.expiresAt)
+      if (response.status === 200 && data.version === 1 && data.state === 'ready' && data.scope === 'all' &&
+          data.eventId && updated <= now + 2000 && updated < expires && expires > now) {
+        leaving = true
+        location.replace(location.pathname === '/login' ? '/login' : '/')
+        return
+      }
+    } catch { /* Only a fresh, valid ready response can leave this page. */ }
+    if (request.signal.aborted) return
+    flight = undefined
+    message.textContent = '尚未確認服務恢復，稍後會再檢查。'
+    button.disabled = false
+    timer = setTimeout(verify, after > Date.now() ? after - Date.now() : 60000)
+  }
+  button.onclick = verify
+  document.addEventListener('visibilitychange', () => document.hidden ? pause() : verify())
+  window.addEventListener('pagehide', pause)
+  window.addEventListener('pageshow', event => { if (event.persisted) return verify() })
+  window.addEventListener('offline', pause)
+  window.addEventListener('online', verify)
+  if (navigator.onLine && !document.hidden) timer = setTimeout(verify, 60000)
+  else pause()
+}
+
+const script = '(' + holdingPage.toString().replaceAll('\r\n','\n') + ')()'
+const digest = createHash('sha256').update(script).digest('base64')
 
 // Builtins only. No DB client, secrets, provider calls, filesystem, cookies or
 // identity parsing. Holding preserves the canonical URL without issuing sessions.
@@ -19,8 +81,9 @@ export function createHoldingServer(owner) {
       }
       if (request.headers.accept?.includes('text/html')) {
         response.writeHead(503, { ...headers, 'content-type': 'text/html; charset=utf-8',
-    'content-security-policy': "default-src 'none'; connect-src 'self'; script-src 'sha256-CWO3XNM33TeloT9bTcZdJpCjW5uCmJMjlMt0N3G721I='; base-uri 'none'; frame-ancestors 'none'" })
-        return response.end("<!doctype html><html lang=\"zh-Hant\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>OrgMaster 維護中</title><main><h1>OrgMaster 維護中</h1><p>請保留原本的編輯頁面，已送出的內容請勿重複送出。</p><p role=\"status\">每 60 秒自動檢查一次。</p><button type=\"button\">立即檢查</button><noscript><a href=\"/\">回首頁</a></noscript></main><script>const btn=document.querySelector(\"button\"),statusText=document.querySelector(\"[role=status]\");let timer;async function verify(){ if(document.hidden||btn.disabled)return; clearTimeout(timer); btn.disabled=true; let delay=60000; try{  const r=await fetch(\"/api/service-status\",{cache:\"no-store\",credentials:\"omit\",redirect:\"error\",signal:AbortSignal.timeout(8000)});  const seconds=Number(r.headers.get(\"retry-after\"));  if(Number.isSafeInteger(seconds)&&seconds>0)delay=seconds*1000;  const data=await r.json(),now=Date.now(),updated=Date.parse(data.updatedAt),expires=Date.parse(data.expiresAt);  if(r.ok&&data.version===1&&data.state===\"ready\"&&data.scope===\"all\"&&data.eventId&&updated<=now+2000&&updated<expires&&expires>now){   location.replace(location.pathname===\"/login\"?\"/login\":\"/\");   return;  } }catch{} statusText.textContent=\"尚未確認服務恢復，稍後會再檢查。\"; btn.disabled=false; timer=setTimeout(verify,delay);}btn.onclick=verify;document.addEventListener(\"visibilitychange\",()=>{if(!document.hidden)verify()});timer=setTimeout(verify,60000);</script></html>")
+          'content-security-policy': `default-src 'none'; connect-src 'self'; script-src 'sha256-${digest}'; base-uri 'none'; frame-ancestors 'none'` })
+        return response.end(`<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OrgMaster 維護中</title><main><h1>OrgMaster 維護中</h1><p>請保留原本的編輯頁面，已送出的內容請勿重複送出。</p><p role="status">每 60 秒自動檢查一次。</p><button type="button">立即檢查</button><noscript><a href="/">回首頁</a></noscript></main><script>${script}</script></html>`)
+
       }
     }
     response.writeHead(health ? 200 : 503, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', ...(health ? {} : { 'retry-after': '60' }) })
