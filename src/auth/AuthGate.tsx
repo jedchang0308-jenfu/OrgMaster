@@ -83,6 +83,12 @@ function watchPage(pause: () => void, resume: () => void) {
 }
 
 // A same-origin message is a hint to recheck, never evidence of identity or revocation.
+function notifySessionEnded() {
+  const channel = sessionChannel()
+  try { channel?.postMessage('session-ended') } catch { /* Already signed out. */ }
+  finally { channel?.close() }
+}
+
 function sessionChannel() {
   try { return new window.BroadcastChannel('orgmaster.session.v1') } catch { return null }
 }
@@ -369,6 +375,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
       } catch (error) {
         if (!active) return
         if (error instanceof AuthApiError && error.status === 401) {
+          if (error.code === 'auth_session_invalid' && new URLSearchParams(window.location.search).get('auth_error') === 'sso_access_denied') {
+            notifySessionEnded()
+          }
           if (import.meta.env.DEV) {
             try {
               // The server exposes this only in pure local role mode. An
@@ -463,9 +472,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     setState({ kind: 'logout-processing', session: previous.session, mode: previous.mode, employeeNumberManagementEnabled: previous.employeeNumberManagementEnabled })
     try {
       await logoutCurrentSession()
-      const channel = sessionChannel()
-      try { channel?.postMessage('session-ended') } catch { /* Already signed out. */ }
-      finally { channel?.close() }
+      notifySessionEnded()
       if (previous.session.developmentProfile) {
         try {
           setState({ kind: 'development-login', mode: await getDevelopmentAuthMode() })

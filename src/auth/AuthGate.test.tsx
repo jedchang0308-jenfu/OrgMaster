@@ -53,6 +53,21 @@ describe('AuthGate', () => {
     expect(api.getCurrentSession).toHaveBeenCalledTimes(1)
   })
 
+  it.each([true, false])('only notifies other tabs of denied login after a server 401 (session active: %s)', async active => {
+    const post = vi.fn()
+    vi.stubGlobal('BroadcastChannel', class { postMessage = post; close() {} })
+    try {
+      window.history.replaceState({}, '', '/login?auth_error=sso_access_denied')
+      api.getAuthMode.mockResolvedValue({ ssoHandoffEnabled: true })
+      if (active) api.getCurrentSession.mockResolvedValue({ user: { principalId: 'fresh', employeeId: 'new' }, session: { expiresAt: '2099-01-01T00:00:00Z' }, assuranceLevel: 'aal1' })
+      await act(async () => root.render(<AuthGate><div>protected data</div></AuthGate>))
+      expect(container.textContent?.includes('protected data')).toBe(active)
+      expect(api.logoutCurrentSession).not.toHaveBeenCalled()
+      if (active) expect(post).not.toHaveBeenCalled()
+      else expect(post).toHaveBeenCalledWith('session-ended')
+    } finally { vi.unstubAllGlobals() }
+  })
+
   it('keeps the refused login on the app and preserves the original destination for changing account', async () => {
     window.history.replaceState({}, '', '/login?auth_error=sso_access_denied&returnTo=%2Fpeople%3Ftab%3Dactive')
     api.getAuthMode.mockResolvedValue({ ssoHandoffEnabled: true })
