@@ -84,10 +84,14 @@ function validateGovernedMigration(sql, filePath, config) {
     }
 
     const executableSql = stripSqlComments(sql)
+    const dev023Staging = ['009_dev023_staging_app_readers.sql','010_dev023_staging_ai_login.sql']
+      .some(file => label === config.stagingMigrationDir + '/' + file)
     const stagingTargetChecks = [
       [/\bcurrent_database\s*\(\s*\)[\s\S]{0,120}'jenfu_stg'/iu, 'current_database() must be pinned to jenfu_stg'],
       [/\bSESSION_USER\b[\s\S]{0,160}'dev010-stg-orgmaster-migrator@jenfu-platform-nonprod\.iam'/iu, 'SESSION_USER must be the exact staging migrator'],
-      [/\bcurrent_setting\s*\(\s*'server_version_num'\s*\)[\s\S]{0,120}170010/iu, 'PostgreSQL 17.10 must be pinned'],
+      dev023Staging
+        ? [/\bcurrent_setting\s*\(\s*'server_version_num'\s*\)\s*::integer\s*<>\s*170012\b/iu, 'PostgreSQL 17.12 must be pinned']
+        : [/\bcurrent_setting\s*\(\s*'server_version_num'\s*\)[\s\S]{0,120}170010/iu, 'PostgreSQL 17.10 must be pinned'],
       [/JENFU_ENVIRONMENT=staging;DEV=DEV-010;SLICE=N1C/u, 'staging database marker must be pinned'],
       [/\borgmaster_core\s*\.\s*staging_schema_migrations\b/iu, 'the separate OrgMaster staging ledger must be used'],
     ]
@@ -287,6 +291,9 @@ function runSelfTest(config) {
     SELECT * FROM orgmaster_core.staging_schema_migrations;\n`
     const stagingSql = stagingHeader + stagingGuard
     const stagingCases = [
+      { name: '009 uses STG 17.12', sql: stagingSql.replace('170010','170012'), file: 'db/migrations/staging/009_dev023_staging_app_readers.sql', errors: false },
+      { name: '010 refuses former STG 17.10', sql: stagingSql, file: 'db/migrations/staging/010_dev023_staging_ai_login.sql', errors: true },
+      { name: 'existing STG guards remain exact', sql: stagingSql.replace('170010','170012'), file: 'db/migrations/staging/001_test.sql', errors: true },
       { name: 'staging 001 uses its independent ledger and exact target', sql: stagingSql, file: 'db/migrations/staging/001_test.sql', errors: false },
       { name: 'main 001 remains below governed floor', sql: stagingSql, file: 'db/migrations/001_test.sql', errors: true },
       { name: 'staging migration rejects another owner', sql: stagingSql.replace('-- owner: orgmaster', '-- owner: platform'), file: 'db/migrations/staging/001_test.sql', errors: true },
