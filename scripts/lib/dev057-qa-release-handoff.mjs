@@ -8,8 +8,11 @@ const keys = value => Object.keys(value ?? {}).sort().join(',')
 export function unwrapQaReleaseHandoff(value) {
   if (value?.schemaVersion !== 'jenfu.dev015.qa-release-handoff.v1') {
     const version = Number(value?.secret?.newVersion)
-    if (version < 22) return { receipt: value, actor: LEGACY }
-    if (!Number.isSafeInteger(version) || version === 22 ||
+    if (version === 22 && (value.secret.previousVersion !== '21' || value.secret.newVersion !== '22' ||
+        value.principalId !== LEGACY.principalId || value.employeeId !== LEGACY.employeeId ||
+        value.identityPairSha256 === identityPairHash(QA.issuer, QA.subject))) throw Error('LEGACY_BRIDGE_INVALID')
+    if (version < 23) return { receipt: value, actor: LEGACY }
+    if (!Number.isSafeInteger(version) || version === 23 ||
         value?.identityPairSha256 !== identityPairHash(QA.issuer, QA.subject) ||
         value?.principalId !== QA.principalId || value?.employeeId !== QA.employeeId) throw Error('QA_HANDOFF_INVALID')
     return { receipt: value, actor: QA }
@@ -22,7 +25,7 @@ export function unwrapQaReleaseHandoff(value) {
       legacy.principalId !== LEGACY.principalId || legacy.employeeId !== LEGACY.employeeId || legacy.localLogout !== true ||
       !/^[a-f0-9]{64}$/u.test(legacy.identityPairSha256 ?? '') ||
       legacy.identityPairSha256 === identityPairHash(QA.issuer, QA.subject) ||
-      receipt?.secret?.previousVersion !== '21' || receipt?.secret?.newVersion !== '22' ||
+      receipt?.secret?.previousVersion !== '22' || receipt?.secret?.newVersion !== '23' ||
       receipt?.principalId !== QA.principalId || receipt?.employeeId !== QA.employeeId ||
       receipt?.identityPairSha256 !== identityPairHash(QA.issuer, QA.subject)) throw Error('QA_HANDOFF_INVALID')
   return { receipt, actor: QA }
