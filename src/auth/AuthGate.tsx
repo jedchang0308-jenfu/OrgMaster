@@ -1,7 +1,7 @@
 import { isLinkedPortal, watchAgentStatus } from './platformLogout'
 import { fromPlatformLaunch } from './platformLogout'
 import { requestPlatformLogout } from './platformLogout'
-import { readStatus, blockWrites } from '../continuity'
+import { readStatus, blockWrites, type ScheduledNotice } from '../continuity'
 import { invalidateOrgMasterPermissions } from './permissionInvalidation'
 import { InlineSpinner } from '../components/InlineSpinner'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
@@ -67,7 +67,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
     }
   }, [state.kind])
   const [attempt, setAttempt] = useState(0)
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState<string | ScheduledNotice>('')
+  const [dismissed, setDismissed] = useState('')
   const [concealed, setConcealed] = useState(false)
   const principal = state.kind === 'authenticated' ? state.session.user.principalId : undefined
   useEffect(() => {
@@ -96,9 +97,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
       pending = true
       window.clearTimeout(timer)
       let seconds = 30
+      let startsIn = Infinity
       try {
         const status = await readStatus(AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
-          .catch(() => ({ state: 'unknown', retry: undefined, startsAt: undefined }))
+          .catch(() => ({ state: 'unknown', retry: undefined, schedule: undefined }))
         if (controller.signal.aborted) return
         if (status.state === 'unknown' && !identity && !restricted) throw Error('status unavailable')
         // An older revision may not implement the status route. Once the
@@ -142,7 +144,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
           setConcealed(false)
         }
         if (pause) { setNotice('暫停儲存，請保留輸入。'); return }
-        setNotice(status.state === 'scheduled' ? '預計維護時間 ' + new Date(status.startsAt!).toLocaleString() : '')
+        setNotice(status.schedule ?? '')
+        if (status.schedule) startsIn = Math.max(1000, Date.parse(status.schedule.startsAt) - Date.now())
       } catch (error) {
         if (controller.signal.aborted) return
         if (error instanceof AuthApiError && [401,403].includes(error.status)) {
@@ -157,7 +160,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
           after = Date.now() + (seconds === 30 ? 0 : seconds * 1000)
           const verify = recheck
           recheck = false
-          timer = window.setTimeout(() => check(verify), verify && after <= Date.now() ? 0 : seconds * 1000 + 10)
+          timer = window.setTimeout(() => check(verify), verify && after <= Date.now() ? 0 : Math.min(startsIn, seconds * 1000) + 10)
         }
       }
     }
@@ -313,7 +316,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
       logout,
       recoverSession,
     }}>
-      {notice && <div role="status" className="orgmaster-permission-feedback">{notice}</div>}
+      {typeof notice === 'string' ? notice && <div role="status" className="orgmaster-permission-feedback">{notice}</div> :
+        notice.key !== dismissed && <div role="status" className="orgmaster-permission-feedback">
+          OrgMaster 預計於 {new Date(notice.startsAt).toLocaleString()} {notice.scope === 'writes' ? '暫停儲存' : '暫停服務'}，請先儲存目前工作。
+          <button type="button" onClick={() => setDismissed(notice.key)}>收起</button>
+        </div>}
       <div hidden={concealed} inert={concealed} style={{ display: concealed ? 'none' : 'contents' }}>{children}</div>
     </AuthSessionContext.Provider>
   }

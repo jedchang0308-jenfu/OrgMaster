@@ -8,7 +8,9 @@ export async function maintenanceResponse(response: Response) {
   } catch { return false }
 }
 
-export async function readStatus(signal: AbortSignal): Promise<{ state: string; retry?: number; startsAt?: string }> {
+export type ScheduledNotice = { key: string; startsAt: string; scope: 'all' | 'writes' }
+
+export async function readStatus(signal: AbortSignal): Promise<{ state: string; retry?: number; schedule?: ScheduledNotice }> {
   const response = await fetch('/api/service-status', { cache: 'no-store', credentials: 'omit', redirect: 'error', signal })
   if (response.status === 404) return { state: 'legacy' }
   if (![200,503].includes(response.status)) throw Error('status unavailable')
@@ -23,7 +25,10 @@ export async function readStatus(signal: AbortSignal): Promise<{ state: string; 
     return { state: 'maintenance', retry: Number(response.headers.get('retry-after')) || data.retryAfterSeconds }
   }
   if (data.state === 'ready' && data.scope === 'all') return { state: 'ready' }
-  if (data.state === 'scheduled' && Number.isFinite(Date.parse(data.startsAt))) return { state: 'scheduled', startsAt: data.startsAt }
+  if (data.state === 'scheduled' && Date.parse(data.startsAt) > now && Date.parse(data.startsAt) < Date.parse(data.expiresAt)) {
+    const { eventId, startsAt, scope, updatedAt } = data
+    return { state: 'scheduled', schedule: { key: JSON.stringify([eventId, startsAt, scope, updatedAt]), startsAt, scope } }
+  }
   if (data.state === 'degraded') return { state: data.scope, retry: data.retryAfterSeconds }
   throw Error('unknown status')
 }

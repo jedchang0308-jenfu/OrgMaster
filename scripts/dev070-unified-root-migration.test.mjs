@@ -130,7 +130,7 @@ test('notice accepts only the exact released 138 entries plus the transaction bo
 })
 
 test('isolated atomic notice append rejects partial ledgers and rolls back failed recording, repeat applies zero', async () => {
-  const target = { ...UNIFIED_ROOT_TARGET, entryCount: 139, allowedExistingLedgerCounts: [138,139] }
+  const target = NOTICE_TARGET
   const bytes = readFileSync(RELEASE_NOTICE_ENTRY.path)
   const bundle = createMigrationBundle({ target, sourceRevision: revision, entries: [...current.entries, releaseNoticeEntry(bytes)] }).bundle
   assertReleaseNoticeAppend(current, bundle, revision, bytes)
@@ -177,4 +177,41 @@ test('notice owner rejects malformed generation readback, inherited input and un
     await assert.rejects(noticeGeneration(bad), /NOTICE_GENERATION_INVALID/)
     await assert.rejects(changeNotice(bad, digest, cancel), /NOTICE_GENERATION_INVALID/)
   }
+})
+
+import { NOTICE_TARGET } from './dev040-production-migration-runner.mjs'
+import { NOTICE_MODE, NOTICE_SLICE, NOTICE_REMEDIATION, noticeAuthority } from './lib/dev025-release-notice-contract.mjs'
+test('notice append must bind its exact tool, full release, new generation, and receipt including denials', () => {
+  const flag = '--dev025-notice-append'
+  const ref = { uri: 'gs://jenfu-platform-prod-orgmaster-release/receipts/tool-rotations/' + revision + '/app-infra.json', sha256: 'd'.repeat(64) }
+  const args = [flag, '--tool-image-rotation-ref=' + ref.uri + '#sha256=' + ref.sha256]
+  assert.equal(selectDeployMigrationMode(parseDeployProductionArgs(args), profile, current), NOTICE_MODE)
+  assert.throws(() => parseDeployProductionArgs([flag]))
+  for (const extra of [flag, '--migration-only', '--dev070-unified-root-append', '--dev057-erp-expense-append'])
+    assert.throws(() => parseDeployProductionArgs([...args, extra]))
+  const source = new Map(files).set(RELEASE_NOTICE_ENTRY.path,readFileSync(RELEASE_NOTICE_ENTRY.path))
+  const context = {releaseMode:NOTICE_MODE,executionMode:'full_release'}
+  const next = buildDev040OwnerMigrationBundle(profile,pkg,source,revision,context).bundle
+  assert.deepEqual(NOTICE_TARGET.allowedExistingLedgerCounts, [138,139])
+  assert.equal(assertReleaseNoticeAppend(current,next,revision).pendingMigrationCount, 1)
+  assert.equal(selectDeployMigrationMode({},profile,next), NOTICE_MODE)
+  assert.throws(() => buildDev040OwnerMigrationBundle(profile,pkg,source,revision,{...context,executionMode:'migration_only'}))
+  for (const bundle of [current,next]) {
+    assert.equal(buildDev040MigrationBundleForIntent(profile,pkg,source,{sourceRevision:revision,migrationManifestSha256:bundle.manifestSha256}).bundle.manifestSha256,bundle.manifestSha256)
+    assert.equal(buildDev040OwnerMigrationBundle(profile,pkg,source,revision,{expectedManifestSha256:bundle.manifestSha256,executionMode:'full_release'}).bundle.manifestSha256,bundle.manifestSha256)
+  }
+  const binding = {ownerApplicationId:'orgmaster',sourceRevision:revision,releaseId:'ORGMASTER-REL-TEST',baselineIntentRef:{uri:'old'}}
+  const common = {...binding,devId:'DEV-025',slice:NOTICE_SLICE,remediation:NOTICE_REMEDIATION,toolRotationRef:ref}
+  const intent = {...binding,infraReceiptRef:ref,migrationManifestSha256:next.manifestSha256}
+  const ready = {...common,schemaVersion:'orgmaster.routine-release-readiness.v1'}
+  const auth = {...common,schemaVersion:'orgmaster.routine-release-authorization.v1',authorizationBasis:'OPERATOR_INVOKED_DEPLOY_PRODUCTION'}
+  assert.equal(noticeAuthority(ready,auth,intent).releaseMode,NOTICE_MODE)
+  for (const change of [{toolRotationRef:null},{toolRotationRef:{...ref,uri:ref.uri.replace(revision,'e'.repeat(40))}},{releaseId:'other'},{remediation:{}},{appArtifactReuse:{}}])
+    assert.throws(() => noticeAuthority(ready,{...auth,...change},intent))
+  const base={schemaVersion:'jenfu.dev012.migration-receipt.v1',ownerApplicationId:'orgmaster',sourceRevision:revision,manifestSha256:next.manifestSha256,status:'PASS',boundaryStatus:'PASS',database:'jenfu_prod',ledger:'orgmaster_core.schema_migrations',baselineCount:10,minimumLedgerCount:10,ledgerCount:139,applied:1,replayed:138,crossDatabaseDenials:[{database:'jenfu_dev',denied:true},{database:'jenfu_stg',denied:true}]}
+  const verify=(core,pendingMigrationCount=1)=>assertMigrationReceipt({...core,receiptSha256:sha256(canonicalize(core))},{application:{id:'orgmaster'}},intent,{allowForward:true,forwardPlan:{releaseMode:NOTICE_MODE,pendingMigrationCount}})
+  verify(base)
+  verify({...base,applied:0,replayed:139})
+  for (const change of [{applied:2,replayed:137},{ledgerCount:138},{crossDatabaseDenials:[]},{database:'jenfu_dev'}]) assert.throws(()=>verify({...base,...change}))
+  assert.throws(()=>verify(base,2))
 })

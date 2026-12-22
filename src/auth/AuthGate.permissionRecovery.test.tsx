@@ -94,3 +94,30 @@ it('keeps a known hold beyond 90 seconds through 404, expired signals and schedu
     expect(writesBlocked()).toBe(false)
   } finally { vi.useRealTimers() }
 })
+it('shows a rescheduled update after dismissal and removes cancellation without blocking work', async () => {
+  vi.useFakeTimers()
+  try {
+    api.getCurrentSession.mockResolvedValue(session)
+    const permissions = globalThis.fetch
+    const now = Date.now()
+    let state = 'scheduled', start = now + 600000
+    vi.stubGlobal('fetch', (path: string) => path !== '/api/service-status' ? permissions(path) :
+      Response.json({ version: 1, eventId: 'event', scope: 'writes', updatedAt: new Date(now),
+        expiresAt: new Date(now + 1800000), startsAt: new Date(start), state }))
+    await mount()
+    const poll = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(31000) }) }
+    await poll()
+    expect(host.textContent).toContain('暫停儲存，請先儲存目前工作')
+    await act(async () => host.querySelector<HTMLButtonElement>('[role="status"] button')!.click())
+    await poll()
+    expect(host.textContent).not.toContain('請先儲存')
+    start += 300000
+    await poll()
+    expect(host.textContent).toContain(new Date(start).toLocaleString())
+    expect(writesBlocked()).toBe(false)
+    state = 'ready'
+    await poll()
+    expect(host.textContent).not.toContain('請先儲存')
+    expect(api.getCurrentSession).toHaveBeenCalledTimes(1)
+  } finally { vi.useRealTimers() }
+})

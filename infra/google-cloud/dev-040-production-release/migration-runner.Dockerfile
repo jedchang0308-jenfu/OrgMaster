@@ -17,6 +17,9 @@ COPY scripts/lib/dev057-projed-users-migration.mjs scripts/lib/dev057-projed-use
 COPY scripts/lib/dev070-fms-projection-current-migration.mjs scripts/lib/dev070-fms-projection-current-migration.mjs
 COPY scripts/lib/dev070-canonical-write-migration.mjs scripts/lib/dev070-canonical-write-migration.mjs
 COPY scripts/lib/dev057-projed-principal-migration.mjs scripts/lib/dev057-projed-principal-migration.mjs
+COPY scripts/lib/dev025-release-notice-contract.mjs scripts/lib/dev025-release-notice-contract.mjs
+COPY scripts/lib/dev025-release-notice-job.mjs scripts/lib/dev025-release-notice-job.mjs
+COPY scripts/lib/release-notice-owner.mjs scripts/lib/release-notice-owner.mjs
 COPY scripts/lib/dev070-unified-root-migration.mjs scripts/lib/dev070-unified-root-migration.mjs
 COPY scripts/lib/dev060-fms-catalog-activation-migration.mjs scripts/lib/dev060-fms-catalog-activation-migration.mjs
 COPY scripts/lib/dev070-administration-migration.mjs scripts/lib/dev070-administration-migration.mjs

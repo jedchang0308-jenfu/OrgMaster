@@ -202,10 +202,14 @@ function poolForRuntime(environment: NodeJS.ProcessEnv = process.env) {
 
 export async function readReleaseNotice() {
   if (!usesCloudSqlPersistence()) return null
+  return queryReleaseNotice(database())
+}
+
+export async function queryReleaseNotice(client: Queryable) {
   try {
-    const result = await database().query(`SELECT event_id AS "eventId", scope, starts_at AS "startsAt", updated_at AS "updatedAt",
-      least(expires_at, statement_timestamp()+interval '90 seconds') AS "expiresAt"
-      FROM orgmaster_core.release_notice_v1 WHERE expires_at > statement_timestamp()`)
+    const result = await client.query(`SELECT event_id AS "eventId", scope, starts_at AS "startsAt", updated_at AS "updatedAt",
+      expires_at AS "expiresAt"
+      FROM orgmaster_core.release_notice_v1 WHERE starts_at > statement_timestamp() AND expires_at > starts_at`)
     return result.rows[0] ?? null
   } catch (error) {
     if ((error as {code?: string}).code === '42P01') return null // Prior schema during rollout.
