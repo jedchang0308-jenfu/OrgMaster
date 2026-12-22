@@ -46,29 +46,53 @@ export function watchAgentStatus() {
   if (!portal?.startsWith('https://')) return () => {}
   const appKey = 'orgmaster'
   const expected = portal + '/ai-connections/pet?app=' + appKey
-  const controller = new AbortController()
-  let busy = false
+  let pending: AbortController | undefined
+  function unavailable() { return document.hidden || navigator.onLine === false }
+  function cancel() { pending?.abort() }
+  function visibility() { if (document.hidden) cancel() }
   async function receive(event: MessageEvent) {
-    if (document.hidden || busy || event.origin !== portal || !event.source ||
+    if (unavailable() || pending || event.origin !== portal || !event.source ||
         event.data?.type !== 'jenfu.agent.request.v1' || event.data.appKey !== appKey ||
-        typeof event.data.nonce !== 'string' || !/^[0-9a-f-]{36}$/.test(event.data.nonce)) return
+        typeof event.data.nonce !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(event.data.nonce)) return
     const frame = Array.from(document.querySelectorAll('iframe')).find(item =>
       item.src === expected && item.contentWindow === event.source)
     if (!frame) return
-    busy = true
+    const request = new AbortController()
+    pending = request
+    const nonce = event.data.nonce
+    const timeout = window.setTimeout(() => request.abort(), 9000)
+    const finish = (status: string) => {
+      window.clearTimeout(timeout)
+      if (pending !== request) return
+      pending = undefined
+      if (frame.isConnected && frame.src === expected && frame.contentWindow === event.source)
+        frame.contentWindow?.postMessage({type:'jenfu.agent.status.v1',appKey,nonce,status},portal)
+    }
+    // Drain this nonce on interruption. A late response cannot clear a newer
+    // request or publish a stale ready state, even if fetch ignores abort.
+    request.signal.addEventListener('abort', () => finish('error'), { once:true })
     let status = 'error'
     try {
       const response = await fetch('/api/auth/me', { credentials:'same-origin', redirect:'error', cache:'no-store',
-        headers:{'x-jenfu-agent-status':'v1'}, signal:AbortSignal.any([controller.signal,AbortSignal.timeout(9000)]) })
+        headers:{'x-jenfu-agent-status':'v1'}, signal:request.signal })
       if (response.ok) {
         const data = await response.json()
         if (['ready','recent','empty'].includes(data.status)) status = data.status
       }
     } catch { /* Never infer authorization from a failed request. */ }
-    finally { busy = false }
-    if (!controller.signal.aborted && frame.isConnected && frame.src === expected && frame.contentWindow === event.source)
-      frame.contentWindow?.postMessage({type:'jenfu.agent.status.v1',appKey,nonce:event.data.nonce,status},portal)
+    finish(unavailable() ? 'error' : status)
   }
   window.addEventListener('message',receive)
-  return () => { controller.abort(); window.removeEventListener('message',receive) }
+  window.addEventListener('offline',cancel)
+  window.addEventListener('pagehide',cancel)
+  document.addEventListener('visibilitychange',visibility)
+  return () => {
+    window.removeEventListener('message',receive)
+    window.removeEventListener('offline',cancel)
+    window.removeEventListener('pagehide',cancel)
+    document.removeEventListener('visibilitychange',visibility)
+    const current = pending
+    pending = undefined
+    current?.abort()
+  }
 }
