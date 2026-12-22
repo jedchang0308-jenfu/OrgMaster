@@ -232,15 +232,54 @@ export async function loadGovernanceWriteSource(root = process.cwd()): Promise<G
     : source
 }
 async function readV2Raw(root: string) { const path = getGovernancePaths(root).legacyV2; try { const stored = await readPersistenceArtifact({ localPath: path, artifactKey: 'orgmaster-governance.v2.json', artifactKind: 'governance' }); const document = stored.payload as unknown as GovernanceDocumentV2; validateAuditChain(document); if (document.app !== 'OrgMaster' || document.schemaVersion !== 2) throw new GovernanceStoreError('GOVERNANCE_SCHEMA_UNSUPPORTED'); return { raw: stored.raw, document, revision: stored.revision } } catch (error) { if (error instanceof GovernanceStoreError) throw error; throw new GovernanceStoreError('GOVERNANCE_READ_FAILED') } }
-async function readV3Raw(root: string): Promise<GovernanceStoreRead> {
+export function withoutMissingDraftAssignments(document: GovernanceDocumentV3, source: GovernanceOrgSource) {
+  const ids = new Set(source.state.employees.map(e => e.id))
+  const roleAssignments = document.draft.roleAssignments.filter(a => ids.has(a.employeeId))
+  if (!document.activePolicyVersionId || !ids.size || roleAssignments.length === document.draft.roleAssignments.length) return document
+  return { ...document, draft: { ...document.draft, roleAssignments } }
+}
+
+export function checkedMissingDraftAssignments(document: GovernanceDocumentV3, source: GovernanceOrgSource, employeeIds: string[], count: number) {
+  const next = withoutMissingDraftAssignments(document, source)
+  const kept = new Set(next.draft.roleAssignments)
+  const removed = document.draft.roleAssignments.filter(a => !kept.has(a))
+  if (!removed.length || removed.length !== count || !Array.isArray(employeeIds)
+    || canonicalJson([...new Set(removed.map(a => a.employeeId))].sort()) !== canonicalJson([...employeeIds].sort()))
+    throw new GovernanceStoreError('REVISION_CONFLICT')
+  return next
+}
+
+export async function cleanMissingDraftAssignments(root: string, actor: GovernanceActorContext, expected: string, employeeIds: string[], count: number) {
+  return withActorWrite(root, actor, async beforeCommit => {
+    const current = await readStoredGovernanceDocument(root, false)
+    if (current.revision !== expected) throw new GovernanceStoreError('REVISION_CONFLICT')
+    validateAuditChain(current.document)
+    assertCurrentManagementAuthority(current.document, actor)
+    beforeCommit(() => assertCurrentManagementAuthority(current.document, actor))
+    const source = await loadGovernanceWriteSource(root)
+    const next = checkedMissingDraftAssignments(current.document, source, employeeIds, count)
+    const type = 'REMOVE_MISSING_DRAFT_ASSIGNMENTS'
+    const draft = { ...next.draft, updatedAt: new Date().toISOString() }
+    const audited = appendAudit({ ...next, draft }, {
+      type, commandId: 'clean-draft-' + sha256(expected).slice(0, 32), reason: '移除已不在現行工作區的員工草稿指派',
+    }, actor, { action: type, entityType: 'roleAssignments', entityId: null,
+      beforeHash: sha256(canonicalJson(current.document.draft)), afterHash: sha256(canonicalJson(draft)) })
+    const saved = await persistV3(root, current, audited, source)
+    return { revision: saved.revision, removed: count }
+  })
+}
+
+async function readV3Raw(root: string, displayOnly = false): Promise<GovernanceStoreRead> {
   let stage: OrgmasterLocalPersistenceDiagnosticStage & GovernanceSessionReadStage = 'governance_v3_artifact_read'
   try {
     const stored = await readStoredGovernanceDocument(root, false)
-    const { document } = stored
+    let { document } = stored
     stage = 'governance_v3_audit_chain_validate'
     validateAuditChain(document)
     stage = 'governance_workspace_source_read'
     const source = validationSource(await loadOrganizationSource(root))
+    // A stale draft must never supply authority. Keep published policy and audit intact.
+    if (displayOnly && source) document = withoutMissingDraftAssignments(document, source)
     stage = 'governance_v3_owned_catalog_validate'
     const ownedCatalogs = storedGovernanceCatalogs(document)
     // This proves readability/provenance, never permission to create a new grant.
@@ -400,7 +439,16 @@ export async function readGovernanceForDisplay(root: string) {
       const { document } = current
       validateAuditChain(document)
       const owned = storedGovernanceCatalogs(document)
-      if (owned && !validateDocumentV3(document, validationSource(await loadOrganizationSource(root)), owned).length
+      const source = validationSource(await loadOrganizationSource(root))
+      if (source && withoutMissingDraftAssignments(document, source) !== document) {
+        const checked = await readV3Raw(root, true)
+        const kept = new Set(checked.document.draft.roleAssignments.map(a => a.id))
+        const missing = document.draft.roleAssignments.filter(a => !kept.has(a.id))
+        if (checked.revision !== current.revision) throw new GovernanceStoreError('REVISION_CONFLICT')
+        return { document: standalonePolicy(checked.document), revision: checked.revision,
+          missingAssignments: { count: missing.length, employeeIds: [...new Set(missing.map(a => a.employeeId))] } }
+      }
+      if (owned && !validateDocumentV3(document, source, owned).length
           && syncOrgMasterSystemCatalog(document) === document) {
         return { document: standalonePolicy(document), revision: current.revision }
       }

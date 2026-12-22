@@ -313,7 +313,8 @@ async function handle(request: IncomingMessage, response: ServerResponse, root: 
   const readCurrent = path.startsWith('/applications/financial-management-system/catalog/') && catalogOptions.persistence
     ? catalogOptions.persistence.read : readGovernanceStore
   const usersView = request.method === 'GET' && path === '/' && url.searchParams.get('view') === 'current'
-  const readStore = () => request.method === 'GET' && (path === '/session' || usersView) && readVerifiedRequestIdentity(request)
+  const cleanup = path === '/draft/missing-assignments' && request.method === 'PATCH' && !!readVerifiedRequestIdentity(request)
+  const readStore = () => cleanup || (request.method === 'GET' && (path === '/session' || usersView) && readVerifiedRequestIdentity(request))
     ? readGovernanceForDisplay(root) : readCurrent(root)
   const governanceRead = actor.issuer === LOCAL_IDENTITY_ISSUER
     ? withOrgmasterLocalPrincipalDiagnosticContext(readStore)
@@ -331,6 +332,14 @@ async function handle(request: IncomingMessage, response: ServerResponse, root: 
   }); const document = current.document
   const at = new Date().toISOString()
   const workspaceAccess = hasEffectiveOrgmasterWorkspaceRole(document, actor, at)
+  if (cleanup) {
+    if (!workspaceAccess || !canManage(document, actor)) throw new GovernanceStoreError('GOVERNANCE_ADMIN_REQUIRED')
+    const body = await parseBody(request)
+    const { cleanMissingDraftAssignments } = await import('./orgmasterGovernanceStore')
+    const result = await cleanMissingDraftAssignments(root, actor, String(body.expectedRevision ?? ''), body.employeeIds as string[], Number(body.count))
+    sendJson(response, 200, result, result.revision)
+    return
+  }
   const policy = publishedAdministrationPolicy(document)
   const administrationAccess = Boolean(policy && actor.employeeId && hasPlatformAppointment(policy, actor.principalId, actor.employeeId, at))
   if (path !== '/session' && administrationAccess && !workspaceAccess && !independentlyAuthorizedFinancialRoute(path)) throw new GovernanceStoreError('GOVERNANCE_ADMIN_REQUIRED')
@@ -360,6 +369,8 @@ async function handle(request: IncomingMessage, response: ServerResponse, root: 
     sendJson(response, 200, {
       contractVersion: 'orgmaster.frontend-permission-projection.v1', applicationId: 'orgmaster',
       principalId: actor.principalId, generatedAt: new Date().toISOString(), governanceRevision: current.revision,
+      ...('missingAssignments' in current && workspaceAccess && canManage(document, actor)
+        ? { missingAssignments: current.missingAssignments } : {}),
       // v1 is the frozen 15-key administration projection. Business guards
       // evaluate their registered actions separately, including App full access.
       permissions: Object.fromEntries(ORGMASTER_PERMISSIONS.map(({ code }) => [code, canPermission(document, actor, code)])),

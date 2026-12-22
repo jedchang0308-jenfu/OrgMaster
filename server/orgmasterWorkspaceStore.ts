@@ -435,6 +435,23 @@ export async function saveWorkspaceVersionUnlocked(
       : document
     const parsed = parseOrgDocument(compatibleDocument)
     if (!parsed.ok || parsed.document.kind !== (entry.kind === 'current' ? 'document' : 'draft')) throw new WorkspaceStoreError('VERSION_INVALID')
+    if (entry.kind === 'current' && usesCloudSqlPersistence()) {
+      const kept = new Set(parsed.document.state.employees.map(e => e.id))
+      const removed = new Set(current.document.state.employees.filter(e => !kept.has(e.id)).map(e => e.id))
+      if (removed.size) {
+        const { readStoredGovernanceDocument } = await import('./orgmasterGovernanceStore')
+        const { document: governance } = await readStoredGovernanceDocument(rootDirectory, false)
+        const active = governance.publishedVersions.find(v => v.id === governance.activePolicyVersionId)
+        const policies = active?.kind === 'assignment-governance-v3' ? [governance.draft, active.policy] : [governance.draft]
+        for (const policy of policies) {
+          if (policy.roleAssignments.some(a => removed.has(a.employeeId)) ||
+              policy.identityLinks.some(a => removed.has(a.employeeId)) ||
+              policy.roleDelegations.some(a => removed.has(a.fromEmployeeId) || removed.has(a.toEmployeeId))) {
+            throw new WorkspaceStoreError('EMPLOYEE_GOVERNANCE_REFERENCE_EXISTS')
+          }
+        }
+      }
+    }
     await assertMigrationWritesAllowed(rootDirectory)
     try {
       const payload = { ...parsed.document, ...(receipt && { saveReceipt: receipt }),
