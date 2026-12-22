@@ -115,3 +115,44 @@ test('canonical smoke stops at a rejected password exchange before accessing Org
     /SSO_SMOKE_PLATFORM_SESSION_FAILED/u)
   assert.equal(calls, 1)
 })
+
+function canonicalFixture(sessionPatch = {}, linksPatch = {}) {
+  const fixture = redirects()
+  const reads = []
+  const fetchImpl = async (url, options) => {
+    if (!url.startsWith(canonical + '/api/orgmaster/governance/')) return fixture.fetchImpl(url, options)
+    assert.equal(options.headers.Cookie, 'orgmaster_session=org-cookie')
+    reads.push(url)
+    if (url.endsWith('/session')) return Response.json({
+      contractVersion: 'orgmaster.frontend-permission-projection.v1', applicationId: 'orgmaster',
+      principalId: 'principal-one', permissions: { 'orgmaster.identity.view': true }, governanceRevision: 'first', ...sessionPatch,
+    })
+    assert.equal(url, canonical + '/api/orgmaster/governance/?view=current')
+    return Response.json({ contractVersion: 'orgmaster.governance-user-links.v1', revision: 'second',
+      links: [{ subjectHint: '••••1234', employeeId: 'hidden' }], ...linksPatch })
+  }
+  return { ...fixture, reads, run: () => runOrgmasterPrincipalSsoSmoke({ ...input(fetchImpl), appOrigin: canonical }) }
+}
+
+test('canonical checks current governance using the same QA session without retaining any link data', async () => {
+  const fixture = canonicalFixture()
+  const receipt = await fixture.run()
+  assert.equal(fixture.reads.length, 2)
+  assert.deepEqual(receipt.observations.slice(-3).map(row => row.id), ['governance-session', 'governance-current-links', 'session-revoked'])
+  assert.doesNotMatch(JSON.stringify(receipt), /hidden|1234|principal-one|org-cookie/u)
+  assert.equal((await canonicalFixture({}, { links: [] }).run()).status, 'PASS')
+})
+
+test('canonical refuses a wrong principal, missing permission, draft data or exposed subject and revokes the session', async () => {
+  for (const patch of [{ principalId: 'different' }, { permissions: {} }]) {
+    const fixture = canonicalFixture(patch)
+    await assert.rejects(fixture.run(), /SSO_SMOKE_GOVERNANCE_SESSION_INVALID/u)
+    assert.equal(fixture.reads.length, 1)
+    assert.ok(fixture.calls.some(call => call.url.endsWith('/logout')))
+  }
+  for (const patch of [{ draft: {} }, { links: [{ subjectHint: '••••', subject: 'raw' }] }, { links: [{ subjectHint: 'unmasked' }] }]) {
+    const fixture = canonicalFixture({}, patch)
+    await assert.rejects(fixture.run(), /SSO_SMOKE_CURRENT_LINKS_INVALID/u)
+    assert.ok(fixture.calls.some(call => call.url.endsWith('/logout')))
+  }
+})

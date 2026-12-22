@@ -12,7 +12,7 @@ import { readAiPdmRoleCatalog } from '../src/governance/aiPdmCatalog'
 import { evaluateVerifiedPrincipalPermission } from '../src/governance/evaluatePermission'
 import { erpExpenseCatalogVersion, erpExpenseRoles } from '../src/governance/erpExpenses'
 import type { GovernanceActorContext } from '../src/governance/types'
-import { loadOrganizationSource, readExistingGovernanceStore, withActorWrite } from './orgmasterGovernanceStore'
+import { loadOrganizationSource, readExistingGovernanceStore, readGovernanceForDisplay, withActorWrite } from './orgmasterGovernanceStore'
 
 const governance = {
   document: {
@@ -28,6 +28,7 @@ const governance = {
 vi.mock('./orgmasterGovernanceStore', () => ({
   loadOrganizationSource: vi.fn(async () => ({ workspaceVersionId: 'workspace-1', workspaceRevision: 'workspace-revision', sourceDataAt: '2026-09-17T00:00:00.000Z', state: { employees: [{ id: 'employee-1', status: 'active', name: '測試員工' }, { id: 'employee-inactive', status: 'inactive', name: '待啟用員工' }], departments: [], roles: [], positions: [], assignments: [] } })),
   readExistingGovernanceStore: vi.fn(async () => governance),
+  readGovernanceForDisplay: vi.fn((root: string) => readExistingGovernanceStore(root)),
   // This mock verifies service orchestration only. It does not model PostgreSQL
   // locking, session fencing, transaction isolation, or atomicity.
   withActorWrite: vi.fn(async (_root: string, _actor: unknown, run: (authorizeBeforeCommit: (check: () => void) => void) => Promise<unknown>) => {
@@ -477,7 +478,7 @@ describe('employee-number command fencing and Directory readiness', () => {
         : operation === 'candidate'
           ? managedIdentityService.findCandidate(employeeId, actor, candidateRequest)
           : managedIdentityService.confirmLink(employeeId, actor, confirmationRequest)
-      if (operation === 'read') expect(readExistingGovernanceStore).toHaveBeenLastCalledWith(expect.anything(), true)
+      if (operation === 'read') expect(readGovernanceForDisplay).toHaveBeenLastCalledWith('fixture')
       const expectedCode = operation === 'read' ? 'IDENTITY_VIEW_REQUIRED' : 'IDENTITY_LINK_REQUIRED'
       await expect(action).rejects.toMatchObject({ code: expectedCode })
 

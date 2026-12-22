@@ -147,7 +147,7 @@ function buildPreview(document: GovernanceDocumentV3, organizationRevision: stri
 }
 
 export async function readFinancialManagementGrantWorkspace(root: string, actor: GovernanceActorContext) {
-  const current = await readGovernanceStore(root)
+  const current = await readGovernanceStore(root, 'publication')
   assertPrivilegedAdmin(current.document, actor)
   const source = await loadOrganizationSource(root)
   return { applicationId: FINANCIAL_APPLICATION_ID, governanceRevision: current.revision, organizationRevision: source.workspaceRevision, grants: currentGrants(current.document).map(redacted) }
@@ -155,7 +155,7 @@ export async function readFinancialManagementGrantWorkspace(root: string, actor:
 
 export async function previewFinancialManagementGrant(root: string, actor: GovernanceActorContext, input: FinancialManagementGrantInput) {
  return withPersistenceTransaction(async()=>{
-  const current = await readGovernanceStore(root)
+  const current = await readGovernanceStore(root, 'publication')
   let source = await loadOrganizationSource(root)
   if(usesCloudSqlPersistence())source=await withAdministrativePrincipalSource(source,currentPersistenceTransactionDatabase())
   assertPrivilegedAdmin(current.document, actor)
@@ -175,7 +175,7 @@ function replayReceipt(document: GovernanceDocumentV3, request: FinancialManagem
 
 export async function publishFinancialManagementGrant(root: string, actor: GovernanceActorContext, request: FinancialManagementGrantPublishInput) {
   if (!request.commandId.trim()) throw new ApplicationEntitlementError('INVALID_COMMAND')
-  const observed = await readGovernanceStore(root)
+  const observed = await readGovernanceStore(root, 'publication')
   const replay = replayReceipt(observed.document, request)
   if (replay) return replay
   const committed = await commitGovernanceMutation(root, request.expectedGovernanceRevision, async (current, source) => {
@@ -207,7 +207,7 @@ export async function publishFinancialManagementGrant(root: string, actor: Gover
 }
 
 export async function readFinancialManagementGrantReceipt(root: string, commandId: string) {
-  const current = await readGovernanceStore(root)
+  const current = await readGovernanceStore(root, 'publication')
   return current.document.commandReceipts.find((entry) => entry.commandId === commandId) ?? {
     contractVersion: 'orgmaster.governance-command-receipt.v2' as const, commandId, requestHash: '', previewHash: '', receiptStatus: 'not_found' as const, acceptedAt: null, terminalAt: null, decisionCode: 'COMMAND_NOT_FOUND', auditReference: null, securityAlertReference: null, sessionRefresh: 'pending' as const, governanceRevision: current.revision, replayed: false, attempt: 0,
   }

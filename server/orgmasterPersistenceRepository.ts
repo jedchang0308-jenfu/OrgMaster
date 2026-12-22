@@ -358,7 +358,7 @@ export async function readCurrentGovernanceArtifact() {
   if (!usesCloudSqlPersistence() || transactionDatabase.getStore() || localSandboxPersistenceTarget.getStore()) return null
   try {
     const result = await database().query<{ document: unknown; revision: string }>(
-      'SELECT document, revision FROM orgmaster_core.read_current_governance_document_v1()')
+      'SELECT document - \'draft\' AS document, revision FROM orgmaster_core.read_current_governance_document_v1()')
     if (result.rowCount !== 1) throw new OrgmasterPersistenceError('PERSISTENCE_ARTIFACT_NOT_FOUND')
     const row = result.rows[0]
     if (!/^[a-f0-9]{64}$/.test(row.revision)) throw new OrgmasterPersistenceError('PERSISTENCE_READ_FAILED')

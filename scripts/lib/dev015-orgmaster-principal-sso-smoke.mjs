@@ -23,6 +23,30 @@ function location(response, origin, path) {
   return url
 }
 
+async function verifyCurrentGovernance(call, app, orgCookie, principal, observations) {
+  async function read(path, code) {
+    const response = await call(app + '/api/orgmaster/governance/' + path, { headers: { Cookie: orgCookie } })
+    if (response.status !== 200 || response.headers.get('location')) fail(code)
+    return response.json().catch(() => fail(code))
+  }
+  const session = await read('session', 'SSO_SMOKE_GOVERNANCE_SESSION_INVALID')
+  if (session?.contractVersion !== 'orgmaster.frontend-permission-projection.v1' || session.applicationId !== 'orgmaster'
+    || session.principalId !== principal || session.permissions?.['orgmaster.identity.view'] !== true
+    || typeof session.governanceRevision !== 'string' || !session.governanceRevision)
+    fail('SSO_SMOKE_GOVERNANCE_SESSION_INVALID')
+  observations.push({ id: 'governance-session', status: 200 })
+
+  // Each GET can observe a different valid revision. Never retain links or depend on a particular employee.
+  const current = await read('?view=current', 'SSO_SMOKE_CURRENT_LINKS_INVALID')
+  const fields = new Set(['id', 'employeeId', 'principalId', 'issuer', 'status', 'subjectHint', 'accountType'])
+  if (current?.contractVersion !== 'orgmaster.governance-user-links.v1' || Object.keys(current).length !== 3
+    || typeof current.revision !== 'string' || !current.revision || !Array.isArray(current.links)
+    || !current.links.every(link => typeof link?.subjectHint === 'string' && /^••••(?:.{4})?$/u.test(link.subjectHint)
+      && Object.keys(link).every(key => fields.has(key))))
+    fail('SSO_SMOKE_CURRENT_LINKS_INVALID')
+  observations.push({ id: 'governance-current-links', status: 200 })
+}
+
 export async function runOrgmasterPrincipalSsoSmoke({
   fetchImpl, brokerOrigin, appOrigin, canonicalOrigin, idToken,
   mePath, logoutPath, authenticatedProbes, negativeProbes, tokenExpiresInSeconds, now = () => new Date().toISOString(),
@@ -70,10 +94,14 @@ export async function runOrgmasterPrincipalSsoSmoke({
     if (response.status !== probe.expectedStatus || response.headers.get('location')) fail('SSO_SMOKE_NEGATIVE_PROBE_FAILED')
     observations.push({ id: probe.id, status: response.status })
   }
+  const governanceFailure = app === canonical
+    ? await verifyCurrentGovernance(call, app, orgCookie, expectedPrincipal, observations).catch(error => error instanceof Error ? error : new Error('SSO_SMOKE_GOVERNANCE_READ_FAILED'))
+    : null
   const logout = await call(app + logoutPath, { method: 'POST', headers: { Origin: canonical, Cookie: orgCookie, 'Content-Type': 'application/json' }, body: '{}' })
   if (logout.status !== 200) fail('SSO_SMOKE_LOGOUT_FAILED')
   const revoked = await call(app + mePath, { headers: { Cookie: orgCookie } })
   if (revoked.status !== 401) fail('SSO_SMOKE_REVOCATION_FAILED')
+  if (governanceFailure) throw governanceFailure
   observations.push({ id: 'session-revoked', status: revoked.status })
   return { origin: app, tokenSource: 'FIREBASE_REFRESH_TOKEN_PLATFORM_SSO_V2', tokenExpiresInSeconds, observations, status: 'PASS', observedAt: now() }
 }

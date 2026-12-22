@@ -1568,6 +1568,14 @@ PR217 合併後，normal tool rotation `--check` 在 build／Job／SQL 前因 `T
 
 DEV-038 的根網址預設請求保留舊版逐字回應。另以同一 canonical origin 探測狀態、本人 API 和 HTML 導覽，要求全部為原維護文字，或全部為 v1（狀態與 API 回 SERVICE_MAINTENANCE，畫面明示 OrgMaster 維護與重試時間）。各路徑必須 503、no-store、Retry-After 60、無 Cookie，禁止混用、重新導向或以健康檢查代替。保留容量、排空與回復程序。預告來源與實際切流待驗，不能用建置完成推定已通知。
 
+### JENFU/DEV-025 生效政策與草稿隔離
+
+第 140 筆為 `143_dev025_effective_governance.sql`。沿用下節的單筆追加流程，改用 `--dev025-effective-append`、`025-EFFECTIVE-GOVERNANCE` 及同一來源的工具映像輪替收據。只允許原生完整發布，不能混用預告追加、其他遷移、憑證輪替或純遷移模式。先以 `--check` 核對來源及原 139 筆封存內容。程式與工具依共同契約鎖定來源和交易內文，交易僅更新自有治理函式，保留員工、指派與歷史。
+
+執行器只接受既有 139 筆加一，或完整 140 筆重驗且套用數為零。查核正式收據的來源、清單、筆數及跨資料庫拒絕。採用後的一般發布沿封存清單重建，不再帶追加參數。回復時保留向前遷移，候選不相容則停止受影響操作並向前修正。維護公告仍沿第 139 筆的既有工具。
+
+本次事故另以同一工具執行 `--operation-mode,DEV025_FMS_READBACK,<releaseId>,<intent sha256>,read`。沿用下節的來源及帳本驗證，固定查台北 2026-12-22 21:29 至 21:32 前建立的財務撤權操作。唯讀交易依原命令核驗準備及終態收據，僅保留操作摘要、時間、決策及核對結果於同次發布的 `fms-receipts-<execution>.json`。空集合、收據缺漏或無法對應原事件均不得判定成功。禁止重送撤權或修改資料。
+
 ### JENFU/DEV-025 預告交接
 
 開發 migration 142_release_notice_v1.sql 建立本站單筆公告。runtime 只能讀公開欄位。scripts/lib/release-notice-owner.mjs 由核實來源及目標的 owner 以原 migrator 連線使用，在同一受控發布取得 noticeGeneration 後，使用 changeNotice 發布、延期或取消。releaseDigest 必須綁定本次不可變發布識別，禁止接收瀏覽器輸入。eventId 另用公開 UUID，延期與取消保留相同識別。競爭或不明結果先由 owner 讀回核對，不以新版本號盲重送。有效期最多 24 小時。過期只撤除提示，維護仍由流量與實際服務判斷。
@@ -1577,3 +1585,5 @@ DEV-038 的根網址預設請求保留舊版逐字回應。另以同一 canonica
 原生 138 → 139 僅適用 full_release。先核對原工具輪替計畫僅變更 migration Job 映像，沿原流程取得受保護同一來源的工具收據，使用 `npm run deploy:production -- --check --dev025-notice-append --tool-image-rotation-ref=<app-infra URI>#sha256=<digest>`。預檢通過後才移除 `--check`。禁止混合其他模式或修改既有 SQL。回復保留相容資料表並依既有程序恢復舊版流量，尚未建表的舊版環境繼續提供原服務狀態。139 已採用後的一般發布依封存 manifest 重建，不重跑追加。
 
 後續受保護發布先使用原生 `--prepare-only` 取得 release-intent.json 的 releaseId 與檔案 SHA-256。透過既有 `orgmaster-prod-migration-runner` 的 args 覆寫執行 `--operation-mode,DEV025_NOTICE,<releaseId>,<sha256>,read`。此處逗點區隔 argv。讀回 generation 後可將末項 read 改為 `schedule,<generation>,<UUIDv4>,<all|writes>,<startsAt>,<expiresAt>`、`reschedule,<generation>,<相同UUID>,<all|writes>,<startsAt>,<expiresAt>` 或 `cancel,<generation>,<相同UUID>`。UTC 時間須為未來且有效期不得超過該次發布期限。收據依執行識別寫在 `receipts/releases/<releaseId>/<sha256>/notice-<execution>.json`，結果不明先 read，禁止盲目重送。依原生 resume-capsule-ref 在期限內發布。公告起點到達即停止提示，維護只由真實服務狀態確認，公開投影不含 releaseId、摘要及 generation。
+
+DEV-025 正式 canonical 以同一次發布驗證登入，在登出前讀取 `/api/orgmaster/governance/session` 核對本人及 `orgmaster.identity.view`，再用 `/api/orgmaster/governance/?view=current` 核對生效連結格式及遮罩。兩次查詢之間允許合法版本切換。沒有固定員工或筆數要求，收據只記檢查項目及狀態，不保存回應。候選 Workflow 維持原生本人查詢及匿名拒絕驗證。

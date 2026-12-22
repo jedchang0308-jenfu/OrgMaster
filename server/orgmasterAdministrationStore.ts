@@ -1,7 +1,7 @@
 import { parseProjetCommand } from './projetCompatibility'
 import { randomUUID } from 'node:crypto'
 import type { OrgmasterDatabase } from './orgmasterDatabase'
-import { loadOrganizationSource, readExistingGovernanceStore } from './orgmasterGovernanceStore'
+import { loadOrganizationSource, readGovernanceForDisplay } from './orgmasterGovernanceStore'
 import { currentPersistenceTransactionDatabase, persistenceActorContext, usesCloudSqlPersistence, withPersistenceTransaction, withOrgmasterPdmPublication } from './orgmasterPersistenceRepository'
 import { evaluateVerifiedPrincipalPermission } from '../src/governance/evaluatePermission'
 import { AdministrationError, administrationHash, administrationPolicy, administrationRequestHash, applyAdministrativeGrantBatchCommand, applyAdministrativeGrantCommand, assertPlatformAdministrator, publishedAdministrationPolicy, type AdministrationCatalogBindings, type AdministrationCommand } from '../src/governance/administration'
@@ -92,7 +92,7 @@ export function administrationDatabaseError(error:unknown):AdministrationError {
 async function runStore<T>(root:string,run:(store:ReturnType<typeof createAdministrationStore>)=>Promise<T>) {
  if(!usesCloudSqlPersistence()) throw new AdministrationError('ADMINISTRATION_DEPENDENCY_UNAVAILABLE')
  return withPersistenceTransaction(async()=>run(createAdministrationStore({database:currentPersistenceTransactionDatabase(),readSnapshot:async()=>{
-  const current=await readExistingGovernanceStore(root);const source=await withAdministrativePrincipalSource(await loadOrganizationSource(root),currentPersistenceTransactionDatabase())
+  const current=await readGovernanceForDisplay(root);const source=await withAdministrativePrincipalSource(await loadOrganizationSource(root),currentPersistenceTransactionDatabase())
   const environmentKey=(await currentPersistenceTransactionDatabase().query('SELECT current_database() AS environment')).rows[0].environment
   let productionErpReady=false
   if(environmentKey==='jenfu_prod'){

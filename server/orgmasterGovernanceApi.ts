@@ -5,7 +5,7 @@ import { readFinancialEmployeeDirectory } from './fmsEmployeeDirectory'
 import { financialWorkspaceReturnUrl } from './fmsWorkspaceNavigation'
 import { ORGMASTER_PERMISSIONS } from '../src/governance/aiPdmCatalog'
 import type { Connect, Plugin, PreviewServer, ViteDevServer } from 'vite'
-import { applyDraftCommand, publishGovernance, readGovernanceAudit, readGovernanceCommandResult, readGovernanceForDisplay, readGovernanceStore, validateAssignmentCandidate, GovernanceStoreError } from './orgmasterGovernanceStore'
+import { applyDraftCommand, publishGovernance, readGovernanceAudit, readGovernanceCommandResult, readGovernanceForDisplay, readDraftIssues, activeEditingView, readGovernanceStore, validateAssignmentCandidate, GovernanceStoreError } from './orgmasterGovernanceStore'
 import { developmentPermissionForActor, resolveDevelopmentIdentity } from './orgmasterGovernanceIdentity'
 import { withGovernanceSessionReadDiagnostic } from './orgmasterGovernanceReadDiagnostic'
 import { evaluateVerifiedPrincipalPermission, hasEffectiveOrgmasterWorkspaceRole } from '../src/governance/evaluatePermission'
@@ -314,7 +314,13 @@ async function handle(request: IncomingMessage, response: ServerResponse, root: 
     ? catalogOptions.persistence.read : readGovernanceStore
   const usersView = request.method === 'GET' && path === '/' && url.searchParams.get('view') === 'current'
   const cleanup = path === '/draft/missing-assignments' && request.method === 'PATCH' && !!readVerifiedRequestIdentity(request)
-  const readStore = () => cleanup || (request.method === 'GET' && (path === '/session' || usersView) && readVerifiedRequestIdentity(request))
+  const inspect = path === '/draft/missing-assignments' && request.method === 'GET' && !!readVerifiedRequestIdentity(request)
+  const assignmentsView = request.method === 'GET' && path === '/' && url.searchParams.get('view') === 'assignments'
+  const effectiveCommand = path === '/changes' || path === '/validate/assignment' || path === '/employee-recommendations'
+  const applicationCommand = path.startsWith('/applications/') || path.startsWith('/privileged-assignments')
+  const readStore = () => applicationCommand && !catalogOptions.persistence && readVerifiedRequestIdentity(request)
+    ? readGovernanceStore(root, 'publication')
+    : inspect || cleanup || ((effectiveCommand || assignmentsView || usersView || path === '/session') && readVerifiedRequestIdentity(request))
     ? readGovernanceForDisplay(root) : readCurrent(root)
   const governanceRead = actor.issuer === LOCAL_IDENTITY_ISSUER
     ? withOrgmasterLocalPrincipalDiagnosticContext(readStore)
@@ -329,9 +335,14 @@ async function handle(request: IncomingMessage, response: ServerResponse, root: 
       throw new GovernanceStoreError('ORGMASTER_SOURCE_UNAVAILABLE')
     }
     throw error
-  }); const document = current.document
+  }); const document = assignmentsView || effectiveCommand ? activeEditingView(current.document) : current.document
   const at = new Date().toISOString()
   const workspaceAccess = hasEffectiveOrgmasterWorkspaceRole(document, actor, at)
+  if (inspect) {
+    if (!workspaceAccess || !canManage(document, actor)) throw new GovernanceStoreError('GOVERNANCE_ADMIN_REQUIRED')
+    sendJson(response, 200, await readDraftIssues(root, current.revision), current.revision)
+    return
+  }
   if (cleanup) {
     if (!workspaceAccess || !canManage(document, actor)) throw new GovernanceStoreError('GOVERNANCE_ADMIN_REQUIRED')
     const body = await parseBody(request)
@@ -354,7 +365,7 @@ async function handle(request: IncomingMessage, response: ServerResponse, root: 
     const onClose = () => controller.abort()
     response.once('close', onClose)
     try {
-      const result = await recommendGovernanceEmployees(root, body, current, actor, controller.signal)
+      const result = await recommendGovernanceEmployees(root, body, { ...current, document }, actor, controller.signal)
       if (!response.destroyed) sendJson(response, 200, result, current.revision)
     } catch (error) {
       if (response.destroyed || controller.signal.aborted) return
@@ -369,8 +380,6 @@ async function handle(request: IncomingMessage, response: ServerResponse, root: 
     sendJson(response, 200, {
       contractVersion: 'orgmaster.frontend-permission-projection.v1', applicationId: 'orgmaster',
       principalId: actor.principalId, generatedAt: new Date().toISOString(), governanceRevision: current.revision,
-      ...('missingAssignments' in current && workspaceAccess && canManage(document, actor)
-        ? { missingAssignments: current.missingAssignments } : {}),
       // v1 is the frozen 15-key administration projection. Business guards
       // evaluate their registered actions separately, including App full access.
       permissions: Object.fromEntries(ORGMASTER_PERMISSIONS.map(({ code }) => [code, canPermission(document, actor, code)])),
@@ -379,19 +388,22 @@ async function handle(request: IncomingMessage, response: ServerResponse, root: 
     return
   }
   if (path === '/' && request.method === 'GET') {
+    if (!canManage(document, actor) && !(usersView && canPermission(document, actor, 'orgmaster.identity.view')))
+      throw new GovernanceStoreError('GOVERNANCE_ADMIN_REQUIRED')
     const activeVersion = document.publishedVersions.find(version => version.id === document.activePolicyVersionId)
     if (activeVersion && !activeVersion.organizationSnapshot) throw new GovernanceStoreError('GOVERNANCE_READ_FAILED')
     if (usersView) {
       // The user detail dialog needs the masked link and the first current
       // admission only. Do not leak draft fields, audit data, catalog proofs
       // or command receipts. This is deliberately not a governance snapshot.
+      if (activeVersion?.kind !== 'assignment-governance-v3') throw new GovernanceStoreError('GOVERNANCE_READ_FAILED')
       const accounts = new Map<string, string>()
-      for (const row of document.draft.principalAdmissions ?? []) {
+      for (const row of activeVersion.policy.principalAdmissions ?? []) {
         if (row.identityLinkId !== null && row.status === 'active' && !accounts.has(row.identityLinkId)) {
           accounts.set(row.identityLinkId, row.accountType)
         }
       }
-      const links = document.draft.identityLinks.map(link => ({
+      const links = activeVersion.policy.identityLinks.map(link => ({
         id: link.id, employeeId: link.employeeId, principalId: link.principalId, issuer: link.issuer,
         status: link.status, subjectHint: sanitizeIdentity(link).subjectHint, accountType: accounts.get(link.id) ?? null,
       }))
@@ -537,7 +549,7 @@ async function handle(request: IncomingMessage, response: ServerResponse, root: 
       || (command.type !== 'ADOPT_ROLE_CATALOG' && !ensureCommandShape(command))
       || typeof command.commandId !== 'string' || typeof command.reason !== 'string') throw new GovernanceStoreError('INVALID_COMMAND')
     const result = await publishGovernanceChange(root, String(body.expectedRevision ?? ''), command, actor, governanceWriteContext(body))
-    sendJson(response, 200, { status: result.status, document: sanitizedDocument(result.document), revision: result.revision }, result.revision)
+    sendJson(response, 200, { status: result.status, document: sanitizedDocument(activeEditingView(result.document)), revision: result.revision }, result.revision)
     return
   }
   if (path === '/draft' && request.method === 'PATCH') {

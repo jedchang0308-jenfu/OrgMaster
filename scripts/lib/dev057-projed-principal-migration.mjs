@@ -1,4 +1,4 @@
-import { assertNoticeEntries, RELEASE_NOTICE_ENTRY } from './dev025-release-notice-contract.mjs'
+import { assertEffectiveEntries, EFFECTIVE_ENTRY, assertNoticeEntries, RELEASE_NOTICE_ENTRY } from './dev025-release-notice-contract.mjs'
 import { assertAiConnectionEntries } from './dev074-ai-connection-migration.mjs'
 import { LOGIN_RELEASED_COUNTS, assertPriorLoginEntries, LOGIN_PERFORMANCE_ENTRY, assertLoginPerformanceEntries } from './dev057-login-performance-migration.mjs'
 import { GOVERNANCE_READ_ENTRY, assertGovernanceReadEntries } from './dev057-governance-read-migration.mjs'
@@ -68,6 +68,7 @@ export function assertReviewedOrgmasterMigrationEntries(entries) {
   if (LOGIN_RELEASED_COUNTS.includes(entries?.length)) return assertPriorLoginEntries(entries)
   if (entries?.at(-1)?.path === LOGIN_PERFORMANCE_ENTRY.path) return assertLoginPerformanceEntries(entries)
   if (entries?.at(-1)?.path === GOVERNANCE_READ_ENTRY.path) return assertGovernanceReadEntries(entries)
+  if (entries?.at(-1)?.path === EFFECTIVE_ENTRY.path) return assertEffectiveEntries(entries)
   if (entries?.at(-1)?.path === RELEASE_NOTICE_ENTRY.path) return assertNoticeEntries(entries)
   if (entries?.at(-1)?.path === UNIFIED_ROOT_ENTRY.path) return assertUnifiedRootEntries(entries)
   if (entries?.at(-1)?.path === PROJET_NAME_ENTRY.path) return assertProjetNameEntries(entries)
