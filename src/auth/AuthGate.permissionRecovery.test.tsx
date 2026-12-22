@@ -2,6 +2,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as portal from './platformLogout'
 import { writesBlocked } from '../continuity'
 import { AuthGate, useAuthSession } from './AuthGate'
 import { OrgMasterPermissionProvider, useOrgMasterPermissions } from './OrgMasterPermissionProvider'
@@ -209,6 +210,65 @@ describe('foreground and reconnect checks', () => {
       expect(writesBlocked()).toBe(false)
       expect(fetcher).toHaveBeenCalledTimes(2)
     }
+  })
+
+  it('A07 coalesces ambiguous business 401s, keeps 403 local and never replays a request', async () => {
+    const { orgMasterPermissionFetch } = await import('./permissionInvalidation')
+    await mount()
+    const editor = host.querySelector('[data-phase]')!
+    fetcher.mockResolvedValueOnce(Response.json({error:'FORBIDDEN'},{status:403}))
+    await act(async () => { await orgMasterPermissionFetch('/api/limited',{method:'POST'}) })
+    expect(host.querySelector('[data-phase]')).toBe(editor)
+    expect(api.getCurrentSession).toHaveBeenCalledTimes(1)
+    const verification = deferred<typeof session>()
+    api.getCurrentSession.mockReturnValueOnce(verification.promise)
+    for (let i=0;i<2;i++) fetcher.mockResolvedValueOnce(Response.json({error:'UNAUTHORIZED'},{status:401}))
+    await act(async () => { await Promise.all([orgMasterPermissionFetch('/api/a'),orgMasterPermissionFetch('/api/b')]) })
+    expect(api.getCurrentSession).toHaveBeenCalledTimes(2)
+    expect(writesBlocked()).toBe(true)
+    expect(editor.closest('[hidden]')).not.toBeNull()
+    await act(async () => verification.resolve(session))
+    expect(host.querySelector('[data-phase]')).toBe(editor)
+    expect(writesBlocked()).toBe(false)
+    expect(fetcher.mock.calls.filter(([url])=>!url.endsWith('/session'))).toHaveLength(3)
+    expect(api.logoutCurrentSession).not.toHaveBeenCalled()
+  })
+  it.each(['late-success','late-401'] as const)('A07 another tab fences %s and only the new native result applies', async late => {
+    const channels = new Set<Channel>()
+    class Channel {
+      onmessage: ((event: {data: string}) => void) | null = null
+      constructor() { channels.add(this) }
+      postMessage(data:string) { for (const peer of channels) if (peer !== this) peer.onmessage?.({data}) }
+      close() { channels.delete(this) }
+    }
+    vi.stubGlobal('BroadcastChannel',Channel)
+    const peer = new Channel()
+    vi.spyOn(portal,'isLinkedPortal').mockReturnValue(true)
+    const old = deferred<typeof session>()
+    api.getCurrentSession.mockResolvedValueOnce(session).mockReturnValueOnce(old.promise)
+    await mount()
+    await act(async () => { await vi.advanceTimersByTimeAsync(65000) })
+    expect(api.getCurrentSession).toHaveBeenCalledTimes(2)
+    if (late === 'late-success') api.getCurrentSession.mockRejectedValueOnce(new AuthApiError(401,'auth_session_invalid'))
+    await act(async () => peer.postMessage('session-ended'))
+    expect(api.getCurrentSession).toHaveBeenCalledTimes(3)
+    await act(async () => {
+      if (late === 'late-success') old.resolve(session)
+      else old.reject(new AuthApiError(401,'auth_session_invalid'))
+    })
+    expect(host.querySelector('[data-phase]') !== null).toBe(late === 'late-401')
+    expect(api.logoutCurrentSession).not.toHaveBeenCalled()
+    peer.close()
+  })
+
+  it('A07 discovers a remote revocation while visible without a foreground transition or a business request', async () => {
+    vi.spyOn(portal,'isLinkedPortal').mockReturnValue(true)
+    await mount()
+    api.getCurrentSession.mockRejectedValueOnce(new AuthApiError(401,'auth_epoch_stale'))
+    await act(async () => { await vi.advanceTimersByTimeAsync(65000) })
+    expect(host.textContent).toContain('登入已失效')
+    expect(api.getCurrentSession).toHaveBeenLastCalledWith(expect.any(AbortSignal),true)
+    expect(host.querySelector('[data-phase]')).toBeNull()
   })
 
   it('ignores an obsolete 401 after reconnect but honors a fresh revocation', async () => {

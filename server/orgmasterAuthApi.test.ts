@@ -81,7 +81,11 @@ describe('OrgMaster auth middleware', () => {
     }
     expect(session.expiresAt).toBe(new Date(deadline).toISOString())
     sessions.set(key,{...session,revokedAt:new Date(deadline).toISOString()})
-    expect((await read('/api/auth/me',true)).status).toBe(401)
+    for (const passive of [true,false]) {
+      const denied = await read('/api/auth/me',passive)
+      expect(denied.status).toBe(401)
+      expect(denied.headers.has('set-cookie')).toBe(false)
+    }
     if (local) {
       sessions.set(key,session)
       vi.stubEnv('K_SERVICE','orgmaster')
@@ -118,6 +122,56 @@ describe('OrgMaster auth middleware', () => {
     sessions.set(key,{...session,expiresAt:'2020-01-01T00:00:00Z'})
     expect((await fetch(base+'/api/protected',{headers})).status).toBe(401)
     expect(admission).toHaveBeenCalledTimes(7);expect(businessReads).toBe(4)
+  })
+
+  it('A07 scopes native logout to the current cookie, denies both devices on revocation and never clears a newer login from GET', async () => {
+    const {runtime,config,sessions} = configuredRuntime()
+    const business = vi.fn()
+    const base = await listen(runtime,business)
+    config.publicBaseUrl = new URL(base)
+    let epoch = 0
+    let allowed = true
+    runtime.sessions!.readAdmissionState = async () => ({admissionValid:allowed,principalId:'principal-1',authEpoch:epoch,revokedBefore:null})
+    const issue = (id:string) => {
+      sessions.set(hashSessionToken(config.sessionHashPepper,id),{id,identityIssuer:config.identityIssuer,identitySubject:'uid-1',
+        principalId:'principal-1',employeeId:'employee-1',authEpoch:0,sessionSchemaVersion:2,epochKind:'principal',principalAuthEpoch:epoch,
+        issuedAt:new Date().toISOString(),authenticatedAt:new Date().toISOString(),expiresAt:'2099-01-01T00:00:00Z',revokedAt:null,assuranceLevel:'aal1'})
+      return cookieFor(runtime,id)
+    }
+    const device = issue('first')
+    const other = issue('second')
+    const read = async (cookie:string,status:number,path='/api/protected') => {
+      const response = await fetch(base+path,{headers:{cookie}})
+      expect(response.status).toBe(status)
+      expect(response.headers.has('set-cookie')).toBe(false)
+      await response.arrayBuffer()
+    }
+    await read(device,200)
+    await read(other,200)
+    let entered!: () => void, finish!: () => void
+    const started = new Promise<void>(resolve => { entered = resolve })
+    const release = new Promise<void>(resolve => { finish = resolve })
+    runtime.readSessionEmail = async () => { entered(); await release; return null }
+    const delayed = read(device,200,'/api/auth/me')
+    await started
+    const logout = await fetch(base+'/api/auth/logout',{method:'POST',headers:{cookie:device,origin:base,'content-type':'application/json'},body:'{}'})
+    expect(logout.status).toBe(200)
+    expect(logout.headers.get('set-cookie')).toContain('Max-Age=0')
+    const fresh = issue('third')
+    finish()
+    await delayed
+    await Promise.all([read(device,401),read(device,401,'/api/auth/me')])
+    await read(other,200)
+    await read(fresh,200)
+    epoch++
+    await Promise.all([read(other,401),read(fresh,401),read(fresh,401,'/api/auth/me')])
+    const current = issue('fourth')
+    await read(current,200)
+    allowed = false
+    await read(current,401)
+    await read(current,401,'/api/auth/me')
+    expect(business).toHaveBeenCalledTimes(5)
+    expect(runtime.sessions!.revokeByHash).toHaveBeenCalledTimes(1)
   })
 
   it('fails closed if the admission source fails or returns another Principal',async()=>{

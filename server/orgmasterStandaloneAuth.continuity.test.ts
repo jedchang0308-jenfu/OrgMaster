@@ -54,7 +54,11 @@ it('A12 solo uses only an explicit persistent policy, and a probe cannot refresh
       expect(heartbeats).toBe(before + 1)
     }
     epoch++
-    expect((await read(true)).status).toBe(401)
+    for (const passive of [true,false]) {
+      const denied = await read(passive)
+      expect(denied.status).toBe(401)
+      expect(denied.headers.has('set-cookie')).toBe(false)
+    }
     epoch--
     row.local_persistent = false
     clock.mockReturnValue(deadline)

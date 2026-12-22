@@ -5,7 +5,7 @@ import { requestPlatformLogout } from './platformLogout'
 import { readStatus, blockWrites, watchInterruption, type ScheduledNotice } from '../continuity'
 import { invalidateOrgMasterPermissions } from './permissionInvalidation'
 import { InlineSpinner } from '../components/InlineSpinner'
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { AuthApiError, getAuthMode, getCurrentSession, getDevelopmentAuthMode, loginDevelopmentProfile, logoutCurrentSession, type AuthModeResponse, type AuthSessionView, type DevelopmentAuthMode, type DevelopmentAuthProfileView } from './authApiClient'
 
 export interface AuthSessionContextValue {
@@ -15,6 +15,7 @@ export interface AuthSessionContextValue {
   phase: 'active' | 'processing' | 'failed'
   logout: () => Promise<void>
   recoverSession: () => Promise<void>
+  recheckSession?: () => void
 }
 
 const AuthSessionContext = createContext<AuthSessionContextValue | null>(null)
@@ -81,6 +82,11 @@ function watchPage(pause: () => void, resume: () => void) {
   }
 }
 
+// A same-origin message is a hint to recheck, never evidence of identity or revocation.
+function sessionChannel() {
+  try { return new window.BroadcastChannel('orgmaster.session.v1') } catch { return null }
+}
+
 export function AuthGate({ children }: { children: ReactNode }) {
   const [state, setState] = useState<GateState>({ kind: 'loading' })
   const [busy, setBusy] = useState(false)
@@ -96,6 +102,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const [concealed, setConcealed] = useState(false)
   const [needsLogin, setNeedsLogin] = useState(false)
   const checkLogin = useRef<() => void>(() => {})
+  const recheckSession = useCallback(() => checkLogin.current(), [])
   const activeSession = state.kind === 'authenticated' ? state.session : null
   const principal = activeSession?.user.principalId
   const employee = activeSession?.user.employeeId
@@ -115,6 +122,19 @@ export function AuthGate({ children }: { children: ReactNode }) {
     let deadline = initialExpiry ? Date.parse(initialExpiry) : Infinity
     let deadlineTimer: number | undefined
     let awaitingLogin = false
+    const linked = isLinkedPortal()
+    let lastCheck = Date.now()
+    const validate = async (signal: AbortSignal) => {
+      const session = await getCurrentSession(signal, true)
+      if (signal.aborted) return null
+      if (session.user.principalId !== principal || session.user.employeeId !== employee ||
+          (assurance === 'aal2' && session.assuranceLevel !== 'aal2')) {
+        setState({ kind: 'expired' })
+        return null
+      }
+      lastCheck = Date.now()
+      return session
+    }
     const armExpiry = () => {
       window.clearTimeout(deadlineTimer)
       if (!canHandoff || !Number.isFinite(deadline)) return
@@ -143,6 +163,20 @@ export function AuthGate({ children }: { children: ReactNode }) {
         const status = await readStatus(AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
           .catch(() => ({ state: 'unknown', retry: undefined, schedule: undefined, validUntil: undefined }))
         if (controller.signal.aborted) return
+        // A visible tab may never regain focus when another device signs out.
+        // Piggyback on the normal check, without touching the permission tree on success.
+        if (linked && !restricted && !identity && !['maintenance','all'].includes(status.state)
+            && Date.now() - lastCheck >= 60000) {
+          try {
+            if (!await validate(controller.signal)) return
+          } catch (error) {
+            if (controller.signal.aborted) return
+            restricted = true
+            setConcealed(true)
+            blockWrites(true)
+            throw error
+          }
+        }
         if (status.state === 'unknown' && !identity && !restricted) throw Error('status unavailable')
         // An older revision may not implement the status route. Once the
         // service has stopped writes, neither a 404 nor the clock lifts it.
@@ -168,13 +202,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
           blockWrites(true)
           restricted = true
           setNotice('正在確認目前身分…')
-          const session = await getCurrentSession(controller.signal, true)
-          if (controller.signal.aborted) return
-          if (session.user.principalId !== principal || session.user.employeeId !== employee ||
-              (assurance === 'aal2' && session.assuranceLevel !== 'aal2')) {
-            setState({ kind: 'expired' })
-            return
-          }
+          const session = await validate(controller.signal)
+          if (!session) return
           if (status.state === 'ready' && !(Number(status.validUntil) > Date.now())) {
             setNotice('服務確認已逾時，請保留輸入。')
             seconds = 15
@@ -262,6 +291,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
     armExpiry()
     checkLogin.current = resume
     const unwatch = watchPage(suspend, resume)
+    const channel = sessionChannel()
+    if (channel) channel.onmessage = event => {
+      if (event.data !== 'session-ended') return
+      suspend()
+      if (pageAvailable()) resume()
+    }
     const stopInterruption = watchInterruption((reason, retry) => {
       cancel()
       held ||= reason === 'maintenance'
@@ -276,6 +311,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     window.addEventListener('vite:preloadError', assets)
     return () => {
       unwatch()
+      channel?.close()
       stopInterruption()
       window.clearTimeout(deadlineTimer)
       checkLogin.current = () => {}
@@ -427,6 +463,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
     setState({ kind: 'logout-processing', session: previous.session, mode: previous.mode, employeeNumberManagementEnabled: previous.employeeNumberManagementEnabled })
     try {
       await logoutCurrentSession()
+      const channel = sessionChannel()
+      try { channel?.postMessage('session-ended') } catch { /* Already signed out. */ }
+      finally { channel?.close() }
       if (previous.session.developmentProfile) {
         try {
           setState({ kind: 'development-login', mode: await getDevelopmentAuthMode() })
@@ -448,6 +487,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       phase: state.kind === 'logout-processing' ? 'processing' : state.kind === 'logout-failed' ? 'failed' : 'active',
       logout,
       recoverSession,
+      recheckSession,
     }}>
       {needsLogin && concealed && <main className="auth-gate">
         <h1>登入已失效</h1>
