@@ -33,7 +33,7 @@ const capture = vi.hoisted(() => ({
   masterDetail: null as ComponentProps<typeof DirectoryDetailPanel> | null,
   canWrite: true,
 }))
-const storage = vi.hoisted(() => ({ index: vi.fn(), load: vi.fn(), create: vi.fn(), save: vi.fn() }))
+const storage = vi.hoisted(() => ({ index: vi.fn(), load: vi.fn(), create: vi.fn(), save: vi.fn(), check: vi.fn(), tracking: vi.fn() }))
 vi.mock('./auth/AuthGate', () => ({ AuthGate: ({ children }: { children: ReactNode }) => children, useAuthSession: () => null }))
 vi.mock('./auth/OrgMasterPermissionProvider', () => ({
   OrgMasterPermissionProvider: ({ children }: { children: ReactNode }) => children,
@@ -43,6 +43,7 @@ vi.mock('./auth/OrgMasterPermissionProvider', () => ({
   }),
 }))
 vi.mock('./serverWorkspaceStorage', () => ({
+  workspaceSaveTracking: storage.tracking, checkPendingWorkspaceSave: storage.check,
   loadWorkspaceIndex: storage.index, loadWorkspaceVersion: storage.load,
   createWorkspaceDraft: storage.create, saveWorkspaceDocument: storage.save, updateWorkspaceEntryClient: vi.fn(),
 }))
@@ -81,6 +82,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(hover: hover)' || query === '(pointer: fine)', addEventListener: vi.fn(), removeEventListener: vi.fn() }))
   Object.defineProperty(window, 'innerWidth', { value: 1440, configurable: true })
+  storage.tracking.mockResolvedValue('')
   storage.index.mockResolvedValue({ status: 'loaded', value: index })
   storage.load.mockImplementation(async (id: string) => loaded(index.versions.find(version => version.id === id)!))
   storage.create.mockResolvedValue({ status: 'loaded', value: { workspace: index, createdVersionId: draft.id } })
@@ -156,6 +158,45 @@ describe('App duty navigation handoff', () => {
     await act(async () => capture.controller!.openOrFocus('duties', { ...capture.controller!.state.session.panels.duties!.context, dutyId: 'draft-only' }, 'cross-panel'))
     await act(async () => oldHandled())
     expect(capture.map!.requestedDutyId).toBe('draft-only')
+  })
+
+  it('coalesces Save clicks and checks the receipt without replacing later duty edits', async () => {
+    storage.index.mockResolvedValue({ status: 'loaded', value: { ...index, actorPrincipalId: 'writer' } })
+    await render()
+    await selectVersion(draft.id)
+    const edit = async (title: string) => act(async () => {
+      expect(capture.map!.onPositionCommand!({ type: 'PATCH_DUTY', dutyId: 'shared', title })?.status).toBe('applied')
+    })
+    await edit('submitted')
+    const saved = loaded(draft, capture.map!.positionState)
+    storage.save.mockResolvedValueOnce({ status: 'failed', code: 'SAVE_PENDING', message: '待查 123' })
+    await act(async () => { await Promise.all([capture.toolbar!.onSave(), capture.toolbar!.onSave()]) })
+    expect(storage.save).toHaveBeenCalledTimes(1)
+    expect(storage.save.mock.calls[0].at(-1)).toBe('writer')
+    expect(capture.toolbar!.saveTracking).toBe('待查 123')
+    await edit('new input')
+    storage.check.mockResolvedValueOnce({ ...saved, recovered: true })
+    await act(async () => capture.toolbar!.onSave())
+    expect(storage.check).toHaveBeenCalledWith(draft.id, 'writer')
+    expect(storage.save).toHaveBeenCalledTimes(1)
+    await act(async () => { window.dispatchEvent(new Event('pagehide')) })
+    expect(storage.save).toHaveBeenCalledTimes(1)
+    expect(capture.map!.positionState.duties[0].title).toBe('new input')
+    expect(capture.toolbar!.isDirty).toBe(true)
+    expect(capture.toolbar!.saveTracking).toBe('')
+  })
+
+  it('keeps a read-only recovery action after reopening an unchanged draft', async () => {
+    storage.index.mockResolvedValue({ status: 'loaded', value: { ...index, actorPrincipalId: 'writer' } })
+    storage.tracking.mockImplementation(async id => id === draft.id ? '待查 456' : '')
+    await render()
+    await selectVersion(draft.id)
+    expect(capture.toolbar!.saveTracking).toBe('待查 456')
+    storage.check.mockResolvedValueOnce({ ...loaded(draft), recovered: true })
+    await act(async () => capture.toolbar!.onSave())
+    expect(storage.check).toHaveBeenCalledWith(draft.id, 'writer')
+    expect(storage.save).not.toHaveBeenCalled()
+    expect(capture.toolbar!.saveTracking).toBe('')
   })
 
   it('only grants position commands in an authorized active draft and reuses command history', async () => {

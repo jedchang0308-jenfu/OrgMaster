@@ -3,6 +3,7 @@ import { loadWorkspaceIndex, loadWorkspaceVersion } from '../serverWorkspaceStor
 import type { OrgWorkspaceIndex, WorkspaceDocumentResult } from '../versionWorkspace'
 
 interface WorkspaceSynchronizationState {
+  actorPrincipalId?: string
   versionId: string | null
   revision: string | null
   signature: string
@@ -24,8 +25,10 @@ async function synchronize(options: WorkspaceSynchronizationOptions, signal: Abo
   const indexResult = await loadWorkspaceIndex(signal)
   if (signal.aborted) return false
   if (indexResult.status !== 'loaded') return false
-  options.onIndex(indexResult.value)
   const requested = { ...options.current() }
+  // A session change cannot transfer an open editor (or its pending saves) to a new writer.
+  if (requested.actorPrincipalId !== indexResult.value.actorPrincipalId) return false
+  options.onIndex(indexResult.value)
   const version = indexResult.value.versions.find((candidate) => candidate.id === requested.versionId)
   // The index has already validated this exact revision. Keep its visible
   // failure metadata and back off instead of downloading a known-broken body.
@@ -37,7 +40,7 @@ async function synchronize(options: WorkspaceSynchronizationOptions, signal: Abo
   if (incoming.status !== 'loaded') return false
   const current = options.current()
   // A version switch or completed autosave makes this read obsolete.
-  if (current.versionId !== requested.versionId || current.revision !== requested.revision) return true
+  if (current.actorPrincipalId !== requested.actorPrincipalId || current.versionId !== requested.versionId || current.revision !== requested.revision) return true
   if (incoming.value.version.id !== requested.versionId) return false
   const signature = orgStateSignature(incoming.value.document.state)
   if (signature === current.signature) {

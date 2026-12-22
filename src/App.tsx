@@ -106,7 +106,7 @@ import {
   type OrgDocumentKind,
 } from './documentStorage'
 import { initialCharts, type Opening } from './workspace/opening'
-import { loadWorkspaceIndex, loadWorkspaceVersion, saveWorkspaceDocument, createWorkspaceDraft as createWorkspaceDraftRequest, updateWorkspaceEntryClient } from './serverWorkspaceStorage'
+import { loadWorkspaceIndex, loadWorkspaceVersion, saveWorkspaceDocument, checkPendingWorkspaceSave, workspaceSaveTracking, createWorkspaceDraft as createWorkspaceDraftRequest, updateWorkspaceEntryClient } from './serverWorkspaceStorage'
 import { startWorkspaceSynchronization } from './workspace/serverSynchronization'
 import { readDutyConfigurationLocation, type DutyConfigurationExactLane, type DutyConfigurationLocation } from './dutyConfigurationRoute'
 import { canMutateDutyConfiguration } from './dutyConfigurationCapability'
@@ -1371,6 +1371,7 @@ function ProtectedApp() {
     return startWorkspaceSynchronization({
       current: () => ({
         versionId: activeVersionIdRef.current,
+        actorPrincipalId: workspaceIndexRef.current?.actorPrincipalId,
         revision: serverRevisionRef.current,
         signature: currentSignatureRef.current,
         savedSignature: savedSignatureRef.current,
@@ -1394,6 +1395,22 @@ function ProtectedApp() {
 
   const pendingWorkspaceSave = useRef<Promise<boolean> | null>(null)
 
+  const [saveTracking, setSaveTracking] = useState('')
+  const tracking = useRef('')
+  const reviewedSignature = useRef<string | null>(null)
+  const actorId = workspaceIndex?.actorPrincipalId
+  useEffect(() => {
+    let active = true
+    reviewedSignature.current = null
+    setSaveTracking(tracking.current = '')
+    if (serverReady && activeVersionId && actorId) {
+      void workspaceSaveTracking(activeVersionId, actorId).then(message => {
+        if (active && !pendingWorkspaceSave.current) setSaveTracking(tracking.current = message)
+      })
+    }
+    return () => { active = false }
+  }, [activeVersionId, actorId, serverReady])
+
   const persistDraft = useCallback(async () => {
     const targetId = activeVersionIdRef.current
     while (targetId && activeVersionIdRef.current === targetId) {
@@ -1403,25 +1420,31 @@ function ProtectedApp() {
       }
       const version = workspaceIndexRef.current?.versions.find(candidate => candidate.id === targetId)
       if (!version || !serverReadyRef.current || recoveryOpenRef.current || serverHydrationPendingRef.current || !workspaceMutationAllowedRef.current) return false
-      if (currentSignatureRef.current === savedSignatureRef.current) return true
+      if (!tracking.current && currentSignatureRef.current === savedSignatureRef.current) return true
       const submittedSignature = currentSignatureRef.current
+      const submittedRevision = serverRevisionRef.current ?? version.revision
       const document = workspaceSaveDocument(currentStateRef.current, version.kind === 'current' ? 'document' : 'draft')
       const actor = workspaceIndexRef.current?.actorPrincipalId
       const options: [WorkspaceDocumentResult?, string?] = actor
         ? [sectionBase.current, actor] : sectionBase.current ? [sectionBase.current] : []
-      const operation = saveWorkspaceDocument(
-        targetId, document, serverRevisionRef.current ?? version.revision,
+      const operation = (tracking.current && actor ? checkPendingWorkspaceSave(targetId, actor) : saveWorkspaceDocument(
+        targetId, document, submittedRevision,
         version.kind === 'current' ? 'current-maintenance' : 'draft-edit',
         ...options,
-      ).then(saved => {
-        if (activeVersionIdRef.current !== targetId) return false
+      )).then(saved => {
+        if (activeVersionIdRef.current !== targetId || actor !== workspaceIndexRef.current?.actorPrincipalId) return false
+        if (!saved) {
+          setAssignmentNotice('待查紀錄已變更，請先保留輸入並重新載入。')
+          return false
+        }
+        setSaveTracking(tracking.current = saved.status === 'failed' && saved.code === 'SAVE_PENDING' ? saved.message : '')
         setAutoSavePending(false)
         if (saved.status !== 'loaded') {
           setAutoSaveError(true)
-          if (saved.code === 'SAVE_PENDING' || saved.code === 'WRITE_PAUSED') {
+          if (saved.code === 'SAVE_PENDING' || saved.code === 'WRITE_PAUSED' || saved.code === 'SAVE_BUSY' || saved.code === 'SAVE_STORAGE') {
             setAssignmentNotice(saved.message)
           } else if (saved.statusCode === 409) {
-            const message = '版本已被其他視窗更新，請先保留目前輸入再重新載入'
+            const message = saved.code === 'SAVE_SUPERSEDED' ? saved.message : '版本已被其他視窗更新，請先保留目前輸入再重新載入'
             setWorkspaceHydration({ kind: 'conflict', message })
             setAssignmentNotice(message)
             setServerReady(false)
@@ -1431,6 +1454,12 @@ function ProtectedApp() {
           return false
         }
         const signature = orgStateSignature(saved.value.document.state)
+        if ((serverRevisionRef.current && serverRevisionRef.current !== submittedRevision &&
+          serverRevisionRef.current !== saved.value.version.revision) ||
+          (saved.recovered && currentSignatureRef.current === savedSignatureRef.current && signature !== currentSignatureRef.current)) {
+          setAssignmentNotice('已確認上一筆儲存，目前版本已有差異。請先保留輸入並重新載入。')
+          return false
+        }
         savedSignatureRef.current = signature
         sectionBase.current = saved.value.sectionTags ? saved.value : undefined
         serverRevisionRef.current = saved.value.version.revision
@@ -1441,7 +1470,8 @@ function ProtectedApp() {
         updateWorkspaceVersionSummary(saved.value.version)
         setAutoSaveError(false)
         if (saved.recovered && signature !== currentSignatureRef.current) {
-          setAssignmentNotice('已確認上一筆儲存，目前的新輸入尚未儲存。')
+          reviewedSignature.current = currentSignatureRef.current
+          setAssignmentNotice('已確認上一筆儲存，目前的新輸入尚未儲存，請確認後再儲存。')
           return false
         }
         return true
@@ -1546,7 +1576,7 @@ function ProtectedApp() {
       setAssignmentNotice(result.statusCode === 409 ? '版本清單已被其他視窗更新，請重新開啟工作區後再建立草稿' : result.message)
       return
     }
-    setWorkspaceIndex(result.value.workspace)
+    setWorkspaceIndex({ ...result.value.workspace, actorPrincipalId: index.actorPrincipalId })
     const loaded = await hydrateWorkspaceVersion(result.value.createdVersionId)
     setWorkspaceBusy(false)
     workspaceBusyRef.current = false
@@ -1582,7 +1612,7 @@ function ProtectedApp() {
       setAssignmentNotice(result.statusCode === 409 ? '版本清單已被其他視窗更新，請重新開啟工作區後再操作' : result.message)
       return
     }
-    setWorkspaceIndex(result.value)
+    setWorkspaceIndex({ ...result.value, actorPrincipalId: index.actorPrincipalId })
     if (action === 'archive' && versionId === activeVersionIdRef.current) {
       const loaded = await hydrateWorkspaceVersion(result.value.currentVersionId)
       if (loaded.status === 'loaded') setWorkspaceMode('current-view')
@@ -1604,14 +1634,15 @@ function ProtectedApp() {
     }
     setAutoSavePending(true)
     const timer = window.setTimeout(() => {
-      void persistDraft()
+      if (reviewedSignature.current === currentSignatureRef.current) setAutoSavePending(false)
+      else void persistDraft()
     }, AUTO_SAVE_DELAY_MS)
     return () => window.clearTimeout(timer)
   }, [currentSignature, editingEnabled, isDirty, persistDraft, recoveryOpen, serverReady, workspaceMutationAllowed])
 
   useEffect(() => {
     const flushDraft = () => {
-      void persistDraft()
+      if (reviewedSignature.current !== currentSignatureRef.current) void persistDraft()
     }
     const flushWhenHidden = () => {
       if (document.visibilityState === 'hidden') flushDraft()
@@ -3364,6 +3395,7 @@ function ProtectedApp() {
           persistenceKind={persistenceKind}
           autoSavePending={autoSavePending}
           autoSaveError={autoSaveError}
+          saveTracking={saveTracking}
            onSave={saveDocument}
            onSaveCopy={saveDocumentCopy}
            onBackup={backupDocument}

@@ -10,6 +10,7 @@ interface DocumentMenuProps {
   persistenceKind: OrgDocumentKind | null
   autoSavePending: boolean
   autoSaveError: boolean
+  saveTracking?: string
   onSave: () => void
   onSaveCopy: () => void
   onBackup: () => void
@@ -29,6 +30,7 @@ export function DocumentMenu({
   persistenceKind,
   autoSavePending,
   autoSaveError,
+  saveTracking,
   onSave,
   onSaveCopy,
   onBackup,
@@ -58,7 +60,7 @@ export function DocumentMenu({
     setOpen(false)
   }
   const paused = useSyncExternalStore(watchWrites, writesBlocked, writesBlocked)
-  const saveStatus = paused ? '暫停儲存' : autoSaveError ? '儲存失敗・重試'
+  const saveStatus = saveTracking ? '儲存結果待確認' : paused ? '暫停儲存' : autoSaveError ? '儲存失敗・重試'
     : autoSavePending ? '儲存中…' : isDirty ? '尚未儲存'
     : savedAt ? persistenceKind === 'draft' ? '已存至草稿' : '已存至現行版' : ''
 
@@ -81,7 +83,7 @@ export function DocumentMenu({
         <div className="document-menu__panel position-context-menu" role="menu" aria-label="文件操作">
           <div className={isDirty ? 'document-menu__status is-dirty' : 'document-menu__status'} role="status">
             <strong>
-              {autoSaveError
+              {saveTracking || (autoSaveError
                 ? '儲存失敗'
                 : autoSavePending
                   ? <><InlineSpinner />自動保存中…</>
@@ -89,14 +91,14 @@ export function DocumentMenu({
                     ? '有未儲存變更'
                     : persistenceKind === 'draft'
                       ? '已存至草稿'
-                      : '已存至現行版'}
+                      : '已存至現行版')}
             </strong>
             <span>{formatSavedAt(savedAt)}</span>
           </div>
           <div className="position-context-menu__separator" role="separator" />
           {mutationAllowed && <>
             <button type="button" role="menuitem" disabled={paused} onClick={() => run(onSave)}>
-              <Save size={15} /><span>{autoSaveError ? '重試儲存' : '儲存'}</span><kbd>Ctrl+S</kbd>
+              <Save size={15} /><span>{saveTracking ? '查詢儲存結果' : autoSaveError ? '重試儲存' : '儲存'}</span><kbd>Ctrl+S</kbd>
             </button>
             <button type="button" role="menuitem" disabled={paused} onClick={() => run(onSaveCopy)}>
               <Copy size={15} /><span>存副本</span>

@@ -40,9 +40,11 @@ export async function initializeDutyMapDraft(sourceVersionId: string) {
   const state = createDutyMapSeed(target.document.state)
   const document = createOrgDocumentFile(state, 'draft')
   if (orgStateSignature(document.state) === orgStateSignature(target.document.state)) return target
-  const saved = await saveWorkspaceDocument(targetVersionId, document, target.version.revision, 'draft-edit')
+  const saved = await saveWorkspaceDocument(targetVersionId, document, target.version.revision, 'draft-edit', undefined, index.actorPrincipalId)
   if (saved.status === 'loaded') return saved.value
-  // A lost response is read back before deciding whether another save is needed.
+  // Authenticated saves already perform an actor-bound receipt lookup. Matching content
+  // alone is not proof of a commit by this person. Retain standalone local compatibility.
+  if (index.actorPrincipalId || saved.statusCode !== undefined && saved.statusCode < 500) throw new Error(saved.message)
   const readback = await loadWorkspaceVersion(targetVersionId)
   if (readback.status === 'loaded' && orgStateSignature(readback.value.document.state) === orgStateSignature(document.state)) return readback.value
   throw new Error(saved.message)

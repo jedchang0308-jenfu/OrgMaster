@@ -51,6 +51,15 @@ afterEach(() => {
 })
 
 describe('workspace server synchronization', () => {
+  it('does not replace the editor identity or its state through a later index poll', async () => {
+    loadIndex.mockResolvedValue({ status: 'loaded', value: { ...index, actorPrincipalId: 'other-writer' } })
+    const callbacks = start()
+    await vi.advanceTimersByTimeAsync(1600)
+    expect(callbacks.onIndex).not.toHaveBeenCalled()
+    expect(loadVersion).not.toHaveBeenCalled()
+    expect(callbacks.onIncoming).not.toHaveBeenCalled()
+  })
+
   it('keeps the entire slow index/version cycle single-flight and waits after completion', async () => {
     const firstIndex = deferred<Awaited<ReturnType<typeof loadWorkspaceIndex>>>()
     const firstVersion = deferred<Awaited<ReturnType<typeof loadWorkspaceVersion>>>()
