@@ -47,9 +47,14 @@ export function GovernanceProjedExternal({ canManage, principalId }: { canManage
     {rows.length > 0 && <div className="governance-table-wrap"><table className="governance-table"><thead><tr>
       <th>登入識別／聯絡方式</th><th>邀請人／來源</th><th>狀態</th><th>核准人／時間</th><th>最近登入</th><th>公司／備註</th><th>操作</th>
     </tr></thead><tbody>{rows.map(row => <tr key={row.requestId}>
-      <td>{row.principalId ?? '尚未驗證身分'}<br />{row.googleSubject ?? ''}<br />{row.contactEmail}</td>
+      <td>{row.principalId ? <>{row.principalId}<br />{row.googleSubject}<br /></> :
+        row.recognizedAccount ? <><strong>{row.recognizedAccount.name}</strong><br />已驗證使用者<br /></> :
+        <>尚未確認受邀帳號<br /></>}{row.contactEmail}</td>
       <td>{row.inviterPrincipalId}<br />ProJet · {row.boardId}<br />{row.role}</td>
-      <td>{row.decision === 'APPROVED' && row.status === 'PENDING' ? '已核准，等待身分驗證' : labels[row.status]}</td>
+      <td>{row.status !== 'PENDING' ? labels[row.status] :
+        Date.parse(row.expiresAt) <= Date.now() ? '邀請已過期' :
+        row.decision === 'APPROVED' ? (row.recognizedAccount ? '已核准，等待本人接受邀請' : '已核准，等待受邀者登入並接受邀請') :
+        row.principalId ? '已確認受邀帳號，等待核准' : '待核准'}</td>
       <td>{row.approvedBy ?? '—'}<br />{row.approvedAt ? new Date(row.approvedAt).toLocaleString('zh-TW') : ''}</td>
       <td>{row.lastLoginAt ? new Date(row.lastLoginAt).toLocaleString('zh-TW') : '—'}</td>
       <td>{row.company}<br />{canManage ? <input aria-label={`備註 ${row.contactEmail}`} maxLength={2000} value={notes[row.requestId] ?? row.note} onChange={event => setNotes({ ...notes, [row.requestId]: event.target.value })} /> : row.note}</td>

@@ -1,3 +1,5 @@
+import { createUsersService } from './orgmasterUsers'
+import { recognizeInvites } from './projedInviteRecognition'
 import { PROJED_EXTERNAL_VERSION, type ProjedExternalDecision, type ProjedExternalNotification } from '../src/governance/projedExternal'
 import type { GovernanceActorContext } from '../src/governance/types'
 import type { OrgmasterDatabase } from './orgmasterDatabase'
@@ -61,9 +63,17 @@ export function createProjedExternalService(database: Pick<OrgmasterDatabase, 'q
       const request=parseProjedExternalNotification(value)
       return query('SELECT orgmaster_contract.read_projed_external_notification_v1($1::jsonb) AS result',[JSON.stringify(request)])
     },
-    manage(actor: GovernanceActorContext, value?: unknown) {
+    async manage(actor: GovernanceActorContext, value?: unknown) {
       const command = value === undefined ? null : parseProjedExternalDecision(value)
-      return query('SELECT orgmaster_core.manage_projed_external_request_v1($1::jsonb,$2::jsonb) AS result', [JSON.stringify({ ...persistenceActorContext(actor), principalId: actor.principalId }), command ? JSON.stringify(command) : null])
+      const result = await query('SELECT orgmaster_core.manage_projed_external_request_v1($1::jsonb,$2::jsonb) AS result', [JSON.stringify({ ...persistenceActorContext(actor), principalId: actor.principalId }), command ? JSON.stringify(command) : null])
+      if (command || !Array.isArray(result.requests) || !result.requests.length) return result
+      try {
+        const directory = await createUsersService(database, beforeQuery).read(actor, 'projed')
+        return { ...result, requests: recognizeInvites(result.requests, directory) }
+      } catch {
+        // The separately authorized directory may be unavailable. Never infer an identity.
+        return result
+      }
     },
   }
 }
