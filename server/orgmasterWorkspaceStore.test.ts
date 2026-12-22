@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promise
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { matchesSaveReceipt, openWorkspace, getCurrentWorkspaceSource, getWorkspacePaths, getWorkspaceVersionPath, getWorkspaceIndex, getWorkspaceVersion, readExistingWorkspaceVersion, createWorkspaceDraft, saveWorkspaceVersion, saveWorkspaceVersionUnlocked, updateWorkspaceEntry, WorkspaceStoreError } from './orgmasterWorkspaceStore'
+import { saveReceiptState, openWorkspace, getCurrentWorkspaceSource, getWorkspacePaths, getWorkspaceVersionPath, getWorkspaceIndex, getWorkspaceVersion, readExistingWorkspaceVersion, createWorkspaceDraft, saveWorkspaceVersion, saveWorkspaceVersionUnlocked, updateWorkspaceEntry, WorkspaceStoreError } from './orgmasterWorkspaceStore'
 import * as migrationGate from './orgmasterMigrationGate'
 import * as persistenceRepository from './orgmasterPersistenceRepository'
 import { createOrgDocumentFile } from '../src/documentStorage'
@@ -40,9 +40,9 @@ describe('workspace disk store', () => {
     await saveWorkspaceVersion(path, current.version.id, current.document, current.version.revision, 'current-maintenance', undefined, receipt)
     const reopened = await getWorkspaceVersion(path, current.version.id)
     expect(reopened.document).not.toHaveProperty('saveReceipt')
-    expect(await matchesSaveReceipt(path, reopened, receipt)).toBe(true)
-    expect(await matchesSaveReceipt(path, current, receipt)).toBe(false)
-    expect(await matchesSaveReceipt(path, reopened, 'b'.repeat(64))).toBe(false)
+    expect(await saveReceiptState(path, reopened, receipt)).toBe('confirmed')
+    expect(await saveReceiptState(path, current, receipt)).toBeUndefined()
+    expect(await saveReceiptState(path, reopened, 'b'.repeat(64))).toBeUndefined()
     await expect(saveWorkspaceVersion(path, current.version.id, current.document, current.version.revision, 'current-maintenance')).rejects.toMatchObject({ code: 'VERSION_CONFLICT' })
   })
 

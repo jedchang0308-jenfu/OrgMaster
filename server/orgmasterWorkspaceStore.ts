@@ -87,9 +87,16 @@ const writeAtomic = writeVerifiedAtomicFile
 // Only cache validation of the exact bytes. Always re-read persistence, verify
 // access at the API and project links per reader. A private copy prevents one
 // caller's changes from leaking to the next. Bound retention to two large files.
-const validatedVersions = new Map<string, { revision: string; raw: string; document: string; kind: OrgDocumentFile['kind']; savedAt: string }>()
+const validatedVersions = new Map<string, { revision: string; raw: string; receipts: string[]; document: string; kind: OrgDocumentFile['kind']; savedAt: string }>()
 
-async function readVersion(rootDirectory: string, entry: OrgWorkspaceEntry): Promise<WorkspaceDocumentResult> {
+// Only actor-bound hashes, never previous documents. Older, evicted receipts stay unknown.
+function recentReceipts(payload: unknown): string[] {
+  const data = payload as { saveReceipt?: unknown; previousSaveReceipts?: unknown }
+  return [data.saveReceipt, ...(Array.isArray(data.previousSaveReceipts) ? data.previousSaveReceipts : [])]
+    .filter((value): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)).slice(0, 32)
+}
+
+async function readVersion(rootDirectory: string, entry: OrgWorkspaceEntry, previous?: string[]): Promise<WorkspaceDocumentResult> {
   const path = versionPath(rootDirectory, entry.id)
   const cached = validatedVersions.get(path)
   const stored = await readPersistenceArtifact({
@@ -98,6 +105,7 @@ async function readVersion(rootDirectory: string, entry: OrgWorkspaceEntry): Pro
   })
   const expected = entry.kind === 'current' ? 'document' : 'draft'
   if (cached && cached.revision === stored.revision && cached.raw === stored.raw) {
+    previous?.push(...cached.receipts)
     if (cached.kind !== expected) throw new WorkspaceStoreError('VERSION_INVALID')
     // Summary polling needs only metadata. Materialize a private copy per reader on demand.
     let copy: OrgDocumentFile | undefined
@@ -109,11 +117,13 @@ async function readVersion(rootDirectory: string, entry: OrgWorkspaceEntry): Pro
   const parsed = parseOrgDocument(stored.payload)
   if (!parsed.ok) throw new WorkspaceStoreError('VERSION_INVALID', parsed.code)
   const document = parsed.document
+  const receipts = recentReceipts(stored.payload)
+  previous?.push(...receipts)
   if (document.kind !== expected) throw new WorkspaceStoreError('VERSION_INVALID')
   if (stored.raw?.length >= 65536 && stored.raw.length <= 8388608) {
     validatedVersions.delete(path)
     if (validatedVersions.size >= 2) validatedVersions.delete(validatedVersions.keys().next().value!)
-    validatedVersions.set(path, { revision: stored.revision, raw: stored.raw, document: JSON.stringify(document),
+    validatedVersions.set(path, { receipts, revision: stored.revision, raw: stored.raw, document: JSON.stringify(document),
       kind: document.kind, savedAt: document.savedAt })
   }
   return {
@@ -377,11 +387,13 @@ export async function createWorkspaceDraft(
 type WorkspaceSaveInput = OrgDocumentFile | ((current: WorkspaceDocumentResult) => Promise<OrgDocumentFile>)
 
 // Stored inside the same CAS artifact, stripped by parseOrgDocument before projection.
-export async function matchesSaveReceipt(root: string, result: WorkspaceDocumentResult, digest: string) {
+export async function saveReceiptState(root: string, result: WorkspaceDocumentResult, digest: string) {
   const id = result.version.id
   const stored = await readPersistenceArtifact({ localPath: versionPath(root, id),
     artifactKey: `orgmaster-versions/${id}.json`, artifactKind: 'workspace-version' })
-  return stored.revision === result.version.revision && (stored.payload as Record<string, unknown>)?.saveReceipt === digest
+  if (stored.revision !== result.version.revision) return
+  if ((stored.payload as Record<string, unknown>)?.saveReceipt === digest) return 'confirmed'
+  if (recentReceipts(stored.payload).includes(digest)) return 'superseded'
 }
 
 export async function saveWorkspaceVersion(
@@ -414,7 +426,8 @@ export async function saveWorkspaceVersionUnlocked(
     if (!entry) throw new WorkspaceStoreError('WORKSPACE_ENTRY_NOT_FOUND')
     if (entry.status !== 'active') throw new WorkspaceStoreError('WORKSPACE_ENTRY_NOT_ACTIVE')
     if ((entry.kind === 'current' && mode !== 'current-maintenance') || (entry.kind === 'draft' && mode !== 'draft-edit')) throw new WorkspaceStoreError('VERSION_INVALID')
-    const current = await readVersion(rootDirectory, entry)
+    const previousSaveReceipts: string[] = []
+    const current = await readVersion(rootDirectory, entry, previousSaveReceipts)
     if (current.version.revision !== expectedVersionRevision) throw new WorkspaceStoreError('VERSION_CONFLICT')
     const document = typeof input === 'function' ? await input(current) : input
     const compatibleDocument = document?.state && document.state.dutyMap === undefined && current.document.state.dutyMap
@@ -424,7 +437,8 @@ export async function saveWorkspaceVersionUnlocked(
     if (!parsed.ok || parsed.document.kind !== (entry.kind === 'current' ? 'document' : 'draft')) throw new WorkspaceStoreError('VERSION_INVALID')
     await assertMigrationWritesAllowed(rootDirectory)
     try {
-      const payload = receipt ? { ...parsed.document, saveReceipt: receipt } : parsed.document
+      const payload = { ...parsed.document, ...(receipt && { saveReceipt: receipt }),
+        ...(previousSaveReceipts.length && { previousSaveReceipts }) }
       await writePersistenceArtifacts([{
         artifactKey: `orgmaster-versions/${versionId}.json`, artifactKind: 'workspace-version', localPath: versionPath(rootDirectory, versionId),
         payload: payload as unknown as Record<string, unknown>, raw: `${JSON.stringify(payload, null, 2)}\n`, expectedRevision: current.version.revision,

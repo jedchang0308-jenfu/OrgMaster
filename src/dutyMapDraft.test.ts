@@ -31,12 +31,12 @@ function version(id: string, kind: 'current' | 'draft', seeded = false): Workspa
     document: createOrgDocumentFile(seeded ? createDutyMapSeed(screenshotOrganizationState) : screenshotOrganizationState, kind === 'draft' ? 'draft' : 'document'),
   }
 }
-function arrange(existingDraft: WorkspaceDocumentResult) {
+function arrange(existingDraft: WorkspaceDocumentResult, standalone = false) {
   const current = version('current-one', 'current')
   const index: OrgWorkspaceIndex = {
     app: 'OrgMaster', workspaceVersion: 1, currentVersionId: current.version.id, manifestRevision: 'manifest-one',
     versions: [current.version, existingDraft.version],
-    actorPrincipalId: 'principal-fixture',
+    actorPrincipalId: standalone ? undefined : 'principal-fixture',
   }
   vi.mocked(loadWorkspaceIndex).mockResolvedValue({ status: 'loaded', value: index })
   vi.mocked(loadWorkspaceVersion).mockResolvedValueOnce({ status: 'loaded', value: current })
@@ -53,9 +53,19 @@ describe('initial duty planning draft through the existing workspace APIs', () =
     expect(saveWorkspaceDocument).not.toHaveBeenCalled()
   })
 
-  it('reads back a lost save response and accepts the already saved exact content', async () => {
+  it('never substitutes another reader’s identical content for an authenticated save receipt', async () => {
     const draft = version('draft-one', 'draft')
     arrange(draft)
+    vi.mocked(saveWorkspaceDocument).mockResolvedValue({ status: 'failed', code: 'SAVE_PENDING', message: '待查' })
+    await expect(initializeDutyMapDraft('current-one')).rejects.toThrow('待查')
+    expect(saveWorkspaceDocument).toHaveBeenCalledWith('draft-one', expect.anything(), draft.version.revision,
+      'draft-edit', undefined, 'principal-fixture')
+    expect(loadWorkspaceVersion).toHaveBeenCalledTimes(2)
+  })
+
+  it('reads back a lost standalone save response and accepts the already saved exact content', async () => {
+    const draft = version('draft-one', 'draft')
+    arrange(draft, true)
     vi.mocked(saveWorkspaceDocument).mockImplementation(async (_id, document) => {
       vi.mocked(loadWorkspaceVersion).mockResolvedValueOnce({ status: 'loaded', value: { ...draft, document } })
       return { status: 'failed', message: '連線中斷' }

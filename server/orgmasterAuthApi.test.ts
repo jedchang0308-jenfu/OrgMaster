@@ -47,6 +47,54 @@ async function listen(runtime: OrgmasterAuthRuntime, businessRead: () => void = 
 }
 
 describe('OrgMaster auth middleware', () => {
+  it.each(['joint','production'])('A12 %s passive probes and user requests across the original deadline', async mode => {
+    const local = mode === 'joint'
+    vi.stubEnv('NODE_ENV',local ? 'development' : 'production')
+    vi.stubEnv('JENFU_LOCAL_HOST_MODE',local ? 'integrated' : '')
+    vi.stubEnv('K_SERVICE',local ? '' : 'orgmaster')
+    vi.stubEnv('K_REVISION','')
+    const {runtime,config,sessions} = configuredRuntime()
+    const base = await listen(runtime)
+    config.publicBaseUrl = new URL(base)
+    config.postgresUrl = 'postgres://127.0.0.1/jenfu_local_qa12'
+    vi.stubEnv('ORGMASTER_PUBLIC_BASE_URL',base)
+    const deadline = Date.parse('2030-01-01T08:00:00Z')
+    const clock = vi.spyOn(Date,'now').mockReturnValue(deadline - 1)
+    const key = hashSessionToken(config.sessionHashPepper,'a12')
+    const session: OrgmasterSession = {id:'row',identityIssuer:local?'urn:jenfu:local-principal-sandbox':config.identityIssuer,
+      identitySubject:'uid-1',principalId:'principal-1',employeeId:'employee-1',authEpoch:0,sessionSchemaVersion:2,epochKind:'principal',
+      principalAuthEpoch:0,issuedAt:'2030-01-01T00:00:00Z',authenticatedAt:'2030-01-01T00:00:00Z',revokedAt:null,
+      expiresAt:new Date(deadline).toISOString(),assuranceLevel:'aal1',
+      ...(local ? {localPersistent:true,localPolicyVersion:'jenfu.local-session-policy.v1'} : {})}
+    sessions.set(key,session)
+    const cookie = cookieFor(runtime,'a12')
+    const read = (path: string, passive: boolean) => fetch(base+path,{headers:{cookie,...(passive?{'x-jenfu-session-probe':'v1'}:{})}})
+    for (const time of [deadline - 1, deadline, deadline + 1]) {
+      clock.mockReturnValue(time)
+      const valid = local || time < deadline
+      for (const [path,passive] of [['/api/auth/me',true],['/api/orgmaster/governance/session',true],['/api/protected',false],['/api/auth/me',false]] as const) {
+        const reply = await read(path,passive)
+        expect(reply.status).toBe(valid ? 200 : 401)
+        expect(reply.headers.has('set-cookie')).toBe(local && !passive)
+        if (valid && path === '/api/auth/me') expect((await reply.json()).session.expiresAt).toBe(local?null:session.expiresAt)
+      }
+    }
+    expect(session.expiresAt).toBe(new Date(deadline).toISOString())
+    sessions.set(key,{...session,revokedAt:new Date(deadline).toISOString()})
+    for (const passive of [true,false]) {
+      const denied = await read('/api/auth/me',passive)
+      expect(denied.status).toBe(401)
+      expect(denied.headers.has('set-cookie')).toBe(false)
+    }
+    if (local) {
+      sessions.set(key,session)
+      vi.stubEnv('K_SERVICE','orgmaster')
+      const leaked = await fetch(base+'/api/auth/me',{headers:{cookie:cookieFor(runtime,'a12'),'x-jenfu-session-probe':'v1'}})
+      expect(leaked.status).toBe(401)
+      expect(runtime.sessions!.findByHash).toHaveBeenLastCalledWith(key,true)
+    }
+  })
+
   it('reuses database-fenced admission on normal reads while enforcing live epoch, revocation and expiry', async () => {
     const {runtime,config,sessions}=configuredRuntime()
     const key=hashSessionToken(config.sessionHashPepper,'snapshot-session')
@@ -74,6 +122,56 @@ describe('OrgMaster auth middleware', () => {
     sessions.set(key,{...session,expiresAt:'2020-01-01T00:00:00Z'})
     expect((await fetch(base+'/api/protected',{headers})).status).toBe(401)
     expect(admission).toHaveBeenCalledTimes(7);expect(businessReads).toBe(4)
+  })
+
+  it('A07 scopes native logout to the current cookie, denies both devices on revocation and never clears a newer login from GET', async () => {
+    const {runtime,config,sessions} = configuredRuntime()
+    const business = vi.fn()
+    const base = await listen(runtime,business)
+    config.publicBaseUrl = new URL(base)
+    let epoch = 0
+    let allowed = true
+    runtime.sessions!.readAdmissionState = async () => ({admissionValid:allowed,principalId:'principal-1',authEpoch:epoch,revokedBefore:null})
+    const issue = (id:string) => {
+      sessions.set(hashSessionToken(config.sessionHashPepper,id),{id,identityIssuer:config.identityIssuer,identitySubject:'uid-1',
+        principalId:'principal-1',employeeId:'employee-1',authEpoch:0,sessionSchemaVersion:2,epochKind:'principal',principalAuthEpoch:epoch,
+        issuedAt:new Date().toISOString(),authenticatedAt:new Date().toISOString(),expiresAt:'2099-01-01T00:00:00Z',revokedAt:null,assuranceLevel:'aal1'})
+      return cookieFor(runtime,id)
+    }
+    const device = issue('first')
+    const other = issue('second')
+    const read = async (cookie:string,status:number,path='/api/protected') => {
+      const response = await fetch(base+path,{headers:{cookie}})
+      expect(response.status).toBe(status)
+      expect(response.headers.has('set-cookie')).toBe(false)
+      await response.arrayBuffer()
+    }
+    await read(device,200)
+    await read(other,200)
+    let entered!: () => void, finish!: () => void
+    const started = new Promise<void>(resolve => { entered = resolve })
+    const release = new Promise<void>(resolve => { finish = resolve })
+    runtime.readSessionEmail = async () => { entered(); await release; return null }
+    const delayed = read(device,200,'/api/auth/me')
+    await started
+    const logout = await fetch(base+'/api/auth/logout',{method:'POST',headers:{cookie:device,origin:base,'content-type':'application/json'},body:'{}'})
+    expect(logout.status).toBe(200)
+    expect(logout.headers.get('set-cookie')).toContain('Max-Age=0')
+    const fresh = issue('third')
+    finish()
+    await delayed
+    await Promise.all([read(device,401),read(device,401,'/api/auth/me')])
+    await read(other,200)
+    await read(fresh,200)
+    epoch++
+    await Promise.all([read(other,401),read(fresh,401),read(fresh,401,'/api/auth/me')])
+    const current = issue('fourth')
+    await read(current,200)
+    allowed = false
+    await read(current,401)
+    await read(current,401,'/api/auth/me')
+    expect(business).toHaveBeenCalledTimes(5)
+    expect(runtime.sessions!.revokeByHash).toHaveBeenCalledTimes(1)
   })
 
   it('fails closed if the admission source fails or returns another Principal',async()=>{

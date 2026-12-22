@@ -26,6 +26,7 @@ interface ToolbarProps {
   persistenceKind: OrgDocumentKind | null
   autoSavePending: boolean
   autoSaveError: boolean
+  saveTracking?: string
   onSave: () => void
   onSaveCopy: () => void
   onBackup: () => void
@@ -64,6 +65,7 @@ export function Toolbar({
   persistenceKind,
   autoSavePending,
   autoSaveError,
+  saveTracking,
   onSave,
   onSaveCopy,
   onBackup,
@@ -139,6 +141,7 @@ export function Toolbar({
           persistenceKind={persistenceKind}
           autoSavePending={autoSavePending}
           autoSaveError={autoSaveError}
+          saveTracking={saveTracking}
           mutationAllowed={workspaceMutationAllowed}
           onSave={onSave}
           onSaveCopy={onSaveCopy}

@@ -1,4 +1,4 @@
-import { writesBlocked } from './continuity'
+import { maintenanceResponse, writesBlocked } from './continuity'
 import { orgMasterPermissionFetch } from './auth/permissionInvalidation'
 import { validTags, sectionHeader, selectSections, restoreSections, type SectionDocument } from './workspace/sections'
 import { parseOrgDocument, type OrgDocumentFile } from './documentStorage'
@@ -129,19 +129,60 @@ async function sha256(text: string) {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
-function pendingSave(digest: string): WorkspaceClientResult<never> {
-  return { status: 'failed', code: 'SAVE_PENDING', message: '儲存結果待確認，請從儲存選單再次查詢。追蹤碼 ' + digest.slice(0, 12) }
+function pendingSave(digest: string) {
+  return { status: 'failed' as const, code: 'SAVE_PENDING', message: '儲存結果待確認，請從儲存選單再次查詢。追蹤碼 ' + digest.slice(0, 12) }
 }
 
-async function checkSave(id: string, key: string, digest: string): Promise<WorkspaceClientResult<WorkspaceDocumentResult>> {
+// Only an opaque command hash survives closing a tab. Keep legacy session-only receipts readable.
+async function receiptKey(actor: string, id: string) {
+  return 'orgmaster.save.' + await sha256(JSON.stringify([actor, id]))
+}
+
+function receiptStorage() {
+  return typeof localStorage === 'undefined' ? sessionStorage : localStorage
+}
+
+function pendingDigest(key: string) {
+  return receiptStorage().getItem(key) || sessionStorage.getItem(key)
+}
+
+function clearReceipt(key: string, digest: string) {
+  for (const store of [receiptStorage(), sessionStorage]) {
+    if (store.getItem(key) === digest) store.removeItem(key)
+  }
+}
+
+export async function workspaceSaveTracking(id: string, actor: string) {
+  try {
+    const digest = pendingDigest(await receiptKey(actor, id))
+    return digest ? pendingSave(digest).message : ''
+  } catch { return '' }
+}
+
+export async function checkPendingWorkspaceSave(id: string, actor: string) {
+  try {
+    const key = await receiptKey(actor, id)
+    const digest = pendingDigest(key)
+    if (digest) return checkSave(id, actor, key, digest)
+  } catch {
+    return { status: 'failed' as const, code: 'SAVE_STORAGE', message: '無法讀取待查紀錄，請保留輸入。' }
+  }
+}
+
+async function checkSave(id: string, actor: string, key: string, digest: string): Promise<WorkspaceClientResult<WorkspaceDocumentResult>> {
   try {
     const response = await orgMasterPermissionFetch(`${SERVER_WORKSPACE_API}/versions/${encodeURIComponent(id)}`, {
-      cache: 'no-store', headers: { 'X-OrgMaster-Save-Check': digest }, signal: AbortSignal.timeout(30000),
+      cache: 'no-store', headers: { 'X-OrgMaster-Save-Check': digest, 'X-OrgMaster-Expected-Actor': encodeURIComponent(actor) }, signal: AbortSignal.timeout(30000),
     })
+    if (response.ok && response.headers.get('X-OrgMaster-Save-Superseded') === digest) {
+      clearReceipt(key, digest)
+      return { status: 'failed', statusCode: 409, code: 'SAVE_SUPERSEDED',
+        message: '上一筆已儲存，之後又有更新。請先保留目前輸入再重新載入。' }
+    }
     if (response.ok && response.headers.get('X-OrgMaster-Save-Confirmed') === digest) {
       const result = versionResponse(await readJson(response), id)
       if (result.status === 'loaded') {
-        sessionStorage.removeItem(key)
+        clearReceipt(key, digest)
         return { ...result, recovered: true }
       }
     }
@@ -157,14 +198,22 @@ export async function saveWorkspaceDocument(
   base?: WorkspaceDocumentResult,
   actor?: string,
 ): Promise<WorkspaceClientResult<WorkspaceDocumentResult>> {
-  let key = '', digest = ''
   try {
+    const key = actor ? await receiptKey(actor, versionId) : ''
+    const save = () => submit(key)
+    return key && globalThis.navigator?.locks
+      ? await navigator.locks.request(key, { ifAvailable: true }, async (lock): Promise<WorkspaceClientResult<WorkspaceDocumentResult>> =>
+        lock ? save() : { status: 'failed', code: 'SAVE_BUSY', message: '另一視窗正在儲存，請保留輸入。' })
+      : await save()
+  } catch {
+    return { status: 'failed', code: 'SAVE_STORAGE', message: '無法記錄儲存操作，未送出。請保留輸入。' }
+  }
+
+  async function submit(key: string): Promise<WorkspaceClientResult<WorkspaceDocumentResult>> {
+    let digest = ''
     if (writesBlocked()) return { status: 'failed', code: 'WRITE_PAUSED', message: '暫停儲存，請保留輸入。' }
-    if (actor) {
-      key = 'orgmaster.save.' + await sha256(JSON.stringify([actor, versionId]))
-      const pending = sessionStorage.getItem(key)
-      if (pending) return checkSave(versionId, key, pending)
-    }
+    const pending = key && pendingDigest(key)
+    if (pending && actor) return checkSave(versionId, actor, key, pending)
     const prior = base?.version.id === versionId && base.version.revision === expectedVersionRevision && base.sectionTags ? base : undefined
     const json = JSON.stringify(prior ? {
       delta: selectSections(document, key => document.state[key] === prior.document.state[key] ||
@@ -182,29 +231,37 @@ export async function saveWorkspaceDocument(
     if (writesBlocked()) return { status: 'failed', code: 'WRITE_PAUSED', message: '暫停儲存，請保留輸入。' }
     if (key) {
       digest = await sha256(json)
-      sessionStorage.setItem(key, digest)
+      const existing = pendingDigest(key)
+      if (existing && actor) return checkSave(versionId, actor, key, existing)
+      receiptStorage().setItem(key, digest)
     }
-    const response = await orgMasterPermissionFetch(`${SERVER_WORKSPACE_API}/versions/${encodeURIComponent(versionId)}`, {
-      method: 'PUT', ...(key && { signal: AbortSignal.timeout(45000) }),
-      headers: { 'Content-Type': 'application/json', 'X-OrgMaster-Revision': expectedVersionRevision,
-        ...(digest && actor && { 'X-OrgMaster-Save-Digest': digest, 'X-OrgMaster-Expected-Actor': encodeURIComponent(actor) }),
-        ...(prior ? { [sectionHeader]: JSON.stringify(prior.sectionTags) } : {}),
-        ...(typeof body === 'string' ? {} : { 'Content-Encoding': 'gzip' }) },
-      body,
-    })
-    const payload = await readJson(response)
-    const result = response.ok ? versionResponse(payload, versionId, prior) : failure(response, payload, 'VERSION_SAVE_FAILED')
-    if (digest) {
-      if (result.status === 'failed' && ![400,401,403,409].includes(response.status) &&
-          !['EMPLOYEE_REKEY_IN_PROGRESS', 'SERVICE_MAINTENANCE'].includes(String(payload.code ?? payload.error))) {
-        return checkSave(versionId, key, digest)
+    try {
+      const response = await orgMasterPermissionFetch(`${SERVER_WORKSPACE_API}/versions/${encodeURIComponent(versionId)}`, {
+        method: 'PUT', ...(key && { signal: AbortSignal.timeout(45000) }),
+        headers: { 'Content-Type': 'application/json', 'X-OrgMaster-Revision': expectedVersionRevision,
+          ...(digest && actor && { 'X-OrgMaster-Save-Digest': digest, 'X-OrgMaster-Expected-Actor': encodeURIComponent(actor) }),
+          ...(prior ? { [sectionHeader]: JSON.stringify(prior.sectionTags) } : {}),
+          ...(typeof body === 'string' ? {} : { 'Content-Encoding': 'gzip' }) },
+        body,
+      })
+      if (response.status === 503 && await maintenanceResponse(response.clone())) {
+        if (digest) clearReceipt(key, digest)
+        return { status: 'failed', code: 'WRITE_PAUSED', message: '暫停儲存，請保留輸入。' }
       }
-      sessionStorage.removeItem(key)
+      const payload = await readJson(response)
+      const result = response.ok ? versionResponse(payload, versionId, prior) : failure(response, payload, 'VERSION_SAVE_FAILED')
+      if (digest) {
+        if (result.status === 'failed' && ![400,401,403,409,422].includes(response.status) &&
+            !['EMPLOYEE_REKEY_IN_PROGRESS', 'SERVICE_MAINTENANCE'].includes(String(payload.code ?? payload.error))) {
+          return checkSave(versionId, actor!, key, digest)
+        }
+        clearReceipt(key, digest)
+      }
+      return result
+    } catch {
+      if (digest) return checkSave(versionId, actor!, key, digest)
+      return { status: 'failed', message: '無法保存組織版本' }
     }
-    return result
-  } catch {
-    if (digest) return checkSave(versionId, key, digest)
-    return { status: 'failed', message: '無法保存組織版本' }
   }
 }
 

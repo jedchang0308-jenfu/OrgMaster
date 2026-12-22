@@ -1,4 +1,4 @@
-import { writesBlocked } from '../continuity'
+import { captureInterruption, writesBlocked } from '../continuity'
 
 export type PermissionInvalidationReason = 'unauthenticated' | 'forbidden' | 'permissions-changed'
 type Subscription = { notify: (reason: PermissionInvalidationReason) => void }
@@ -20,7 +20,9 @@ export async function orgMasterPermissionFetch(input: RequestInfo | URL, init?: 
     return Response.json({ code: 'SERVICE_MAINTENANCE' }, { status: 503, headers: { 'Retry-After': '60' } })
   }
   const invalidate = captureOrgMasterPermissionInvalidation()
+  const observe = captureInterruption()
   const response = await fetch(input, init)
+  if (response.status === 503) await observe(response, init?.signal ?? (input instanceof Request ? input.signal : undefined))
   if (response.status === 401) invalidate('unauthenticated')
   else if (response.status === 403) invalidate('forbidden')
   return response

@@ -43,6 +43,16 @@ afterEach(async () => {
 })
 
 describe('AuthGate', () => {
+  it('stops a failed SSO transaction on the local login screen and strips unsafe paths', async () => {
+    window.history.replaceState({}, '', '/login?auth_error=sso_transaction_expired&returnTo=' + encodeURIComponent('/positions/../api/auth/jenfu-sso/start'))
+    api.getAuthMode.mockResolvedValue({ ssoHandoffEnabled: true })
+    await act(async () => root.render(<StrictMode><AuthGate><div>protected data</div></AuthGate></StrictMode>))
+    expect(container.textContent).toContain('登入連結已失效')
+    expect(container.textContent).not.toContain('protected data')
+    expect(new URL(container.querySelector('a')!.href).searchParams.get('returnTo')).toBe('/')
+    expect(api.getCurrentSession).toHaveBeenCalledTimes(1)
+  })
+
   it('keeps the refused login on the app and preserves the original destination for changing account', async () => {
     window.history.replaceState({}, '', '/login?auth_error=sso_access_denied&returnTo=%2Fpeople%3Ftab%3Dactive')
     api.getAuthMode.mockResolvedValue({ ssoHandoffEnabled: true })

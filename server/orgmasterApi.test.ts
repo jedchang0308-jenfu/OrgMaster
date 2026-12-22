@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -75,18 +76,18 @@ async function withPersistenceMode<T>(mode: 'local-json' | 'cloud-sql', run: () 
   }
 }
 
-async function dispatchWorkspaceRequest(method: string, url: string, body: Record<string, unknown>, session?: OrgmasterSession, compressed?: Buffer, root?: string) {
+async function dispatchWorkspaceRequest(method: string, url: string, body: Record<string, unknown>, session?: OrgmasterSession, compressed?: Buffer, root?: string, headers: Record<string,string> = {}, received = new Headers()) {
   const request = new PassThrough() as PassThrough & IncomingMessage
   request.method = method
   request.url = url
-  request.headers = compressed ? { 'content-encoding': 'gzip' } : {}
+  request.headers = compressed ? { ...headers, 'content-encoding': 'gzip' } : headers
   if (session) setVerifiedRequestIdentity(request, session)
   let complete!: (result: { statusCode: number; body: string }) => void
   const completed = new Promise<{ statusCode: number; body: string }>((resolve) => { complete = resolve })
   const response = {
     statusCode: 0,
     writableEnded: false,
-    setHeader: () => undefined,
+    setHeader: (name: string, value: string) => received.set(name, value),
     end(body?: string | Buffer) {
       this.writableEnded = true
       complete({ statusCode: this.statusCode, body: String(body ?? '') })
@@ -339,5 +340,57 @@ it('reconstructs only under the expected revision and validates the complete wor
     expect((await put({ organizationLayout })).statusCode).toBe(200)
     expect((await read(url)).document.state).toEqual({ ...before.document.state, organizationLayout })
     expect((await put({})).statusCode).toBe(409)
+  })
+})
+
+it('binds workspace receipts to the writer and command, preserving superseded evidence without disclosing it', async () => {
+  const root = await temporaryRoot()
+  await withPersistenceMode('local-json', async () => {
+    await mkdir(join(root, 'data'))
+    await writeFile(getOrgMasterDocumentPaths(root).v7, JSON.stringify(createOrgDocumentFile(screenshotOrganizationState, 'document')))
+    const index = await workspaceStore.getWorkspaceIndex(root)
+    const { createdVersionId } = await workspaceStore.createWorkspaceDraft(root, index.currentVersionId, 'A09', index.manifestRevision)
+    const before = await workspaceStore.getWorkspaceVersion(root, createdVersionId)
+    const url = '/api/orgmaster/workspace/versions/' + createdVersionId
+    // Exercise the verified-principal gate while persistence stays on disposable local files.
+    vi.spyOn(persistence, 'usesCloudSqlPersistence').mockReturnValue(true)
+    const session = principalSession()
+    const second = { ...session, principalId: 'another-principal' }
+    const access = vi.spyOn(governanceStore, 'readStoredGovernanceDocument').mockResolvedValue(publishedWorkspaceRole({ write: true }))
+    const body = { document: { ...before.document, savedAt: '2026-12-10T00:00:00.000Z' }, mode: 'draft-edit', expectedVersionRevision: before.version.revision }
+    const digest = createHash('sha256').update(JSON.stringify(body)).digest('hex')
+    const put = (content = body) => dispatchWorkspaceRequest('PUT', url, content, session, undefined, root,
+      { 'x-orgmaster-save-digest': digest, 'x-orgmaster-expected-actor': session.principalId! })
+    const check = async (user = session, expected = user.principalId!) => {
+      const received = new Headers()
+      const response = await dispatchWorkspaceRequest('GET', url, {}, user, undefined, root,
+        { 'x-orgmaster-save-check': digest, 'x-orgmaster-expected-actor': expected }, received)
+      expect(response.body).not.toMatch(/saveReceipt|previousSaveReceipts/i)
+      return [response.statusCode, received.get('x-orgmaster-save-confirmed'), received.get('x-orgmaster-save-superseded')]
+    }
+    expect((await put({ ...body, document: before.document })).statusCode).toBe(422)
+    expect((await workspaceStore.getWorkspaceVersion(root, createdVersionId)).version.revision).toBe(before.version.revision)
+    const writes = vi.spyOn(persistence, 'writePersistenceArtifacts')
+    expect((await Promise.all([put(), put()])).map(r => r.statusCode).sort()).toEqual([200, 409])
+    expect(writes).toHaveBeenCalledTimes(1)
+    expect(await check()).toEqual([200, digest, null])
+    access.mockResolvedValue(publishedWorkspaceRole())
+    expect(await check()).toEqual([403, null, null])
+    const otherPolicy = publishedWorkspaceRole({ write: true })
+    const published = otherPolicy.document.publishedVersions[0]
+    if (published.kind !== 'assignment-governance-v3') throw Error('fixture')
+    published.policy.roleAssignments.find(a => a.id === 'workspace-grant')!.targetPrincipalId = second.principalId
+    access.mockResolvedValue(otherPolicy)
+    expect(await check(second, session.principalId!)).toEqual([403, null, null])
+    expect(await check(second)).toEqual([200, null, null])
+    const latest = await workspaceStore.getWorkspaceVersion(root, createdVersionId)
+    const next = await workspaceStore.saveWorkspaceVersion(root, createdVersionId, before.document,
+      latest.version.revision, 'draft-edit', second.principalId!, 'b'.repeat(64))
+    expect(await check(second)).toEqual([200, null, null])
+    access.mockResolvedValue(publishedWorkspaceRole({ write: true }))
+    expect(await check()).toEqual([200, null, digest])
+    expect((await put()).statusCode).toBe(409)
+    expect((await workspaceStore.getWorkspaceVersion(root, createdVersionId)).version.revision).toBe(next.version.revision)
+    expect(writes).toHaveBeenCalledTimes(2)
   })
 })

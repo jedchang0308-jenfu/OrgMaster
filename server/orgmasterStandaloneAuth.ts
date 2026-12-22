@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import pg from 'pg'
 import type { Connect } from 'vite'
-import { createOpaqueSessionToken, hashSessionToken, localCookieName } from './orgmasterAuthCookies'
+import { isPassiveSessionRead, createOpaqueSessionToken, hashSessionToken, localCookieName } from './orgmasterAuthCookies'
 import { createOrgmasterSessionRepository, type OrgmasterSession } from './orgmasterSessionRepository'
 import { createOrgmasterLocalListenerVerifier } from './orgmasterLocalSandboxListener.mjs'
 import { withOrgmasterLocalSandboxPersistenceTarget, withPersistenceActor } from './orgmasterPersistenceRepository'
@@ -51,7 +51,7 @@ export function createStandaloneAuth(environment = process.env) {
  async function verify(request: IncomingMessage) {
   const value = token(request,cookieName)
   if (!value) throw Object.assign(new Error('auth_session_invalid'), { status: 401 })
-  const session = await sessions.findByHash(hashSessionToken(config.sessionKey,value))
+  const session = await sessions.findByHash(hashSessionToken(config.sessionKey,value), isPassiveSessionRead(request))
   const actor = session && await appointment(session.identitySubject)
   if (!session || !actor || session.identityIssuer !== ISSUER || actor.principal_id !== session.principalId || actor.employee_id !== session.employeeId
    || session.revokedAt || (!session.localPersistent && Date.parse(session.expiresAt) <= Date.now()) || session.principalAuthEpoch !== Number(actor.epoch)
@@ -110,12 +110,12 @@ export function createStandaloneAuth(environment = process.env) {
   }
   if (path.startsWith('/api/auth/') && path !== '/api/auth/me') return json(response,404,{ code: 'auth_request_invalid' })
   const { session, actor } = await verify(request)
-  if (path === '/api/auth/me') return json(response,200,publicSession(session),session.localPersistent ? cookie(token(request,cookieName)!,PERSISTENT_COOKIE_MAX_AGE,cookieName) : undefined)
+  if (path === '/api/auth/me') return json(response,200,publicSession(session),!isPassiveSessionRead(request) && session.localPersistent ? cookie(token(request,cookieName)!,PERSISTENT_COOKIE_MAX_AGE,cookieName) : undefined)
   // App-local appointments cannot be published into central governance.
   if (path.startsWith('/api/orgmaster/governance') && !['GET','HEAD'].includes(request.method!)) return json(response,403,{ error: 'STANDALONE_CENTRAL_PUBLICATION_FORBIDDEN' })
   setVerifiedRequestIdentity(request,session)
   setTrustedRequestIdentityRevalidator(request,async () => (await verify(request)).session)
-  if (session.localPersistent) response.setHeader('Set-Cookie', cookie(token(request,cookieName)!, PERSISTENT_COOKIE_MAX_AGE,cookieName))
+  if (!isPassiveSessionRead(request) && session.localPersistent) response.setHeader('Set-Cookie', cookie(token(request,cookieName)!, PERSISTENT_COOKIE_MAX_AGE,cookieName))
   withOrgmasterLocalSandboxPersistenceTarget(config.databaseUrl,() => withPersistenceActor({
    principalId: session.principalId, employeeId: session.employeeId, issuer: ISSUER, subject: session.identitySubject,
    bootstrap: false, sessionId: session.id, principalAuthEpoch: session.principalAuthEpoch, authenticatedAt: session.authenticatedAt, assuranceLevel: session.assuranceLevel,

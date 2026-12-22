@@ -39,3 +39,11 @@ export function sessionCookie(token: string, secure: boolean, maxAge = ORGMASTER
 export function clearSessionCookie(secure: boolean,origin?:string|URL) {
   return `${localCookieName(ORGMASTER_SESSION_COOKIE,origin)}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`
 }
+
+// Suppress advisory activity only. All admission, expiry and revocation checks still apply.
+export function isPassiveSessionRead(request: import('node:http').IncomingMessage) {
+  if (request.method !== 'GET') return false
+  const path = request.url?.split('?')[0]
+  return path === '/api/orgmaster/governance/session' ||
+    (path === '/api/auth/me' && (request.headers['x-jenfu-session-probe'] === 'v1' || request.headers['x-jenfu-agent-status'] === 'v1'))
+}

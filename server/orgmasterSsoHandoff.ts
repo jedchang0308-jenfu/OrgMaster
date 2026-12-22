@@ -1,3 +1,4 @@
+import { ssoReturnTo } from '../src/auth/ssoReturnTo'
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import path from 'node:path'
@@ -134,6 +135,7 @@ function decodeTx(value: string | null, secret: string, now: number): { tx: Tx; 
     const tx = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as Tx
     if (tx.clientId !== 'orgmaster' || !/^[A-Za-z0-9_-]{22,256}$/u.test(tx.state) || !/^[A-Za-z0-9_-]{43,128}$/u.test(tx.verifier) || !Number.isSafeInteger(tx.expiresAt)) return null
     if (!tx.returnTo.startsWith('/') || tx.returnTo.startsWith('//') || tx.returnTo.includes('\\') || tx.returnTo.length > MAX_RETURN_TO) return null
+    tx.returnTo = ssoReturnTo(tx.returnTo)
     return { tx, expired: tx.expiresAt <= now }
   } catch { return null }
 }
@@ -152,18 +154,6 @@ function returnToLogin(response: ServerResponse, origin: string, returnTo: strin
   response.end()
 }
 function transactionCookie(value: string, secure: boolean, maxAge = SSO_TRANSACTION_TTL_SECONDS,origin?:string,environment=process.env) { return `${transactionCookieName(secure,origin,environment)}=${encodeURIComponent(value)}; Max-Age=${maxAge}; Path=/; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}` }
-
-function restartTransaction(response: ServerResponse, publicOrigin: string, returnTo: string, id: string, secure: boolean,environment=process.env) {
-  const target = new URL('/api/auth/jenfu-sso/start', publicOrigin)
-  target.searchParams.set('returnTo', returnTo)
-  response.statusCode = 303
-  response.setHeader('Location', target.toString())
-  response.setHeader('Cache-Control', 'no-store')
-  response.setHeader('Referrer-Policy', 'no-referrer')
-  response.setHeader('X-Correlation-Id', id)
-  response.setHeader('Set-Cookie', clearCookie(secure,publicOrigin,environment))
-  response.end()
-}
 
 function baseConfig(runtime: OrgmasterAuthRuntime, environment: NodeJS.ProcessEnv) {
   if (!runtime.configResult.configured || !runtime.epochs || !runtime.principals || !runtime.sessions) throw new Error('not configured')
@@ -270,9 +260,7 @@ export async function handleOrgmasterSsoRequest(request: IncomingMessage, respon
     if (request.method !== 'GET') { error(response, 405, 'sso_request_invalid', id); return true }
     const reauth = url.searchParams.get('reauth')
     if (reauth !== null && reauth !== '1') { error(response, 400, 'sso_request_invalid', id); return true }
-    const returnToRaw = url.searchParams.get('returnTo') ?? '/'
-    let returnTo = returnToRaw
-    try { const parsed = decodeURIComponent(returnToRaw); if (parsed.startsWith('/') && !parsed.startsWith('//') && !parsed.startsWith('/login') && !parsed.startsWith('/api/auth/') && !parsed.includes('\\') && !/[\u0000-\u001f\u007f]/u.test(parsed) && parsed.length <= MAX_RETURN_TO) returnTo = parsed; else returnTo = '/' } catch { returnTo = '/' }
+    const returnTo = ssoReturnTo(url.searchParams.get('returnTo') ?? '/')
     const state = random(16).toString('base64url')
     const verifier = random(32).toString('base64url')
     const callback = `${setup.config.publicBaseUrl.origin}/api/auth/jenfu-sso/callback`
@@ -304,14 +292,14 @@ export async function handleOrgmasterSsoRequest(request: IncomingMessage, respon
   if (!exactCallback) { error(response, 400, 'sso_request_invalid', id, [clearCookie(setup.config.secureCookie,setup.config.publicBaseUrl.origin,environment)]); return true }
   if (!decoded) {
     if (refusal !== null || transactionCookiePresent(request.headers.cookie, setup.config.secureCookie,setup.config.publicBaseUrl.origin,environment)) { error(response, 400, 'sso_request_invalid', id, [clearCookie(setup.config.secureCookie,setup.config.publicBaseUrl.origin,environment)]); return true }
-    restartTransaction(response, setup.config.publicBaseUrl.origin, '/', id, setup.config.secureCookie,environment)
+    returnToLogin(response, setup.config.publicBaseUrl.origin, '/', 'sso_transaction_expired', id, setup.config.secureCookie,environment)
     return true
   }
   const { tx, expired } = decoded
   if (state !== tx.state || issuer !== tx.issuer) { error(response, 400, 'sso_request_invalid', id, [clearCookie(setup.config.secureCookie,setup.config.publicBaseUrl.origin,environment)]); return true }
   if (expired) {
     if (refusal !== null) { error(response, 400, 'sso_request_invalid', id, [clearCookie(setup.config.secureCookie,setup.config.publicBaseUrl.origin,environment)]); return true }
-    restartTransaction(response, setup.config.publicBaseUrl.origin, tx.returnTo, id, setup.config.secureCookie,environment)
+    returnToLogin(response, setup.config.publicBaseUrl.origin, tx.returnTo, 'sso_transaction_expired', id, setup.config.secureCookie,environment)
     return true
   }
   if (refusal !== null) {

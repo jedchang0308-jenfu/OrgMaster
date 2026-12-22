@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Connect, Plugin, PreviewServer, ViteDevServer } from 'vite'
 import { createAuthEpochRepository, AuthEpochUnavailableError, type AuthEpochRepository } from './orgmasterAuthEpochRepository'
-import { clearSessionCookie, createOpaqueSessionToken, hashSessionToken, readSessionToken, sessionCookie } from './orgmasterAuthCookies'
+import { isPassiveSessionRead, clearSessionCookie, createOpaqueSessionToken, hashSessionToken, readSessionToken, sessionCookie } from './orgmasterAuthCookies'
 import { readOrgmasterAuthConfig, type OrgmasterAuthConfig, type OrgmasterAuthConfigResult } from './orgmasterAuthConfig'
 import { createOrgmasterDatabase } from './orgmasterDatabase'
 import { createFirebaseIdentityProvider, type FirebaseIdentityProvider } from './orgmasterFirebaseIdentityProvider'
@@ -364,7 +364,7 @@ async function verifySession(request: IncomingMessage, runtime: OrgmasterAuthRun
   if (!token) throw new OrgmasterAuthError(401, 'auth_session_invalid', true)
   let session: OrgmasterSession | null
   try {
-    session = await sessions.findByHash(hashSessionToken(config.sessionHashPepper, token))
+    session = await sessions.findByHash(hashSessionToken(config.sessionHashPepper, token), isPassiveSessionRead(request))
   } catch (error) {
     emitLocalAuthDiagnostic(request, runtime, correlationId, 'session_lookup', error)
     throw new OrgmasterAuthError(503, 'auth_server_not_configured')
@@ -704,7 +704,7 @@ export function createOrgmasterAuthMiddleware(runtimeFactory: RuntimeFactory = (
         const email = !development && session.identityIssuer !== 'urn:jenfu:local-principal-sandbox' && runtime.readSessionEmail
           ? await runtime.readSessionEmail(session.employeeId).catch(() => null)
           : null
-        const persistentCookie = session.localPersistent && session.localPolicyVersion === 'jenfu.local-session-policy.v1'
+        const persistentCookie = !isPassiveSessionRead(request) && session.localPersistent && session.localPolicyVersion === 'jenfu.local-session-policy.v1'
           ? sessionCookie(readSessionToken(request.headers.cookie)!, runtime.configResult.configured && runtime.configResult.config.secureCookie, LOCAL_PERSISTENT_COOKIE_MAX_AGE_SECONDS)
           : undefined
         sendJson(response, 200, { ...payload, user: { ...payload.user, email } }, id, persistentCookie ? [persistentCookie] : undefined)
@@ -715,7 +715,7 @@ export function createOrgmasterAuthMiddleware(runtimeFactory: RuntimeFactory = (
       else {
         if (devEnabled && isLoopback(request) && !runtime.configResult.configured) throw new OrgmasterAuthError(401, 'auth_session_invalid', true)
         const session = await verifySession(request, runtime, id)
-        if (session.localPersistent && session.localPolicyVersion === 'jenfu.local-session-policy.v1') {
+        if (!isPassiveSessionRead(request) && session.localPersistent && session.localPolicyVersion === 'jenfu.local-session-policy.v1') {
           const token = readSessionToken(request.headers.cookie)
           if (token) response.setHeader('Set-Cookie', sessionCookie(token, runtime.configResult.configured && runtime.configResult.config.secureCookie, LOCAL_PERSISTENT_COOKIE_MAX_AGE_SECONDS))
         }

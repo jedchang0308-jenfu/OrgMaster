@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { loadWorkspaceIndex, loadWorkspaceVersion, saveWorkspaceDocument } from './serverWorkspaceStorage'
+import { checkPendingWorkspaceSave, workspaceSaveTracking, loadWorkspaceIndex, loadWorkspaceVersion, saveWorkspaceDocument } from './serverWorkspaceStorage'
 import { sections, type SectionTags } from './workspace/sections'
 import { createWorkspaceManifest } from './versionWorkspace'
 import { createOrgDocumentFile, orgStateSignature } from './documentStorage'
@@ -62,6 +62,18 @@ describe('first workspace read', () => {
   const document = createOrgDocumentFile(screenshotOrganizationState, 'document')
   const index = { app: 'OrgMaster', workspaceVersion: 1, currentVersionId: version.id, versions: [version], manifestRevision: 'rev-m' }
 
+  it.each(['系統維護中，請稍後重新整理。\n', JSON.stringify({code:'SERVICE_MAINTENANCE'})])('allows a manual retry after an explicit hold without replay: %s', async body => {
+    const storage = new Map<string,string>()
+    vi.stubGlobal('sessionStorage',{getItem:storage.get.bind(storage), setItem:storage.set.bind(storage),removeItem:storage.delete.bind(storage)})
+    const request = vi.fn().mockResolvedValueOnce(new Response(body,{status:503})).mockResolvedValueOnce(Response.json({version,document}))
+    vi.stubGlobal('fetch',request)
+    const save = () => saveWorkspaceDocument(version.id,document,'rev-0','current-maintenance',undefined,'actor-a')
+    expect(await save()).toMatchObject({status:'failed',code:'WRITE_PAUSED'})
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(storage.size).toBe(0)
+    expect(await save()).toMatchObject({status:'loaded'})
+    expect(request.mock.calls.map(([,init])=>init.method)).toEqual(['PUT','PUT'])
+  })
   it('checks a lost acknowledgement without submitting new input or replaying the write', async () => {
     const storage = new Map<string, string>()
     vi.stubGlobal('sessionStorage', { getItem: storage.get.bind(storage), setItem: storage.set.bind(storage), removeItem: storage.delete.bind(storage) })
@@ -84,6 +96,63 @@ describe('first workspace read', () => {
     expect(await save()).toMatchObject({ status: 'loaded' })
     expect(calls).toEqual(['PUT', 'GET', 'GET'])
     expect(storage.size).toBe(0)
+  })
+
+  it('reopens an interrupted save with only an opaque same-actor GET, even after another edit', async () => {
+    function storage() {
+      const map = new Map<string, string>()
+      return { map, getItem: map.get.bind(map), setItem: map.set.bind(map), removeItem: map.delete.bind(map) }
+    }
+    const shared = storage()
+    vi.stubGlobal('localStorage', shared)
+    vi.stubGlobal('sessionStorage', storage())
+    const calls: string[] = []
+    let digest = ''
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      const headers = new Headers(init.headers)
+      calls.push(init.method || 'GET')
+      expect(headers.get('X-OrgMaster-Expected-Actor')).toBe('actor-a')
+      if (init.method === 'PUT') {
+        digest = headers.get('X-OrgMaster-Save-Digest')!
+        throw Error('reply lost')
+      }
+      expect(headers.get('X-OrgMaster-Save-Check')).toBe(digest)
+      if (calls.length === 2) throw Error('check lost')
+      return Response.json({ version, document }, { headers: { 'X-OrgMaster-Save-Superseded': digest } })
+    })
+    expect(await saveWorkspaceDocument(version.id, document, 'rev-0', 'current-maintenance', undefined, 'actor-a'))
+      .toMatchObject({ status: 'failed', code: 'SAVE_PENDING' })
+    vi.stubGlobal('sessionStorage', storage())
+    expect([...shared.map.keys()]).toEqual([expect.stringMatching(/^orgmaster\.save\.[a-f0-9]{64}$/)])
+    expect([...shared.map.values()]).toEqual([digest])
+    expect(await checkPendingWorkspaceSave(version.id, 'actor-b')).toBeUndefined()
+    expect(await workspaceSaveTracking(version.id, 'actor-a')).toContain(digest.slice(0, 12))
+    expect(await checkPendingWorkspaceSave(version.id, 'actor-a')).toMatchObject({ statusCode: 409, code: 'SAVE_SUPERSEDED' })
+    expect(calls).toEqual(['PUT', 'GET', 'GET'])
+    expect(shared.map.size).toBe(0)
+  })
+
+  it('does not queue a second PUT while another tab owns the same writer/version lock', async () => {
+    const lock = vi.fn(async (_key, options, acquire) => {
+      expect(options).toEqual({ ifAvailable: true })
+      return acquire(null)
+    })
+    vi.stubGlobal('navigator', { locks: { request: lock } })
+    const request = vi.fn()
+    vi.stubGlobal('fetch', request)
+    expect(await saveWorkspaceDocument(version.id, document, 'rev-0', 'current-maintenance', undefined, 'actor-a'))
+      .toMatchObject({ status: 'failed', code: 'SAVE_BUSY' })
+    expect(lock).toHaveBeenCalledTimes(1)
+    expect(request).not.toHaveBeenCalled()
+  })
+
+  it('sends no command or receipt lookup if tracking storage is full', async () => {
+    vi.stubGlobal('sessionStorage', { getItem: () => null, setItem: () => { throw Error('full') } })
+    const request = vi.fn()
+    vi.stubGlobal('fetch', request)
+    expect(await saveWorkspaceDocument(version.id, document, 'rev-0', 'current-maintenance', undefined, 'actor-a'))
+      .toMatchObject({ status: 'failed', code: 'SAVE_STORAGE' })
+    expect(request).not.toHaveBeenCalled()
   })
 
   it('validates a bundled document without retaining a duplicate in the index', async () => {

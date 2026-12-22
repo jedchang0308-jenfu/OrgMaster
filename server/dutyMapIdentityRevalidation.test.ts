@@ -15,6 +15,7 @@ const servers: Server[] = []
 afterEach(async () => {
   for (const server of servers.splice(0)) await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections() })
   vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
 })
 type Change = 'none' | 'revoked' | 'epoch-changed' | 'principal-disabled' | 'authority-unavailable' | 'session-replaced' | 'target-changed'
 async function fixture(adapter: 'production' | 'local-sandbox' | 'development') {
@@ -69,8 +70,9 @@ async function fixture(adapter: 'production' | 'local-sandbox' | 'development') 
   const released = new Promise<void>(resolve => { finish = resolve })
   const canReview = vi.fn(async () => true)
   const generate = vi.fn(async () => { entered(); await released; return { findings: [] } })
+  const readVersion = vi.fn(async () => structuredClone(organization))
   const api = createOrgmasterDutyMapMiddleware('/isolated', async request => readVerifiedRequestIdentity(request)?.principalId,
-    { readVersion: async () => structuredClone(organization), canReview, review: { generate } })
+    { readVersion, canReview, review: { generate } })
   const auth = createOrgmasterAuthMiddleware(() => runtime, adapter === 'development')
   const server = createServer((request, response) => auth(request, response, () => api(request, response, () => { response.statusCode = 404; response.end() })))
   servers.push(server)
@@ -86,15 +88,55 @@ async function fixture(adapter: 'production' | 'local-sandbox' | 'development') 
     cookie = login.headers.get('set-cookie')!.split(';')[0]
     await login.arrayBuffer()
   }
-  const pending = fetch(base + '/api/orgmaster/duty-map/reviews', { method: 'POST', headers: { cookie, origin: base, 'content-type': 'application/json' },
+  const review = () => fetch(base + '/api/orgmaster/duty-map/reviews', { method: 'POST', headers: { cookie, origin: base, 'content-type': 'application/json' },
     body: JSON.stringify({ versionId: 'draft-1', expectedVersionRevision: 'unchanged-revision', chapterCatalogVersion: DUTY_CHAPTER_CATALOG_VERSION, requestId: 'delayed-request' }) })
+  const pending = review()
   await started
-  return { runtime, sessions, sandboxVerify, canReview, generate, finish, pending, setChange: (value: Change) => { change = value },
+  return { base, review, readVersion, me: () => fetch(base + '/api/auth/me', { headers: { cookie, 'x-jenfu-session-probe': 'v1' } }),
+    runtime, sessions, sandboxVerify, canReview, generate, finish, pending, setChange: (value: Change) => { change = value },
     logout: () => fetch(base + '/api/auth/logout', { method: 'POST', headers: { cookie, origin: base, 'content-type': 'application/json' }, body: '{}' }),
     assertSourceUnchanged: () => expect(JSON.stringify(organization)).toBe(before) }
 }
 
 describe('review request-bound trusted identity revalidation over real HTTP', () => {
+  it('A05 keeps the same native session without Portal and denies before reading data during local admission outage', async () => {
+    const f = await fixture('production')
+    f.finish()
+    expect((await f.pending).status).toBe(200)
+    const native = globalThis.fetch
+    const upstream = vi.fn(() => { throw new Error('Portal offline') })
+    vi.stubGlobal('fetch', (input: string, init: RequestInit) =>
+      new URL(input).origin === f.base ? native(input, init) : upstream())
+    let outage = false
+    f.runtime.sessions!.readAdmissionState = async () => {
+      if (outage) throw new Error('admission unavailable')
+      return { admissionValid: true, principalId: 'principal-1', authEpoch: 0, revokedBefore: null }
+    }
+    const good = async () => {
+      const session = await f.me()
+      expect(await session.json()).toMatchObject({ user: { principalId: 'principal-1' } })
+      expect(session.headers.has('set-cookie')).toBe(false)
+      expect((await f.review()).status).toBe(200)
+    }
+    await good()
+    const reads = f.readVersion.mock.calls.length
+    const calls = f.generate.mock.calls.length
+    outage = true
+    for (const request of [f.me, f.review]) {
+      const reply = await request()
+      expect(reply.status).toBe(503)
+      expect(reply.headers.has('set-cookie')).toBe(false)
+      expect(await reply.json()).toMatchObject({ code: 'auth_server_not_configured' })
+    }
+    expect(f.readVersion).toHaveBeenCalledTimes(reads)
+    expect(f.generate).toHaveBeenCalledTimes(calls)
+    expect(f.sessions.revokeByHash).not.toHaveBeenCalled()
+    outage = false
+    await good()
+    expect(f.generate).toHaveBeenCalledTimes(calls + 1)
+    expect(upstream).not.toHaveBeenCalled()
+    f.assertSourceUnchanged()
+  })
   it.each(['production', 'local-sandbox', 'development'] as const)('permits a delayed valid review through the existing %s adapter', async adapter => {
     const f = await fixture(adapter)
     if (adapter === 'production') expect(f.sessions.findByHash).toHaveBeenCalledTimes(2)

@@ -10,7 +10,7 @@ type State = { kind: 'loading' } | { kind: 'ready'; projection: OrgMasterPermiss
 type ContextValue = { state: State; allows: (code: OrgMasterPermissionCode) => boolean; invalidate: (reason: PermissionInvalidationReason) => void; retry: () => void }
 const Context = createContext<ContextValue | null>(null)
 
-function SessionPermissionProvider({ principalId, active, failed, recoverSession, children }: { principalId: string; active: boolean; failed: boolean; recoverSession: () => Promise<void>; children: ReactNode }) {
+function SessionPermissionProvider({ principalId, active, failed, recoverSession, recheckSession, children }: { principalId: string; active: boolean; failed: boolean; recoverSession: () => Promise<void>; recheckSession?: () => void; children: ReactNode }) {
   const [state, setState] = useState<State>({ kind: 'loading' })
   const [permissionChanged, setPermissionChanged] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -20,10 +20,15 @@ function SessionPermissionProvider({ principalId, active, failed, recoverSession
   const mounted = useRef(false)
   const invalidate = useCallback((reason: PermissionInvalidationReason) => {
     generation.current++; controller.current?.abort(); flight.current = null
+    if (reason === 'unauthenticated' && recheckSession) {
+      setState({ kind: 'loading' })
+      recheckSession()
+      return
+    }
     if (reason === 'forbidden') setPermissionChanged(true)
     if (reason === 'unauthenticated') setState({ kind: 'unauthenticated' })
     else { setState({ kind: 'loading' }); setAttempt(value => value + 1) }
-  }, [])
+  }, [recheckSession])
   // Establish the session fence before child passive effects dispatch requests.
   // Projection retry does not replace this subscription; logout does.
   useLayoutEffect(() => active ? subscribeOrgMasterPermissionInvalidation(invalidate) : undefined, [active, invalidate])
@@ -79,13 +84,13 @@ function SessionPermissionProvider({ principalId, active, failed, recoverSession
         : visibleState.kind === 'loading' ? <><InlineSpinner />正在確認操作權限…</> : null
   return <Context.Provider value={value}>
     {feedback ? <div className="orgmaster-permission-feedback" role={visibleState.kind === 'loading' && !permissionChanged ? 'status' : 'alert'}>{feedback}</div> : null}
-    {visibleState.kind !== 'unauthenticated' && <div hidden={visibleState.kind === 'unavailable'} style={{ display: visibleState.kind === 'unavailable' ? 'none' : 'contents' }}>{children}</div>}
+    {visibleState.kind !== 'unauthenticated' && <div hidden={visibleState.kind !== 'ready'} inert={visibleState.kind !== 'ready'} style={{ display: visibleState.kind === 'ready' ? 'contents' : 'none' }}>{children}</div>}
   </Context.Provider>
 }
 export function OrgMasterPermissionProvider({ children }: { children: ReactNode }) {
   const auth = useAuthSession()
   if (!auth) throw new Error('OrgMasterPermissionProvider requires AuthGate')
-  return <SessionPermissionProvider key={auth.session.user.principalId} principalId={auth.session.user.principalId} active={auth.phase === 'active'} failed={auth.phase === 'failed'} recoverSession={auth.recoverSession}>{children}</SessionPermissionProvider>
+  return <SessionPermissionProvider key={auth.session.user.principalId} principalId={auth.session.user.principalId} active={auth.phase === 'active'} failed={auth.phase === 'failed'} recoverSession={auth.recoverSession} recheckSession={auth.recheckSession}>{children}</SessionPermissionProvider>
 }
 export function useOrgMasterPermissions() {
   const value = useContext(Context)
