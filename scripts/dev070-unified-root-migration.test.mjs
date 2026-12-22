@@ -102,3 +102,79 @@ test('138 through 141 require the complete ledger and exact planned append count
  for(const change of [{ledgerCount:entryCount-1},{applied:pendingCount+1,replayed:133},{crossDatabaseDenials:[]},{database:'jenfu_dev'},{replayed:135}])assert.throws(()=>check({...base,...change}),/MIGRATION_RECEIPT_INVALID/)
  for(const count of [0,1,pendingCount-1,pendingCount+1])assert.throws(()=>check(base,count),/MIGRATION_RECEIPT_INVALID/)
 })
+
+import { RELEASE_NOTICE_ENTRY, assertReleaseNoticeAppend, releaseNoticeEntry } from './lib/dev025-release-notice-append.mjs'
+
+test('notice accepts only the exact released 138 entries plus the transaction body of 142', () => {
+  const bytes = readFileSync(RELEASE_NOTICE_ENTRY.path)
+  const candidate = createMigrationBundle({ target: UNIFIED_ROOT_TARGET, sourceRevision: revision,
+    entries: [...current.entries, releaseNoticeEntry(bytes)] }).bundle
+  assert.equal(assertReleaseNoticeAppend(current, candidate, revision, bytes).pendingMigrationCount, 1)
+  assert.throws(() => assertReleaseNoticeAppend(candidate, candidate, revision, bytes))
+  assert.throws(() => assertReleaseNoticeAppend(current, candidate, 'b'.repeat(40), bytes), /NOTICE_APPEND_DRIFT/)
+  assert.throws(() => assertReleaseNoticeAppend(current, candidate, revision, Buffer.concat([bytes, Buffer.from('-- drift')])), /NOTICE_SOURCE_DRIFT/)
+  for (const index of [0, 133, 137, 138]) {
+    const entries = structuredClone(candidate.entries)
+    entries[index].name = 'other'
+    const drift = createMigrationBundle({ target: UNIFIED_ROOT_TARGET, sourceRevision: revision, entries }).bundle
+    assert.throws(() => assertReleaseNoticeAppend(current, drift, revision, bytes), /NOTICE_APPEND_DRIFT/)
+  }
+  const changed = structuredClone(current.entries)
+  changed[0].name = 'unexpected'
+  const prior = createMigrationBundle({ target: UNIFIED_ROOT_TARGET, sourceRevision: revision, entries: changed }).bundle
+  assert.throws(() => assertReleaseNoticeAppend(prior, candidate, revision, bytes))
+  for (const drift of [{ database: 'other' }, { ledger: 'other' }, { manifestSha256: '0'.repeat(64) },
+    { entries: candidate.entries.slice(0, 138) }, { entries: [...candidate.entries, candidate.entries.at(-1)] }])
+    assert.throws(() => assertReleaseNoticeAppend(current, { ...candidate, ...drift }, revision, bytes), /NOTICE_APPEND_DRIFT/)
+  assert.deepEqual(UNIFIED_ROOT_TARGET.allowedExistingLedgerCounts, [134,138])
+})
+
+test('isolated atomic notice append rejects partial ledgers and rolls back failed recording, repeat applies zero', async () => {
+  const target = { ...UNIFIED_ROOT_TARGET, entryCount: 139, allowedExistingLedgerCounts: [138,139] }
+  const bytes = readFileSync(RELEASE_NOTICE_ENTRY.path)
+  const bundle = createMigrationBundle({ target, sourceRevision: revision, entries: [...current.entries, releaseNoticeEntry(bytes)] }).bundle
+  assertReleaseNoticeAppend(current, bundle, revision, bytes)
+  const rows = current.entries.map(e => ({ ...e, checksum_sha256: e.appliedSha256 }))
+  let rejectInsert = true
+  const statements = []
+  const database = { async query(sql, values) {
+    statements.push(sql)
+    if (sql.startsWith('SELECT current_database')) return { rows: [{ database: 'jenfu_prod', user: target.login,
+      postgresMajor: 17, migratorMember: true, runtimeCanCreateCore: false }] }
+    if (sql.startsWith('SELECT version,')) return { rows: rows.slice() }
+    if (sql.startsWith('INSERT INTO')) {
+      if (rejectInsert) throw Error('ledger unavailable')
+      const [version, name, checksum_sha256] = values
+      rows.push({version, name, checksum_sha256})
+    }
+    return { rows: [] }
+  } }
+  const run = () => executeProductionMigration({ database, target, bundle, sourceRevision: revision, denyDatabaseConnect: async () => true })
+  const last = rows.pop()
+  await assert.rejects(run(), /MIGRATION_EXISTING_LEDGER_COUNT_INVALID/)
+  rows.push({ ...last, checksum_sha256: '0'.repeat(64) })
+  await assert.rejects(run(), /MIGRATION_LEDGER_PREFIX_MISMATCH/)
+  assert.ok(!statements.includes('BEGIN'))
+  rows[137] = last
+  await assert.rejects(run(), /ledger unavailable/)
+  assert.ok(statements.includes('ROLLBACK'))
+  rejectInsert = false
+  assert.equal((await run()).applied, 1)
+  assert.equal((await run()).applied, 0)
+  assert.equal(rows.length, 139)
+  assert.equal(statements.filter(sql => sql === 'COMMIT').length, 1)
+})
+
+test('notice owner rejects malformed generation readback, inherited input and unsafe increments', async () => {
+  const { changeNotice, noticeGeneration } = await import('./lib/release-notice-owner.mjs')
+  const cancel = { action: 'cancel', eventId: '9aec7363-62c8-4b04-bca8-bcf31a2436e0', generation: 0 }
+  const digest = 'a'.repeat(64)
+  const client = { query: async () => { throw Error('unexpected query') } }
+  for (const change of [null, Object.create(cancel), { ...cancel, generation: Number.MAX_SAFE_INTEGER }, { ...cancel, scope: 'all' }])
+    await assert.rejects(changeNotice(client, digest, change), /NOTICE_INPUT_INVALID/)
+  for (const generation of [null, '01', '-1', '9007199254740992']) {
+    const bad = { query: async () => ({ rowCount: 1, rows: [{ generation }] }) }
+    await assert.rejects(noticeGeneration(bad), /NOTICE_GENERATION_INVALID/)
+    await assert.rejects(changeNotice(bad, digest, cancel), /NOTICE_GENERATION_INVALID/)
+  }
+})

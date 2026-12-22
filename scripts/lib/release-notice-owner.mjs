@@ -2,16 +2,21 @@
 // Never accept owner identity or SQL from a public request.
 export async function noticeGeneration(client) {
   const row = await client.query('SELECT generation::text FROM orgmaster_core.release_notice_v1 WHERE singleton');
-  return Number(row.rows[0].generation);
+  const value = row.rows[0]?.generation;
+  if (row.rowCount !== 1 || typeof value !== 'string' || !/^(0|[1-9][0-9]*)$/.test(value) ||
+      !Number.isSafeInteger(Number(value))) throw Error('NOTICE_GENERATION_INVALID');
+  return Number(value);
 }
 
 export async function changeNotice(client, releaseDigest, change) {
+  if (!change || typeof change !== 'object' || ![null, Object.prototype].includes(Object.getPrototypeOf(change)))
+    throw Error('NOTICE_INPUT_INVALID');
   const { action, generation, eventId, scope, startsAt, expiresAt } = change;
   const cancel = action === 'cancel';
   const timestamp = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value)
     && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === (value.includes('.') ? value : value.replace('Z', '.000Z'));
   if (typeof releaseDigest !== 'string' || !/^[0-9a-f]{64}$/.test(releaseDigest) ||
-      !['schedule','reschedule','cancel'].includes(action) || !Number.isSafeInteger(generation) || generation < 0 ||
+      !['schedule','reschedule','cancel'].includes(action) || !Number.isSafeInteger(generation) || generation < 0 || generation === Number.MAX_SAFE_INTEGER ||
       typeof eventId !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(eventId) ||
       Object.keys(change).some(key => !(cancel ? ['action','generation','eventId'] :
         ['action','generation','eventId','scope','startsAt','expiresAt']).includes(key)) ||
@@ -27,5 +32,6 @@ export async function changeNotice(client, releaseDigest, change) {
        OR ($1 IN ('reschedule','cancel') AND owner_ref = $2 AND event_id = $3::uuid AND expires_at > statement_timestamp()))
     RETURNING generation::text`, [action,releaseDigest,eventId,generation,scope ?? null,startsAt ?? null,expiresAt ?? null]);
   if (result.rowCount !== 1) throw Error('NOTICE_CONFLICT');
-  return Number(result.rows[0].generation);
+  if (result.rows[0]?.generation !== String(generation + 1)) throw Error('NOTICE_GENERATION_INVALID');
+  return generation + 1;
 }
