@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { GovernanceCommand, GovernanceCommandV2, GovernanceCommandV3, GovernanceDocumentV1, GovernanceDocumentV2, GovernanceDocumentV3, GovernancePolicyDataV1, GovernancePolicyDataV2, GovernancePolicyDataV3, GovernanceRoleAssignmentV2, GovernanceRoleAssignmentV3 } from './types'
 import { aiPdmRoleSelectable, genericV2AssignmentSurfaceIssue, isRetiredAssignmentRole } from './assignmentSurface'
-import { historicalAiPdmRoleSnapshotMatches, ORGMASTER_BUSINESS_PERMISSIONS } from './aiPdmCatalog'
+import { historicalAiPdmRoleSnapshotMatches, ORGMASTER_BUSINESS_PERMISSIONS, RELEASE_READER, RELEASE_PERMISSION } from './aiPdmCatalog'
 import { assertValidDocument, GovernanceValidationError, validatePolicyData, validatePolicyDataV2, validatePolicyDataV3 } from './validation'
 import { administrationPolicy, assertAdministrativeContinuity, hasAdministrativeGrant } from './administration'
 
@@ -261,7 +261,23 @@ export function applyGovernanceCommandV3(
   switch (command.type) {
     case 'UPSERT_IDENTITY_LINK': data = { ...data, identityLinks: replaceByIdV2(data.identityLinks, command.value) }; break
     case 'SET_IDENTITY_LINK_STATUS': data = { ...data, identityLinks: data.identityLinks.map((value) => value.id === command.id ? { ...value, status: command.status } : value) }; break
-    case 'UPSERT_APPLICATION_ROLE': data = { ...data, applicationRoles: replaceByIdV2(data.applicationRoles, command.value) }; break
+    case 'UPSERT_APPLICATION_ROLE': {
+      if (command.value.id === RELEASE_READER.id) {
+        const permission = data.permissions.find(item => item.id === RELEASE_PERMISSION.id)
+        if (!permission || permission.applicationId !== 'orgmaster' || permission.code !== RELEASE_PERMISSION.code ||
+            permission.status !== 'active' || permission.risk !== 'normal' ||
+            data.applicationRoles.some(item => item.id === RELEASE_READER.id || (item.applicationId === 'orgmaster' && item.code === RELEASE_READER.code)) ||
+            data.roleAssignments.some(item => item.roleId === RELEASE_READER.id) ||
+            Object.entries(RELEASE_READER).some(([key, value]) => command.value[key as keyof typeof RELEASE_READER] !== value)) {
+          throw new GovernanceValidationError([{code:'RELEASE_READER_CONFLICT', path:'applicationRoles', message:'發布驗證角色或查詢權限與目錄不符'}])
+        }
+        data = { ...data, rolePermissionGrants: [...data.rolePermissionGrants, {
+          id: 'grant-orgmaster-release-reader-view', roleId: RELEASE_READER.id, permissionId: permission.id, effect: 'allow',
+        }] }
+      }
+      data = { ...data, applicationRoles: replaceByIdV2(data.applicationRoles, command.value) }
+      break
+    }
     case 'SET_APPLICATION_ROLE_STATUS': data = { ...data, applicationRoles: data.applicationRoles.map((value) => value.id === command.id ? { ...value, status: command.status } : value) }; break
     case 'UPSERT_PERMISSION': data = { ...data, permissions: replaceByIdV2(data.permissions, command.value) }; break
     case 'SET_PERMISSION_STATUS': data = { ...data, permissions: data.permissions.map((value) => value.id === command.id ? { ...value, status: command.status } : value) }; break

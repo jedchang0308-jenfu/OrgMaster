@@ -3,7 +3,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createSeedDocumentV2 } from '../governance/migrateGovernanceV1ToV2'
-import { ORGMASTER_WORKSPACE_VIEWER_ROLE, readAiPdmRoleCatalog } from '../governance/aiPdmCatalog'
+import { RELEASE_READER, ORGMASTER_WORKSPACE_VIEWER_ROLE, readAiPdmRoleCatalog } from '../governance/aiPdmCatalog'
 import type { GovernanceApiSnapshot, GovernanceVersionSummary } from '../governance/apiClient'
 import { administrationFixture } from '../governance/administration.fixtures'
 import { fullAccessDefinitionBindings } from '../governance/administrativeDefinitions'
@@ -157,8 +157,17 @@ describe('governance version presentation', () => {
     expect(host.querySelector('[aria-label="待發布變更"]')).toBeNull()
   })
 
+  it.each([ORGMASTER_WORKSPACE_VIEWER_ROLE,RELEASE_READER])('only offers the absent role when $code exists', async (role) => {
+    const snapshot = fixture()
+    snapshot.document.draft.applicationRoles.push(role)
+    const host = await render(withPublishedCatalog(snapshot),true,'verified-session','assignments')
+    const buttons = [...host.querySelectorAll('.governance-matrix__caption-action')]
+    expect(buttons).toHaveLength(1)
+    expect(buttons[0].textContent).toContain(role.id === RELEASE_READER.id ? '新增工作區唯讀角色' : '新增發布驗證角色')
+  })
+
   it('hides setup actions once the role exists and the catalog is already current', async () => {
-    const snapshot=fixture();snapshot.document.draft.applicationRoles.push(ORGMASTER_WORKSPACE_VIEWER_ROLE)
+    const snapshot=fixture();snapshot.document.draft.applicationRoles.push(ORGMASTER_WORKSPACE_VIEWER_ROLE, RELEASE_READER)
     const host=await render(withPublishedCatalog(snapshot),true,'verified-session','assignments')
     expect(host.querySelectorAll('.governance-matrix__caption-action')).toHaveLength(0)
   })
@@ -167,6 +176,16 @@ describe('governance version presentation', () => {
     if(mode==='mobile') Object.defineProperty(window,'matchMedia',{configurable:true,value:()=>({matches:true,addEventListener:vi.fn(),removeEventListener:vi.fn()})})
     const host=await render(fixture(),mode!=='read-only','verified-session','assignments')
     expect(host.querySelectorAll('.governance-matrix__caption-action')).toHaveLength(0)
+  })
+
+  it('publishes the explicit login reader only and leaves staff unassigned', async () => {
+    const snapshot = withPublishedCatalog(fixture())
+    const host = await render(snapshot, true, 'verified-session', 'catalog')
+    const button = [...host.querySelectorAll('button')].find(b => b.textContent === '新增發布驗證角色（僅查看員工登入帳號）')!
+    await act(async () => button.click())
+    expect(mocks.publishGovernanceChange).toHaveBeenCalledTimes(1)
+    expect(mocks.publishGovernanceChange.mock.calls[0][1]).toMatchObject({type:'UPSERT_APPLICATION_ROLE', value:RELEASE_READER})
+    expect(mocks.patchGovernanceDraft).not.toHaveBeenCalled()
   })
 
   it('publishes the missing viewer role once and removes its setup action after the published role appears', async () => {

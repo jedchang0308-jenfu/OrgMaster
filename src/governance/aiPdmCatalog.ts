@@ -64,6 +64,14 @@ export const ORGMASTER_PERMISSIONS = [
 export const ORGMASTER_BUSINESS_PERMISSIONS = [
   { id: 'permission-orgmaster-duty-map-review', applicationId: 'orgmaster', kind: 'action', code: 'orgmaster.duty_map.review', name: '盤點全公司職掌與章節', risk: 'normal', status: 'active' },
 ] as const satisfies readonly GovernancePermissionV1[]
+export const RELEASE_READER = {
+  id: 'role-orgmaster-release-reader', applicationId: 'orgmaster', code: 'orgmaster_release_reader',
+  name: '發布驗證（僅查詢員工登入帳號）', status: 'active', systemDefined: false,
+} as const satisfies GovernanceApplicationRoleV1
+export const RELEASE_PERMISSION = ORGMASTER_PERMISSIONS.find(item => item.code === 'orgmaster.identity.view')!
+export function requiresExpiry(id: string) {
+  return id === RELEASE_READER.id || id === ORGMASTER_WORKSPACE_VIEWER_ROLE.id
+}
 export const ORGMASTER_WORKSPACE_VIEWER_ROLE = {
   id: 'role-orgmaster-workspace-viewer', applicationId: 'orgmaster', code: 'orgmaster_workspace_viewer',
   name: 'OrgMaster 工作區唯讀', status: 'active', systemDefined: false,
