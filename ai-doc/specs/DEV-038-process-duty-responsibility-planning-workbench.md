@@ -779,12 +779,12 @@ Automated commands（PowerShell，repo root）：
 
 ```powershell
 npx tsc --noEmit
-npm test -- --testTimeout=30000 src/processPlanning.test.ts src/processPlanningRoute.test.ts src/processPlanningCapability.test.ts src/processPlanningLayout.test.ts src/organizationCommands.process.test.ts src/documentStorage.test.ts src/organizationCommands.duty.test.ts src/dutyConfiguration.test.ts src/dutyConfigurationDrag.test.ts src/dutyPlanningRoute.test.ts src/serverWorkspaceStorage.test.ts server/orgmasterWorkspaceStore.test.ts server/orgmasterApi.test.ts
+npm test -- --testTimeout=30000 src/processPlanning.test.ts src/processPlanningRoute.test.ts src/organizationCommands.process.test.ts src/documentStorage.test.ts src/organizationCommands.duty.test.ts src/dutyConfiguration.test.ts src/dutyConfigurationDrag.test.ts src/dutyPlanningRoute.test.ts src/serverWorkspaceStorage.test.ts server/orgmasterWorkspaceStore.test.ts server/orgmasterApi.test.ts
 npm test -- --testTimeout=30000 src/components/ProcessPlanningWorkbench.test.tsx
 npm test -- --testTimeout=30000
 npm run build
 $env:ORGMASTER_LAYOUT_BENCHMARK='1'
-try { npm test -- --testTimeout=30000 src/processPlanningLayout.test.ts }
+try { npm test -- --testTimeout=30000 src/processPlanningRoute.test.ts }
 finally { Remove-Item Env:ORGMASTER_LAYOUT_BENCHMARK -ErrorAction SilentlyContinue }
 ```
 

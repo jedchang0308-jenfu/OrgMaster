@@ -126,6 +126,11 @@ await withAdministrationPostgresFixture(async fixture => {
  // Calendar's normal read updates last_accessed_at. Compare its configuration,
  // bearer binding and ownership; every business row retains all its columns.
  const businessSnapshot = async () => { const snapshot={}; for(const table of unchangedTables) snapshot[table]=(await admin.query(`SELECT COALESCE(jsonb_agg(value ORDER BY value::text),'[]'::jsonb) rows FROM (SELECT ${table==='calendar_subscriptions'?"to_jsonb(t)-'last_accessed_at'":'to_jsonb(t)'} value FROM projed_core.${table} t) snapshot`)).rows[0].rows; return snapshot }
+ let finishPdm
+ if(process.env.ORGMASTER_DEV057_PDM_ROOT){
+  const {verifyUnifiedPdmQualification}=await import('./lib/dev057-unified-pdm-cases.mjs')
+  finishPdm = await verifyUnifiedPdmQualification({admin,connect,handle,actor,principal,subject,employeeId,check,businessSnapshot})
+ }
  const original = await businessSnapshot()
  const originalOwnership=(await admin.query('SELECT * FROM orgmaster_core.principal_owners_v2 WHERE principal_id=$1',[principal])).rows
  const before=await capture(), oldGuard=await guard()
@@ -351,10 +356,7 @@ await withAdministrationPostgresFixture(async fixture => {
   erpTarget=await prepareErpManagedTargetFixture({admin,handle},{templateEmployeeId:employeeId})
   await drainAdministrationFixtureEvents(fixture,adapter.createAdministrationLifecycleFixtureDispatch({database:platform,handle}))
  }
- if(process.env.ORGMASTER_DEV057_PDM_ROOT){
-  const {verifyUnifiedPdmQualification}=await import('./lib/dev057-unified-pdm-cases.mjs')
-  await verifyUnifiedPdmQualification({admin,connect,handle,actor,principal,subject,employeeId,check,businessSnapshot})
- }
+ if (finishPdm) await finishPdm()
  if(process.env.ORGMASTER_DEV057_ERP_ROOT){
   assert.ok(process.env.ORGMASTER_DEV057_PDM_ROOT,'ERP onboarding checks require the native unified-PDM prerequisite')
   const {verifyErpExpenseProduction}=await import('./lib/dev057-erp-production-cases.mjs')

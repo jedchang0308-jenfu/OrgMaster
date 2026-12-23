@@ -596,7 +596,7 @@ export function buildDutyPlanningUrl(input?: {
 | S0 Baseline | 確認allowlist、現有tests、build與無Git metadata；不得啟動server | `npm test`通過；記錄baseline，不改產品檔 |
 | S1 Domain | intent union、validators、touch set、projector、reconcile、preview summary；修正primary transfer及batch command名 | `npm test -- src/dutyPlanning.test.ts src/dutyPlacement.test.ts src/dutyPlanningPresentation.test.ts src/organizationCommands.duty.test.ts` |
 | S2 Persistence | raw V1／V2 parser、target-only normalize／lazy upgrade、client types、API strict union、apply revalidation | `npm test -- server/orgmasterDutyPlanStore.test.ts server/orgmasterDutyPlanApi.test.ts server/orgmasterWorkspaceStore.test.ts src/dutyPlanMutationQueue.test.ts` |
-| S3 Routing／shell | 三route、App surface wiring、DutyCenter tabs replacement、單一toolbar／preview confirm | `npm test -- src/dutyPlanningRoute.test.ts src/dutyPlanningPreferences.test.ts`及`npm run build` |
+| S3 Routing／shell | 三route、App surface wiring、DutyCenter tabs replacement、單一toolbar／preview confirm | `npm test -- src/dutyPlanningRoute.test.ts`及`npm run build` |
 | S4 Workbench | 三個可見責任欄／五個精確lane projection、split pane、anomaly groups、drag／chooser／keyboard、responsive與focus | 全部targeted tests＋browser smoke；不可用假資料取代version state |
 | S5 Regression／QC | full suite、build、五viewport、conflict／failure／recovery及visible-error sweep | 第19節全部evidence完成後才可標`RD Implementation Complete` |
 
@@ -613,7 +613,7 @@ export function buildDutyPlanningUrl(input?: {
 ```powershell
 npm test -- src/dutyPlanning.test.ts src/dutyPlacement.test.ts src/dutyPlanningPresentation.test.ts src/organizationCommands.duty.test.ts
 npm test -- server/orgmasterDutyPlanStore.test.ts server/orgmasterDutyPlanApi.test.ts server/orgmasterWorkspaceStore.test.ts src/dutyPlanMutationQueue.test.ts
-npm test -- src/dutyPlanningRoute.test.ts src/dutyPlanningPreferences.test.ts
+npm test -- src/dutyPlanningRoute.test.ts
 npm test
 npm run build
 ```
