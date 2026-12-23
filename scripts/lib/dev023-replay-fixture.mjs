@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { createAdministrativeHumanFixture, drainAdministrationFixtureEvents } from './dev070-administration-postgres-fixture.mjs'
 
 // Only a freshly cloned, task-owned DEV-023 database. No mutation of identity records.
-export async function issueReplayFixture({ admin, connect, handle }, dispatch) {
+async function assertReplayTarget(admin, handle) {
   assert.equal(handle.targetClass, 'task-owned-local')
   assert.equal(handle.host, '127.0.0.1')
   assert.equal(handle.databaseName, 'jenfu_local_dev023')
@@ -14,6 +14,40 @@ export async function issueReplayFixture({ admin, connect, handle }, dispatch) {
     FROM pg_database WHERE datname=current_database()`)
   assert.deepEqual(rows, [{host:handle.host,port:handle.port,name:handle.databaseName,
     marker:'jenfu.local-principal-bootstrap.v1:dev023'}])
+}
+
+// Disposable clone only. Complete the initial outbox drain before retiring its fixture bindings.
+export async function bindLocalFmsWorkloads(admin, handle) {
+  await assertReplayTarget(admin, handle)
+  await admin.query(await readFile(new URL('../../db/migrations/local/052_dev060_local_lifecycle_workloads.sql',import.meta.url),'utf8'))
+  await admin.query('BEGIN')
+  try {
+    const retired = await admin.query(`UPDATE orgmaster_core.workload_principal_bindings SET enabled=false
+      WHERE enabled AND provider_issuer='https://accounts.google.com' AND binding_version=1`)
+    assert.equal(retired.rowCount,2)
+    await admin.query('GRANT USAGE ON SCHEMA orgmaster_contract TO dev023_jf_fms; GRANT SELECT ON orgmaster_contract.v_workload_principals_v1 TO dev023_jf_fms')
+    await admin.query('SET LOCAL SESSION AUTHORIZATION jenfu_orgmaster_migrator')
+    const id = randomUUID()
+    const apply = async () => (await admin.query(`SELECT orgmaster_core.configure_local_lifecycle_workloads_v1(
+      $1,'dev023_orgmaster','dev023_platform') AS bindings`,[id])).rows[0].bindings
+    const rows = await apply()
+    assert.deepEqual(await apply(),rows)
+    assert.equal(rows.length,2)
+    for (const row of rows) {
+      assert.equal(row.binding_version,2)
+      assert.equal(row.enabled,true)
+      assert.equal(row.provider_issuer,'urn:jenfu:local-principal-sandbox')
+      assert.equal(row.db_session_user,'dev023_'+row.owner)
+    }
+    await admin.query('COMMIT')
+  } catch(error) {
+    await admin.query('ROLLBACK')
+    throw error
+  }
+}
+
+export async function issueReplayFixture({ admin, connect, handle }, dispatch) {
+  await assertReplayTarget(admin, handle)
   const operation = 'dev023-replay-' + randomUUID()
   // Model a transition from no facts to the fixture's actual reserved identity.
   const result = await admin.query(`SELECT orgmaster_core.enqueue_principal_lifecycle_v2(
