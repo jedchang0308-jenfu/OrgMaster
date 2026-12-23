@@ -128,7 +128,13 @@ export function createAiAppRuntime(root:string,auth:OrgmasterAuthRuntime,environ
       const proof=local?'JenfuLocal '+signLocalAiRequest({privateKey:privateKey!,subject:AI_APP,audience:platformOrigin,method:'POST',url,body}):
         'Bearer '+await (await new GoogleAuth().getIdTokenClient(platformOrigin)).idTokenProvider.fetchIdToken(platformOrigin)
       const response=await fetch(url,{method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),headers:{authorization:proof,'content-type':'application/json','x-request-id':randomUUID()},body})
-      if(!response.ok)throw new AiAppError(response.status===401?401:503,response.status===401?'unauthenticated':'source_unavailable')
+      if(!response.ok){
+        // Only an explicit rejection from the handoff endpoint is an authentication failure.
+        const failure=response.status===400 ? await response.json().catch(()=>null) as {contractVersion?:unknown;error?:{code?:unknown}}|null : null;
+        if(response.status===401 || (failure?.contractVersion===AI_CONTRACT && failure?.error?.code==='invalid_grant'))
+          throw new AiAppError(401,'unauthenticated');
+        throw new AiAppError(503,'source_unavailable');
+      }
       return response.json()
     },
     async resolve(handoff:AiHandoff){

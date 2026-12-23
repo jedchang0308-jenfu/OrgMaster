@@ -50,4 +50,9 @@ it('binds staging handoff and site status to the same verified portal and employ
   send.mockResolvedValueOnce(new Response(null,{status:401}))
   await expect(exchange('invalid')).rejects.toMatchObject({status:401})
   expect(send).toHaveBeenCalledTimes(4)
+  for(const [status,code,expected] of [[400,'invalid_grant',401],[400,'invalid_request',503],[503,'invalid_grant',503]] as const){
+    send.mockResolvedValueOnce(Response.json({contractVersion:'jenfu.ai-app.v1',error:{code}},{status}))
+    await expect(exchange('invalid')).rejects.toMatchObject({status:expected,code:expected===401?'unauthenticated':'source_unavailable'})
+  }
+  expect(send).toHaveBeenCalledTimes(7)
 })
