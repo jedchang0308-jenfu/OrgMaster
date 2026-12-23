@@ -1,9 +1,11 @@
-import {expect,it} from 'vitest'
-import {administrationFixture,adminAt} from '../src/governance/administration.fixtures'
-import {assertFinancialAuthority,FINANCIAL_ROLE_ASSIGNMENT_MANAGE,FINANCIAL_PROTECTED_OPERATIONS} from './applicationEntitlementCommon'
-import type {GovernanceDocumentV3} from '../src/governance/types'
-import {administrativeDefinitionBindings} from '../src/governance/administrativeDefinitions'
+import { expect, it } from 'vitest'
+import { administrationFixture, adminAt } from '../src/governance/administration.fixtures'
+import { assertFinancialAuthority, FINANCIAL_ROLE_ASSIGNMENT_MANAGE, FINANCIAL_PROTECTED_OPERATIONS } from './applicationEntitlementCommon'
+import type { GovernanceDocumentV3 } from '../src/governance/types'
+import { administrativeDefinitionBindings } from '../src/governance/administrativeDefinitions'
+import { readFinancialRoleCatalog } from './financialRoleCatalogRepository'
 
+// dev070FinancialAdministration
 it('uses the exact fixed FMS administrator for five catalog operations without granting role or workflow authority',()=>{
  const {policy,actor,grant}=administrationFixture()
  const document={draft:policy,activePolicyVersionId:'current',publishedVersions:[{id:'current',kind:'assignment-governance-v3',policy}]} as GovernanceDocumentV3
@@ -20,4 +22,13 @@ it('uses the exact fixed FMS administrator for five catalog operations without g
   expect(()=>assertFinancialAuthority(document,{...actor,principalId:'same-employee-other-principal'},capability,adminAt)).toThrow('APP_MANAGEMENT_GRANT_REQUIRED')
  }
  expect(()=>assertFinancialAuthority(document,actor,'financial-management-system.workflow.read',adminAt)).toThrow('APP_MANAGEMENT_GRANT_REQUIRED')
+})
+
+// dev070FinancialCatalog
+it('reads the owner-pinned FMS v5 catalog without exposing system admin as an ordinary role',async()=>{
+ const catalog=await readFinancialRoleCatalog()
+ expect(catalog.catalogVersion).toBe('financial-management-system.role-catalog.2026-11-05.v5')
+ expect(catalog.roles).toHaveLength(7)
+ expect(catalog.roles.find(value=>value.stableRoleId==='role-system-admin')).toMatchObject({subjectKind:'principal',assignable:false,assignmentDisposition:'hidden-protected'})
+ expect(catalog.roles.find(value=>value.stableRoleId==='role-owner')).toMatchObject({subjectKind:'employee',assignable:true})
 })
