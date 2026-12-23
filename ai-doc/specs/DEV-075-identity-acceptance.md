@@ -1,0 +1,22 @@
+# DEV-075｜身分、外部核准與撤權驗收
+
+2026-12-23 · [Platform DEV-026 分工與相依](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#sequence)／[共同規則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#risk-based-acceptance)。規劃已核定，本任務實作與驗收待辦。
+
+**責任**　OrgMaster 管身分關聯、資格版本、任用與撤權。從 [DEV-057](DEV-057-identity-and-grant-contract-boundary.md)、[原生登錄](../../server/orgmasterProjedPrincipalService.ts)及 [DEV-074](DEV-074-platform-ai-connections.md) 接手。Platform 管登入，ProJet 管看板。Google 身分、有效員工關聯和外部業務資格分別核對。
+
+## P0 · 先提供身分基線
+
+與 Platform 約定拋棄式庫及穩定合成人員，和私站入口並行。建超管、一般員工、外部待核准與已核准、拒絕、到期、撤權、停用，以及同名不同人的對照。記錄預期本人、發行者、員工關聯、資格版本、資源與期限。原生測試入口重置兩輪後資格相同，舊會話與交接均失效。不得引用正式任用、真實員工資料或以電郵猜測員工編號。
+
+| 路徑 | 應通過 | 應拒絕及讀回 |
+|---|---|---|
+| 登入與本人職掌 | 在職員工回到正確映射，畫面與已啟用 AI 的本人職掌一致。個人身分的 employeeId 為空 | 未知、矛盾映射或失效者不能獲得員工權限。外部人員不得探索內部任用或組織資料 |
+| 外部邀請 | 接 ProJet 原生申請，核准人確認指定本人、看板、角色與效期。發布資格版本供 ProJet 於本人接受時核對 | 待審、已拒、換人、過期或撤回不生效。核准不直接建立看板成員。重複送達只認一次，不擴及其他看板 |
+| 改權 | 登入建立快照，日常操作沿本地快照。改權先撤受影響的舊會話再發布，重登只得新權限 | 模擬接收站回執遺失，未決不能冒稱已完成。撤銷後舊會話及舊 AI 請求均不得讀回，無關員工仍可工作 |
+
+**交接條件**　基線先交各消費站做隔離正反驗收。合規入口可用後才做真人邀請。STG 須讀回有效版本、本人接受和失效後拒絕。缺核准、外部通路或本人證據時，對應案例保留受阻。
+
+## P1–P2 · 自動化與發布
+
+- P1 接原生 API、資格讀取與撤權回歸，包含同時核准／撤回、停用與在途請求。依 [DEV-040](DEV-040-release-recovery-reference.md) 比較 master 正式來源、映像、身分提供者、服務呼叫者、契約及遷移版本。STG 專用映射或初始化差異逐項補驗，不能沿用為正式任用。
+- P2 回傳受影響的提供端與消費站、授權版本、失效結果、回復可讀及未決清單。用「只改職掌顯示」與「共用身分映射改變」確認選測差異。保留原生發布與查回入口，不重建中央發布器。
