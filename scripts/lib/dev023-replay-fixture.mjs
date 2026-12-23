@@ -45,7 +45,7 @@ export async function pendingDev023Events(admin) {
 
 // Issue a real administrative command only inside the DEV-023 disposable pair.
 // Leave completion to the Platform consumer. No direct delivery or receipt writes.
-export async function issuePdmScopeFixture({admin, connect, handle, nativePdm=false}) {
+export async function issuePdmScopeFixture({admin, connect, handle, nativePdm=false, revokeGrant, restore=false}) {
   assert.equal(handle.targetClass, 'task-owned-local')
   assert.equal(handle.host, '127.0.0.1')
   assert.equal(handle.databaseName, 'jenfu_local_dev023')
@@ -58,14 +58,17 @@ export async function issuePdmScopeFixture({admin, connect, handle, nativePdm=fa
   if (!nativePdm) await installPdmNativeFixture({admin,handle,pdmRoot})
   // Same isolated publication control as DEV-057 native revocation fixtures.
   const control = await admin.query('UPDATE orgmaster_core.pdm_session_publication_control_v1 SET enabled=true WHERE singleton AND NOT enabled AND revision=0')
-  assert.equal(control.rowCount,1)
+  assert.equal(control.rowCount,revokeGrant || restore ? 0 : 1)
+  assert.equal((await admin.query('SELECT orgmaster_core.pdm_session_publication_enabled_v1() AS enabled')).rows[0].enabled,true)
   const human = await createAdministrativeHumanFixture({admin,connect,handle}, {assuranceLevel:'aal2'})
   assert.equal(human.principalId,'principal-legacy')
   const source = new URL('../../contracts/orgmaster-administration/v4/administrative-definitions.json',import.meta.url)
   const d = JSON.parse(await readFile(source,'utf8')).definitions.find(v=>v.applicationId==='ai-pdm')
   const binding = {catalogVersion:d.definitionVersion,contentSha256:d.definitionSha256,
     stableRoleId:d.profileId,roleDefinitionHash:d.definitionSha256}
-  const command = await human.command('grant_application_administrator',{
+  const command = revokeGrant
+    ? await human.command('revoke_application_administrator',{grantId:revokeGrant})
+    : await human.command('grant_application_administrator',{
     target:{principalId:human.principalId,employeeId:human.employeeId,applicationId:'ai-pdm',
       validFrom:new Date().toISOString(),validTo:null},catalogBindings:{'ai-pdm':binding}})
   const {publishAfterOrgmasterPdmRevocation} = await import('./orgmaster-pdm-publication.mts')
@@ -119,10 +122,13 @@ export async function issuePdmScopeFixture({admin, connect, handle, nativePdm=fa
   assert.equal(receipt.outboxIds.length,2)
   assert.equal(receipt.outboxIds[0],events[0].event_id)
   assert.match(receipt.outboxIds[1],/^security-alert:[a-f0-9-]{36}$/)
-  return {event:events[0], async complete(dispatch) {
+  async function complete(dispatch) {
     const completed = await drainAdministrationFixtureEvents({connect}, dispatch)
     assert.equal(completed.length,1)
     assert.equal(completed[0].eventId,events[0].event_id)
+    await reconcile()
+  }
+  async function reconcile() {
     assert.deepEqual(await pendingDev023Events(admin),[])
     const {reconcileOrgmasterPdmPublications} = await import('./orgmaster-pdm-publication.mts')
     await reconcileOrgmasterPdmPublications(human.runtime,client)
@@ -131,5 +137,6 @@ export async function issuePdmScopeFixture({admin, connect, handle, nativePdm=fa
     const stored = await human.runtime.query('SELECT terminal_receipt IS NOT NULL AS done FROM orgmaster_core.pdm_session_publication_v1 WHERE command_key=$1',[command.commandId])
     assert.deepEqual(stored.rows,[{done:true}])
     assert.equal((await human.status(command.commandId)).activation,'acknowledged')
-  }}
+  }
+  return {event:events[0],complete,reconcile,grantId:receipt.grantIds[0]}
 }
