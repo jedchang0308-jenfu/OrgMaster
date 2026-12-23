@@ -1,3 +1,4 @@
+import { stagingFmsMarker } from './stagingFinancialCatalogGate'
 import { ssoReturnTo } from '../src/auth/ssoReturnTo'
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -359,7 +360,7 @@ export async function handleOrgmasterSsoRequest(request: IncomingMessage, respon
     response.setHeader('Cache-Control', 'no-store')
     response.setHeader('Referrer-Policy', 'no-referrer')
     response.setHeader('X-Correlation-Id', id)
-    response.setHeader('Set-Cookie', [sessionCookie(localToken, setup.config.secureCookie, localPersistent ? LOCAL_PERSISTENT_COOKIE_MAX_AGE_SECONDS : Math.max(1, Math.floor((maxExpiry - nowMs) / 1000)),setup.config.publicBaseUrl), clearCookie(setup.config.secureCookie,setup.config.publicBaseUrl.origin,environment)])
+    response.setHeader('Set-Cookie', [...(handoff.contractVersion === 'jenfu.sso-handoff.v2' ? stagingFmsMarker(environment,localToken,handoff,nowMs) : []), sessionCookie(localToken, setup.config.secureCookie, localPersistent ? LOCAL_PERSISTENT_COOKIE_MAX_AGE_SECONDS : Math.max(1, Math.floor((maxExpiry - nowMs) / 1000)),setup.config.publicBaseUrl), clearCookie(setup.config.secureCookie,setup.config.publicBaseUrl.origin,environment)])
     response.end()
   } catch (errorValue) {
     const failure = callbackFailure(errorValue)

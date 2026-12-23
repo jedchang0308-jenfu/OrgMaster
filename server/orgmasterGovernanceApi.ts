@@ -299,6 +299,14 @@ async function handle(request: IncomingMessage, response: ServerResponse, root: 
   if(await administrationHandler(request,response,root,path,()=>parseBody(request))) return
   if (path === '/employee-authority-switch') { sendJson(response, 410, { error: 'LEGACY_AUTHORITY_SWITCH_RETIRED' }); return }
   const actor = path.startsWith('/applications/ai-pdm/') ? aiPdmActorOrThrow(request, devEnabled) : actorOrThrow(request, devEnabled, path === '/session')
+  const firstCatalog = path.match(/^\/applications\/financial-management-system\/catalog\/staging-first\/(preview|activate)$/u)
+  if (firstCatalog && request.method === 'POST') {
+    if (url.search || !readVerifiedRequestIdentity(request)) throw new GovernanceStoreError('IDENTITY_CONTEXT_REQUIRED')
+    const { stagingFinancialCatalog } = await import('./stagingFinancialCatalog')
+    const result = await stagingFinancialCatalog(root, request, await parseBody(request), firstCatalog[1] === 'activate')
+    sendJson(response, 200, result)
+    return
+  }
   if (path === '/applications/financial-management-system/return' && request.method === 'GET') {
     const target = financialWorkspaceReturnUrl()
     if (!target) throw new GovernanceStoreError('ORGMASTER_SOURCE_UNAVAILABLE')
