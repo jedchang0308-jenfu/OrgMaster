@@ -48,6 +48,32 @@ async function setup() {
 }
 
 describe('DEV-074 AI owner / native projections',()=>{
+  it('reports reached phases only and isolates diagnostics from admission',async()=>{
+    const f=await setup()
+    const log=vi.spyOn(console,'info').mockImplementation(()=>{})
+    try {
+      for(const phase of ['workload','exchange','authority','establish','ok','sink']){
+        const body={contractVersion:AI_CONTRACT,requestId:randomUUID(),handoffCode:'private-code'}
+        if(phase==='exchange')vi.mocked(f.runtime.exchange).mockRejectedValueOnce(new AiAppError(401,'unauthenticated'))
+        if(phase==='authority')vi.spyOn(f.runtime,'resolve').mockRejectedValueOnce(new Error('private-authority'))
+        if(phase==='establish')vi.spyOn(f.runtime.store,'create').mockRejectedValueOnce(new Error('private-store'))
+        if(phase==='sink')log.mockImplementationOnce(()=>{throw Error('diagnostics')})
+        const result=await f.call('sessions',body,undefined,phase==='workload'?{authorization:'invalid'}:{})
+        const success=phase==='ok'||phase==='sink'
+        expect(result.status).toBe(success?200:['workload','exchange'].includes(phase)?401:503)
+        const raw=log.mock.calls.at(-1)?.[0]
+        expect(raw).not.toMatch(/private-|subject-one|principal-employee|sessionToken|test-verified-workload/)
+        const event=JSON.parse(raw)
+        const phases=['input','workload','contract','exchange','authority','establish']
+        expect(event).toMatchObject({event:'orgmaster_ai_admission',requestId:body.requestId,
+          phase:success?'establish':phase,status:result.status,outcome:success?'ok':result.body.error.code})
+        expect(Object.keys(event.elapsedMs)).toEqual(phases.slice(0,phases.indexOf(event.phase)+1))
+        for(const ms of Object.values<number>(event.elapsedMs))expect(Number.isInteger(ms)&&ms>=0).toBe(true)
+      }
+      await f.call('describe',undefined,f.token)
+      expect(log).toHaveBeenCalledTimes(6)
+    }finally{log.mockRestore()}
+  })
   it('serves native command schemas with required CAS and preview proof on authenticated describe',async()=>{
     const f=await setup()
     const resolveAuthority=vi.spyOn(f.runtime,'authority')

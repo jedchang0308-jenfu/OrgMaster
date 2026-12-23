@@ -89,18 +89,39 @@ function page(rows:unknown[],input:Record<string,any>,session:AiSession,secret:s
   return {data,completeness:{state:nextCursor?'page':'complete',...(nextCursor?{nextCursor}:{})}}
 }
 
+function admissionTiming(requestId:string) {
+  type Phase='input'|'workload'|'contract'|'exchange'|'authority'|'establish'
+  const elapsedMs:Partial<Record<Phase,number>>={}
+  let phase:Phase='input',start=performance.now()
+  function mark(next:Phase){
+    const now=performance.now()
+    elapsedMs[phase]=Math.round(now-start)
+    start=now
+    phase=next
+  }
+  return {mark,finish(status:number,code:string){
+    mark(phase)
+    const outcome=['ok','unauthenticated','invalid_request','contract_mismatch','session_expired','forbidden','source_unavailable','authorization_pending'].includes(code)?code:'other'
+    try{console.info(JSON.stringify({event:'orgmaster_ai_admission',requestId,phase,status,outcome,elapsedMs}))}catch{/* Diagnostics cannot change admission. */}
+  }}
+}
+
 export function createAiAppMiddleware(runtime:AiAppRuntime|undefined):Connect.NextHandleFunction {
   return(request,response,next)=>{
     const url=new URL(request.url??'/','http://orgmaster.local')
     if(!url.pathname.startsWith('/api/ai/'))return next()
     let requestId:string=randomUUID()
+    let timing:ReturnType<typeof admissionTiming>|undefined
     let operationId:string|undefined
     const run=async()=>{
       requestId=validated(uuid,request.headers['x-request-id'])
+      if(url.pathname==='/api/ai/v1/sessions'&&request.method==='POST')timing=admissionTiming(requestId)
       if(!runtime)throw new AiAppError(503,'not_onboarded')
       if(url.search||request.headers.cookie||request.headers.origin)throw new AiAppError(400,'invalid_request')
       const raw=request.method==='GET'?'':await body(request)
+      timing?.mark('workload')
       await runtime.verifyWorkload(request,raw)
+      timing?.mark('contract')
       if(request.method!=='GET'&&!/^application\/json(?:;|$)/i.test(String(request.headers['content-type']??'')))throw new AiAppError(400,'invalid_request')
       const input=raw?json(raw):undefined
       if(input&&typeof input==='object'&&(input as any).contractVersion!==AI_CONTRACT)throw new AiAppError(409,'contract_mismatch')
@@ -110,11 +131,18 @@ export function createAiAppMiddleware(runtime:AiAppRuntime|undefined):Connect.Ne
         send(response,200,{...base,connectionId:parsed.connectionId,connectionGeneration:parsed.connectionGeneration,state:'revoked',receiptId});return
       }
       if(url.pathname==='/api/ai/v1/sessions'&&request.method==='POST'){
-        const parsed=validated(establish,input),handoff=validated(handoffSchema,await runtime.exchange(parsed.handoffCode))
+        const parsed=validated(establish,input)
+        timing?.mark('exchange')
+        const handoff=validated(handoffSchema,await runtime.exchange(parsed.handoffCode))
         if(handoff.environment!==runtime.environment)throw new AiAppError(409,'contract_mismatch')
         if(Date.parse(handoff.expiresAt)<=Date.now()||Date.parse(handoff.authentication.authenticatedAt)>Date.now()+3000)throw new AiAppError(401,'session_expired')
+        timing?.mark('authority')
         const authority=await runtime.resolve(handoff)
-        send(response,200,{...base,...await runtime.store.create(handoff,authority.version)});return
+        timing?.mark('establish')
+        const session=await runtime.store.create(handoff,authority.version)
+        send(response,200,{...base,...session})
+        timing?.finish(200,'ok')
+        return
       }
       const secret=token(request),session=await runtime.store.session(secret)
       const actor={principalId:session.native.principalId,employeeId:session.native.employeeId,issuer:session.native.identityIssuer,subject:session.native.identitySubject,bootstrap:false,sessionId:session.native.id,principalAuthEpoch:session.native.principalAuthEpoch,authenticatedAt:session.native.authenticatedAt,assuranceLevel:session.native.assuranceLevel}
@@ -255,6 +283,7 @@ export function createAiAppMiddleware(runtime:AiAppRuntime|undefined):Connect.Ne
     }
     void (runtime?.scope?runtime.scope(run):run()).catch(error=>{
       const failure=error instanceof AiAppError?error:new AiAppError(503,operationId?'operation_unknown':'source_unavailable')
+      timing?.finish(failure.status,failure.code)
       send(response,failure.status,{contractVersion:AI_CONTRACT,error:{code:failure.code,message:failure.code,requestId,retryable:failure.status===503&&!operationId,...(operationId?{operationId}:{})}})
     })
   }
