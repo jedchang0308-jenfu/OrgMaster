@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { drainAdministrationFixtureEvents } from './dev070-administration-postgres-fixture.mjs'
+import { readFile } from 'node:fs/promises'
+import { createAdministrativeHumanFixture, drainAdministrationFixtureEvents } from './dev070-administration-postgres-fixture.mjs'
 
 // Only a freshly cloned, task-owned DEV-023 database. No mutation of identity records.
 export async function issueReplayFixture({ admin, connect, handle }, dispatch) {
@@ -40,4 +41,95 @@ export async function pendingDev023Events(admin) {
     FROM orgmaster_contract.v_principal_lifecycle_events_v2 e
     JOIN orgmaster_core.principal_lifecycle_delivery_v2 d ON d.event_id=e.event_id::uuid
     WHERE d.status<>'completed'`)).rows
+}
+
+// Issue a real administrative command only inside the DEV-023 disposable pair.
+// Leave completion to the Platform consumer. No direct delivery or receipt writes.
+export async function issuePdmScopeFixture({admin, connect, handle}) {
+  assert.equal(handle.targetClass, 'task-owned-local')
+  assert.equal(handle.host, '127.0.0.1')
+  assert.equal(handle.databaseName, 'jenfu_local_dev023')
+  assert.match(handle.sourceDatabaseName, /^dev014_[a-f0-9]{20}$/)
+  assert.equal((await admin.query('SELECT inet_server_port() AS port')).rows[0].port, handle.port)
+  assert.deepEqual(await pendingDev023Events(admin), [])
+  const {installPdmNativeFixture} = await import('./dev057-pdm-native-fixture.mjs')
+  const pdmRoot = process.env.ORGMASTER_DEV057_PDM_ROOT
+  assert.ok(pdmRoot && (await import('node:path')).isAbsolute(pdmRoot))
+  await installPdmNativeFixture({admin,handle,pdmRoot})
+  // Same isolated publication control as DEV-057 native revocation fixtures.
+  const control = await admin.query('UPDATE orgmaster_core.pdm_session_publication_control_v1 SET enabled=true WHERE singleton AND NOT enabled AND revision=0')
+  assert.equal(control.rowCount,1)
+  const human = await createAdministrativeHumanFixture({admin,connect,handle}, {assuranceLevel:'aal2'})
+  assert.equal(human.principalId,'principal-legacy')
+  const source = new URL('../../contracts/orgmaster-administration/v4/administrative-definitions.json',import.meta.url)
+  const d = JSON.parse(await readFile(source,'utf8')).definitions.find(v=>v.applicationId==='ai-pdm')
+  const binding = {catalogVersion:d.definitionVersion,contentSha256:d.definitionSha256,
+    stableRoleId:d.profileId,roleDefinitionHash:d.definitionSha256}
+  const command = await human.command('grant_application_administrator',{
+    target:{principalId:human.principalId,employeeId:human.employeeId,applicationId:'ai-pdm',
+      validFrom:new Date().toISOString(),validTo:null},catalogBindings:{'ai-pdm':binding}})
+  const {publishAfterOrgmasterPdmRevocation} = await import('./orgmaster-pdm-publication.mts')
+  const pdm = await connect('unified_pdm_runtime')
+  const {createHash} = await import('node:crypto')
+  const phases = []
+  let deliveryError
+  const client = {
+    readback:async c=>(await pdm.query('SELECT ai_pdm_core.read_principal_session_revocation_v1($1,$2,$3,$4) receipt',[
+      c.eventId,c.operationId,c.phase,c.digest])).rows[0].receipt,
+    dispatch:async c=>{ try {
+      assert.deepEqual(c.principalIds,[human.principalId])
+      if(c.phase==='published'){
+        const proof=await pdm.query('SELECT * FROM orgmaster_contract.read_ai_pdm_session_publication_v1($1,$2)',[c.operationId,c.publicationVersion])
+        assert.equal(proof.rows[0]?.publication_version,c.publicationVersion)
+      }
+      const hash=createHash('sha256').update(JSON.stringify([c.sourceApp,c.baselineVersion,c.publicationVersion,c.principalIds])).digest('hex')
+      const result=await pdm.query('SELECT ai_pdm_core.apply_principal_session_revocation_v1($1,$2,$3,$4,$5,$6,NULL,NULL,$7,$8) receipt',[
+        c.eventId,c.operationId,c.phase,c.digest,hash,c.principalIds,c.baselineVersion,c.publicationVersion])
+      phases.push(c.phase)
+      return result.rows[0].receipt
+    } catch(error) { deliveryError=error; throw error }
+    }
+  }
+  const receipt = await publishAfterOrgmasterPdmRevocation({
+    actor:human.principalId,commandKey:command.commandId,request:command,client,
+    enabled:async db=>(await db.query('SELECT orgmaster_core.pdm_session_publication_enabled_v1() AS enabled')).rows[0].enabled,
+    database:()=>human.runtime,deliveryDatabase:()=>human.runtime,
+    transaction:async run=>{
+      await human.runtime.query('BEGIN')
+      try {
+        const result=await run()
+        await human.runtime.query('COMMIT')
+        return result
+      } catch(error) {
+        await human.runtime.query('ROLLBACK')
+        throw error
+      }
+    },
+    write:()=>human.commit(command)
+  })
+  if(deliveryError) throw deliveryError
+  assert.deepEqual(phases,['prepare'])
+  assert.equal(receipt.result,'applied')
+  assert.equal(receipt.activation,'pending')
+  const stored = await admin.query('SELECT result FROM orgmaster_core.administrative_command_receipts_v1 WHERE command_id=$1',[command.commandId])
+  assert.deepEqual({...stored.rows[0].result,activation:'pending'},receipt)
+  const events = await pendingDev023Events(admin)
+  assert.equal(events.length,1)
+  assert.equal(events[0].reason_code,'administration_changed')
+  assert.equal(receipt.outboxIds.length,2)
+  assert.equal(receipt.outboxIds[0],events[0].event_id)
+  assert.match(receipt.outboxIds[1],/^security-alert:[a-f0-9-]{36}$/)
+  return {event:events[0], async complete(dispatch) {
+    const completed = await drainAdministrationFixtureEvents({connect}, dispatch)
+    assert.equal(completed.length,1)
+    assert.equal(completed[0].eventId,events[0].event_id)
+    assert.deepEqual(await pendingDev023Events(admin),[])
+    const {reconcileOrgmasterPdmPublications} = await import('./orgmaster-pdm-publication.mts')
+    await reconcileOrgmasterPdmPublications(human.runtime,client)
+    if(deliveryError) throw deliveryError
+    assert.deepEqual(phases,['prepare','published'])
+    const stored = await human.runtime.query('SELECT terminal_receipt IS NOT NULL AS done FROM orgmaster_core.pdm_session_publication_v1 WHERE command_key=$1',[command.commandId])
+    assert.deepEqual(stored.rows,[{done:true}])
+    assert.equal((await human.status(command.commandId)).activation,'acknowledged')
+  }}
 }
