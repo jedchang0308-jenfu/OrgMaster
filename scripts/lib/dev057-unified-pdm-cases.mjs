@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import {pathToFileURL} from 'node:url'
 import {installPdmNativeFixture} from './dev057-pdm-native-fixture.mjs'
 
-// Runs after the original employee-link suite in that same task-owned cluster.
+// Stage the producer before directory reads, then verify the resulting employee links.
 // Registry facts are synthetic; all OrgMaster readers and the PDM status
 // contract below are the actual migrations. No production identity is issued.
 export async function verifyUnifiedPdmQualification({admin,connect,handle,actor,principal,subject,employeeId,check,businessSnapshot}) {
@@ -119,6 +119,20 @@ export async function verifyUnifiedPdmQualification({admin,connect,handle,actor,
     await admin.query(migration)
     await admin.query(await readFile(resolve('db/migrations/093_dev057_scoped_employee_relationship_deadlines.sql'),'utf8'))
   })
+  await admin.query((await readFile(resolve('db/migrations/097_dev057_scoped_user_directory.sql'),'utf8')).replaceAll('\r\n','\n'))
+  return () => verifyAfterEmployeeLinks({admin,connect,actor,principal,subject,employeeId,check,businessSnapshot,
+    pdmRoot,policyWhere,ownership,pdmUserId,originalPdmProfile})
+}
+
+async function verifyAfterEmployeeLinks({admin,connect,actor,principal,subject,employeeId,check,businessSnapshot,
+  pdmRoot,policyWhere,ownership,pdmUserId,originalPdmProfile}) {
+  // Reload after the intervening employee-link tests changed the policy and boards.
+  const originalBusiness=await businessSnapshot()
+  const document=(await admin.query('SELECT payload FROM orgmaster_core.persistence_artifacts WHERE '+policyWhere)).rows[0].payload
+  const publication=document.publishedVersions.find(v=>v.id===document.activePolicyVersionId)
+  const assignment=publication.policy.roleAssignments.find(row=>row.id==='unified-manufacturing')
+  assert.ok(assignment)
+  const publish=()=>admin.query('UPDATE orgmaster_core.persistence_artifacts SET payload=$1,canonical_sha256=orgmaster_core.administration_sha256_v1($1::jsonb) WHERE '+policyWhere,[JSON.stringify(document)])
   const runtime=await connect('orgmaster-prod-runtime@jenfu-platform-prod.iam')
   const pdm=await connect('unified_pdm_runtime')
   const {JenfuPrincipalAccountRepository}=await import(pathToFileURL(resolve(pdmRoot,'src/lib/jenfu-principal-account-repository.ts')).href)
