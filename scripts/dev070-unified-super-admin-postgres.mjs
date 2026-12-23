@@ -73,7 +73,7 @@ export async function withUnifiedAdministration(callback, {
   },{platformRoot,maxConnections:24,httpsIssuer:true})
 }
 
-async function loadFinancialCatalog() {
+export async function loadFinancialCatalog() {
   const fmsRoot=resolve(process.env.DEV070_FMS_FIXTURE_ROOT??'../022-fms').replaceAll('\\','/')
   const loader=await createServer({root:process.cwd(),configFile:false,appType:'custom',logLevel:'silent',
     resolve:{alias:{'@':fmsRoot}},server:{middlewareMode:true,watch:null},optimizeDeps:{noDiscovery:true}})
