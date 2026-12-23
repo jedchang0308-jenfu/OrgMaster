@@ -50,3 +50,9 @@ ProJet 0070 必須先提供已提交的撤權收據檢視及 OrgMaster 遷移角
 模擬確認後治理寫入失敗，驗證原文件不變、換工作階段拒絕舊預覽、重新預覽沿用原操作與摘要、只採用一次、僅一筆稽核、拒絕重播並保留任用及草稿。排除 output 副本後 8 檔 43 項通過。仍待 STG 本人採用與獨立讀回。
 
 首次採用頁登入後回到組織架構圖已在隔離 SSO 起始及回呼重現。前端與後端只為指定 STG origin 保留完整 /?staging-first=fms，其他來源、額外或重複參數及其他值均不保留該參數。既有本人重驗與提交條件不變。登入、SSO 與採用測試 4 檔 117 項及型別檢查通過。此變更未包含在 4ce7ce3 候選，仍待 STG 真人驗證。
+
+### 財務首次採用 500 的原生 PostgreSQL 回歸
+
+OrgMaster ea871fd 加本次測試、Platform 9aeee0fb。STG ecceac2 已確認 PDM 撤權開啟。舊管理測試庫缺身分讀取及快照契約，補入原生 082、083、090、092、095、104 相依片段及完整 101、111。測試保留刻意變造的治理版本遭拒，未用它完成目錄採用。
+
+以 DEV070_PLATFORM_FIXTURE_ROOT 指向同版 Platform 執行 node scripts/qc-dev057-pdm-session-publication-postgres.mjs。在隔離庫正式開啟 PDM 發布控制後，合成管理員直接未協調寫入重現 PDM_PUBLICATION_WRITER_REQUIRED。經 withGovernancePdmPublication 和 withActorWrite 重播相同編號及輸入兩次，交易中讀到預期版本和摘要，強制回滾後原版本一致。PDM 與 FMS 寫入模式分離。既有行政 HTTP、停權、維護、回復及身分對應 SQL 元件回歸通過。首次採用頁與伺服器測試、資料庫邊界通過。此為資料庫寫入保護驗證，未在 STG 重送、未證明六角色已採用。仍須原超管重新驗證、核對原發行與採用後讀回。

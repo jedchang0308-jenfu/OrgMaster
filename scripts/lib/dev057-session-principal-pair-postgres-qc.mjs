@@ -131,16 +131,7 @@ export async function verifySessionPrincipalPairContract({ admin, root }) {
       '('||regexp_replace(body,';\\s*$','')||') UNION '||${"'"} ${rootSuffix.replaceAll("'", "''")} ${"'"}); END;$root$`)
   // Install each later actual effective-grants transformation, omitting only
   // unrelated command/Portal/cross-owner objects from their enclosing blocks.
-  const apps = section(source['082'], " body:=pg_get_viewdef('orgmaster_core.v_effective_administrative_grants_v1'", 'END $apps$;')
-  await admin.query(`DO $apps$ DECLARE body text;BEGIN ${apps} END;$apps$`)
-  const lifecycle = section(source['083'], " body:=regexp_replace(pg_get_viewdef('orgmaster_core.v_effective_administrative_grants_v1'", " body:=pg_get_functiondef('orgmaster_contract.read_portal_orgmaster_visibility_v1")
-  await admin.query(`DO $lifecycle$ DECLARE body text;BEGIN ${lifecycle} END;$lifecycle$`)
-  const scopedNative = section(source['092'], '$native$', '$native$;').slice('$native$'.length)
-  await admin.query(`DO $point$ DECLARE grants text:=pg_get_viewdef('orgmaster_core.v_effective_administrative_grants_v1'::regclass,true);prior text;
-    scoped_native text:=${"'"}${scopedNative.replaceAll("'", "''")}${"'"};BEGIN
-    ${section(source['092'], '  prior := grants;', 'END;\n$administration$;')} END;$point$`)
-  await admin.query(block(source['095'], 'projection'))
-  await admin.query(block(source['104'], 'administration'))
+  await installSessionAdminReaders(admin,source)
   await admin.query(fn(source['075'], 'orgmaster_core.admit_session_after_administration_v1()', 'admit'))
   await admin.query('CREATE TRIGGER admit_session_after_administration BEFORE INSERT ON orgmaster_core.app_sessions FOR EACH ROW EXECUTE FUNCTION orgmaster_core.admit_session_after_administration_v1(); RESET ROLE')
   await admin.query(source['101'])
@@ -358,4 +349,17 @@ export async function verifySessionPrincipalPairContract({ admin, root }) {
   await verify('source restored without changing canonical definitions')
   return {scope:'DEV057_SESSION_PAIR_COMPONENT_ACTUAL_SQL_ABI_INPUTS',status:'PASS',...result,
     cases:cases.length,labels:cases,claimsOfFullFoundationOrRealSibling:false}
+}
+
+export async function installSessionAdminReaders(admin, source) {
+  const apps = section(source['082'], " body:=pg_get_viewdef('orgmaster_core.v_effective_administrative_grants_v1'", 'END $apps$;')
+  await admin.query(`DO $apps$ DECLARE body text;BEGIN ${apps} END;$apps$`)
+  const lifecycle = section(source['083'], " body:=regexp_replace(pg_get_viewdef('orgmaster_core.v_effective_administrative_grants_v1'", " body:=pg_get_functiondef('orgmaster_contract.read_portal_orgmaster_visibility_v1")
+  await admin.query(`DO $lifecycle$ DECLARE body text;BEGIN ${lifecycle} END;$lifecycle$`)
+  const scopedNative = section(source['092'], '$native$', '$native$;').slice('$native$'.length)
+  await admin.query(`DO $point$ DECLARE grants text:=pg_get_viewdef('orgmaster_core.v_effective_administrative_grants_v1'::regclass,true);prior text;
+    scoped_native text:=${"'"}${scopedNative.replaceAll("'", "''")}${"'"};BEGIN
+    ${section(source['092'], '  prior := grants;', 'END;\n$administration$;')} END;$point$`)
+  await admin.query(block(source['095'], 'projection'))
+  await admin.query(block(source['104'], 'administration'))
 }
