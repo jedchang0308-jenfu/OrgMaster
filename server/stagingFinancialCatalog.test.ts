@@ -146,3 +146,21 @@ test('STG only, same revalidated Google root, CAS and one baseline without chang
     expect(confirm).toHaveBeenCalledTimes(2)
   }finally{await rm(root,{recursive:true,force:true})}
 })
+
+test('first adoption must enter PDM publication even when FMS session publication is disabled',async()=>{
+  const {root,actor}=await setupCatalogInitializationFixture()
+  try{
+    vi.stubEnv('ORGMASTER_FMS_SESSION_REVOCATION_ENABLED','false')
+    vi.spyOn(db,'orgmasterPdmPublicationEnabled').mockReturnValue(true)
+    const fence=vi.spyOn(db,'withOrgmasterPdmPublication').mockRejectedValue(new Error('publication stopped'))
+    const transaction=vi.spyOn(db,'withPersistenceTransaction').mockRejectedValue(new Error('uncoordinated write'))
+    const mutate=vi.fn(()=>{throw new Error('unexpected mutation')})
+    const publication={commandId:initializationOperationId,request:{operationId:initializationOperationId}}
+    await expect(store.commitGovernanceMutation(root,'test',mutate,actor,()=>{},publication))
+      .rejects.toThrow('publication stopped')
+    expect(fence).toHaveBeenCalledWith(actor.principalId,publication.commandId,publication.request,
+      expect.any(Function),expect.any(Function),{assignmentPublication:false})
+    expect(transaction).not.toHaveBeenCalled()
+    expect(mutate).not.toHaveBeenCalled()
+  }finally{await rm(root,{recursive:true,force:true})}
+})
