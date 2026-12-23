@@ -29,7 +29,11 @@ try {
   if(!target?.valid) throw Error()
   phase='publication'
   const [mode]=(await client.query(`SELECT NOT orgmaster_core.fms_session_publication_enabled_v1() AS disabled,
-    to_regprocedure('orgmaster_core.fms_login_admin_v1(text,timestamptz)') IS NULL AS separate`)).rows
+    EXISTS (SELECT FROM pg_catalog.pg_proc p
+      WHERE p.oid=to_regprocedure('orgmaster_core.fms_login_admin_v1(text,timestamptz)')
+        AND p.proowner='jenfu_orgmaster_migrator'::regrole AND p.prosecdef
+        AND NOT has_function_privilege('jenfu_orgmaster_runtime',p.oid,'EXECUTE')
+        AND NOT has_function_privilege(SESSION_USER,p.oid,'EXECUTE')) AS separate`)).rows
   if(!mode?.disabled || !mode.separate) throw Error()
   phase='governance'
   const [record]=(await client.query(`SELECT payload, CURRENT_TIMESTAMP AS now FROM orgmaster_core.read_active_persistence_artifact_v1('orgmaster-governance.v3.json')`)).rows

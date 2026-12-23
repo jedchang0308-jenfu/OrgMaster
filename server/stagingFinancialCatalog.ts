@@ -58,7 +58,11 @@ async function verifyTarget(actor:GovernanceActorContext) {
   const result=await db.query(`SELECT current_database()='jenfu_stg'
     AND SESSION_USER::text='dev010-stg-orgmaster-runtime@jenfu-platform-nonprod.iam'
     AND shobj_description(oid,'pg_database')='JENFU_ENVIRONMENT=staging;DEV=DEV-010;SLICE=N1C'
-    AND to_regprocedure('orgmaster_core.fms_login_admin_v1(text,timestamptz)') IS NULL
+    AND EXISTS (SELECT FROM pg_catalog.pg_proc p
+      WHERE p.oid=to_regprocedure('orgmaster_core.fms_login_admin_v1(text,timestamptz)')
+        AND p.proowner='jenfu_orgmaster_migrator'::regrole AND p.prosecdef
+        AND NOT has_function_privilege('jenfu_orgmaster_runtime',p.oid,'EXECUTE')
+        AND NOT has_function_privilege(SESSION_USER,p.oid,'EXECUTE'))
     AND NOT orgmaster_core.fms_session_publication_enabled_v1() AS ready
     FROM pg_database WHERE datname=current_database()`)
   if (result.rows[0]?.ready!==true) conflict()

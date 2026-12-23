@@ -15,6 +15,14 @@ const projection = await read('staging/014_dev023_staging_fms_projection.sql')
 assert.equal(projection.slice(projection.indexOf('-- v5 FMS proofs'),projection.indexOf('-- Keep the 077')).trim(),original.slice(original.indexOf('-- v5 FMS proofs'),original.indexOf('-- Ratification')).trim())
 const application='financial-management-system'
 const snapshot=await loadFinancialCatalog()
+const guardFrom=async path=>{
+  const text=(await readFile(path,'utf8')).replaceAll('\r\n','\n')
+  const match=text.match(/EXISTS \(SELECT FROM pg_catalog\.pg_proc p[\s\S]*?has_function_privilege\(SESSION_USER,p\.oid,'EXECUTE'\)\)/)
+  assert.ok(match)
+  return match[0]
+}
+const catalogGuard=await guardFrom('server/stagingFinancialCatalog.ts')
+assert.equal(await guardFrom('scripts/dev023-staging-first-preflight.mjs'),catalogGuard)
 for (const hasCatalog of [false,true]) {
   await withAdministrationPostgresFixture(async fixture=>{
     const {admin,handle,connect}=fixture
@@ -25,6 +33,9 @@ for (const hasCatalog of [false,true]) {
     await init.initialize()
     await drainAdministrationFixtureEvents(fixture,adapter.createAdministrationLifecycleFixtureDispatch({database:platform,handle}))
     const fms=await connect('fms_runtime')
+    const runtime=await connect('orgmaster-prod-runtime@jenfu-platform-prod.iam')
+    const checkGuard=async expected=>assert.equal((await runtime.query('SELECT '+catalogGuard+' AS safe')).rows[0].safe,expected)
+    await checkGuard(false)
     const readPoint=async principal=>(await fms.query('SELECT * FROM orgmaster_contract.read_fms_authority_for_principal_v5($1,$2)',[principal,application])).rows
     const identity='principal-legacy'
     const noProof=async()=>assert.ok((await readPoint(identity)).every(row=>!row.full_access_grant))
@@ -40,6 +51,11 @@ for (const hasCatalog of [false,true]) {
       ${projection.slice(projection.indexOf('-- Ledger extension'))}
       INSERT INTO orgmaster_core.staging_schema_migrations VALUES ('dev023-staging-fms-projection-014','014_dev023_staging_fms_projection.sql');
       COMMIT;`)
+    await checkGuard(true)
+    await admin.query('GRANT EXECUTE ON FUNCTION orgmaster_core.fms_login_admin_v1(text,timestamptz) TO jenfu_orgmaster_runtime')
+    await checkGuard(false)
+    await admin.query('REVOKE EXECUTE ON FUNCTION orgmaster_core.fms_login_admin_v1(text,timestamptz) FROM jenfu_orgmaster_runtime')
+    await checkGuard(true)
     await assert.rejects(fms.query("SELECT * FROM orgmaster_core.fms_login_admin_v1('missing',now())"),{code:'42501'})
     assert.equal((await readPoint('unknown')).length,0)
     const proof=(await admin.query("SELECT grant_payload->>'id' id FROM orgmaster_core.super_admin_for_app_v1($1,$2)",[identity,application])).rows
