@@ -27,7 +27,10 @@ export async function withExternalDecision(platformRoot, publicKey, receipt, run
     if (process.env.DEV023_STAGING_WITHDRAWAL_QA === '1') {
       assert.ok(receipt.install, 'requires the shared ProJet fixture')
       await installStagingWithdrawal(admin, handle, dir, main)
-    } else await admin.query(main)
+    } else {
+      await admin.query(await readFile(resolve(dir, '123_dev074_projed_notification_readback.sql'), 'utf8'))
+      await admin.query(main)
+    }
     const runtime = await connect('orgmaster-prod-runtime@jenfu-platform-prod.iam')
     const consumer = await connect('projed_runtime_disposable')
     const platform = await connect('platform-prod-runtime@jenfu-platform-prod.iam')
@@ -139,6 +142,13 @@ async function installStagingWithdrawal(admin, handle, dir, main) {
   await assert.rejects(admin.query(candidate), /STAGING_WITHDRAWAL_TARGET_INVALID/)
   await admin.query('ROLLBACK')
   const role = 'SET LOCAL ROLE jenfu_orgmaster_migrator;'
+  const notification = await read('013_dev023_staging_notification.sql')
+  const reader = notification.indexOf('CREATE FUNCTION orgmaster_contract.read_projed_external_notification_v1')
+  assert.ok(reader > 0)
+  await admin.query('BEGIN')
+  await assert.rejects(admin.query(notification), /STAGING_NOTIFICATION_TARGET_INVALID/)
+  await admin.query('ROLLBACK')
+  await admin.query(`BEGIN; ${role} ${notification.slice(reader)} COMMIT;`)
   const ledger = 'orgmaster_core.staging_schema_migrations'
   const constraint = previous.match(/ALTER TABLE orgmaster_core\.staging_schema_migrations ADD CONSTRAINT staging_migration_name_pair_v14 CHECK [^;]+;/)[0]
   await admin.query(`BEGIN; ${role} CREATE TABLE ${ledger}(version text,name text); ${constraint} COMMIT;`)
