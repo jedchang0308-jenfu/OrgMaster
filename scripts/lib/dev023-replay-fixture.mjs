@@ -45,7 +45,7 @@ export async function pendingDev023Events(admin) {
 
 // Issue a real administrative command only inside the DEV-023 disposable pair.
 // Leave completion to the Platform consumer. No direct delivery or receipt writes.
-export async function issuePdmScopeFixture({admin, connect, handle}) {
+export async function issuePdmScopeFixture({admin, connect, handle, nativePdm=false}) {
   assert.equal(handle.targetClass, 'task-owned-local')
   assert.equal(handle.host, '127.0.0.1')
   assert.equal(handle.databaseName, 'jenfu_local_dev023')
@@ -55,7 +55,7 @@ export async function issuePdmScopeFixture({admin, connect, handle}) {
   const {installPdmNativeFixture} = await import('./dev057-pdm-native-fixture.mjs')
   const pdmRoot = process.env.ORGMASTER_DEV057_PDM_ROOT
   assert.ok(pdmRoot && (await import('node:path')).isAbsolute(pdmRoot))
-  await installPdmNativeFixture({admin,handle,pdmRoot})
+  if (!nativePdm) await installPdmNativeFixture({admin,handle,pdmRoot})
   // Same isolated publication control as DEV-057 native revocation fixtures.
   const control = await admin.query('UPDATE orgmaster_core.pdm_session_publication_control_v1 SET enabled=true WHERE singleton AND NOT enabled AND revision=0')
   assert.equal(control.rowCount,1)
@@ -69,7 +69,7 @@ export async function issuePdmScopeFixture({admin, connect, handle}) {
     target:{principalId:human.principalId,employeeId:human.employeeId,applicationId:'ai-pdm',
       validFrom:new Date().toISOString(),validTo:null},catalogBindings:{'ai-pdm':binding}})
   const {publishAfterOrgmasterPdmRevocation} = await import('./orgmaster-pdm-publication.mts')
-  const pdm = await connect('unified_pdm_runtime')
+  const pdm = await connect(nativePdm ? 'dev023_ai_pdm' : 'unified_pdm_runtime')
   const {createHash} = await import('node:crypto')
   const phases = []
   let deliveryError

@@ -351,7 +351,8 @@ async function assertPristineDatabase(handle) {
   }
 }
 
-async function bootstrap(handle) {
+async function bootstrap(handle, nativePdm) {
+  const catalogOwner = nativePdm ? 'jenfu_ai_pdm_migrator' : 'jenfu_platform_migrator'
   const database = handle.databaseName
   if (!/^dev014_[a-f0-9]{20}$/u.test(database)) throw fail('DEV014_FIXTURE_DATABASE_NAME_REJECTED')
   const sql = [
@@ -370,7 +371,7 @@ async function bootstrap(handle) {
     'CREATE SCHEMA platform_contract AUTHORIZATION jenfu_platform_migrator;',
     'CREATE SCHEMA orgmaster_core AUTHORIZATION jenfu_orgmaster_migrator;',
     'CREATE SCHEMA orgmaster_contract AUTHORIZATION jenfu_orgmaster_migrator;',
-    'CREATE SCHEMA ai_pdm_contract AUTHORIZATION jenfu_platform_migrator;',
+    'CREATE SCHEMA ai_pdm_contract AUTHORIZATION ' + catalogOwner + ';',
     'CREATE VIEW ai_pdm_contract.v_application_role_catalog_v1 AS SELECT ' +
       "'jenfu.application-role-catalog.v1'::text AS contract_version, 'ai-pdm'::text AS application_id, " +
       "'fixture-v3'::text AS catalog_version, now()::timestamptz AS published_at, repeat('0',64)::text AS catalog_sha256, " +
@@ -379,7 +380,12 @@ async function bootstrap(handle) {
       "'employee'::text AS subject_kind, true::boolean AS recommendation_allowed, true::boolean AS delegation_allowed, " +
       "'{\"workspace\":true}'::jsonb AS allowed_scope_kinds, 'standard'::text AS assignment_tier, " +
       "'[]'::jsonb AS permissions, '{}'::jsonb AS metadata, repeat('0',64)::text AS role_definition_hash;",
-    'ALTER VIEW ai_pdm_contract.v_application_role_catalog_v1 OWNER TO jenfu_platform_migrator;',
+    'ALTER VIEW ai_pdm_contract.v_application_role_catalog_v1 OWNER TO ' + catalogOwner + ';',
+    // Historical OrgMaster 005 runs as the Platform migrator and joins this one view.
+    ...(nativePdm ? [
+      'GRANT USAGE ON SCHEMA ai_pdm_contract TO jenfu_platform_migrator;',
+      'GRANT SELECT ON ai_pdm_contract.v_application_role_catalog_v1 TO jenfu_platform_migrator;',
+    ] : []),
     'GRANT USAGE ON SCHEMA ai_pdm_contract TO jenfu_orgmaster_migrator;',
     'GRANT SELECT ON ai_pdm_contract.v_application_role_catalog_v1 TO jenfu_orgmaster_migrator;',
   ].join('\n')
@@ -542,7 +548,7 @@ async function verifyLocalSessionUser(handle, login) {
 export async function initializeLifecycleFixture(handle, options) {
   const target = assertTaskOwnedHandle(handle)
   if (!options || typeof options !== 'object' || Array.isArray(options) ||
-      Object.keys(options).some((key) => !['platformRoot', 'orgmasterRoot', 'capacityPopulation', 'httpsIssuer', 'aiPair'].includes(key))) {
+      Object.keys(options).some((key) => !['platformRoot', 'orgmasterRoot', 'capacityPopulation', 'httpsIssuer', 'aiPair', 'nativePdm'].includes(key))) {
     throw fail('DEV014_FIXTURE_OPTIONS_INVALID')
   }
   if (Object.hasOwn(options, 'capacityPopulation') && options.capacityPopulation !== SYNTHETIC_CAPACITY_POPULATION) {
@@ -563,7 +569,8 @@ export async function initializeLifecycleFixture(handle, options) {
   const sourceSet = readSourceSet(platformRoot, orgmasterRoot)
   const plan = migrationPlan(sourceSet.files)
   await assertPristineDatabase(handle)
-  await bootstrap(handle)
+  if (Object.hasOwn(options,'nativePdm') && (!aiPair || options.nativePdm !== true)) throw fail('DEV023_NATIVE_PDM_OPTIONS_INVALID')
+  await bootstrap(handle, options.nativePdm === true)
 
   const appliedMigrations = []
   let persistenceSeeded = false
