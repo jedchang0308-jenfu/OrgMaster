@@ -31,3 +31,13 @@ export async function issueReplayFixture({ admin, connect, handle }, dispatch) {
   assert.deepEqual(completed,[{eventId:id,status:'completed',receiptId:receipt.receiptId}])
   return receipt
 }
+
+export async function pendingDev023Events(admin) {
+  const { rows } = await admin.query(`SELECT current_database() AS db, host(inet_server_addr()) AS addr,
+    shobj_description(oid,'pg_database') AS marker FROM pg_database WHERE datname=current_database()`)
+  assert.deepEqual(rows, [{db:'jenfu_local_dev023', addr:'127.0.0.1', marker:'jenfu.local-principal-bootstrap.v1:dev023'}])
+  return (await admin.query(`SELECT e.event_id,e.snapshot_hash,e.reason_code
+    FROM orgmaster_contract.v_principal_lifecycle_events_v2 e
+    JOIN orgmaster_core.principal_lifecycle_delivery_v2 d ON d.event_id=e.event_id::uuid
+    WHERE d.status<>'completed'`)).rows
+}
