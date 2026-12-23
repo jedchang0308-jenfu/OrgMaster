@@ -223,6 +223,19 @@ describe('DEV-074 AI owner / native projections',()=>{
     expect(receipt).not.toHaveBeenCalled()
     expect(commit).not.toHaveBeenCalled()
   })
+  it.runIf(process.env.DEV023_LOST_FINAL_CHECK==="1")('recovers the OrgMaster receipt after Platform loses its final check',async()=>{
+    const root=process.env.DEV023_PLATFORM_QA_ROOT!.replaceAll('\\','/')
+    const {lostFinalCheck}=await import(/* @vite-ignore */ root+'/scripts/dev023-lost-final-check.ts')
+    const f=await setup(),operationId=randomUUID()
+    const commit=vi.spyOn(f.store,'commit')
+    const {descriptorVersion}=(await f.call('describe',undefined,f.token)).body
+    const receipt=await lostFinalCheck({...principal,appKey:'orgmaster',
+      command:{...request('preferences.update',{moduleId:'employees',listWidthPx:286},operationId),
+        expectedKind:'command',expectedDescriptorVersion:descriptorVersion},
+      dispatch:(route:string,body:Record<string,unknown>)=>f.call(route,body,f.token)})
+    expect(receipt.result).toMatchObject({data:{moduleId:'employees',listWidth:{preferredPx:286}}})
+    expect(commit).toHaveBeenCalledTimes(1)
+  },60000)
   it('executes checked reads and shares command receipts with legacy invoke',async()=>{
     const f=await setup(),operationId=randomUUID()
     const {descriptorVersion:expectedDescriptorVersion}=(await f.call('describe',undefined,f.token)).body
