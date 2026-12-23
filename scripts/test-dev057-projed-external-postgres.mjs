@@ -121,5 +121,43 @@ await withAdministrationPostgresFixture(async fixture => {
     const workspace = await manage()
     assert.equal(workspace.requests.length, 2)
   })
+  // Opt in with an explicit ProJet checkout and node --import tsx. No HTTP leaves the test.
+  const projetRoot = process.env.ORGMASTER_DEV057_PROJET_ROOT
+  if (projetRoot) await check('projet-publisher-orgmaster-decision-native-qualification-and-withdrawal', async () => {
+    const { createExternalInvitationPublisher, requireExternalQualification } =
+      await import(pathToFileURL(resolve(projetRoot, 'server/externalBoardInvites.ts')).href)
+    const { createProjedExternalService, parseProjedExternalDecision } = await import('../server/orgmasterProjedExternal.ts')
+    const service = createProjedExternalService(runtime)
+    const id = randomUUID()
+    const invite = { requestId: id, invitationId: id, inviterPrincipalId: human.principalId,
+      boardId: randomUUID(), role: 'member', expiresAt: new Date(Date.now() + 3600000).toISOString(),
+      contactEmail: 'recipient@example.invalid', company: '', note: '' }
+    const recipient = { principalId: publication.principalId, googleSubject }
+    const sent = []
+    const publish = createExternalInvitationPublisher(async () => 'fixture', async (url, options) => {
+      assert.equal(url.pathname, '/api/internal/projed-external-requests/v1')
+      assert.equal(options.method, 'POST')
+      sent.push(await service.notify(JSON.parse(options.body)))
+      return new Response(null, { status: 204 })
+    })
+    const qualify = (person = recipient, input = invite) => requireExternalQualification(consumer, person, input)
+    await publish({ action: 'submit', ...invite })
+    await assert.rejects(qualify(), { code: 'ACCESS_DENIED' })
+    await publish({ action: 'bind', requestId: id, ...recipient })
+    assert.equal(sent[1].status, 'PENDING')
+    await assert.rejects(qualify(), { code: 'EXTERNAL_APPROVAL_PENDING' })
+    const approval = parseProjedExternalDecision(command('approve', sent[1]))
+    const approved = await manage(approval)
+    assert.equal(approved.status, 'ACTIVE')
+    await qualify()
+    await assert.rejects(qualify({ ...recipient, googleSubject: 'different' }), { code: 'ACCESS_DENIED' })
+    await assert.rejects(qualify({ ...recipient, principalId: human.principalId }), { code: 'ACCESS_DENIED' })
+    for (const change of [{ boardId: randomUUID() }, { role: 'owner' }, { expiresAt: new Date().toISOString() }])
+      await assert.rejects(qualify(recipient, { ...invite, ...change }), { code: 'ACCESS_DENIED' })
+    await publish({ action: 'withdraw', requestId: id })
+    assert.equal(sent[2].status, 'WITHDRAWN')
+    await assert.rejects(qualify(), { code: 'ACCESS_DENIED' })
+    await assert.rejects(manage(command('restore', sent[2])), /EXTERNAL_CONFLICT/)
+  })
 }, { platformRoot })
 console.log(JSON.stringify({ status: 'PASS', scope: 'ISOLATED_SYNTHETIC_ONLY', checks: passed, cleanup: 'task-owned manager completed' }))
