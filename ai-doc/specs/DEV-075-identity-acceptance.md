@@ -28,3 +28,9 @@ OrgMaster 144 只在 ACTIVE 轉 WITHDRAWN 前檢查 ProJet 0070 的 `projed_cont
 ### 同庫權限與交易驗收
 
 由 ProJet [DEV-151 同庫驗收](https://github.com/jedchang0308-jenfu/ProJED/blob/main/ai-doc/specs/SPEC-151-external-acceptance.md) 啟動 `npm run verify:dev-144:shared`。使用 DEV-070 拋棄式基線、外部資格至 069 與 144，直接讀 ProJet 0070 檢視。驗證僅遷移角色可透過檢視讀收據，無權讀邀請表，兩站執行角色不得直接讀收據。收據不符或交易未提交時保持 ACTIVE，缺讀取權回 503。僅涵蓋該組遷移與合成身分，未涵蓋完整雲端資料庫。
+
+### DEV-023｜STG 撤權收據前置與重播
+
+ProJet 0070 必須先提供已提交的撤權收據檢視及 OrgMaster 遷移角色讀權。OrgMaster STG 另走 014 → 015，沿用 17.12、資料庫標記與專用身分檢查。缺少前版、檢視、UUID 欄位或讀權即停止。015 與主線 144 共用相同行為，兩者分屬不同遷移序列。
+
+在 ProJet 既有跨站測試環境設 DEV023_STAGING_WITHDRAWAL_QA=1 後執行 npm run verify:dev-144:shared。拋棄式同庫先確認完整 SQL 拒絕本機目標，再模擬 014 帳本執行 015 內文，核對拒絕、提交後可見及重複通知。取消旗標重跑主線 144。兩路各 8 項通過，尚未套用 STG，未驗雲端遷移執行器或真人。

@@ -23,7 +23,11 @@ export async function withExternalDecision(platformRoot, publicKey, receipt, run
       await admin.query(await readFile(resolve(dir, name), 'utf8'))
     if (receipt.install) await receipt.install({handle,connect})
     else await installRemoteReceipt(admin, receipt)
-    await admin.query(await readFile(resolve(dir, '144_dev075_projed_withdrawal_receipt.sql'), 'utf8'))
+    const main = await readFile(resolve(dir, '144_dev075_projed_withdrawal_receipt.sql'), 'utf8')
+    if (process.env.DEV023_STAGING_WITHDRAWAL_QA === '1') {
+      assert.ok(receipt.install, 'requires the shared ProJet fixture')
+      await installStagingWithdrawal(admin, handle, dir, main)
+    } else await admin.query(main)
     const runtime = await connect('orgmaster-prod-runtime@jenfu-platform-prod.iam')
     const consumer = await connect('projed_runtime_disposable')
     const platform = await connect('platform-prod-runtime@jenfu-platform-prod.iam')
@@ -115,4 +119,44 @@ async function installRemoteReceipt(admin, receipt) {
     CREATE VIEW projed_contract.v_external_withdrawal_receipts_v1 AS SELECT * FROM receipt_qa.read_ids();
     GRANT USAGE ON SCHEMA projed_contract TO jenfu_orgmaster_migrator;
     GRANT SELECT ON projed_contract.v_external_withdrawal_receipts_v1 TO jenfu_orgmaster_migrator;`)
+}
+
+async function installStagingWithdrawal(admin, handle, dir, main) {
+  assert.equal(handle.targetClass, 'task-owned-local')
+  assert.equal(handle.host, '127.0.0.1')
+  assert.match(handle.databaseName, /^dev014_[a-f0-9]{20}$/)
+  assert.equal((await admin.query('SELECT current_database() db')).rows[0].db, handle.databaseName)
+  const read = async name => (await readFile(resolve(dir, 'staging', name), 'utf8')).replaceAll('\r\n', '\n')
+  const previous = await read('014_dev023_staging_fms_projection.sql')
+  const candidate = await read('015_dev023_staging_withdrawal_receipt.sql')
+  const start = candidate.indexOf('-- Ledger extension')
+  assert.ok(start > 0)
+  const trigger = '-- An active grant'
+  assert.ok(candidate.includes(trigger))
+  assert.equal(candidate.slice(candidate.indexOf(trigger)).trim(),
+    main.slice(main.indexOf(trigger)).replaceAll('\r\n', '\n').replace(/COMMIT;\s*$/, '').trim())
+  await admin.query('BEGIN')
+  await assert.rejects(admin.query(candidate), /STAGING_WITHDRAWAL_TARGET_INVALID/)
+  await admin.query('ROLLBACK')
+  const role = 'SET LOCAL ROLE jenfu_orgmaster_migrator;'
+  const ledger = 'orgmaster_core.staging_schema_migrations'
+  const constraint = previous.match(/ALTER TABLE orgmaster_core\.staging_schema_migrations ADD CONSTRAINT staging_migration_name_pair_v14 CHECK [^;]+;/)[0]
+  await admin.query(`BEGIN; ${role} CREATE TABLE ${ledger}(version text,name text); ${constraint} COMMIT;`)
+  const install = role + candidate.slice(start)
+  const refused = async (setup, error) => {
+    await admin.query('BEGIN')
+    if (setup) await admin.query(setup)
+    await assert.rejects(admin.query(install), error)
+    await admin.query('ROLLBACK')
+  }
+  await refused('', /STAGING_WITHDRAWAL_PREDECESSOR_REQUIRED/)
+  await admin.query(`INSERT INTO ${ledger} VALUES ('dev023-staging-fms-projection-014','014_dev023_staging_fms_projection.sql')`)
+  const view = 'projed_contract.v_external_withdrawal_receipts_v1'
+  await refused(`ALTER VIEW ${view} RENAME TO missing_receipt`, /STAGING_WITHDRAWAL_VIEW_REQUIRED/)
+  await refused(`REVOKE SELECT ON ${view} FROM jenfu_orgmaster_migrator`, /STAGING_WITHDRAWAL_SELECT_REQUIRED/)
+  await admin.query(`BEGIN; ${install}
+    INSERT INTO ${ledger} VALUES ('dev023-staging-withdrawal-receipt-015','015_dev023_staging_withdrawal_receipt.sql');
+    COMMIT;`)
+  await assert.rejects(admin.query(`INSERT INTO ${ledger} VALUES ('invalid','invalid')`), { code: '23514' })
+  console.log('DEV023 isolated staging 015 target, ledger, receipt view, grant and 144 parity PASS')
 }
