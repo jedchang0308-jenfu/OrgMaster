@@ -548,7 +548,7 @@ async function verifyLocalSessionUser(handle, login) {
 export async function initializeLifecycleFixture(handle, options) {
   const target = assertTaskOwnedHandle(handle)
   if (!options || typeof options !== 'object' || Array.isArray(options) ||
-      Object.keys(options).some((key) => !['platformRoot', 'orgmasterRoot', 'capacityPopulation', 'httpsIssuer', 'aiPair', 'nativePdm'].includes(key))) {
+      Object.keys(options).some((key) => !['platformRoot', 'orgmasterRoot', 'capacityPopulation', 'httpsIssuer', 'aiPair', 'nativePdm', 'fmsRelease'].includes(key))) {
     throw fail('DEV014_FIXTURE_OPTIONS_INVALID')
   }
   if (Object.hasOwn(options, 'capacityPopulation') && options.capacityPopulation !== SYNTHETIC_CAPACITY_POPULATION) {
@@ -564,7 +564,7 @@ export async function initializeLifecycleFixture(handle, options) {
     if (options.aiPair !== true || options.capacityPopulation || options.httpsIssuer) throw fail("DEV023_PAIR_OPTIONS_INVALID")
     const { tsImport } = await import("tsx/esm/api")
     const { buildAiOwnerFixture } = await tsImport("../../server/testFixtures/aiSyntheticFixture.ts", import.meta.url)
-    aiPair = buildAiOwnerFixture()
+    aiPair = buildAiOwnerFixture(options.fmsRelease)
   }
   const sourceSet = readSourceSet(platformRoot, orgmasterRoot)
   const plan = migrationPlan(sourceSet.files)

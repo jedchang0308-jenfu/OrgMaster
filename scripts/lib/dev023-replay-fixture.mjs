@@ -140,3 +140,17 @@ export async function issuePdmScopeFixture({admin, connect, handle, nativePdm=fa
   }
   return {event:events[0],complete,reconcile,grantId:receipt.grantIds[0]}
 }
+
+// Fresh owner fixture only, before Platform clones the source database.
+export async function initializeFmsEpoch(handle,operation) {
+  assert.equal(handle.targetClass,'task-owned-local')
+  assert.equal(handle.host,'127.0.0.1')
+  assert.match(handle.databaseName,/^dev014_[a-f0-9]{20}$/)
+  assert.equal((await handle.client.query('SELECT current_database() AS db')).rows[0].db,handle.databaseName)
+  await handle.client.query('SET LOCAL ROLE jenfu_orgmaster_migrator')
+  const {rows}=await handle.client.query(
+    "SELECT orgmaster_core.transition_fms_session_publication_v1(0,true,$1,clock_timestamp()+interval '1 minute') AS state",[operation])
+  assert.equal(rows[0].state.enabled,true)
+  assert.equal(rows[0].state.revision,'1')
+  assert.equal(rows[0].state.operationSha256,operation)
+}

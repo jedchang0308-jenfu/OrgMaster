@@ -6,7 +6,8 @@ import { screenshotOrganizationState } from '../../src/screenshotData'
 import { createWorkspaceManifest } from '../../src/versionWorkspace'
 import { createSeedDocumentV2 } from '../../src/governance/migrateGovernanceV1ToV2'
 import { migrateGovernanceV2ToV3 } from '../../src/governance/migrateGovernanceV2ToV3'
-import { ORGMASTER_WORKSPACE_VIEWER_ROLE } from '../../src/governance/aiPdmCatalog'
+import { validateAndNormalizeFinancialCatalogRelease } from '../financialCatalogReleaseStore'
+import { GOVERNANCE_APPLICATIONS, ORGMASTER_WORKSPACE_VIEWER_ROLE } from '../../src/governance/aiPdmCatalog'
 import { canonicalJson, publicationSnapshotHash } from '../../src/governance/commands'
 import { buildOrganizationSnapshot, validateDocumentV3 } from '../../src/governance/validation'
 import { principalFingerprintSha256, issuerFingerprintSha256 } from '../../src/governance/identityAdmission'
@@ -17,7 +18,7 @@ export const aiFixtureIdentities=[
   {principalId:'principal-legacy',employeeId:'employee-legacy',identityIssuer:'issuer-legacy',identitySubject:'subject-legacy',label:'隔離測試 CEO',administrator:true},
   {principalId:'principal-dev074-employee',employeeId:'employee-dev074-employee',identityIssuer:'urn:jenfu:dev023:isolated',identitySubject:'employee',label:'隔離測試員工',administrator:false},
 ]
-export function buildAiOwnerFixture() {
+export function buildAiOwnerFixture(fmsRelease?:unknown) {
   const at='2026-12-04T00:00:00.000Z',state=structuredClone(screenshotOrganizationState)
   state.employees=aiFixtureIdentities.map(person=>({id:person.employeeId,name:person.label,status:'active',departmentIds:['department-dev074'],primaryAssignmentId:'assignment-'+person.employeeId,administrativeApproverOverrideEmployeeId:null}))
   state.departments=[{id:'department-dev074',name:'隔離測試部門',parentId:null}]
@@ -37,17 +38,34 @@ export function buildAiOwnerFixture() {
   policy.identityLinks=aiFixtureIdentities.map(person=>({id:'link-'+person.employeeId,employeeId:person.employeeId,issuer:person.identityIssuer,subject:person.identitySubject,principalId:person.principalId,status:'active',validFrom:at,validTo:null}))
   policy.principalAdmissions=policy.identityLinks.map(link=>({id:'admission-'+link.employeeId,identityLinkId:link.id,accountType:'human_personal',status:'active',sharedRetirementState:'not_applicable',recordedAt:at,evidenceRefSha256:hash('DEV074_ISOLATED_SYNTHETIC'),issuerFingerprintSha256:issuerFingerprintSha256(link.issuer),principalFingerprintSha256:principalFingerprintSha256(link.issuer,link.subject)}))
   policy.applicationRoles.push({...ORGMASTER_WORKSPACE_VIEWER_ROLE})
-  policy.roleAssignments=aiFixtureIdentities.filter(person=>!person.administrator).map(person=>({id:'reader-'+person.employeeId,employeeId:person.employeeId,applicationId:'orgmaster',roleId:ORGMASTER_WORKSPACE_VIEWER_ROLE.id,roleCodeSnapshot:ORGMASTER_WORKSPACE_VIEWER_ROLE.code,roleNameSnapshot:ORGMASTER_WORKSPACE_VIEWER_ROLE.name,catalogVersion:null,scope:{kind:'global'},status:'active',validFrom:at,validTo:'2026-12-31T00:00:00.000Z',effectState:'orgmaster-enforced',basis:'manual',subjectKind:'employee',targetPrincipalId:null,sources:[]}))
+  policy.roleAssignments=aiFixtureIdentities.filter(person=>!person.administrator).map(person=>({id:'reader-'+person.employeeId,employeeId:person.employeeId,applicationId:'orgmaster',roleId:ORGMASTER_WORKSPACE_VIEWER_ROLE.id,roleCodeSnapshot:ORGMASTER_WORKSPACE_VIEWER_ROLE.code,roleNameSnapshot:ORGMASTER_WORKSPACE_VIEWER_ROLE.name,catalogVersion:null,scope:{kind:'global'},status:'active',validFrom:at,validTo:'2026-12-31T00:00:00.000Z',effectState:'orgmaster-enforced',basis:'manual',subjectKind:'employee',targetPrincipalId:null,sources:[],
+    metadata:{sponsorEmployeeId:null,reviewDueAt:null},createdByPrincipalId:aiFixtureIdentities[0].principalId,createdReason:'DEV074 isolated workspace reader'}))
   const ceo=aiFixtureIdentities[0]
   policy.administration={contractVersion:'orgmaster.administration-policy.v1',version:1,initializedByCommandId:'74000000-0000-4000-8000-000000000001',grants:[
     {id:'74000000-0000-4000-8000-000000000002',principalId:ceo.principalId,employeeId:ceo.employeeId,roleCode:'platform_super_admin',applicationId:null,subjectKind:'principal',basis:'manual',scope:{kind:'platform'},status:'active',validFrom:at,validTo:null,createdBy:{kind:'owner_workload',id:'DEV074_ISOLATED_FIXTURE'},reason:'合成測試 CEO，非真人正式任用',catalogBinding:null},
     {id:'74000000-0000-4000-8000-000000000003',principalId:ceo.principalId,employeeId:ceo.employeeId,roleCode:'application_system_admin',applicationId:'orgmaster',subjectKind:'principal',basis:'manual',scope:{kind:'global'},status:'active',validFrom:at,validTo:null,createdBy:{kind:'owner_workload',id:'DEV074_ISOLATED_FIXTURE'},reason:'合成測試 OrgMaster 全權，非真人正式任用',catalogBinding:administrativeDefinitionBindings.orgmaster},
   ]}
-  const payload={kind:'assignment-governance-v3' as const,policy,externalRoleCatalogs:[],organizationSnapshot:buildOrganizationSnapshot(source,at),effectState:'not-synchronized' as const}
+  const externalRoleCatalogs=[]
+  if(fmsRelease!==undefined){
+    const catalog=validateAndNormalizeFinancialCatalogRelease(fmsRelease,{
+      principalId:ceo.principalId,employeeId:ceo.employeeId,issuer:ceo.identityIssuer,subject:ceo.identitySubject,bootstrap:false,
+      sessionId:'74000000-0000-4000-8000-000000000004',assuranceLevel:'aal1',principalAuthEpoch:0,authenticatedAt:at})
+    const app=GOVERNANCE_APPLICATIONS.find(item=>item.id===catalog.applicationId)
+    const role=catalog.roles.find(item=>item.stableRoleId==='role-procurement')
+    if(!app||!role?.assignable||catalog.catalogVersion!=='financial-management-system.catalog.dev023-fixture-v1')throw Error('DEV023_FMS_SOURCE_INVALID')
+    if(!policy.applications.some(item=>item.id===app.id))policy.applications.push({...app})
+    externalRoleCatalogs.push(catalog)
+    policy.roleAssignments.push({id:'dev023-procurement',employeeId:aiFixtureIdentities[1].employeeId,
+      applicationId:app.id,roleId:role.stableRoleId,roleCodeSnapshot:role.code,roleNameSnapshot:role.displayName,
+      catalogVersion:catalog.catalogVersion,scope:{kind:'workspace',value:'company-jenfu'},status:'active',validFrom:at,
+      validTo:null,effectState:'not-synchronized',basis:'manual',subjectKind:'employee',targetPrincipalId:null,sources:[],
+      metadata:{sponsorEmployeeId:null,reviewDueAt:null},createdByPrincipalId:ceo.principalId,createdReason:'DEV023 isolated procurement'})
+  }
+  const payload={kind:'assignment-governance-v3' as const,policy,externalRoleCatalogs,organizationSnapshot:buildOrganizationSnapshot(source,at),effectState:'not-synchronized' as const}
   const publication:GovernanceAssignmentVersionV3={...payload,id:'dev074-ai-current-policy-v1',versionNumber:1,publishedAt:at,publishedByPrincipalId:ceo.principalId,publishReason:'DEV074_ISOLATED_SYNTHETIC',snapshotHash:publicationSnapshotHash(payload),hashFormat:'orgmaster.sorted-json.v1'}
   governance.activePolicyVersionId=publication.id;governance.publishedVersions=[publication];governance.draft={...policy,basePolicyVersionId:publication.id,updatedAt:at}
   bindActiveFixture(governance)
-  const issues=validateDocumentV3(governance,source,[])
+  const issues=validateDocumentV3(governance,source,externalRoleCatalogs)
   if(issues.length)throw new Error('FIXTURE_INVALID:'+JSON.stringify(issues.map(({code,path})=>({code,path}))))
   const manifest=createWorkspaceManifest('current',at)
   manifest.entries.push({id:'dev074-draft',name:'DEV074 隔離未發布草稿',kind:'draft',status:'active',basedOnVersionId:'current',createdAt:at,archivedAt:null})
