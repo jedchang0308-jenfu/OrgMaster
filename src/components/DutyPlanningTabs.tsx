@@ -15,10 +15,13 @@ interface Props {
 }
 
 export function DutyPlanningTabs({ view, onNavigate, children }: Props) {
-  return <div className="duty-workspace-toolbar">
+  return <>
+  <div className="duty-workspace-toolbar">
     <nav className="duty-workspace-tabs" aria-label="職掌檢視">
       {views.map((item) => <button key={item.id} type="button" aria-current={(view === 'configuration' ? 'map' : view) === item.id ? 'page' : undefined} onClick={() => onNavigate(item.id)}>{item.label}</button>)}
     </nav>
     {children}
   </div>
+  <p className="duty-workspace-slogan">做好自己的工作，幫助別人把工作做得更好，讓下一次比這一次更好。</p>
+  </>
 }

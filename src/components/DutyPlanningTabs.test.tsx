@@ -12,5 +12,9 @@ it('exposes only map and audit, treating the old configuration tab as map', () =
   expect(buttons[0].getAttribute('aria-current')).toBe('page')
   act(() => buttons[1].click())
   expect(navigate).toHaveBeenCalledWith('audit')
+  for (const view of ['map', 'audit'] as const) {
+    act(() => root.render(<DutyPlanningTabs view={view} onNavigate={navigate} />))
+    expect(host.querySelector('.duty-workspace-slogan')?.textContent).toBe('做好自己的工作，幫助別人把工作做得更好，讓下一次比這一次更好。')
+  }
   act(() => root.unmount())
 })
