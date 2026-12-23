@@ -24,3 +24,7 @@
 ## A7 啟用及回復相依
 
 OrgMaster 144 只在 ACTIVE 轉 WITHDRAWN 前檢查 ProJet 0070 的 `projed_contract.v_external_withdrawal_receipts_v1`。先確認同庫檢視與遷移角色可讀，未備妥禁止啟用。未取得同 ID 收據時拒絕提前通知，保留原資格，交 ProJet 確認本地移除已提交後重送。契約不可用須修復讀取能力，不得手動改資格、刪觸發器或放寬權限。此約束由資料庫保留，舊服務回復仍須相容。雙叢集隔離測試用唯讀連線模擬同庫檢視，未驗雲端或真人。
+
+### 同庫權限與交易驗收
+
+由 ProJet [DEV-151 同庫驗收](https://github.com/jedchang0308-jenfu/ProJED/blob/main/ai-doc/specs/SPEC-151-external-acceptance.md) 啟動 `npm run verify:dev-144:shared`。使用 DEV-070 拋棄式基線、外部資格至 069 與 144，直接讀 ProJet 0070 檢視。驗證僅遷移角色可透過檢視讀收據，無權讀邀請表，兩站執行角色不得直接讀收據。收據不符或交易未提交時保持 ACTIVE，缺讀取權回 503。僅涵蓋該組遷移與合成身分，未涵蓋完整雲端資料庫。
