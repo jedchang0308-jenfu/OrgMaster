@@ -12,7 +12,7 @@ import { withAdministrationPostgresFixture, prepareAdministrationInitializationF
 import { createProjedExternalService, parseProjedExternalDecision } from '../../server/orgmasterProjedExternal.ts'
 
 // Only offer test actions and the consumer projection. No cross-site DB credentials.
-export async function withExternalDecision(platformRoot, publicKey, run) {
+export async function withExternalDecision(platformRoot, publicKey, receipt, run) {
   const orgmasterRoot = fileURLToPath(new URL('../../', import.meta.url))
   const adapter = await import(pathToFileURL(resolve(platformRoot, 'scripts/lib/dev022-administration-lifecycle-fixture.mjs')).href)
   await withAdministrationPostgresFixture(async fixture => {
@@ -21,6 +21,26 @@ export async function withExternalDecision(platformRoot, publicKey, run) {
     const dir = resolve(orgmasterRoot, 'db/migrations')
     for (const name of (await readdir(dir)).filter(n => /^0(5[1-9]|6\d)_.*\.sql$/.test(n)).sort())
       await admin.query(await readFile(resolve(dir, name), 'utf8'))
+    // In shared deployments the view is in this database. Only this disposable
+    // pair uses a dedicated short-lived reader to reach the other nonce cluster.
+    assert.match(receipt.database, /^dev139_s3_[a-f0-9]{32}$/)
+    assert.ok(Number.isInteger(receipt.port) && receipt.port > 0 && receipt.port < 65536)
+    assert.match(receipt.secret, /^[a-f0-9-]{36}$/)
+    await admin.query(`CREATE SCHEMA receipt_qa;
+      CREATE EXTENSION dblink WITH SCHEMA receipt_qa;
+      REVOKE ALL ON ALL FUNCTIONS IN SCHEMA receipt_qa FROM PUBLIC;
+      CREATE SCHEMA projed_contract;
+      CREATE FUNCTION receipt_qa.read_ids() RETURNS TABLE(request_id uuid)
+      LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
+        SELECT * FROM receipt_qa.dblink(
+          'host=127.0.0.1 port=${receipt.port} dbname=${receipt.database} user=joint_receipt_reader password=${receipt.secret} connect_timeout=3',
+          'SELECT request_id FROM projed_contract.v_external_withdrawal_receipts_v1') AS r(request_id uuid) $$;
+      REVOKE ALL ON FUNCTION receipt_qa.read_ids() FROM PUBLIC;
+      GRANT EXECUTE ON FUNCTION receipt_qa.read_ids() TO jenfu_orgmaster_migrator;
+      CREATE VIEW projed_contract.v_external_withdrawal_receipts_v1 AS SELECT * FROM receipt_qa.read_ids();
+      GRANT USAGE ON SCHEMA projed_contract TO jenfu_orgmaster_migrator;
+      GRANT SELECT ON projed_contract.v_external_withdrawal_receipts_v1 TO jenfu_orgmaster_migrator;`)
+    await admin.query(await readFile(resolve(dir, '144_dev075_projed_withdrawal_receipt.sql'), 'utf8'))
     const runtime = await connect('orgmaster-prod-runtime@jenfu-platform-prod.iam')
     const consumer = await connect('projed_runtime_disposable')
     const platform = await connect('platform-prod-runtime@jenfu-platform-prod.iam')
@@ -33,6 +53,10 @@ export async function withExternalDecision(platformRoot, publicKey, run) {
     const { principalId } = (await runtime.query('SELECT orgmaster_core.enroll_projed_principal_v1($1,$2,$3,$4,$5) result',
       [randomUUID(), 'https://securetoken.google.com/local-test', 'firebase-a', googleSubject, new Date().toISOString()])).rows[0].result
     assert.ok(principalId && principalId !== human.principalId)
+    await admin.query('SET ROLE jenfu_orgmaster_migrator')
+    try {
+      await admin.query('SELECT request_id FROM projed_contract.v_external_withdrawal_receipts_v1')
+    } finally { await admin.query('RESET ROLE') }
     const service = createProjedExternalService(runtime)
     await withLocalEndpoint(service, publicKey, origin => run({
       principalId, googleSubject,
