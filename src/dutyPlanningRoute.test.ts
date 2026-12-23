@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildDutyPlanningUrl, DUTY_ANOMALIES_PATH, DUTY_MATRIX_PATH, DUTY_PLANNING_PATH, readDutyPlanningLocation } from './dutyPlanningRoute'
+import { DUTY_ANOMALY_PANEL_COLLAPSED_KEY, readDutyAnomalyPanelCollapsed, writeDutyAnomalyPanelCollapsed } from './dutyPlanningPreferences'
 
 describe('duty planning route', () => {
   it('builds canonical shareable URLs for the responsibility audit', () => {
@@ -18,5 +19,20 @@ describe('duty planning route', () => {
     expect(readDutyPlanningLocation({ pathname: DUTY_ANOMALIES_PATH, search: '' })).toEqual({ isDutyPlanningPage: true, view: 'audit', query: '', anomalyTypes: [] })
     expect(readDutyPlanningLocation({ pathname: DUTY_PLANNING_PATH, search: '?view=invalid&status=missing-primary-executor' })).toEqual({ isDutyPlanningPage: true, view: 'audit', query: '', anomalyTypes: ['missing-primary-executor'] })
     expect(readDutyPlanningLocation({ pathname: '/duty-planning/unknown', search: '' })).toEqual({ isDutyPlanningPage: false, view: null, query: '', anomalyTypes: [] })
+  })
+})
+
+describe('duty planning preferences', () => {
+  it('fails open when the preference is absent or storage throws', () => {
+    expect(readDutyAnomalyPanelCollapsed({ getItem: () => null })).toBe(false)
+    expect(readDutyAnomalyPanelCollapsed({ getItem: () => { throw new Error('blocked') } })).toBe(false)
+  })
+
+  it('round trips only a feature-scoped boolean', () => {
+    const values = new Map<string, string>()
+    const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value) }
+    writeDutyAnomalyPanelCollapsed(true, storage)
+    expect(values.get(DUTY_ANOMALY_PANEL_COLLAPSED_KEY)).toBe('true')
+    expect(readDutyAnomalyPanelCollapsed(storage)).toBe(true)
   })
 })
