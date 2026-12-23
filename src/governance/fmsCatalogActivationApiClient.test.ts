@@ -234,7 +234,6 @@ describe('FMS catalog activation API client', () => {
     expect(requestFetch).toHaveBeenCalledTimes(1)
     expect(requestFetch.mock.calls[0][0]).toBe('/api/orgmaster/governance/applications/financial-management-system/catalog/activation/commands/activation-command-01')
     expect(requestFetch.mock.calls[0][1]?.method).toBe('GET')
-    expect(requestFetch).toHaveBeenCalledTimes(1)
   })
 
   it('sanitizes arbitrary remote error text while preserving a safe machine code', async () => {
