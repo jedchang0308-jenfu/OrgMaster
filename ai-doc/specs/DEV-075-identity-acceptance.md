@@ -42,3 +42,9 @@ ProJet 0070 必須先提供已提交的撤權收據檢視及 OrgMaster 遷移角
 014 後原 STG 首次採用的函式不存在條件已不成立。開發版預檢與提交均改為要求該函式由遷移角色持有、SECURITY DEFINER、一般執行角色和目前登入身分都無直接執行權。保留工作階段發布關閉、指定超管 Google 重驗、鎖定六角色、無既有目錄及任用、一次性與重播拒絕。不得用此流程開放財務 AI。
 
 以 JF-FMS a133226c 的目錄重跑 scripts/test-dev023-staging-fms-projection.mjs，有無目錄均通過。隔離測試先因舊目錄位置失效及錯用 FMS 身分讀內部 schema 失敗。已使用 OrgMaster 自身模擬身分並保留 FMS 拒絕，另驗缺函式、誤授權與收回。server/stagingFinancialCatalog.test.ts 兩項通過。此修正仍需建置及 STG 本人驗證。
+
+### 2026-12-23 STG 首次採用回復
+
+本人確認時 JF-FMS 已發行，OrgMaster 因 PDM_PUBLICATION_WRITER_REQUIRED 回滾，唯讀確認目錄仍缺。4ce7ce3 修正共用發布協調，STG 候選維持 0%。保留原發行，禁止另發或新增任用。
+
+模擬確認後治理寫入失敗，驗證原文件不變、換工作階段拒絕舊預覽、重新預覽沿用原操作與摘要、只採用一次、僅一筆稽核、拒絕重播並保留任用及草稿。排除 output 副本後 8 檔 43 項通過。仍待 STG 本人採用與獨立讀回。

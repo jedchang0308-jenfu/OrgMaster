@@ -134,7 +134,35 @@ test('STG only, same revalidated Google root, CAS and one baseline without chang
     expect(renewed.operationId).toBe(body.operationId)
     if(!('roles' in renewed)) throw Error()
     const {roles:again,...verified}=renewed
-    await activate(verified)
+    // FMS already issued and read back the receipt. A failed OrgMaster write
+    // must leave no adoption, and a new session must re-preview the same release.
+    const beforeFailure=structuredClone(observed.document)
+    vi.mocked(store.commitGovernanceMutation).mockImplementationOnce(async(_root,_rev,mutate,_actor,authorize,publication)=>{
+      expect(publication?.commandId).toBe(verified.operationId)
+      authorize(observed.document)
+      const staged=await mutate(observed,source)
+      expect(staged.document.publishedVersions).toHaveLength(beforeFailure.publishedVersions.length+1)
+      throw new Error('PDM_PUBLICATION_WRITER_REQUIRED')
+    })
+    await expect(activate(verified)).rejects.toThrow('PDM_PUBLICATION_WRITER_REQUIRED')
+    expect(observed.document).toEqual(beforeFailure)
+    expect(confirm).toHaveBeenCalledTimes(2)
+    session.id='after-rollback'
+    setVerifiedRequestIdentity(request,session as Parameters<typeof setVerifiedRequestIdentity>[1])
+    setTrustedRequestIdentityRevalidator(request,async()=>session as Parameters<typeof setVerifiedRequestIdentity>[1])
+    await expect(activate(verified)).rejects.toThrow()
+    expect(confirm).toHaveBeenCalledTimes(2)
+    const recovery=await preview()
+    if(!('roles' in recovery)) throw Error()
+    expect(recovery.operationId).toBe(verified.operationId)
+    expect(recovery.contentSha256).toBe(verified.contentSha256)
+    expect(recovery.previewHash).not.toBe(verified.previewHash)
+    const {roles:recoveredRoles,...recoveryBody}=recovery
+    expect(recoveredRoles).toEqual(catalog.roles)
+    const adopted=await activate(recoveryBody)
+    expect(adopted.operationId).toBe(verified.operationId)
+    expect(observed.document.publishedVersions).toHaveLength(beforeFailure.publishedVersions.length+1)
+    expect(observed.document.auditEvents.filter(e=>e.action==='financial_catalog_staging_first')).toHaveLength(1)
     const active=observed.document.publishedVersions.at(-1)!
     if(active.kind!=='assignment-governance-v3') throw Error()
     expect(active.externalRoleCatalogs).toEqual([...previous.externalRoleCatalogs,catalog])
@@ -142,8 +170,11 @@ test('STG only, same revalidated Google root, CAS and one baseline without chang
     expect(observed.document.draft.permissions).toEqual(pendingPermissions)
     expect(validateDocumentV3(observed.document,undefined,active.externalRoleCatalogs)).toEqual([])
     await expect(preview()).rejects.toThrow()
-    await expect(activate({})).rejects.toThrow()
-    expect(confirm).toHaveBeenCalledTimes(2)
+    await expect(activate(recoveryBody)).rejects.toThrow()
+    expect(confirm).toHaveBeenCalledTimes(3)
+    expect(confirm.mock.calls.slice(-2).map(call=>call.slice(1,3))).toEqual([
+      [verified.operationId,verified.contentSha256],[verified.operationId,verified.contentSha256],
+    ])
   }finally{await rm(root,{recursive:true,force:true})}
 })
 
