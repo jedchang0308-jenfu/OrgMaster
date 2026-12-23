@@ -23,7 +23,7 @@ const AuthSessionContext = createContext<AuthSessionContextValue | null>(null)
 function ssoLoginReturnTo() {
   return ssoReturnTo(window.location.pathname === '/login'
     ? new URLSearchParams(window.location.search).get('returnTo') ?? '/'
-    : window.location.pathname + window.location.search + window.location.hash)
+    : window.location.pathname + window.location.search + window.location.hash, window.location.origin)
 }
 
 function ssoLoginMessage() {
