@@ -1,6 +1,6 @@
 import { erpExpenseCatalogReady } from './erpExpenseCatalog'
 import { erpRoleVersion, erpExpenseRoles } from '../src/governance/erpExpenses'
-import { isRetiredAssignmentRole } from '../src/governance/assignmentSurface'
+import { isRetiredAssignmentRole, isSystemAdminRoleIdentity } from '../src/governance/assignmentSurface'
 import { isImmediateGovernanceCommand, type ImmediateGovernanceCommand } from '../src/governance/immediateChanges'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
@@ -497,6 +497,28 @@ export async function readGovernanceForDisplay(root: string) {
 
 // Provide an editing baseline only for commands which operate on the current
 // policy. This transient projection is never used for writing a pending draft.
+// A new version must not carry ordinary grants for departed employees forward.
+// Only the proven active snapshot can establish that a reference was previously valid.
+// Preserve the original policy, audit and pending draft, and never free a targeted ID for reuse.
+export function publicationBase(document: GovernanceDocumentV3, source: GovernanceOrgSource, targetId?: string) {
+  const base = activeEditingView(document)
+  const active = document.publishedVersions.find(v => v.id === document.activePolicyVersionId)
+  if (active?.kind !== 'assignment-governance-v3' || !source.state.employees.length) return base
+  const previous = new Set(active.organizationSnapshot.employees.map(e => e.id))
+  const current = new Set(source.state.employees.map(e => e.id))
+  if (current.size !== source.state.employees.length) throw new GovernanceStoreError('GOVERNANCE_VALIDATION_FAILED')
+  const roleAssignments = base.draft.roleAssignments.filter(row =>
+    current.has(row.employeeId) || !previous.has(row.employeeId) ||
+    row.subjectKind !== 'employee' || row.targetPrincipalId !== null ||
+    isSystemAdminRoleIdentity({ stableRoleId: row.roleId, code: row.roleCodeSnapshot }))
+  if (targetId && base.draft.roleAssignments.some(row => row.id === targetId && !roleAssignments.includes(row)))
+    throw new GovernanceStoreError('EMPLOYEE_NOT_ACTIVE')
+  if (roleAssignments.length === base.draft.roleAssignments.length) return base
+  const draft = { ...base.draft, roleAssignments }
+  if (!isGovernanceReduction(base.draft, draft)) throw new GovernanceStoreError('GOVERNANCE_VALIDATION_FAILED')
+  return { ...base, draft }
+}
+
 export function activeEditingView(document: GovernanceDocumentV3) {
   const active = document.publishedVersions.find(v => v.id === document.activePolicyVersionId)
   if (active?.kind !== 'assignment-governance-v3') throw new GovernanceStoreError('GOVERNANCE_READ_FAILED')
@@ -644,9 +666,10 @@ export async function publishGovernanceChange(root: string, expectedRevision: st
       if (active && active.kind !== 'assignment-governance-v3') throw new GovernanceStoreError('LEGACY_MIGRATION_UNRESOLVED')
       if (!active && !actor.bootstrap) throw new GovernanceStoreError('POLICY_VERSION_NOT_FOUND')
       const time = new Date().toISOString()
-      const base: GovernanceDocumentV3 = { ...current.document, draft: {
-        ...(active?.policy ?? current.document.draft), basePolicyVersionId: active?.id ?? null, updatedAt: time,
-      } }
+      const target = command.type === 'UPSERT_ROLE_ASSIGNMENT' ? command.value.id :
+        command.type === 'RESTORE_ROLE_ASSIGNMENT' ? command.id : undefined
+      const base = !active ? current.document :
+        assignmentPublication ? publicationBase(current.document, source, target) : activeEditingView(current.document)
       await assertErpExpenseCommand(base, command, source)
       const reducing = ['REVOKE_ROLE_ASSIGNMENT', 'REMOVE_ROLE_ASSIGNMENT', 'REVOKE_ROLE_DELEGATION'].includes(command.type)
       const stored = reducing ? storedGovernanceCatalogs(base) : null
@@ -660,7 +683,7 @@ export async function publishGovernanceChange(root: string, expectedRevision: st
         || command.type === 'RESTORE_ROLE_ASSIGNMENT' || command.type === 'UPSERT_ROLE_ASSIGNMENT' && command.value.applicationId === 'ai-pdm')) assertDynamicCatalogBinding(catalog, context)
       const applied = command.type === 'ADOPT_ROLE_CATALOG' ? null : applyGovernanceCommandV3(base, command, actor.principalId, validationSource(source), catalogs)
       const publishedDraft = applied?.document.draft ?? base.draft
-      if (reducing && !isGovernanceReduction(base.draft, publishedDraft)) throw new GovernanceStoreError('GOVERNANCE_VALIDATION_FAILED')
+      if (reducing && !isGovernanceReduction(active?.policy ?? base.draft, publishedDraft)) throw new GovernanceStoreError('GOVERNANCE_VALIDATION_FAILED')
       const { basePolicyVersionId: _base, updatedAt: _updated, ...policy } = publishedDraft
       const payload = { kind: 'assignment-governance-v3' as const, policy, externalRoleCatalogs: catalogs,
         organizationSnapshot: buildOrganizationSnapshot(source), effectState: 'not-synchronized' as const }
@@ -728,7 +751,7 @@ export function validateAssignmentCandidateWithCatalogs(
 export async function validateAssignmentCandidate(root: string, value: Partial<GovernanceRoleAssignmentV2>) {
   const source = await loadOrganizationSource(root)
   const current = usesCloudSqlPersistence()
-    ? activeEditingView((await readGovernanceForDisplay(root)).document)
+    ? publicationBase((await readGovernanceForDisplay(root)).document, source, value.id)
     : (await readV3Raw(root)).document
   if (value.applicationId === 'erp-hcm') {
     if (!await erpExpenseCatalogReady(value.roleId)) throw new GovernanceStoreError('EXTERNAL_CATALOG_UNAVAILABLE')
