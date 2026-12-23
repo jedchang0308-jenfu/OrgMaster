@@ -1,3 +1,7 @@
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import { generateKeyPairSync } from 'node:crypto'
+import { createProjedExternalMiddleware, PROJED_EXTERNAL_NOTIFICATION_PATH } from '../../server/orgmasterProjedExternalApi.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFile, readdir } from 'node:fs/promises'
@@ -8,7 +12,7 @@ import { withAdministrationPostgresFixture, prepareAdministrationInitializationF
 import { createProjedExternalService, parseProjedExternalDecision } from '../../server/orgmasterProjedExternal.ts'
 
 // Only offer test actions and the consumer projection. No cross-site DB credentials.
-export async function withExternalDecision(platformRoot, run) {
+export async function withExternalDecision(platformRoot, publicKey, run) {
   const orgmasterRoot = fileURLToPath(new URL('../../', import.meta.url))
   const adapter = await import(pathToFileURL(resolve(platformRoot, 'scripts/lib/dev022-administration-lifecycle-fixture.mjs')).href)
   await withAdministrationPostgresFixture(async fixture => {
@@ -30,9 +34,9 @@ export async function withExternalDecision(platformRoot, run) {
       [randomUUID(), 'https://securetoken.google.com/local-test', 'firebase-a', googleSubject, new Date().toISOString()])).rows[0].result
     assert.ok(principalId && principalId !== human.principalId)
     const service = createProjedExternalService(runtime)
-    await run({
+    await withLocalEndpoint(service, publicKey, origin => run({
       principalId, googleSubject,
-      notify: value => service.notify(value),
+      origin,
       async approve(id, revision) {
         const command = parseProjedExternalDecision({ commandId: randomUUID(), requestId: id,
           expectedRevision: revision, action: 'approve', note: 'isolated native invite' })
@@ -45,6 +49,41 @@ export async function withExternalDecision(platformRoot, run) {
         assert.equal(result.rowCount, 1)
         return result.rows[0]
       },
-    })
+    }))
   }, { orgmasterRoot, platformRoot })
+}
+
+
+// Test-only listener for the fixed local origin accepted by ProJet's publisher.
+async function withLocalEndpoint(service, publicKey, run) {
+  assert.ok(!process.env.K_SERVICE && !process.env.K_REVISION)
+  const origin = 'http://localhost:12123'
+  const env = {
+    NODE_ENV: 'development', PORTAL_AI_ENVIRONMENT: 'local', ORGMASTER_AI_ENABLED: '1',
+    ORGMASTER_AI_ORIGIN: origin, ORGMASTER_AI_PLATFORM_ORIGIN: 'http://localhost:12023',
+    JENFU_AI_LOCAL_WORKLOAD_PRIVATE_KEY: generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }),
+    JENFU_AI_LOCAL_WORKLOAD_PUBLIC_KEYS_JSON: JSON.stringify({ projed: publicKey }),
+  }
+  const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]))
+  const middleware = createProjedExternalMiddleware(service, undefined, 'internal')
+  const server = createServer((req, res) => middleware(req, res, () => res.writeHead(404).end()))
+  try {
+    Object.assign(process.env, env)
+    server.listen(12123, 'localhost')
+    await once(server, 'listening')
+    const denied = await fetch(origin + PROJED_EXTERNAL_NOTIFICATION_PATH, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5000),
+      headers: { authorization: 'JenfuLocal invalid', 'content-type': 'application/json' }, body: '{}',
+    })
+    assert.equal(denied.status, 401)
+    assert.equal((await denied.json()).code, 'EXTERNAL_CALLER_INVALID')
+    await run(origin)
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+    if (server.listening) await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    assert.equal(server.address(), null)
+  }
 }
