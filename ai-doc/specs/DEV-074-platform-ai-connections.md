@@ -6,11 +6,19 @@ Cross-reference: JENFU/DEV-023。正式 wire 為 jenfu.ai-app.v1，沿 verified 
 
 ## 介面與邊界
 
-/api/ai/v1/sessions、describe、invoke、operations/:operationId、connections/revoke 由 Platform workload OIDC 驗證後使用。正式 origin、Platform audience 與 caller tuple 固定於 config/ai-app/production-v1.json；反向 exchange 使用既有 OrgMaster workload。不得傳入使用者 OAuth token、以 email 或 actor label 建立身分；local Ed25519 transport 只接受 development loopback，不在正式環境啟用。
+/api/ai/v1/sessions、describe、invoke、invoke-checked、operations/readback、connections/revoke 由 Platform workload OIDC 驗證後使用。正式 origin、Platform audience 與 caller tuple 固定於 config/ai-app/production-v1.json；反向 exchange 使用既有 OrgMaster workload。不得傳入使用者 OAuth token、以 email 或 actor label 建立身分；local Ed25519 transport 只接受 development loopback，不在正式環境啟用。
 
 可探索分母：80 available（49 query、31 command），3 pending：舊邀請讀／寫 native-disabled，DEV073 未交付相依。available 是接入清單，不代表逐項完整真人驗收。原生資料涵蓋 current/draft/history、關聯與附件、分頁與穩定來源。首題 duties.current.mine 僅查本人現行有效職掌。一般 AI 操作不重新查 Platform grants/epoch，保留本地 native revoked、mapping、期限與連線 tombstone。
 
 命令沿原 operationId、CAS、preview 與原生權限。資料庫業務效果與 AI receipt 同交易；檔案偏好沿原 atomic-file receipt，結果未知先 readback，不重複寫入。外部工具 context 不使用公司推薦模型。
+
+## Platform DEV-023 P1-3 按需探索（隔離候選）
+
+`GET /api/ai/v1/describe` 以 `checkedInvoke: true` 宣告支援。非空的 `descriptorVersion` 包含操作清單、類型、結構與待接入清單的摘要。只共用靜態結構，每次探索在連線保護下以同一次原生授權判定產生本人可見集合。版本相同仍可能因人或時間看到不同操作。
+
+`POST /api/ai/v1/invoke-checked` 使用原 invoke 欄位，若分派語義改變但結構不變，須提升版本前綴。請求另需 `expectedDescriptorVersion`（1 至 128 字元） 與 `expectedKind`（query、attachment 或 command）。版本或類型不符時，已驗證的本人若無權仍依原規則拒絕。其餘不符在原生操作、發布及回執寫入前回 HTTP 409 `descriptor_changed`，不可自動重送命令。版本符合仍須通過本人可見性、原生物件權限及原有命令檢查。原 invoke 保持原欄位，兩入口共用 operationId 及回執。舊站未宣告時由 Platform 沿原探索流程處理。
+
+本機驗收入口為 `npm run test:dev-074`，含 HTTP 成功、過期版本、錯誤類型、權限撤回、異常輸入、無副作用及跨入口回執。跨站版本與整合結果由 Platform 統整。未正式發布。
 
 ## Migration 與相容
 

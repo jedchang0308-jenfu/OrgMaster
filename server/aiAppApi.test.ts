@@ -94,9 +94,12 @@ async function setup() {
 describe('DEV-074 AI owner / native projections',()=>{
   it('serves native command schemas with required CAS and preview proof on authenticated describe',async()=>{
     const f=await setup()
+    const resolveAuthority=vi.spyOn(f.runtime,'authority')
     const result=await f.call('describe',undefined,f.token)
+    expect(resolveAuthority).toHaveBeenCalledTimes(1)
     expect(result.status).toBe(200)
-    expect(result.body.descriptorVersion).toBe('orgmaster.ai.2026-12-04.v3')
+    expect(result.body.checkedInvoke).toBe(true)
+    expect(result.body.descriptorVersion).toMatch(/^orgmaster\.ai\.v4\.[a-f0-9]{64}$/)
     expect(result.body.operations).toHaveLength(80)
     expect(result.body.operations.every((row:any)=>row.inputSchema.type==='object')).toBe(true)
     const operation=(name:string)=>result.body.operations.find((row:any)=>row.name===name)
@@ -195,6 +198,51 @@ describe('DEV-074 AI owner / native projections',()=>{
     expect((await f.call('invoke',{...request('duties.current.mine'),contractVersion:'wrong'},f.token)).status).toBe(409)
     expect((await f.call('describe',undefined,f.token,{authorization:'forged'})).status).toBe(401)
     expect((await f.call('invoke',request('duties.current.mine'),f.token,{'x-request-id':randomUUID()})).status).toBe(400)
+  })
+  it('rejects stale or inaccessible checked commands before native work and receipt writes',async()=>{
+    const f=await setup(),operationId=randomUUID()
+    const {descriptorVersion}=(await f.call('describe',undefined,f.token)).body
+    const native=vi.spyOn(f.runtime,'native'),commit=vi.spyOn(f.store,'commit'),receipt=vi.spyOn(f.store,'receipt')
+    const original=request('workspace.version.save',{id:'draft',body:{expectedVersionRevision:'rev',document:{}}},operationId)
+    const payload={...original,expectedKind:'command',expectedDescriptorVersion:descriptorVersion}
+    for(const change of [{expectedDescriptorVersion:descriptorVersion+'x',input:{}},{expectedKind:'query',operationId:undefined}]){
+      const result=await f.call('invoke-checked',{...payload,...change},f.token)
+      expect(result).toMatchObject({status:409,body:{error:{code:'descriptor_changed',retryable:false}}})
+    }
+    expect((await f.call('invoke-checked',original,f.token)).status).toBe(400)
+    for(const expectedDescriptorVersion of ['', 'v'.repeat(129)]){
+      expect((await f.call('invoke-checked',{...payload,expectedDescriptorVersion},f.token)).status).toBe(400)
+    }
+    expect((await f.call('invoke',payload,f.token)).status).toBe(400)
+    f.setPermitted(false)
+    expect((await f.call('invoke-checked',payload,f.token)).status).toBe(403)
+    expect((await f.call('invoke-checked',{...payload,expectedKind:'query'},f.token)).status).toBe(403)
+    f.setPermitted(true);f.setVersion('policy-two')
+    expect((await f.call('invoke-checked',payload,f.token)).status).toBe(401)
+    expect(native).not.toHaveBeenCalled()
+    expect(receipt).not.toHaveBeenCalled()
+    expect(commit).not.toHaveBeenCalled()
+  })
+  it('executes checked reads and shares command receipts with legacy invoke',async()=>{
+    const f=await setup(),operationId=randomUUID()
+    const {descriptorVersion:expectedDescriptorVersion}=(await f.call('describe',undefined,f.token)).body
+    const query={...request('duties.current.mine'),expectedDescriptorVersion,expectedKind:'query'}
+    expect((await f.call('invoke-checked',query,f.token)).status).toBe(200)
+    f.setPermitted(false)
+    const restricted=await f.call('describe',undefined,f.token)
+    expect(restricted.body.descriptorVersion).toBe(expectedDescriptorVersion)
+    expect(restricted.body.operations).toEqual([])
+    expect((await f.call('invoke-checked',query,f.token)).status).toBe(403)
+    f.setPermitted(true)
+    const original=request('preferences.update',{moduleId:'employees',listWidthPx:286},operationId)
+    const commit=vi.spyOn(f.store,'commit')
+    const first=await f.call('invoke-checked',{...original,expectedDescriptorVersion,expectedKind:'command'},f.token)
+    expect(first.status).toBe(200)
+    const replay=await f.call('invoke',original,f.token)
+    expect(replay.body).toEqual(first.body)
+    const read=await f.call('operations/readback',{contractVersion:AI_CONTRACT,requestId:randomUUID(),operationId},f.token)
+    expect(read.body.state).toBe('committed')
+    expect(commit).toHaveBeenCalledTimes(1)
   })
   it('atomically identifies command intent and reads back original result without replaying effects',async()=>{
     const f=await setup(),operationId=randomUUID(),effect=vi.fn(async()=>({status:200,data:{result:'committed'},headers:{},bytes:Buffer.alloc(0)}))
