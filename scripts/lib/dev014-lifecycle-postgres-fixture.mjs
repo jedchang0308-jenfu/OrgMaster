@@ -393,10 +393,10 @@ async function bootstrap(handle) {
   }
 }
 
-async function seedPersistence(handle, capacityIdentities = [], httpsIssuer = false) {
+async function seedPersistence(handle, capacityIdentities = [], httpsIssuer = false, aiPair = null) {
   const client = handle.client
   const batchId = '47000000-0000-4000-8000-000000000001'
-  const artifacts = persistenceFixture(capacityIdentities).artifacts
+  const artifacts = aiPair?.artifacts ?? persistenceFixture(capacityIdentities).artifacts
   if (httpsIssuer) {
     const policy = artifacts.find(([key]) => key === 'orgmaster-governance.v3.json')[2]
     for (const publication of policy.publishedVersions) {
@@ -542,7 +542,7 @@ async function verifyLocalSessionUser(handle, login) {
 export async function initializeLifecycleFixture(handle, options) {
   const target = assertTaskOwnedHandle(handle)
   if (!options || typeof options !== 'object' || Array.isArray(options) ||
-      Object.keys(options).some((key) => !['platformRoot', 'orgmasterRoot', 'capacityPopulation', 'httpsIssuer'].includes(key))) {
+      Object.keys(options).some((key) => !['platformRoot', 'orgmasterRoot', 'capacityPopulation', 'httpsIssuer', 'aiPair'].includes(key))) {
     throw fail('DEV014_FIXTURE_OPTIONS_INVALID')
   }
   if (Object.hasOwn(options, 'capacityPopulation') && options.capacityPopulation !== SYNTHETIC_CAPACITY_POPULATION) {
@@ -553,6 +553,13 @@ export async function initializeLifecycleFixture(handle, options) {
     : Object.freeze([])
   const platformRoot = assertRepositoryRoot(options.platformRoot, 'Jenfu-Platform')
   const orgmasterRoot = assertRepositoryRoot(options.orgmasterRoot, 'OrgMaster')
+  let aiPair = null
+  if (Object.hasOwn(options, "aiPair")) {
+    if (options.aiPair !== true || options.capacityPopulation || options.httpsIssuer) throw fail("DEV023_PAIR_OPTIONS_INVALID")
+    const { tsImport } = await import("tsx/esm/api")
+    const { buildAiOwnerFixture } = await tsImport("../../server/testFixtures/aiSyntheticFixture.ts", import.meta.url)
+    aiPair = buildAiOwnerFixture()
+  }
   const sourceSet = readSourceSet(platformRoot, orgmasterRoot)
   const plan = migrationPlan(sourceSet.files)
   await assertPristineDatabase(handle)
@@ -562,7 +569,7 @@ export async function initializeLifecycleFixture(handle, options) {
   let persistenceSeeded = false
   for (const migration of plan) {
     if (migration.repo === 'orgmaster' && migration.path === 'db/migrations/012_dev047_managed_identity_bridge.sql') {
-      await seedPersistence(handle, capacityIdentities, options.httpsIssuer === true)
+      await seedPersistence(handle, capacityIdentities, options.httpsIssuer === true, aiPair)
       persistenceSeeded = true
     }
     try {
@@ -596,10 +603,10 @@ export async function initializeLifecycleFixture(handle, options) {
     fixture: Object.freeze({
       syntheticOnly: true,
       principal: Object.freeze({
-        principalId: 'principal-legacy', identityLinkId: 'identity-link-legacy',
+        principalId: 'principal-legacy', identityLinkId: aiPair ? 'link-employee-legacy' : 'identity-link-legacy',
         status: 'active', accountType: 'human_personal',
       }),
-      employees: Object.freeze([
+      employees: Object.freeze(aiPair ? aiPair.identities.map(({employeeId}) => Object.freeze({employeeId, status:"active"})) : [
         Object.freeze({ employeeId: 'employee-one', status: 'active' }),
         Object.freeze({ employeeId: 'employee-two', status: 'active' }),
         Object.freeze({ employeeId: 'employee-three', status: 'active' }),
