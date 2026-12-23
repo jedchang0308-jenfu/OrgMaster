@@ -52,7 +52,7 @@ function DutySlogan() {
         })
       }}
       onLostPointerCapture={() => { drag.current = null }}
-    >做好自己的工作，幫助別人把工作做得更好，讓下一次比這一次更好。</p>}
+    ><span>做好自己的工作，</span><span>幫助別人把工作做得更好，</span><span>讓下一次比這一次更好。</span></p>}
     <button type="button" aria-expanded={!collapsed} aria-label={collapsed ? '展開標語' : '收合標語'}
       onClick={() => setCollapsed(!collapsed)}>{collapsed ? '互助成長' : '−'}</button>
   </aside>
