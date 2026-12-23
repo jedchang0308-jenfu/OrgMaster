@@ -8,7 +8,8 @@ const user='dev010-stg-orgmaster-runtime@jenfu-platform-nonprod.iam'
 const application='financial-management-system'
 const issuer='https://securetoken.google.com/jenfu-platform-nonprod'
 const pin=process.env.ORGMASTER_STAGING_FMS_ROOT_SHA256
-const client=new pg.Client({user,database:'jenfu_stg',host:'127.0.0.1',port:5432,ssl:false,
+let client
+const newClient=()=>new pg.Client({user,database:'jenfu_stg',host:'127.0.0.1',port:5432,ssl:false,
   application_name:'orgmaster-staging-first-preflight',connectionTimeoutMillis:5000,statement_timeout:10000})
 let phase='environment'
 try {
@@ -19,7 +20,18 @@ try {
     !['postgresql:','postgres:'].includes(url.protocol) || url.password || decodeURIComponent(url.username)!==user ||
     url.pathname!=='/jenfu_stg' || process.env.PGPASSWORD) throw Error()
   phase='connection'
-  await client.connect()
+  // The STG proxy permits one connection. A separate TCP probe can occupy it.
+  // Retry only transient startup errors, never a transaction or authorization failure.
+  for(let attempt=1;attempt<=6;attempt++){
+    client=newClient()
+    try{await client.connect();break}
+    catch(error){
+      await client.end().catch(()=>{})
+      client=undefined
+      if(attempt===6 || !['ECONNREFUSED','ECONNRESET','ETIMEDOUT'].includes(error.code)) throw error
+      await new Promise(resolve=>setTimeout(resolve,500))
+    }
+  }
   await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY')
   phase='target'
   const [target]=(await client.query(`SELECT current_database()='jenfu_stg' AND SESSION_USER::text=$1 AND current_user=SESSION_USER
@@ -72,4 +84,4 @@ try {
 } catch {
   console.log('STAGING_FIRST_PREFLIGHT_BLOCKED '+phase)
   process.exitCode=1
-} finally {await client.end().catch(()=>{})}
+} finally {await client?.end().catch(()=>{})}
