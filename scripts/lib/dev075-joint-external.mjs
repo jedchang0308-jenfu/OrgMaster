@@ -36,7 +36,7 @@ export async function withExternalDecision(platformRoot, publicKey, run) {
     const service = createProjedExternalService(runtime)
     await withLocalEndpoint(service, publicKey, origin => run({
       principalId, googleSubject,
-      origin,
+      origin, qualificationSource: { host: handle.host, port: handle.port, database: handle.databaseName },
       async approve(id, revision) {
         const command = parseProjedExternalDecision({ commandId: randomUUID(), requestId: id,
           expectedRevision: revision, action: 'approve', note: 'isolated native invite' })
