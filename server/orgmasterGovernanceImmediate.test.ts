@@ -1,10 +1,11 @@
+import { bindActiveFixture } from './effectiveGovernance.fixture'
 import { legacyExpenses, erpOperations, erpOperationsVersion, erpExpenseCatalogVersion } from '../src/governance/erpExpenses'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import * as erpCatalog from './erpExpenseCatalog'
-import { ensureGovernanceStore, getGovernancePaths, loadOrganizationSource, loadGovernanceWriteSource, publishGovernanceChange, readGovernanceStore, validateAssignmentCandidate, withActorWrite } from './orgmasterGovernanceStore'
+import { publicationBase, validateAssignmentCandidateWithCatalogs, ensureGovernanceStore, getGovernancePaths, loadOrganizationSource, loadGovernanceWriteSource, publishGovernanceChange, readGovernanceStore, validateAssignmentCandidate, withActorWrite } from './orgmasterGovernanceStore'
 import * as persistence from './orgmasterPersistenceRepository'
 import * as workspace from './orgmasterWorkspaceStore'
 import {applyGovernanceCommandV3} from '../src/governance/commands'
@@ -18,7 +19,7 @@ import { issuerFingerprintSha256, principalFingerprintSha256 } from '../src/gove
 import { storedGovernanceCatalogs } from './governanceReduction'
 const roots: string[] = []
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }) })
-async function fixture() {
+async function fixture(stale = false) {
   const root = await mkdtemp(join(tmpdir(), 'orgmaster-immediate-')); roots.push(root)
   await writeSyntheticWorkspaceFixture(root)
   const seeded = await ensureGovernanceStore(root), source = await loadOrganizationSource(root)
@@ -35,6 +36,14 @@ async function fixture() {
   const {basePolicyVersionId: _base,updatedAt:_updated,...policy} = structuredClone(draft)
   seeded.document.publishedVersions.push({kind:'assignment-governance-v3',id:'baseline',versionNumber:1,publishedAt:new Date().toISOString(),publishedByPrincipalId:actor.principalId,publishReason:'fixture',snapshotHash:'fixture',effectState:'not-synchronized',policy,externalRoleCatalogs:[catalog],organizationSnapshot:buildOrganizationSnapshot(source)})
   seeded.document.activePolicyVersionId='baseline'
+  if (stale) {
+    const previous = seeded.document.publishedVersions.at(-1)!
+    if (previous.kind !== 'assignment-governance-v3') throw Error('fixture')
+    previous.organizationSnapshot!.employees.push({id:'former',primaryAssignmentId:null})
+    previous.policy.roleAssignments.push(assignment('old-active','former'),
+      {...assignment('old-revoked','former'),status:'revoked'})
+  }
+  bindActiveFixture(seeded.document)
   draft.roleAssignments.push(assignment('unrelated-draft',other.id))
   expect(validateDocumentV3(seeded.document,source,[catalog])).toEqual([])
   await writeFile(getGovernancePaths(root).current,JSON.stringify(seeded.document))
@@ -104,7 +113,7 @@ it('publishes only the selected appointment atomically, preserves unrelated draf
   const published=result.document.publishedVersions.at(-1)!
   expect(result.document.activePolicyVersionId).toBe(published.id)
   expect(published.policy.roleAssignments.map(row=>row.id)).toEqual(['operator-admin','target-assignment'])
-  expect(result.document.draft.roleAssignments.map(row=>row.id)).toEqual(['operator-admin','unrelated-draft','target-assignment'])
+  expect(result.document.draft.roleAssignments.map(row=>row.id)).toEqual(['operator-admin','unrelated-draft'])
   expect(result.document.auditEvents.at(-1)?.commandResult).toMatchObject({operation:'UPSERT_ROLE_ASSIGNMENT',outcome:'published',versionId:published.id})
   expect(storedGovernanceCatalogs(result.document)).toEqual(published.externalRoleCatalogs)
   const forged=structuredClone(result.document)
@@ -139,4 +148,51 @@ it('rejects an unprivileged actor, invalid appointment, and catalog adoption wit
   const adopted=await publishGovernanceChange(f.root,f.current.revision,commandId,f.actor,{expectedCatalog:{catalogVersion:f.catalog.catalogVersion,catalogSha256:f.catalog.catalogSha256??f.catalog.payloadHash}})
   expect(adopted.document.publishedVersions.at(-1)!.policy.roleAssignments.map(row=>row.id)).toEqual(['operator-admin'])
   expect(adopted.document.draft.roleAssignments).toHaveLength(2)
+})
+
+
+it('keeps a corrupt draft opaque during an effective revocation and rejects a stale publish', async () => {
+  const f = await fixture()
+  const grant = await publishGovernanceChange(f.root, f.current.revision, {
+    type:'UPSERT_ROLE_ASSIGNMENT', commandId:'grant-before-damage', reason:'test', value:f.value,
+  }, f.actor)
+  const { readGovernanceForDisplay, publishGovernance } = await import('./orgmasterGovernanceStore')
+  const raw = JSON.stringify({ ...grant.document, draft:null })
+  await writeFile(getGovernancePaths(f.root).current, raw)
+  const current = await readGovernanceForDisplay(f.root)
+  const revoke = await publishGovernanceChange(f.root, current.revision, {
+    type:'REVOKE_ROLE_ASSIGNMENT', commandId:'revoke-with-damage', reason:'test', id:f.value.id,
+  }, f.actor)
+  expect(revoke.document.draft).toBeNull()
+  expect(revoke.document.publishedVersions.at(-1)?.policy.roleAssignments.find(a => a.id === f.value.id)?.status).toBe('revoked')
+  const stale = { ...revoke.document, draft: { ...grant.document.draft, basePolicyVersionId: grant.document.activePolicyVersionId } }
+  await writeFile(getGovernancePaths(f.root).current, JSON.stringify(stale))
+  const before = await readGovernanceForDisplay(f.root)
+  await expect(publishGovernance(f.root, before.revision, 'stale-publish', 'test', f.source.workspaceVersionId, f.actor))
+    .rejects.toMatchObject({ code: 'REVISION_CONFLICT' })
+  expect((await readGovernanceForDisplay(f.root)).revision).toBe(before.revision)
+})
+
+it('publishes an ERP employee grant after employee removal without reviving historical assignments',async()=>{
+  const f=await fixture(true)
+  const prior=structuredClone(f.current.document.publishedVersions)
+  const ready=vi.spyOn(erpCatalog,'erpExpenseCatalogReady').mockResolvedValue(true)
+  try {
+    const value={...f.value,applicationId:'erp-hcm' as const,roleId:'role-erp-applicant',
+      roleCodeSnapshot:'ERP_APPLICANT',roleNameSnapshot:'員工請款',catalogVersion:erpExpenseCatalogVersion,scope:{kind:'global' as const}}
+    const command={type:'UPSERT_ROLE_ASSIGNMENT' as const,commandId:'grant-erp',reason:'employee',value}
+    await expect(publishGovernanceChange(f.root,f.current.revision,{...command,value:{...value,employeeId:'former'}},f.actor)).rejects.toBeDefined()
+    await expect(publishGovernanceChange(f.root,f.current.revision,{...command,value:{...value,id:'old-active'}},f.actor)).rejects.toBeDefined()
+    const preview=publicationBase(f.current.document,f.source,value.id)
+    const validate=(employeeId:string)=>validateAssignmentCandidateWithCatalogs(preview,{...value,employeeId},f.catalog,[f.catalog],f.source)
+    expect(validate(value.employeeId).status).toBe('valid')
+    expect(validate('former').status).toBe('invalid')
+    expect(()=>publicationBase(f.current.document,f.source,'old-revoked')).toThrow()
+    const result=await publishGovernanceChange(f.root,f.current.revision,command,f.actor)
+    expect(result.document.publishedVersions.slice(0,-1)).toEqual(prior)
+    expect(result.document.draft).toEqual(f.current.document.draft)
+    expect(result.document.publishedVersions.at(-1)!.policy.roleAssignments.map(r=>r.id)).toEqual(['operator-admin',value.id])
+    const revoked=await publishGovernanceChange(f.root,result.revision,{type:'REVOKE_ROLE_ASSIGNMENT',commandId:'revoke-erp',reason:'test',id:value.id},f.actor)
+    expect(revoked.document.publishedVersions.at(-1)!.policy.roleAssignments.find(r=>r.id===value.id)?.status).toBe('revoked')
+  } finally {ready.mockRestore()}
 })

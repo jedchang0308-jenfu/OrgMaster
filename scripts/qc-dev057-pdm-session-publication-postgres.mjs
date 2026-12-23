@@ -33,6 +33,7 @@ await withAdministrationPostgresFixture(async fixture => {
   // This component has no ProJED database. Install only the native table
   // and policy selector consumed by the complete managed-refresh reader.
   const migration = file => readFile(new URL('../db/migrations/' + file, import.meta.url), 'utf8')
+  await admin.query(await migration('143_dev025_effective_governance.sql'))
   await admin.query(await migration('065_dev057_projed_principal_publication.sql'))
   const links = await migration('082_dev057_projed_employee_links.sql')
   const policyReader = await migration('092_dev057_projet_scoped_principal_admission.sql')
@@ -193,6 +194,14 @@ await withAdministrationPostgresFixture(async fixture => {
   const dispatchLifecycle = platformFixture.createAdministrationLifecycleFixtureDispatch({ database: platform, handle })
   await drainAdministrationFixtureEvents(fixture, dispatchLifecycle)
   await platformFixture.initializePrincipalForAdministrationFixture({ database: platform, handle, principalId: 'principal-legacy' })
+  // Corrupt a draft-only collection in this disposable database. The active
+  // administration path must still use its own policy and leave edits intact.
+  const damagedDraft = (await admin.query(`UPDATE orgmaster_core.persistence_artifacts
+    SET payload=jsonb_set(payload,'{draft,identityLinks}','null'::jsonb),
+      canonical_sha256=orgmaster_core.administration_sha256_v1(jsonb_set(payload,'{draft,identityLinks}','null'::jsonb))
+    WHERE artifact_key='orgmaster-governance.v3.json' AND batch_id=(SELECT active_batch_id FROM orgmaster_core.persistence_authority)
+    RETURNING payload->'draft' AS draft`)).rows[0].draft
+  assert.equal(damagedDraft.identityLinks, null)
   const human = await createAdministrativeHumanFixture(fixture)
   const target = await createAdditionalAdministrationTargetFixture(fixture)
   const administrativeGrant = await human.command('grant_application_administrator', {
@@ -254,6 +263,8 @@ await withAdministrationPostgresFixture(async fixture => {
     const receipt = await applied.json()
     assert.equal(applied.status, 200, JSON.stringify(receipt))
     assert.equal(receipt.result, 'applied')
+    assert.deepEqual((await admin.query(`SELECT payload->'draft' AS draft FROM orgmaster_core.persistence_artifacts
+      WHERE artifact_key='orgmaster-governance.v3.json' AND batch_id=(SELECT active_batch_id FROM orgmaster_core.persistence_authority)`)).rows[0].draft, damagedDraft)
     assert.equal(await countCommands(), 1)
     assert.equal(calls.at(-1).phase, 'prepare', 'Native lifecycle acknowledgement gates terminal delivery')
     assert.equal((await pdmReviewer.query(`SELECT * FROM orgmaster_contract.read_ai_pdm_reviewer_snapshot_v1(NULL,NULL,NULL,128)`)).rowCount, 0)

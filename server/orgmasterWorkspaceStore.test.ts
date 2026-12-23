@@ -364,3 +364,34 @@ describe('workspace disk store', () => {
     expect(restored.versions.find((version) => version.id === created.createdVersionId)).toMatchObject({ name: 'Standalone renamed', status: 'active' })
   })
 })
+
+
+it('guards referenced employees on normal and restored documents without blocking inactivation', async () => {
+  const path = await root()
+  const {ensureGovernanceStore, getGovernancePaths} = await import('./orgmasterGovernanceStore')
+  const extra = {...screenshotOrganizationState.employees[0], id:'temporary-person', name:'temporary', primaryAssignmentId:null, administrativeApproverOverrideEmployeeId:null}
+  const state = {...screenshotOrganizationState, employees:[...screenshotOrganizationState.employees, extra]}
+  await mkdir(join(path, 'data'), { recursive: true })
+  await writeFile(join(path, 'data', 'orgmaster-document.v4.json'), JSON.stringify(createOrgDocumentFile(state, 'document')))
+  const index = await getWorkspaceIndex(path)
+  const current = await getWorkspaceVersion(path, index.currentVersionId)
+  const {document} = await ensureGovernanceStore(path)
+  const removed = createOrgDocumentFile(screenshotOrganizationState, 'document')
+  const ref = { employeeId:extra.id }
+  for (const change of [
+    {identityLinks:[ref]}, {roleAssignments:[ref]}, {roleDelegations:[{toEmployeeId:extra.id}]},
+    {roleDelegations:[{fromEmployeeId:extra.id}]}, {managementGrants:[ref]}, {administration:{grants:[ref]}},
+  ]) {
+    await writeFile(getGovernancePaths(path).current, JSON.stringify({...document,draft:{...document.draft,...change}}))
+    for (const input of [removed, () => removed]) {
+      await expect(saveWorkspaceVersion(path, current.version.id, input, current.version.revision, 'current-maintenance'))
+        .rejects.toMatchObject({code:'EMPLOYEE_GOVERNANCE_REFERENCE_EXISTS'})
+    }
+  }
+  const inactive = createOrgDocumentFile({...state, employees:[...screenshotOrganizationState.employees, {...extra, status:'inactive'}]}, 'document')
+  const changed = await saveWorkspaceVersion(path,current.version.id,inactive,current.version.revision,'current-maintenance')
+  expect(changed.document.state.employees.at(-1)?.status).toBe('inactive')
+  await writeFile(getGovernancePaths(path).current, JSON.stringify(document))
+  const deleted = await saveWorkspaceVersion(path,current.version.id,removed,changed.version.revision,'current-maintenance')
+  expect(deleted.document.state.employees.some(row=>row.id===extra.id)).toBe(false)
+})

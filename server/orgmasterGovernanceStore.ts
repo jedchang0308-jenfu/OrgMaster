@@ -1,6 +1,6 @@
 import { erpExpenseCatalogReady } from './erpExpenseCatalog'
 import { erpRoleVersion, erpExpenseRoles } from '../src/governance/erpExpenses'
-import { isRetiredAssignmentRole } from '../src/governance/assignmentSurface'
+import { isRetiredAssignmentRole, isSystemAdminRoleIdentity } from '../src/governance/assignmentSurface'
 import { isImmediateGovernanceCommand, type ImmediateGovernanceCommand } from '../src/governance/immediateChanges'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
@@ -41,6 +41,7 @@ export async function readStoredGovernanceDocument(root: string, projectStandalo
   if (document.schemaVersion !== 3 || !Array.isArray(document.publishedVersions)) {
     throw new GovernanceStoreError('GOVERNANCE_READ_FAILED')
   }
+  if (projectStandalone && usesCloudSqlPersistence()) proveEffectivePolicy(document)
   return { ...stored, document: projectStandalone ? standalonePolicy(document) : document }
 }
 async function currentReadInput() {
@@ -54,8 +55,7 @@ async function currentReadInput() {
 /** Workspace GET uses only the current published policy, exactly as before.
  * Retain every original write fence and the full read for workspace writes. */
 export async function readWorkspaceAccessDocument(root: string) {
-  const current = await currentReadInput()
-  return current ? standalonePolicy(current.document) : (await readStoredGovernanceDocument(root)).document
+  return (await readGovernanceForDisplay(root)).document
 }
 
 const locks = new Map<string, Promise<void>>()
@@ -349,7 +349,11 @@ export function syncOrgMasterSystemCatalog(document: GovernanceDocumentV3, now =
   const syncIdentity = sha256(canonicalJson({ addedPermissions, addedGrants })).slice(0, 16)
   return appendAudit({ ...document, draft }, { commandId: `system-catalog-sync-v3-${syncIdentity}`, reason: 'DEV-056 OrgMaster system permission catalog compatible sync', type: 'ORGMASTER_SYSTEM_CATALOG_SYNCED' }, actor, { action: 'ORGMASTER_SYSTEM_CATALOG_SYNCED', entityType: 'permissionCatalog', entityId: 'orgmaster.system-permissions', beforeHash: sha256(canonicalJson(document.draft)), afterHash: sha256(canonicalJson(draft)) }, now)
 }
-async function persistV3(root: string, current: GovernanceStoreRead, document: GovernanceDocumentV3, source?: GovernanceOrgSource, input?: { reasonCode?: string; updatedBy?: string; entitlementChanges?: PersistenceEntitlementChange[] }, catalogs?: ExternalRoleCatalogSnapshotV1[]) { await assertMigrationWritesAllowed(root); if (source) { const validationCatalogs = await governanceCatalogsWithHistory(document, catalogs ?? await readApplicationRoleCatalogs(root)); const issues = validateDocumentV3(document, validationSource(source), validationCatalogs); if (issues.length) throw new GovernanceValidationError(issues) } validateAuditChain(document); const paths = getGovernancePaths(root); const raw = `${JSON.stringify(document, null, 2)}\n`; try { if (!usesCloudSqlPersistence()) await writeAtomic(paths.previous, current.raw); await writePersistenceArtifacts([{ artifactKey: 'orgmaster-governance.v3.json', artifactKind: 'governance', localPath: paths.current, payload: document as unknown as Record<string, unknown>, raw, expectedRevision: current.revision }], { reasonCode: input?.reasonCode ?? 'governance_v3_write', updatedBy: input?.updatedBy, entitlementChanges: input?.entitlementChanges }); if (source && usesCloudSqlPersistence()) { const freshSource = await loadOrganizationSource(root); if (freshSource.workspaceVersionId !== source.workspaceVersionId || freshSource.workspaceRevision !== source.workspaceRevision) throw new GovernanceStoreError('ORGANIZATION_REVISION_CONFLICT') } return { status: 'applied' as const, ...(await readV3Raw(root)) } } catch (error) { if (error instanceof OrgmasterPersistenceError && error.code === 'PERSISTENCE_REVISION_CONFLICT') throw new GovernanceStoreError('REVISION_CONFLICT'); throw error } }
+async function persistV3(root: string, current: GovernanceStoreRead, document: GovernanceDocumentV3, source?: GovernanceOrgSource, input?: { reasonCode?: string; updatedBy?: string; entitlementChanges?: PersistenceEntitlementChange[] }, catalogs?: ExternalRoleCatalogSnapshotV1[], immediate = false) {
+  await assertMigrationWritesAllowed(root)
+  const active = immediate ? proveEffectivePolicy(document) : null
+  const checked = active ? { ...document, draft: { ...active.policy, basePolicyVersionId: active.id, updatedAt: active.publishedAt } } : document
+  if (source) { const validationCatalogs = await governanceCatalogsWithHistory(checked, catalogs ?? await readApplicationRoleCatalogs(root)); const issues = validateDocumentV3(checked, validationSource(source), validationCatalogs); if (issues.length) throw new GovernanceValidationError(issues) } validateAuditChain(document); const paths = getGovernancePaths(root); const raw = `${JSON.stringify(document, null, 2)}\n`; try { if (!usesCloudSqlPersistence()) await writeAtomic(paths.previous, current.raw); await writePersistenceArtifacts([{ artifactKey: 'orgmaster-governance.v3.json', artifactKind: 'governance', localPath: paths.current, payload: document as unknown as Record<string, unknown>, raw, expectedRevision: current.revision }], { reasonCode: input?.reasonCode ?? 'governance_v3_write', updatedBy: input?.updatedBy, entitlementChanges: input?.entitlementChanges }); if (source && usesCloudSqlPersistence()) { const freshSource = await loadOrganizationSource(root); if (freshSource.workspaceVersionId !== source.workspaceVersionId || freshSource.workspaceRevision !== source.workspaceRevision) throw new GovernanceStoreError('ORGANIZATION_REVISION_CONFLICT') } return { status: 'applied' as const, ...(immediate ? await readGovernanceForDisplay(root) : await readV3Raw(root)) } } catch (error) { if (error instanceof OrgmasterPersistenceError && error.code === 'PERSISTENCE_REVISION_CONFLICT') throw new GovernanceStoreError('REVISION_CONFLICT'); throw error } }
 type GovernanceMutation = {
   document: GovernanceDocumentV3
   reasonCode: string
@@ -361,20 +365,26 @@ type GovernanceMutation = {
 export async function commitGovernanceMutation(root: string, expectedRevision: string,
   mutate: (current: GovernanceStoreRead, source: GovernanceOrgSource) => Promise<GovernanceMutation> | GovernanceMutation,
   actor: GovernanceActorContext, authorize: (document: GovernanceDocumentV3) => void,
-  publication?: { commandId: string; request: unknown }) {
+  publication?: { commandId: string; request: unknown; batch?: 'catalog-activation' }) {
   const write = () => withActorWrite(root, actor, async authorizeBeforeCommit => {
-    const current = await readV3Raw(root)
+    // Catalog activation explicitly previews a batch rebase of both versions.
+    // A single-person grant or revocation must never read pending assignments.
+    const catalogBatch = publication?.batch === 'catalog-activation'
+    const { current, pending, follows } = catalogBatch
+      ? {current: await readV3Raw(root), pending: undefined, follows: true}
+      : await publicationInput(root)
     authorizeBeforeCommit(() => authorize(current.document))
     if (current.revision !== expectedRevision) throw new GovernanceStoreError('REVISION_CONFLICT')
     const source = await loadGovernanceWriteSource(root)
     assertActorEmployeeActive(source, actor)
     authorize(current.document)
     const mutation = await mutate(current, source)
-    return persistV3(root, current, mutation.document, source, mutation, mutation.validationCatalogs)
+    const document = follows ? mutation.document : { ...mutation.document, draft: pending! }
+    return persistV3(root, current, document, source, mutation, mutation.validationCatalogs, !catalogBatch)
   })
   if (!publication || !orgmasterFmsPublicationConfigured()) return write()
   const replay = () => withActorWrite(root, actor, async authorizeBeforeCommit => {
-    const current = await readV3Raw(root)
+    const { current } = await publicationInput(root)
     authorize(current.document)
     authorizeBeforeCommit(() => authorize(current.document))
     return { status: 'applied' as const, ...current }
@@ -426,37 +436,102 @@ export async function ensureGovernanceStore(root = process.cwd()) {
     }
   })
 }
-export async function readGovernanceStore(root = process.cwd()) {
-  const current = await ensureGovernanceStore(root)
+async function publicationInput(root: string) {
+  const { document, raw, revision } = await readStoredGovernanceDocument(root, false)
+  const active = proveEffectivePolicy(document)
+  return {
+    current: { document: activeEditingView(document), raw, revision },
+    pending: document.draft,
+    follows: !!document.draft && document.draft.basePolicyVersionId === active.id && sameGovernancePolicy(active.policy, document.draft),
+  }
+}
+
+export async function readGovernanceStore(root = process.cwd(), view: 'editor' | 'publication' = 'editor') {
+  if (view === 'publication') {
+    const { document, raw, revision } = await readStoredGovernanceDocument(root, false)
+    proveEffectivePolicy(document)
+    return { document: activeEditingView(standalonePolicy(document)), raw, revision }
+  }
+  const current = await readV3Raw(root)
   return { ...current, document: standalonePolicy(current.document) }
 }
-/** Only for the GET session projection and the opt-in users view. A projection
- * cannot supply a mutation, a history page or a catalog repair. */
+// Only the active pointer selects policy. A compact snapshot can omit the
+// prior catalog proof required for an administrative publication.
+function proveEffectivePolicy(document: GovernanceDocumentV3) {
+  validateAuditChain(document)
+  const versions = document.publishedVersions.filter(v => v.id === document.activePolicyVersionId)
+  const version = versions[0]
+  if (versions.length !== 1 || version.kind !== 'assignment-governance-v3' || !version.organizationSnapshot)
+    throw new GovernanceStoreError('GOVERNANCE_READ_FAILED')
+  if (!storedGovernanceCatalogs(document)) throw new GovernanceStoreError('GOVERNANCE_READ_FAILED')
+  return version
+}
+
 export async function readGovernanceForDisplay(root: string) {
-  if (usesCloudSqlPersistence()) {
-    const current = await currentReadInput()
-    if (current) {
-      const { document } = current
-      validateAuditChain(document)
-      const owned = storedGovernanceCatalogs(document)
-      const source = validationSource(await loadOrganizationSource(root))
-      if (source && withoutMissingDraftAssignments(document, source) !== document) {
-        const checked = await readV3Raw(root, true)
-        const kept = new Set(checked.document.draft.roleAssignments.map(a => a.id))
-        const missing = document.draft.roleAssignments.filter(a => !kept.has(a.id))
-        if (checked.revision !== current.revision) throw new GovernanceStoreError('REVISION_CONFLICT')
-        return { document: standalonePolicy(checked.document), revision: checked.revision,
-          missingAssignments: { count: missing.length, employeeIds: [...new Set(missing.map(a => a.employeeId))] } }
-      }
-      if (owned && !validateDocumentV3(document, source, owned).length
-          && syncOrgMasterSystemCatalog(document) === document) {
-        return { document: standalonePolicy(document), revision: current.revision }
-      }
+  let compact
+  try { compact = await currentReadInput() }
+  catch (error) {
+    // A stale or unavailable optimization cannot confer authority. Recheck
+    // against the canonical artifact below, including its full audit chain.
+    if (!(error instanceof OrgmasterPersistenceError || error instanceof GovernanceStoreError)) throw error
+  }
+  if (compact) {
+    try {
+      proveEffectivePolicy(compact.document)
+      return { document: standalonePolicy(compact.document), revision: compact.revision }
+    } catch (error) {
+      if (!(error instanceof GovernanceStoreError)) throw error
     }
   }
-  // Missing catalog proof, a stale reference or a required system catalog
-  // update needs the complete, original document and audit-bound history.
-  return readGovernanceStore(root)
+  try {
+    const { document, revision } = await readStoredGovernanceDocument(root, false)
+    proveEffectivePolicy(document)
+    return { document: standalonePolicy(document), revision }
+  } catch (error) {
+    recordGovernanceSessionReadFailure('governance_v3_artifact_read', error)
+    warnOrgmasterLocalPersistenceDiagnostic('governance_v3_artifact_read', error, 'orgmaster-governance.v3.json')
+    if (error instanceof GovernanceStoreError) throw error
+    throw new GovernanceStoreError('GOVERNANCE_READ_FAILED')
+  }
+}
+
+// Provide an editing baseline only for commands which operate on the current
+// policy. This transient projection is never used for writing a pending draft.
+// A new version must not carry ordinary grants for departed employees forward.
+// Only the proven active snapshot can establish that a reference was previously valid.
+// Preserve the original policy, audit and pending draft, and never free a targeted ID for reuse.
+export function publicationBase(document: GovernanceDocumentV3, source: GovernanceOrgSource, targetId?: string) {
+  const base = activeEditingView(document)
+  const active = document.publishedVersions.find(v => v.id === document.activePolicyVersionId)
+  if (active?.kind !== 'assignment-governance-v3' || !source.state.employees.length) return base
+  const previous = new Set(active.organizationSnapshot.employees.map(e => e.id))
+  const current = new Set(source.state.employees.map(e => e.id))
+  if (current.size !== source.state.employees.length) throw new GovernanceStoreError('GOVERNANCE_VALIDATION_FAILED')
+  const roleAssignments = base.draft.roleAssignments.filter(row =>
+    current.has(row.employeeId) || !previous.has(row.employeeId) ||
+    row.subjectKind !== 'employee' || row.targetPrincipalId !== null ||
+    isSystemAdminRoleIdentity({ stableRoleId: row.roleId, code: row.roleCodeSnapshot }))
+  if (targetId && base.draft.roleAssignments.some(row => row.id === targetId && !roleAssignments.includes(row)))
+    throw new GovernanceStoreError('EMPLOYEE_NOT_ACTIVE')
+  if (roleAssignments.length === base.draft.roleAssignments.length) return base
+  const draft = { ...base.draft, roleAssignments }
+  if (!isGovernanceReduction(base.draft, draft)) throw new GovernanceStoreError('GOVERNANCE_VALIDATION_FAILED')
+  return { ...base, draft }
+}
+
+export function activeEditingView(document: GovernanceDocumentV3) {
+  const active = document.publishedVersions.find(v => v.id === document.activePolicyVersionId)
+  if (active?.kind !== 'assignment-governance-v3') throw new GovernanceStoreError('GOVERNANCE_READ_FAILED')
+  return { ...document, draft: { ...active.policy, basePolicyVersionId: active.id, updatedAt: active.publishedAt } }
+}
+
+export async function readDraftIssues(root: string, expected: string) {
+  const { document, revision } = await readStoredGovernanceDocument(root, false)
+  if (revision !== expected) throw new GovernanceStoreError('REVISION_CONFLICT')
+  const source = await loadOrganizationSource(root)
+  const kept = new Set(withoutMissingDraftAssignments(document, source).draft.roleAssignments)
+  const missing = document.draft.roleAssignments.filter(a => !kept.has(a))
+  return { revision, count: missing.length, employeeIds: [...new Set(missing.map(a => a.employeeId))] }
 }
 
 /** Additive pure read used by account enrollment. Never seeds or migrates a missing store. */
@@ -570,7 +645,10 @@ export async function publishGovernanceChange(root: string, expectedRevision: st
   ].includes(command.type)
   return withGovernancePdmPublication(root, actor.principalId, command.commandId, { expectedRevision, command, context }, () =>
     withActorWrite(root, actor, async authorizeBeforeCommit => {
-      const current = await readV3Raw(root)
+      const storedInput = await readStoredGovernanceDocument(root, false)
+      const current = { raw: storedInput.raw, revision: storedInput.revision, document: storedInput.document }
+      if (current.document.activePolicyVersionId) proveEffectivePolicy(current.document)
+      else validateAuditChain(current.document)
       authorizeBeforeCommit(() => assertCurrentPublicationAuthority(current.document, actor))
       assertCurrentPublicationAuthority(current.document, actor)
       const bound = boundGovernanceCommand({ ...command, publication: 'immediate' }, expectedRevision, actor, context)
@@ -588,13 +666,14 @@ export async function publishGovernanceChange(root: string, expectedRevision: st
       if (active && active.kind !== 'assignment-governance-v3') throw new GovernanceStoreError('LEGACY_MIGRATION_UNRESOLVED')
       if (!active && !actor.bootstrap) throw new GovernanceStoreError('POLICY_VERSION_NOT_FOUND')
       const time = new Date().toISOString()
-      const base: GovernanceDocumentV3 = { ...current.document, draft: {
-        ...(active?.policy ?? current.document.draft), basePolicyVersionId: active?.id ?? null, updatedAt: time,
-      } }
+      const target = command.type === 'UPSERT_ROLE_ASSIGNMENT' ? command.value.id :
+        command.type === 'RESTORE_ROLE_ASSIGNMENT' ? command.id : undefined
+      const base = !active ? current.document :
+        assignmentPublication ? publicationBase(current.document, source, target) : activeEditingView(current.document)
       await assertErpExpenseCommand(base, command, source)
       const reducing = ['REVOKE_ROLE_ASSIGNMENT', 'REMOVE_ROLE_ASSIGNMENT', 'REVOKE_ROLE_DELEGATION'].includes(command.type)
-      const stored = reducing ? storedGovernanceCatalogs(current.document) : null
-      const catalogs = await governanceCatalogsWithHistory(current.document, stored ?? [await readActiveAiPdmRoleCatalog(root)], command.type === 'ADOPT_ROLE_CATALOG' ? ['ai-pdm'] : [])
+      const stored = reducing ? storedGovernanceCatalogs(base) : null
+      const catalogs = await governanceCatalogsWithHistory(base, stored ?? [await readActiveAiPdmRoleCatalog(root)], command.type === 'ADOPT_ROLE_CATALOG' ? ['ai-pdm'] : [])
       const catalog = catalogs.find(value => value.applicationId === 'ai-pdm')
       if (command.type === 'ADOPT_ROLE_CATALOG') {
         if (!catalog) throw new GovernanceStoreError('EXTERNAL_CATALOG_UNAVAILABLE')
@@ -604,7 +683,7 @@ export async function publishGovernanceChange(root: string, expectedRevision: st
         || command.type === 'RESTORE_ROLE_ASSIGNMENT' || command.type === 'UPSERT_ROLE_ASSIGNMENT' && command.value.applicationId === 'ai-pdm')) assertDynamicCatalogBinding(catalog, context)
       const applied = command.type === 'ADOPT_ROLE_CATALOG' ? null : applyGovernanceCommandV3(base, command, actor.principalId, validationSource(source), catalogs)
       const publishedDraft = applied?.document.draft ?? base.draft
-      if (reducing && !isGovernanceReduction(base.draft, publishedDraft)) throw new GovernanceStoreError('GOVERNANCE_VALIDATION_FAILED')
+      if (reducing && !isGovernanceReduction(active?.policy ?? base.draft, publishedDraft)) throw new GovernanceStoreError('GOVERNANCE_VALIDATION_FAILED')
       const { basePolicyVersionId: _base, updatedAt: _updated, ...policy } = publishedDraft
       const payload = { kind: 'assignment-governance-v3' as const, policy, externalRoleCatalogs: catalogs,
         organizationSnapshot: buildOrganizationSnapshot(source), effectState: 'not-synchronized' as const }
@@ -612,11 +691,13 @@ export async function publishGovernanceChange(root: string, expectedRevision: st
         publishedAt: time, publishedByPrincipalId: actor.principalId, publishReason: command.reason,
         hashFormat: GOVERNANCE_PUBLICATION_HASH_FORMAT, snapshotHash: publicationSnapshotHash(payload) }
       assertActivationContinuity(version, actor, time)
-      // Rebase only this command into the editable draft; never publish other pending changes.
-      const draftApplied = command.type === 'ADOPT_ROLE_CATALOG' ? current.document : applyGovernanceCommandV3(current.document, command, actor.principalId, validationSource(source), catalogs).document
-      const next: GovernanceDocumentV3 = { ...draftApplied, activePolicyVersionId: version.id,
+      // Only advance an unedited draft. An unrelated, damaged or stale
+      // draft stays byte-for-byte equivalent and cannot publish on its old base.
+      const draft = current.document.draft
+      const follows = !active || (draft && draft.basePolicyVersionId === active.id && sameGovernancePolicy(active.policy, draft))
+      const next: GovernanceDocumentV3 = { ...current.document, activePolicyVersionId: version.id,
         publishedVersions: [...current.document.publishedVersions, version],
-        draft: { ...draftApplied.draft, basePolicyVersionId: version.id, updatedAt: time } }
+        draft: follows ? { ...publishedDraft, basePolicyVersionId: version.id, updatedAt: time } : draft }
       const changedAssignment = [...publishedDraft.roleAssignments, ...base.draft.roleAssignments].find(row => row.id === applied?.entityId)
       const audited = appendAudit(next, bound, actor, { action: command.type,
         entityType: applied?.entityType ?? 'roleCatalog', entityId: applied?.entityId ?? 'ai-pdm',
@@ -625,7 +706,7 @@ export async function publishGovernanceChange(root: string, expectedRevision: st
         commandResult: { operation: command.type, outcome: 'published', entityType: applied?.entityType ?? 'roleCatalog',
           entityId: applied?.entityId ?? 'ai-pdm', versionId: version.id, versionSnapshotHash: version.snapshotHash,
           ...(changedAssignment ? { change: {applicationId:changedAssignment.applicationId,employeeId:changedAssignment.employeeId,roleName:changedAssignment.roleNameSnapshot} } : {}) } }, time)
-      return { ...await persistV3(root, current, audited, source, undefined, catalogs), status: 'applied' as const }
+      return { ...await persistV3(root, current, audited, source, undefined, catalogs, true), status: 'applied' as const }
     }), undefined, assignmentPublication)
 }
 export function validateAssignmentCandidateWithCatalogs(
@@ -669,15 +750,17 @@ export function validateAssignmentCandidateWithCatalogs(
 }
 export async function validateAssignmentCandidate(root: string, value: Partial<GovernanceRoleAssignmentV2>) {
   const source = await loadOrganizationSource(root)
-  const current = await readV3Raw(root)
+  const current = usesCloudSqlPersistence()
+    ? publicationBase((await readGovernanceForDisplay(root)).document, source, value.id)
+    : (await readV3Raw(root)).document
   if (value.applicationId === 'erp-hcm') {
     if (!await erpExpenseCatalogReady(value.roleId)) throw new GovernanceStoreError('EXTERNAL_CATALOG_UNAVAILABLE')
     if (!source.state.employees.some(employee => employee.id === value.employeeId && employee.status === 'active'))
       throw new GovernanceStoreError('EMPLOYEE_NOT_ACTIVE')
   }
   const catalog = await readActiveAiPdmRoleCatalog(root)
-  const catalogs = await governanceCatalogsWithHistory(current.document, [catalog])
-  return validateAssignmentCandidateWithCatalogs(current.document, value, catalog, catalogs, validationSource(source))
+  const catalogs = await governanceCatalogsWithHistory(current, [catalog])
+  return validateAssignmentCandidateWithCatalogs(current, value, catalog, catalogs, validationSource(source))
 }
 export async function publishGovernance(root: string, expectedRevision: string, commandId: string, reason: string, organizationVersionId: string, actor: GovernanceActorContext, context: GovernanceWriteContext = {}) {
   return withGovernancePdmPublication(root, actor.principalId, commandId, { expectedRevision, commandId, reason, organizationVersionId, context }, () =>
@@ -703,6 +786,7 @@ export async function publishGovernance(root: string, expectedRevision: string, 
     if (!actorHasDraftPermission(current.document, actor, 'orgmaster.governance.publish', now)) throw new GovernanceStoreError('GOVERNANCE_PUBLISH_REQUIRED')
     if (!actorHasDraftPermission(current.document, actor, 'orgmaster.governance.manage', now)) throw new GovernanceStoreError('GOVERNANCE_ADMIN_CONTINUITY_REQUIRED')
     const active = current.document.publishedVersions.find(version => version.id === current.document.activePolicyVersionId)
+    if (current.document.draft.basePolicyVersionId !== current.document.activePolicyVersionId) throw new GovernanceStoreError('REVISION_CONFLICT')
     const policyUnchanged = active?.kind === 'assignment-governance-v3' && sameGovernancePolicy(active.policy, current.document.draft)
     const reduction = active?.kind === 'assignment-governance-v3' && isGovernanceReduction(active.policy, current.document.draft)
     let catalogs: ExternalRoleCatalogSnapshotV1[]

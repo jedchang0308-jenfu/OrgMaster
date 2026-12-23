@@ -5,7 +5,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import path from 'node:path'
 import { GoogleAuth, Impersonated } from 'google-auth-library'
 import type { OrgmasterAuthRuntime } from './orgmasterAuthApi'
-import { ORGMASTER_SESSION_MAX_AGE_SECONDS } from './orgmasterAuthConfig'
+import { ORGMASTER_SESSION_COOKIE, ORGMASTER_SESSION_MAX_AGE_SECONDS } from './orgmasterAuthConfig'
 import { createOpaqueSessionToken, hashSessionToken, readSessionToken, sessionCookie, localCookieName } from './orgmasterAuthCookies'
 
 const COOKIE = '__Host-jenfu_sso_tx'
@@ -18,7 +18,7 @@ const SSO_TRANSACTION_TTL_SECONDS = SSO_TRANSACTION_TTL_MS / 1000
 const IMPERSONATE_SERVICE_ACCOUNT_ENV = 'JENFU_SSO_IMPERSONATE_SERVICE_ACCOUNT'
 const CLOUD_PLATFORM_SCOPE = 'https://www.googleapis.com/auth/cloud-platform'
 
-type Tx = { state: string; verifier: string; returnTo: string; issuer: string; clientId: 'orgmaster'; expiresAt: number }
+type Tx = { state: string; verifier: string; returnTo: string; issuer: string; clientId: 'orgmaster'; expiresAt: number; reauthBinding?: string }
 type Handoff = {
   contractVersion: 'jenfu.sso-handoff.v2'
   issuer: string
@@ -106,6 +106,18 @@ function cookieValue(header: string | undefined, secure: boolean,origin?:string,
   const item = items.length === 1 ? items[0] : null
   if (!item) return null
   try { return decodeURIComponent(item.slice(name.length + 1)) } catch { return null }
+}
+
+// Bind only explicit reauthentication to one browser session. Never put the
+// bearer token or its stable database lookup key into the transaction.
+function reauthSession(header: string | undefined, origin: URL, secret: string, state: string) {
+  const name = localCookieName(ORGMASTER_SESSION_COOKIE, origin)
+  if (header?.split(';').filter(part => part.split('=', 1)[0].trim() === name).length !== 1) return null
+  const token = readSessionToken(header, origin)
+  if (!token) return null
+  const hash = hashSessionToken(secret, token)
+  const binding = createHmac('sha256', secret).update('orgmaster-reauth-v1\0').update(state).update('\0').update(hash).digest('base64url')
+  return { hash, binding }
 }
 
 function transactionCookiePresent(header: string | undefined, secure: boolean,origin?:string,environment=process.env) {
@@ -260,7 +272,7 @@ export async function handleOrgmasterSsoRequest(request: IncomingMessage, respon
   if (url.pathname.endsWith('/start')) {
     if (request.method !== 'GET') { error(response, 405, 'sso_request_invalid', id); return true }
     const reauth = url.searchParams.get('reauth')
-    if (reauth !== null && reauth !== '1') { error(response, 400, 'sso_request_invalid', id); return true }
+    if (url.searchParams.getAll('reauth').length > 1 || (reauth !== null && reauth !== '1')) { error(response, 400, 'sso_request_invalid', id); return true }
     const returnTo = ssoReturnTo(url.searchParams.get('returnTo') ?? '/')
     const state = random(16).toString('base64url')
     const verifier = random(32).toString('base64url')
@@ -269,6 +281,7 @@ export async function handleOrgmasterSsoRequest(request: IncomingMessage, respon
     for (const [key, value] of [['response_type', 'code'], ['client_id', 'orgmaster'], ['redirect_uri', callback], ['state', state], ['code_challenge', createHash('sha256').update(verifier, 'ascii').digest('base64url')], ['code_challenge_method', 'S256']] as const) authorize.searchParams.set(key, value)
     if (reauth === '1') authorize.searchParams.set('prompt', 'login')
     const tx: Tx = { state, verifier, returnTo, issuer: setup.issuer, clientId: 'orgmaster', expiresAt: now() + SSO_TRANSACTION_TTL_MS }
+    if (reauth === '1') tx.reauthBinding = reauthSession(request.headers.cookie, setup.config.publicBaseUrl, setup.config.sessionHashPepper, state)?.binding
     response.statusCode = 303
     response.setHeader('Location', authorize.toString())
     response.setHeader('Cache-Control', 'no-store')
@@ -303,8 +316,23 @@ export async function handleOrgmasterSsoRequest(request: IncomingMessage, respon
     returnToLogin(response, setup.config.publicBaseUrl.origin, tx.returnTo, 'sso_transaction_expired', id, setup.config.secureCookie,environment)
     return true
   }
+  const denied = async () => {
+    const { publicBaseUrl, sessionHashPepper, secureCookie } = setup.config
+    const current = reauthSession(request.headers.cookie, publicBaseUrl, sessionHashPepper, tx.state)
+    if (current && current.binding === tx.reauthBinding && now() < tx.expiresAt) {
+      // A delayed Set-Cookie deletion could erase a new login in another tab.
+      // Invalidate only this hash. /me will reject the old cookie on every read.
+      try { await setup.sessions.revokeByHash(current.hash, 'sso_access_denied') }
+      catch {
+        error(response, 503, 'sso_dependency_unavailable', id)
+        return
+      }
+    }
+    returnToLogin(response, publicBaseUrl.origin, tx.returnTo, 'sso_access_denied', id, secureCookie, environment)
+  }
   if (refusal !== null) {
-    returnToLogin(response, setup.config.publicBaseUrl.origin, tx.returnTo, refusal === 'access_denied' ? 'sso_access_denied' : 'sso_dependency_unavailable', id, setup.config.secureCookie,environment)
+    if (refusal === 'access_denied') await denied()
+    else returnToLogin(response, setup.config.publicBaseUrl.origin, tx.returnTo, 'sso_dependency_unavailable', id, setup.config.secureCookie,environment)
     return true
   }
   try {
@@ -364,6 +392,10 @@ export async function handleOrgmasterSsoRequest(request: IncomingMessage, respon
     response.end()
   } catch (errorValue) {
     const failure = callbackFailure(errorValue)
+    if (failure.code === 'sso_access_denied' && tx.reauthBinding) {
+      await denied()
+      return true
+    }
     if (failure.status >= 500) {
       returnToLogin(response, setup.config.publicBaseUrl.origin, tx.returnTo, 'sso_dependency_unavailable', id, setup.config.secureCookie,environment)
       return true

@@ -57,7 +57,7 @@ function requestTarget(document: GovernanceDocumentV3, request: PrivilegedAssign
 }
 
 export async function readPrivilegedAssignmentWorkspace(root: string, actor: GovernanceActorContext) {
-  const current = await readGovernanceStore(root)
+  const current = await readGovernanceStore(root, 'publication')
   const source = await loadOrganizationSource(root)
   const canView = actor.bootstrap || evaluateVerifiedPrincipalPermission(current.document, actor, 'orgmaster.governance.manage').status === 'allowed' || hasCrossAppOverride(current.document, actor)
   if (!canView) throw new PrivilegedAssignmentError('PRIVILEGED_VIEW_REQUIRED')
@@ -65,7 +65,7 @@ export async function readPrivilegedAssignmentWorkspace(root: string, actor: Gov
 }
 
 export async function previewPrivilegedAssignment(root: string, actor: GovernanceActorContext, request: PrivilegedAssignmentRequest) {
-  const current = await readGovernanceStore(root)
+  const current = await readGovernanceStore(root, 'publication')
   const source = await loadOrganizationSource(root)
   const catalog = await readActiveAiPdmRoleCatalog(root)
   const now = new Date().toISOString()
@@ -96,7 +96,7 @@ export async function publishPrivilegedAssignment(
   request: PrivilegedAssignmentPublishRequest,
 ) {
   if (!request.commandId.trim()) throw new PrivilegedAssignmentError('INVALID_COMMAND')
-  const observed = await readGovernanceStore(root)
+  const observed = await readGovernanceStore(root, 'publication')
   const replay = terminalReplay(observed.document, actor, request)
   if (replay) return replay
   assertPrivilegedSession(actor, session)
@@ -214,7 +214,7 @@ export async function publishPrivilegedAssignment(
 }
 
 export async function readPrivilegedAssignmentReceipt(root: string, commandId: string) {
-  const current = await readGovernanceStore(root)
+  const current = await readGovernanceStore(root, 'publication')
   return current.document.commandReceipts.find((value) => value.commandId === commandId) ?? {
     contractVersion: 'orgmaster.governance-command-receipt.v2' as const,
     commandId, requestHash: '0'.repeat(64), previewHash: '0'.repeat(64), receiptStatus: 'not_found' as const,

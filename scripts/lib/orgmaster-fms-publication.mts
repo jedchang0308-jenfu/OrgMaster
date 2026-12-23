@@ -93,6 +93,7 @@ export async function finishFmsPublication(database: Database, client: FmsPublic
   }
   const command = fmsPublicationCommand(row, row.decision, receipt.receiptId)
   const terminal = parseFmsRevocationReceipt(await client.dispatch(command), command)
-  await database.query(`UPDATE ${publicationTable} SET fms_terminal_receipt=$2
+  const stored = await database.query(`UPDATE ${publicationTable} SET fms_terminal_receipt=$2
     WHERE operation_id=$1 AND decision=$3 AND fms_terminal_receipt IS NULL`, [row.operation_id, JSON.stringify(terminal), row.decision])
+  if (stored.rowCount !== 1) throw new Error('FMS_PUBLICATION_PENDING')
 }

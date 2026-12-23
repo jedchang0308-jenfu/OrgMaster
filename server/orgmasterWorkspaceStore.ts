@@ -435,19 +435,27 @@ export async function saveWorkspaceVersionUnlocked(
       : document
     const parsed = parseOrgDocument(compatibleDocument)
     if (!parsed.ok || parsed.document.kind !== (entry.kind === 'current' ? 'document' : 'draft')) throw new WorkspaceStoreError('VERSION_INVALID')
-    if (entry.kind === 'current' && usesCloudSqlPersistence()) {
+    if (entry.kind === 'current') {
       const kept = new Set(parsed.document.state.employees.map(e => e.id))
       const removed = new Set(current.document.state.employees.filter(e => !kept.has(e.id)).map(e => e.id))
       if (removed.size) {
-        const { readStoredGovernanceDocument } = await import('./orgmasterGovernanceStore')
-        const { document: governance } = await readStoredGovernanceDocument(rootDirectory, false)
-        const active = governance.publishedVersions.find(v => v.id === governance.activePolicyVersionId)
-        const policies = active?.kind === 'assignment-governance-v3' ? [governance.draft, active.policy] : [governance.draft]
-        for (const policy of policies) {
-          if (policy.roleAssignments.some(a => removed.has(a.employeeId)) ||
-              policy.identityLinks.some(a => removed.has(a.employeeId)) ||
-              policy.roleDelegations.some(a => removed.has(a.fromEmployeeId) || removed.has(a.toEmployeeId))) {
+        const { readStoredGovernanceDocument, getGovernancePaths } = await import('./orgmasterGovernanceStore')
+        const { persistenceArtifactExists } = await import('./orgmasterPersistenceRepository')
+        if (usesCloudSqlPersistence() || await persistenceArtifactExists(getGovernancePaths(rootDirectory).current, 'orgmaster-governance.v3.json')) {
+          const { document: governance } = await readStoredGovernanceDocument(rootDirectory, false)
+          const active = governance.publishedVersions.find(v => v.id === governance.activePolicyVersionId)
+          if (governance.activePolicyVersionId && active?.kind !== 'assignment-governance-v3')
             throw new WorkspaceStoreError('EMPLOYEE_GOVERNANCE_REFERENCE_EXISTS')
+          const policies = active?.kind === 'assignment-governance-v3' ? [governance.draft, active.policy] : [governance.draft]
+          for (const policy of policies) {
+            if (!Array.isArray(policy?.roleAssignments) || !Array.isArray(policy.identityLinks) || !Array.isArray(policy.roleDelegations) ||
+                policy.administration?.grants.some(g => removed.has(g.employeeId)) ||
+                policy.managementGrants?.some(g => removed.has(g.employeeId)) ||
+                policy.roleAssignments.some(a => removed.has(a.employeeId) || !!a.metadata?.sponsorEmployeeId && removed.has(a.metadata.sponsorEmployeeId)) ||
+                policy.identityLinks.some(a => removed.has(a.employeeId)) ||
+                policy.roleDelegations.some(a => removed.has(a.fromEmployeeId) || removed.has(a.toEmployeeId))) {
+              throw new WorkspaceStoreError('EMPLOYEE_GOVERNANCE_REFERENCE_EXISTS')
+            }
           }
         }
       }

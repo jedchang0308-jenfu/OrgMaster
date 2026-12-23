@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer'
 import type { GovernanceActorContext } from '../src/governance/types'
-import { readGovernanceStore, loadOrganizationSource } from './orgmasterGovernanceStore'
+import { readStoredGovernanceDocument, loadOrganizationSource } from './orgmasterGovernanceStore'
 import { ApplicationEntitlementError, assertFinancialAuthority, FINANCIAL_APPLICATION_ID,
   FINANCIAL_ROLE_ASSIGNMENT_MANAGE, isActiveEmployee } from './applicationEntitlementCommon'
 
@@ -50,7 +50,7 @@ function parameters(search: URLSearchParams) {
 /** Canonical directory for the existing FMS assignment administrator; no local users or HR details. */
 export async function readFinancialEmployeeDirectory(root: string, actor: GovernanceActorContext,
   search = new URLSearchParams()): Promise<FinancialEmployeeDirectory> {
-  const current = await readGovernanceStore(root)
+  const current = await readStoredGovernanceDocument(root)
   // Check the same owner role plus exact-Principal grant as the existing assignment workspace.
   assertFinancialAuthority(current.document, actor, FINANCIAL_ROLE_ASSIGNMENT_MANAGE)
   const { query, limit, cursor } = parameters(search)

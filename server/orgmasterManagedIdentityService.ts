@@ -22,7 +22,7 @@ import { assignmentMatchesSecuritySubject, evaluateVerifiedPrincipalPermission }
 import { isActiveAt } from '../src/governance/validation'
 import { hasAdministrativeGrant } from '../src/governance/administration'
 import { developmentPermissionForActor } from './orgmasterGovernanceIdentity'
-import { loadOrganizationSource, readExistingGovernanceStore, withActorWrite } from './orgmasterGovernanceStore'
+import { loadOrganizationSource, readExistingGovernanceStore, readGovernanceForDisplay, withActorWrite } from './orgmasterGovernanceStore'
 import { createManagedIdentityRepository, type ManagedIdentityRepositoryV1 } from './orgmasterManagedIdentityRepository'
 import type { ManagedDirectoryPortV1 } from './orgmasterManagedDirectoryPort'
 
@@ -170,7 +170,7 @@ export function createManagedIdentityService(input: {
   const domain = input.managedDomain ?? (input.devEnabled ? 'orgmaster.test' : 'jenfu.com.tw')
   const customerId = input.directoryCustomerId ?? (input.devEnabled ? 'local-customer' : '')
   const readGovernance = async (displayOnly = false) => {
-    try { return await readExistingGovernanceStore(input.root, displayOnly) } catch { throw new ManagedIdentityServiceError('GOVERNANCE_READ_FAILED', { retryable: true }) }
+    try { return input.devEnabled ? await readExistingGovernanceStore(input.root, displayOnly) : await readGovernanceForDisplay(input.root) } catch { throw new ManagedIdentityServiceError('GOVERNANCE_READ_FAILED', { retryable: true }) }
   }
   const readEmployee = async (employeeId: string) => {
     requireEmployeeId(employeeId)

@@ -1,4 +1,4 @@
-import { localCookieName } from './orgmasterAuthCookies'
+import { hashSessionToken, localCookieName } from './orgmasterAuthCookies'
 import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -153,9 +153,47 @@ describe('DEV-013 OrgMaster startup, health, direct start and callback', () => {
     expect(value.sessions!.create).not.toHaveBeenCalled()
   })
 
+  it.each(['denial', 'exchange-denial', 'ordinary', 'temporary', 'changed', 'duplicate', 'storage-error'] as const)(
+    'binds reauthentication refusal to the initiating session (%s)', async scenario => {
+      const value = runtime()
+      const deps = dependencies('on')
+      if (scenario === 'exchange-denial') deps.fetch = vi.fn(async () => Response.json({ code: 'sso_access_denied' }, { status: 403 }))
+      if (scenario === 'storage-error') vi.mocked(value.sessions!.revokeByHash).mockRejectedValue(new Error('private detail'))
+      const base = await listen(value, deps)
+      const original = 'orgmaster_session=original'
+      const start = await fetch(base + '/api/auth/jenfu-sso/start?returnTo=%2Fpeople' + (scenario === 'ordinary' ? '' : '&reauth=1'),
+        { redirect: 'manual', headers: { cookie: original } })
+      const state = new URL(start.headers.get('location')!).searchParams.get('state')!
+      const callback = new URL('/api/auth/jenfu-sso/callback', base)
+      callback.searchParams.set('state', state)
+      callback.searchParams.set('iss', brokerOrigin + '/api/sso')
+      if (scenario === 'exchange-denial') callback.searchParams.set('code', 'fixture-code')
+      else callback.searchParams.set('error', scenario === 'temporary' ? 'temporarily_unavailable' : 'access_denied')
+      const current = scenario === 'changed' ? 'orgmaster_session=new' : scenario === 'duplicate' ? original + '; orgmaster_session=new' : original
+      const cookie = start.headers.get('set-cookie')!.split(';')[0] + '; ' + current
+      const response = await fetch(callback, { redirect: 'manual', headers: { cookie } })
+      expect(response.headers.get('set-cookie') ?? '').not.toContain('orgmaster_session=')
+      expect(value.sessions!.create).not.toHaveBeenCalled()
+      if (scenario === 'storage-error') {
+        expect(response.status).toBe(503)
+        expect(response.headers.get('location')).toBeNull()
+        expect(await response.text()).not.toContain('private detail')
+        return
+      }
+      expect(response.status).toBe(303)
+      const login = new URL(response.headers.get('location')!)
+      expect(login.pathname).toBe('/login')
+      expect(login.searchParams.get('returnTo')).toBe('/people')
+      expect(login.searchParams.get('auth_error')).toBe(scenario === 'temporary' ? 'sso_dependency_unavailable' : 'sso_access_denied')
+      if (scenario === 'denial' || scenario === 'exchange-denial') {
+        expect(value.sessions!.revokeByHash).toHaveBeenCalledTimes(1)
+        expect(value.sessions!.revokeByHash).toHaveBeenCalledWith(hashSessionToken('p'.repeat(32), 'original'), 'sso_access_denied')
+      } else expect(value.sessions!.revokeByHash).not.toHaveBeenCalled()
+    })
+
   it.each(['state', 'issuer', 'missing-cookie', 'duplicate-cookie', 'expired', 'mixed', 'duplicate-error', 'unknown-error', 'extra'])('rejects %s refusal callbacks without accepting cancellation or restarting SSO', async defect => {
     const value = runtime(); const deps = dependencies('on'); const base = await listen(value, deps)
-    const start = await fetch(`${base}/api/auth/jenfu-sso/start?returnTo=%2Fpeople`, { redirect: 'manual' })
+    const start = await fetch(`${base}/api/auth/jenfu-sso/start?reauth=1&returnTo=%2Fpeople`, { redirect: 'manual', headers: { cookie: 'orgmaster_session=original' } })
     const authorize = new URL(start.headers.get('location')!); const callback = new URL('/api/auth/jenfu-sso/callback', base)
     callback.search = new URLSearchParams({ error: 'access_denied', state: authorize.searchParams.get('state')!, iss: `${brokerOrigin}/api/sso` }).toString()
     let cookie = start.headers.get('set-cookie')!.split(';')[0]
@@ -163,6 +201,7 @@ describe('DEV-013 OrgMaster startup, health, direct start and callback', () => {
     if (defect === 'issuer') callback.searchParams.set('iss', 'https://foreign.example/api/sso')
     if (defect === 'missing-cookie') cookie = ''
     if (defect === 'duplicate-cookie') cookie += '; ' + cookie
+    cookie += '; orgmaster_session=original'
     if (defect === 'expired') deps.now = () => now + 15 * 60_000
     if (defect === 'mixed') callback.searchParams.set('code', 'untrusted-code')
     if (defect === 'duplicate-error') callback.searchParams.append('error', 'access_denied')
@@ -171,6 +210,7 @@ describe('DEV-013 OrgMaster startup, health, direct start and callback', () => {
     const response = await fetch(callback, { redirect: 'manual', headers: { cookie } })
     expect(response.status).toBe(400); expect(await response.json()).toMatchObject({ code: 'sso_request_invalid' })
     expect(response.headers.get('location')).toBeNull()
+    expect(value.sessions!.revokeByHash).not.toHaveBeenCalled()
     expect(deps.fetch).not.toHaveBeenCalled(); expect(value.sessions!.create).not.toHaveBeenCalled()
   })
 
@@ -226,6 +266,24 @@ describe('DEV-013 OrgMaster startup, health, direct start and callback', () => {
       expect(current.status).toBe(200)
       expect(await current.json()).toMatchObject({ user: { principalId: `principal-${id}`, employeeId: `employee-${id}` } })
       expect(vi.mocked(deps.fetch!).mock.calls.length).toBe(exchangeCount)
+      // Sign the same user into a second isolated cookie jar, then deny a
+      // reauthentication in that jar. The first device remains signed in.
+      const secondStart = await fetch(base + '/api/auth/jenfu-sso/start', { redirect: 'manual' })
+      callback.searchParams.set('state', new URL(secondStart.headers.get('location')!).searchParams.get('state')!)
+      callback.searchParams.set('code', 'second-device-' + id)
+      const second = await fetch(callback, { redirect: 'manual', headers: { cookie: secondStart.headers.get('set-cookie')!.split(';')[0] } })
+      const secondCookie = second.headers.getSetCookie().find(c => c.startsWith(localCookieName('orgmaster_session', origin) + '='))!.split(';')[0]
+      const read = (session: string) => fetch(base + '/api/auth/me', { headers: { cookie: session } }).then(r => r.status)
+      expect(await read(secondCookie)).toBe(200)
+      const change = await fetch(base + '/api/auth/jenfu-sso/start?reauth=1&returnTo=%2F', { redirect: 'manual', headers: { cookie: secondCookie } })
+      callback.searchParams.delete('code')
+      callback.searchParams.set('state', new URL(change.headers.get('location')!).searchParams.get('state')!)
+      callback.searchParams.set('error', 'access_denied')
+      const refused = await fetch(callback, { redirect: 'manual', headers: { cookie: secondCookie + '; ' + change.headers.get('set-cookie')!.split(';')[0] } })
+      expect(refused.status).toBe(303)
+      expect(refused.headers.get('location')).toBe(origin + '/login?auth_error=sso_access_denied&returnTo=%2F')
+      expect(await read(secondCookie)).toBe(401)
+      expect(await read(cookie)).toBe(200)
       const logout = await fetch(`${base}/api/auth/logout`, { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' }, body: '{}' })
       expect(logout.status).toBe(200)
       expect((await fetch(`${base}/api/auth/me`, { headers: { cookie } })).status).toBe(401)

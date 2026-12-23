@@ -1,3 +1,4 @@
+import { bindActiveFixture } from './effectiveGovernance.fixture'
 import { EventEmitter } from 'node:events'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Readable } from 'node:stream'
@@ -93,7 +94,7 @@ function setup(reviewScope: 'none' | 'department') {
   // Read from the same mutable fixture on every GET so withdrawing the
   // whole-version appointment reaches the real workspace evaluator immediately.
   vi.spyOn(persistence, 'readCurrentGovernanceArtifact').mockImplementation(async () => ({
-    payload: { ...structuredClone(document) }, revision: governanceStore.documentRevision(JSON.stringify(document)),
+    payload: { ...bindActiveFixture(structuredClone(document)) }, revision: governanceStore.documentRevision(JSON.stringify(document)),
   }))
   const exists = vi.spyOn(persistence, 'persistenceArtifactExists').mockResolvedValue(true)
   const readVersion = vi.spyOn(workspaceStore, 'readExistingWorkspaceVersion').mockImplementation(async () => structuredClone(version))

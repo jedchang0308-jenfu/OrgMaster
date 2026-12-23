@@ -1,7 +1,7 @@
 import { InlineSpinner } from '../components/InlineSpinner'
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useAuthSession } from './AuthGate'
-import { cleanDraftAssignments, GovernanceApiError, loadGovernanceSession } from '../governance/apiClient'
+import { GovernanceApiError, loadGovernanceSession } from '../governance/apiClient'
 import { type OrgMasterPermissionCode, type OrgMasterPermissionProjectionV1 } from './permissionContract'
 import { subscribeOrgMasterPermissionInvalidation, type PermissionInvalidationReason } from './permissionInvalidation'
 import './OrgMasterPermissionProvider.css'
@@ -82,22 +82,7 @@ function SessionPermissionProvider({ principalId, active, failed, recoverSession
       ? <>登入已失效，請重新登入。<button type="button" onClick={() => window.location.reload()}>返回登入</button></>
       : permissionChanged ? <>操作權限可能已變更。請確認目前可用的操作後再繼續。</>
         : visibleState.kind === 'loading' ? <><InlineSpinner />正在確認操作權限…</> : null
-  const projection = visibleState.kind === 'ready' ? visibleState.projection : undefined
-  const missing = projection?.missingAssignments
-  const [cleaning, setCleaning] = useState(false)
   return <Context.Provider value={value}>
-    {projection && missing && <div role="status">
-      有 {missing.count} 筆草稿指派的員工已不存在。
-      <button disabled={cleaning} onClick={async () => {
-        if (!window.confirm(`僅移除以下員工的 ${missing.count} 筆草稿指派，保留已發布政策與稽核歷史。\n${missing.employeeIds.join('\n')}`)) return
-        setCleaning(true)
-        try {
-          await cleanDraftAssignments(projection.governanceRevision, missing.count, missing.employeeIds)
-          retry()
-        } catch { window.alert('尚未確認清理結果，請重新整理後核對。') }
-        finally { setCleaning(false) }
-      }}>核對失效指派</button>
-    </div>}
     {feedback ? <div className="orgmaster-permission-feedback" role={visibleState.kind === 'loading' && !permissionChanged ? 'status' : 'alert'}>{feedback}</div> : null}
     {visibleState.kind !== 'unauthenticated' && <div hidden={visibleState.kind !== 'ready'} inert={visibleState.kind !== 'ready'} style={{ display: visibleState.kind === 'ready' ? 'contents' : 'none' }}>{children}</div>}
   </Context.Provider>
