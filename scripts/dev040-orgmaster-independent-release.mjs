@@ -11,7 +11,7 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { buildOrgmasterPackage } from './dev010-n1c-orgmaster-package.mjs'
 import { assertDev040ReleaseIntent, assertDev040V3Profile, buildDev040OwnerMigrationBundle, buildDev040MigrationBundleForIntent } from './lib/dev040-orgmaster-independent-release.mjs'
-import { createOwnerTransport } from './lib/dev012-owner-release-runtime.mjs'
+import { ownerFailureContext, createOwnerTransport } from './lib/dev012-owner-release-runtime.mjs'
 import { verifyRoutineRelease } from './lib/dev040-routine-release.mjs'
 import { assertToolJobLiveReadback } from './lib/dev040-tool-image-rotation.mjs'
 import { createGitArchive, createGitSourceIdentity, executeOwnerStage, parseOwnerStageArgs, readGitBlob } from './lib/dev012-owner-stage-executor.mjs'
@@ -53,7 +53,7 @@ async function main() {
       ...(args.stage === 'migrate' ? { result: 'MIGRATION_APPLIED' } : {}) } : {}) })}\n`)
 }
 
-main().catch((error) => { process.stderr.write(`${error.code ?? error.message}\n`); process.exitCode = 1 })
+main().catch((error) => { process.stderr.write(`${error.code ?? error.message}${ownerFailureContext(error)}\n`); process.exitCode = 1 })
 
 import { execFileSync as inspectSource } from 'node:child_process'
 function revisionHasNameReader(root,revision,entry=PROJET_NAME_ENTRY) {
