@@ -60,53 +60,7 @@ afterEach(async () => {
 })
 
 describe('DEV-071 actual server and SDK wire RD self-check', () => {
-  it('uses the declared administrator permission through the trusted adapter and real SDK loopback provider', async () => {
-    const f = await setup()
-    const providerRequests: any[] = []
-    const provider = await listen(createServer(async (request, response) => {
-      expect(request.url).toBe('/v1/responses')
-      const chunks: Buffer[] = []
-      for await (const chunk of request) chunks.push(Buffer.from(chunk))
-      providerRequests.push(JSON.parse(Buffer.concat(chunks).toString('utf8')))
-      response.setHeader('Content-Type', 'application/json')
-      response.end(JSON.stringify({
-        id: 'resp_rd_fixture', object: 'response', status: 'completed', created_at: 1, model: 'local-rd-model',
-        output: [{ id: 'msg_rd', type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: JSON.stringify({ findings: [{
-          kind: 'handoff-gap', nodeRefs: [{ kind: 'duty', id: f.state.duties[0].id }, { kind: 'duty', id: f.state.duties.at(-1)!.id }],
-          chapterIds: ['04'], relationshipIds: [], summary: 'RD 交接案例', observed: '已登錄職掌', suggestion: '核對承接', reason: '缺少執行資料',
-        }] }), annotations: [] }] }],
-      }))
-    }))
-    vi.stubEnv('OPENAI_BASE_URL', provider + '/v1')
-    vi.stubEnv('OPENAI_API_KEY', 'loopback-rd-only-key')
-    vi.stubEnv('ORGMASTER_DUTY_MAP_MODEL', 'local-rd-model')
-    const cookie = await login(f.base, 'administrator')
-    const response = await fetch(f.base + '/api/orgmaster/duty-map?versionId=current-1', { headers: { cookie } })
-    expect(response.status).toBe(200)
-    const graph = await response.json() as any
-    expect(graph.canReview).toBe(true)
-    expect(providerRequests).toHaveLength(0)
-    const reviewResponse = await fetch(f.base + '/api/orgmaster/duty-map/reviews', {
-      method: 'POST', headers: { cookie, origin: f.base, 'content-type': 'application/json' }, body: JSON.stringify({
-        requestId: 'wire-request', versionId: graph.versionId, expectedVersionRevision: graph.revision, chapterCatalogVersion: graph.chapterCatalogVersion,
-      }),
-    })
-    expect(reviewResponse.status).toBe(200)
-    expect(reviewResponse.headers.get('cache-control')).toBe('no-store')
-    const result = await reviewResponse.json() as any
-    expect(result).toMatchObject({ requestId: 'wire-request', versionId: 'current-1', versionKind: 'current', revision: graph.revision })
-    expect(result.findings).toHaveLength(1)
-    expect(providerRequests).toHaveLength(1)
-    const company = JSON.parse(providerRequests[0].input[1].content[0].text)
-    expect(company.departments).toHaveLength(6)
-    expect(company.groups).toHaveLength(33)
-    expect(company.duties).toHaveLength(116)
-    expect(company.chapters).toHaveLength(12)
-    expect(company).not.toHaveProperty('employees')
-    expect(providerRequests[0]).toMatchObject({ model: 'local-rd-model', store: false, text: { format: { type: 'json_schema', strict: true } } })
-    expect(JSON.stringify(result)).not.toContain('loopback-rd-only-key')
-    expect(await readFile(join(f.root, 'data', 'orgmaster-versions', 'current-1.json'), 'utf8')).toBe(f.raw)
-  })
+
 
   it('routes an authenticated scenario save through the actual workspace, map and private reader endpoints', async () => {
     const { base } = await setup()
@@ -131,21 +85,7 @@ describe('DEV-071 actual server and SDK wire RD self-check', () => {
     expect(await restricted.json()).toMatchObject({ methods: [], canCreate: false })
   })
 
-  it.each(['employee', 'governance-manager', 'method-manager'])('lets trusted %s read the graph but denies review without its dedicated permission', async profileId => {
-    const f = await setup()
-    const cookie = await login(f.base, profileId)
-    const graphResponse = await fetch(f.base + '/api/orgmaster/duty-map?versionId=current-1', { headers: { cookie } })
-    expect(graphResponse.status).toBe(200)
-    const graph = await graphResponse.json() as any
-    expect(graph.canReview).toBe(false)
-    const review = await fetch(f.base + '/api/orgmaster/duty-map/reviews', {
-      method: 'POST', headers: { cookie, origin: f.base, 'content-type': 'application/json' }, body: JSON.stringify({
-        requestId: 'reader-request', versionId: 'current-1', expectedVersionRevision: graph.revision, chapterCatalogVersion: graph.chapterCatalogVersion,
-      }),
-    })
-    expect(review.status).toBe(403)
-    expect(await review.json()).toEqual({ error: 'DUTY_MAP_REVIEW_FORBIDDEN' })
-  })
+
 
   it('does not accept development cookies or raw actor headers with the production adapter disabled', async () => {
     const f = await setup()

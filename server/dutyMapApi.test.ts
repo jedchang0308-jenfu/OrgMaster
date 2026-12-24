@@ -93,8 +93,8 @@ function setup() {
   const readVersion = vi.fn(async () => structuredClone(selected))
   const generate = vi.fn(async () => ({ findings: [] }))
   const dependencies: DutyMapApiDependencies = {
-    readVersion, readMethods: async () => [method('readable'), method('stopped'), method('restricted')], canReview: async () => true,
-    canReadMethod: async (_root, _actor, value) => value.id !== 'restricted', review: { generate },
+    readVersion, readMethods: async () => [method('readable'), method('stopped'), method('restricted')],
+    canReadMethod: async (_root, _actor, value) => value.id !== 'restricted',
   }
   const body = { versionId: 'draft-1', expectedVersionRevision: selected.version.revision, chapterCatalogVersion: DUTY_CHAPTER_CATALOG_VERSION, requestId: 'request-1' }
   return { selected, readVersion, generate, dependencies, body }
@@ -110,6 +110,12 @@ afterEach(async () => {
 })
 
 describe('DEV-071 duty map API RD self-check', () => {
+  it('does not expose the removed AI review endpoint', async () => {
+    const f = setup()
+    const reply = await invoke(f.dependencies, { method: 'POST', path: '/api/orgmaster/duty-map/reviews', body: {} }).finished
+    expect(reply).toMatchObject({ status: 404, body: { error: 'DUTY_MAP_NOT_FOUND' } })
+    expect(f.generate).not.toHaveBeenCalled()
+  })
   it('uses verified workspace read authorization and exposes only explicitly linked company-readable methods', async () => {
     const f = setup()
     const authorize = vi.fn(async () => 'principal-1')
@@ -117,7 +123,7 @@ describe('DEV-071 duty map API RD self-check', () => {
     expect(result.status).toBe(200)
     expect(authorize).toHaveBeenCalledWith(expect.anything(), false)
     expect(result.headers.get('Cache-Control')).toBe('no-store')
-    expect(result.body).toMatchObject({ versionId: 'draft-1', revision: 'revision-draft-1', versionKind: 'draft', canReview: true })
+    expect(result.body).toMatchObject({ versionId: 'draft-1', revision: 'revision-draft-1', versionKind: 'draft', canReview: false })
     expect(result.body.departments).toHaveLength(6)
     expect(result.body.map.groups).toHaveLength(33)
     expect(result.body.duties).toHaveLength(116)
@@ -163,202 +169,32 @@ describe('DEV-071 duty map API RD self-check', () => {
     expect((await invoke(f.dependencies, { path: '/api/orgmaster/duty-map/method-links?versionId=draft-1&methodId=readable' }).finished).status).toBe(404)
   })
 
-  it('rejects forged dev headers without an identity attached by the existing enabled adapter', async () => {
-    const f = setup()
-    const reply = await invoke(f.dependencies, { identity: false, method: 'POST', path: '/api/orgmaster/duty-map/reviews', body: f.body,
-      headers: { 'x-orgmaster-dev-issuer': 'urn:orgmaster:dev', 'x-orgmaster-dev-subject': 'local-admin', cookie: 'orgmaster_dev_profile=administrator' } }).finished
-    expect(reply.status).toBe(401)
-    expect(f.readVersion).not.toHaveBeenCalled()
-    expect(f.generate).not.toHaveBeenCalled()
-  })
 
-  it.each([401, 403, 503])('keeps workspace authorization failure %s and never calls the model', async status => {
-    const f = setup()
-    const reply = await invoke(f.dependencies, { method: 'POST', path: '/api/orgmaster/duty-map/reviews', body: f.body }, async () => { throw { status, code: 'WORKSPACE_ACCESS_FORBIDDEN' } }).finished
-    expect(reply.status).toBe(status)
-    expect(f.readVersion).not.toHaveBeenCalled()
-    expect(f.generate).not.toHaveBeenCalled()
-    expect(reply.headers.get('Cache-Control')).toBe('no-store')
-  })
 
-  it('does not grant review to a generic reader or a department-only appointment', async () => {
-    const f = setup()
-    f.dependencies.canReview = undefined
-    const document = publishedGovernance()
-    const policy = document.publishedVersions[0].policy
-    const assignment = policy.roleAssignments[0]
-    mockGovernance(document)
-    assignment.scope = { kind: 'department', value: f.selected.document.state.departments[0].id }
-    expect((await invoke(f.dependencies).finished).body.canReview).toBe(false)
-    const denied = await invoke(f.dependencies, { method: 'POST', path: '/api/orgmaster/duty-map/reviews', body: f.body }).finished
-    expect(denied.status).toBe(403)
-    policy.roleAssignments = []
-    expect((await invoke(f.dependencies, { method: 'POST', path: '/api/orgmaster/duty-map/reviews', body: f.body }).finished).status).toBe(403)
-    expect(f.generate).not.toHaveBeenCalled()
-  })
 
-  it('uses the exact verified Principal and active global review grant, then rechecks revocation after AI', async () => {
-    const f = setup()
-    f.dependencies.canReview = undefined
-    const document = publishedGovernance()
-    mockGovernance(document)
-    expect((await invoke(f.dependencies, { method: 'POST', path: '/api/orgmaster/duty-map/reviews', body: f.body }).finished).status).toBe(200)
-    const assignment = (document.publishedVersions[0] as GovernanceAssignmentVersionV3).policy.roleAssignments[0]
-    assignment.targetPrincipalId = 'another-principal'
-    expect((await invoke(f.dependencies, { method: 'POST', path: '/api/orgmaster/duty-map/reviews', body: f.body }).finished).status).toBe(403)
-    assignment.targetPrincipalId = 'principal-1'
-    f.generate.mockImplementation(async () => { assignment.status = 'revoked'; return { findings: [] } })
-    expect((await invoke(f.dependencies, { method: 'POST', path: '/api/orgmaster/duty-map/reviews', body: f.body }).finished).status).toBe(403)
-  })
 
-  it('analyzes procurement in each selected version without mixing department ownership', async () => {
-    const f = setup()
-    const current = version('current-1', 'current')
-    const purchase = current.document.state.duties.find(duty => duty.title === '採購訂單與交期管理')!
-    const administration = current.document.state.departments.find(department => department.name === '管理部')!
-    const adminGroup = current.document.state.dutyMap!.groups.find(group => group.departmentId === administration.id)!
-    current.document.state.dutyMap!.memberships.find(member => member.dutyId === purchase.id)!.groupId = adminGroup.id
-    purchase.description = '現行版由管理部承接'
-    f.selected.document.state.duties.find(duty => duty.id === purchase.id)!.description = '草稿轉由生產部承接'
-    f.dependencies.readVersion = async (_root, id) => structuredClone(id === 'current-1' ? current : f.selected)
-    const draft = await invoke(f.dependencies, { method: 'POST', path: '/api/orgmaster/duty-map/reviews', body: f.body }).finished
-    const present = await invoke(f.dependencies, { method: 'POST', path: '/api/orgmaster/duty-map/reviews', body: { ...f.body, versionId: 'current-1', expectedVersionRevision: current.version.revision, requestId: 'request-2' } }).finished
-    expect(draft.body).toMatchObject({ versionId: 'draft-1', versionName: '規劃草稿', versionKind: 'draft', requestId: 'request-1' })
-    expect(present.body).toMatchObject({ versionId: 'current-1', versionKind: 'current', requestId: 'request-2' })
-    const [draftInput, currentInput] = f.generate.mock.calls.map(call => (call as unknown[])[0] as any)
-    const departmentFor = (input: any) => {
-      const membership = input.memberships.find((member: any) => member.dutyId === purchase.id)
-      const group = input.groups.find((value: any) => value.id === membership.groupId)
-      return input.departments.find((department: any) => department.id === group.departmentId).name
-    }
-    expect(departmentFor(draftInput)).toBe('生產部')
-    expect(departmentFor(currentInput)).toBe('管理部')
-    expect(draftInput.duties.find((duty: any) => duty.id === purchase.id).description).toBe('草稿轉由生產部承接')
-    expect(currentInput.duties.find((duty: any) => duty.id === purchase.id).description).toBe('現行版由管理部承接')
-    expect(f.generate).toHaveBeenCalledTimes(2)
-  })
 
-  it('returns 409 for both initial and late revision conflicts', async () => {
-    const f = setup()
-    const stale = await invoke(f.dependencies, { method: 'POST', path: '/api/orgmaster/duty-map/reviews', body: { ...f.body, expectedVersionRevision: 'stale' } }).finished
-    expect(stale.status).toBe(409)
-    expect(f.generate).not.toHaveBeenCalled()
-    f.generate.mockImplementation(async () => { f.selected.version.revision = 'changed'; return { findings: [] } })
-    expect((await invoke(f.dependencies, { method: 'POST', path: '/api/orgmaster/duty-map/reviews', body: f.body }).finished).status).toBe(409)
-  })
 
-  it('rechecks workspace read permission after AI instead of releasing unauthorized results', async () => {
-    const f = setup()
-    let allowed = true
-    const authorize = async () => { if (!allowed) throw { status: 403, code: 'WORKSPACE_ACCESS_FORBIDDEN' }; return 'principal-1' }
-    f.generate.mockImplementation(async () => { allowed = false; return { findings: [] } })
-    const reply = await invoke(f.dependencies, { method: 'POST', path: '/api/orgmaster/duty-map/reviews', body: f.body }, authorize).finished
-    expect(reply).toMatchObject({ status: 403, body: { error: 'WORKSPACE_ACCESS_FORBIDDEN' } })
-  })
 
-  it.each([
-    { path: '/api/orgmaster/duty-map?versionId=../bad' },
-    { path: '/api/orgmaster/duty-map?versionId=draft-1&versionId=current-1' },
-    { method: 'POST', path: '/api/orgmaster/duty-map/reviews', body: '{invalid' },
-    { method: 'POST', path: '/api/orgmaster/duty-map/reviews', body: {} },
-  ])('rejects malformed input before contacting a model: %j', async input => {
-    const f = setup()
-    const reply = await invoke(f.dependencies, input).finished
-    expect(reply.status).toBe(400)
-    expect(f.generate).not.toHaveBeenCalled()
-  })
+
+
+
+
+
+
+
+
 
   it('passes unrelated routes and returns safe sanitized errors', async () => {
     expect((await invoke({}, { path: '/api/orgmaster/duty-map-unrelated', identity: false }).finished).status).toBe(0)
     expect(mapDutyMapError(new Error('secret-provider-key'))).toEqual({ status: 503, code: 'DUTY_MAP_UNAVAILABLE' })
   })
 
-  it('fails closed when an attached identity has no trusted request revalidator', async () => {
-    const f = setup()
-    const reply = await invoke(f.dependencies, { revalidator: false, method: 'POST', path: '/api/orgmaster/duty-map/reviews', body: f.body }).finished
-    expect(reply).toMatchObject({ status: 503, body: { error: 'IDENTITY_REVALIDATOR_UNAVAILABLE' } })
-    expect(f.generate).not.toHaveBeenCalled()
-  })
 
-  it('uses actual isolated workspace reads and never persists AI results or changes the draft or current version', async () => {
-    vi.stubEnv('ORGMASTER_PERSISTENCE_MODE', 'local-json')
-    const root = await mkdtemp(join(tmpdir(), 'orgmaster-duty-map-rd-'))
-    roots.push(root)
-    const draft = version()
-    const current = version('current-1', 'current')
-    const manifest = createWorkspaceManifest(current.version.id, timestamp)
-    manifest.entries.push(draft.version)
-    const data = join(root, 'data')
-    await mkdir(join(data, 'orgmaster-versions'), { recursive: true })
-    const stored = [
-      ['orgmaster-workspace.v1.json', JSON.stringify(manifest)],
-      ['orgmaster-versions/draft-1.json', JSON.stringify(draft.document)],
-      ['orgmaster-versions/current-1.json', JSON.stringify(current.document)],
-    ]
-    for (const [file, raw] of stored) await writeFile(join(data, file), raw)
-    const before = (await readdir(data, { recursive: true })).sort()
-    const dependencies: DutyMapApiDependencies = { canReview: async () => true, readMethods: async () => [], review: { generate: async () => ({ findings: [] }) } }
-    const graph = await invoke(dependencies, { root }).finished
-    expect(graph.status).toBe(200)
-    const reply = await invoke(dependencies, { root, method: 'POST', path: '/api/orgmaster/duty-map/reviews', body: {
-      versionId: 'draft-1', expectedVersionRevision: graph.body.revision, chapterCatalogVersion: graph.body.chapterCatalogVersion, requestId: 'isolated-request',
-    } }).finished
-    expect(reply).toMatchObject({ status: 200, body: { versionId: 'draft-1', findings: [] } })
-    for (const [file, raw] of stored) expect(await readFile(join(data, file), 'utf8')).toBe(raw)
-    expect((await readdir(data, { recursive: true })).sort()).toEqual(before)
-  })
 
-  it('reads and reviews an authorized archived draft without changing status, while denying missing access and nonexistent versions', async () => {
-    vi.stubEnv('ORGMASTER_PERSISTENCE_MODE', 'local-json')
-    const root = await mkdtemp(join(tmpdir(), 'orgmaster-duty-map-rd-'))
-    roots.push(root)
-    const draft = version()
-    draft.version.status = 'archived'
-    mockMapScenario(draft, [method('readable')])
-    draft.version.archivedAt = timestamp
-    const current = version('current-1', 'current')
-    const manifest = createWorkspaceManifest(current.version.id, timestamp)
-    manifest.entries.push(draft.version)
-    const data = join(root, 'data')
-    await mkdir(join(data, 'orgmaster-versions'), { recursive: true })
-    const stored = [
-      ['orgmaster-workspace.v1.json', JSON.stringify(manifest)],
-      ['orgmaster-versions/draft-1.json', JSON.stringify(draft.document)],
-      ['orgmaster-versions/current-1.json', JSON.stringify(current.document)],
-    ]
-    for (const [file, raw] of stored) await writeFile(join(data, file), raw)
-    const generate = vi.fn(async () => ({ findings: [] }))
-    const dependencies: DutyMapApiDependencies = { canReview: async () => true, readMethods: async () => [method('readable')],
-      canReadMethod: async () => true, review: { generate } }
-    const graph = await invoke(dependencies, { root }).finished
-    expect(graph.status).toBe(200)
-    const inputs = (id: string) => [
-      { root, path: '/api/orgmaster/duty-map?versionId=' + id },
-      { root, path: '/api/orgmaster/duty-map/method-links?versionId=' + id + '&methodId=readable' },
-      { root, method: 'POST', path: '/api/orgmaster/duty-map/reviews', body: {
-        versionId: id, expectedVersionRevision: graph.body.revision, chapterCatalogVersion: graph.body.chapterCatalogVersion, requestId: 'archived-request',
-      } },
-    ]
-    const authorize = vi.fn(async () => 'principal-1')
-    for (const input of inputs('draft-1')) {
-      const reply = await invoke(dependencies, input, authorize).finished
-      expect(reply.status).toBe(200)
-      expect(reply.body).toMatchObject({ versionId: 'draft-1', revision: graph.body.revision })
-      expect(reply.headers.get('Cache-Control')).toBe('no-store')
-      if (input.method === 'POST') expect(reply.body).toMatchObject({ versionKind: 'draft', versionName: draft.version.name, findings: [] })
-      if (input.path.includes('method-links')) expect(reply.body.links).toHaveLength(2)
-      const denied = await invoke(dependencies, input, async () => { throw { status: 403, code: 'WORKSPACE_ACCESS_FORBIDDEN' } }).finished
-      expect(denied).toMatchObject({ status: 403, body: { error: 'WORKSPACE_ACCESS_FORBIDDEN' } })
-    }
-    for (const input of inputs('nonexistent-version')) {
-      expect(await invoke(dependencies, input).finished).toMatchObject({ status: 404, body: { error: 'WORKSPACE_ENTRY_NOT_FOUND' } })
-    }
-    expect(generate).toHaveBeenCalledTimes(1)
-    expect(authorize.mock.calls.every(call => (call as unknown[])[1] === false)).toBe(true)
-    for (const [file, raw] of stored) expect(await readFile(join(data, file), 'utf8')).toBe(raw)
-    const readback = JSON.parse(await readFile(join(data, 'orgmaster-workspace.v1.json'), 'utf8'))
-    expect(readback.entries.find((entry: any) => entry.id === 'draft-1')).toMatchObject({ status: 'archived', archivedAt: timestamp })
-  })
+
+
+
 
   it('does not bootstrap a missing workspace during an advisory read', async () => {
     const root = await mkdtemp(join(tmpdir(), 'orgmaster-duty-map-rd-'))
@@ -368,19 +204,5 @@ describe('DEV-071 duty map API RD self-check', () => {
     expect(await readdir(root)).toEqual([])
   })
 
-  it('propagates a disconnected response to the provider AbortSignal', async () => {
-    const f = setup()
-    let started!: () => void
-    const entered = new Promise<void>(resolve => { started = resolve })
-    let providerSignal: AbortSignal | undefined
-    f.dependencies.review = { generate: async (_company, signal) => {
-      providerSignal = signal; started()
-      return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }))
-    } }
-    const pending = invoke(f.dependencies, { method: 'POST', path: '/api/orgmaster/duty-map/reviews', body: f.body })
-    await entered
-    pending.response.emit('close')
-    expect((await pending.finished).status).toBe(499)
-    expect(providerSignal?.aborted).toBe(true)
-  })
+
 })

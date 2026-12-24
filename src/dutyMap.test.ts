@@ -1,12 +1,12 @@
 import { describe, expect, it, afterEach, vi } from 'vitest'
-import { buildDutyMapProjection, validateDutyMap, DUTY_CHAPTER_CATALOG_VERSION, type DutyMapProjection, type DutyMapReviewResult } from './dutyMap'
+import { buildDutyMapProjection, validateDutyMap, DUTY_CHAPTER_CATALOG_VERSION, type DutyMapProjection } from './dutyMap'
 import { createDutyMapSeed, DutyMapSeedConflict } from './dutyMapSeed'
 import { screenshotOrganizationState } from './screenshotData'
 import { createOrgDocumentFile, parseOrgDocument } from './documentStorage'
 import { executeOrganizationCommand } from './organizationCommands'
 import type { OrgDirectoryState } from './types'
 import { subscribeOrgMasterPermissionInvalidation } from './auth/permissionInvalidation'
-import { dutyMapClient, validateDutyMapReview } from './dutyMapClient'
+import { dutyMapClient } from './dutyMapClient'
 import { readDutyMapView, writeDutyMapView, sanitizeDutyMapView } from './dutyMapRoute'
 import { WORKSPACE_MODULES } from './workspace/moduleRegistry'
 
@@ -136,12 +136,6 @@ describe('dutyMapClient', () => {
       const controller = new AbortController()
       await dutyMapClient.get(input.versionId, controller.signal)
       expect(fetcher).toHaveBeenLastCalledWith('/api/orgmaster/duty-map?versionId=draft%20%2F%E4%B8%80', expect.objectContaining({ cache: 'no-store', credentials: 'same-origin', signal: controller.signal }))
-      await dutyMapClient.review(input, controller.signal)
-      const [url, init] = fetcher.mock.lastCall!
-      expect(url).toBe('/api/orgmaster/duty-map/reviews')
-      expect(JSON.parse(init.body)).toEqual(input)
-      expect(init.method).toBe('POST'); expect(init.signal).toBe(controller.signal)
-      expect(init.headers).toEqual({ 'Content-Type': 'application/json' })
     })
     it('notifies existing permission invalidation without exposing provider error bodies', async () => {
       const notify = vi.fn(), unsubscribe = subscribeOrgMasterPermissionInvalidation(notify)
@@ -152,11 +146,6 @@ describe('dutyMapClient', () => {
     it('rejects malformed JSON and result provenance or unknown references', async () => {
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>internal</html>', { status: 502 })))
       await expect(dutyMapClient.get('v1')).rejects.toMatchObject({ code: 'DUTY_MAP_INVALID_RESPONSE' })
-      const projection = { versionKind: 'draft', departments: [], duties: [], map: null, chapters: [] } as unknown as DutyMapProjection
-      const result = { ...input, revision: 'r1', versionName: '草稿', versionKind: 'draft', generatedAt: '', findings: [] } as unknown as DutyMapReviewResult
-      expect(validateDutyMapReview(result, input, projection)).toBe(result)
-      expect(() => validateDutyMapReview({ ...result, requestId: 'other' }, input, projection)).toThrow('DUTY_MAP_INVALID_REVIEW')
-      expect(() => validateDutyMapReview({ ...result, findings: [{ id: 'f1', kind: 'chapter-no-duty', chapterIds: ['99'], nodeRefs: [], relationshipIds: [], summary: '', observed: '', reason: '', suggestion: '' }] }, input, projection)).toThrow('DUTY_MAP_INVALID_REVIEW')
     })
   })
 
