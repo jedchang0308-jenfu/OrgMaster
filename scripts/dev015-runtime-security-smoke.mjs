@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { constants, createCipheriv, createDecipheriv, generateKeyPairSync, privateDecrypt, publicEncrypt } from 'node:crypto'
-import { lstatSync, readFileSync } from 'node:fs'
+import { lstatSync, readFileSync, readdirSync } from 'node:fs'
 import { createSecureContext } from 'node:tls'
 import loader from './dev015-aligned-new-loader-inspection.cjs'
 
@@ -12,6 +12,10 @@ assert.equal(process.arch, 'x64')
 assert.equal(process.getuid(), 65532)
 assert.equal(process.getgid(), 65532)
 assert.equal(process.versions.node, '24.24.0')
+const inventory = readFileSync('/var/lib/dpkg/status', 'utf8').trim().split(/\n\n+/)
+assert.deepEqual(inventory.map(row => row.match(/^Package: (.+)$/m)[1]).sort(), ['libc6', 'libgcc-s1', 'libstdc++6'])
+assert.ok(inventory.some(row => row.startsWith('Package: libc6\n') && row.includes('Version: 2.39-0ubuntu8.14\n')))
+assert.equal(readdirSync('/usr/lib/x86_64-linux-gnu').some(name => /^lib(ssl|crypto|z)\.so/.test(name)), false)
 const removedPaths = [
   '/usr/lib/x86_64-linux-gnu/libssl.so.3',
   '/usr/lib/x86_64-linux-gnu/libcrypto.so.3',
