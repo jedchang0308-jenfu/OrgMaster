@@ -60,3 +60,9 @@ OrgMaster ea871fd 加本次測試、Platform 9aeee0fb。STG ecceac2 已確認 PD
 ## 固定測試帳號驗收（待驗）
 
 依 [Platform 五帳號共同規則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#fixed-test-accounts) 與 DEV-026 交接。P0 先核對 TEST-01 無既有占用，原生建立一般員工，讀回唯一關聯與非管理資格。外部核准不建立員工。P1 TEST-05 停用與復職後舊交接仍拒絕。正式名單隔離須含財務可任用與代理候選。 回報版本、環境、代號、成功與拒絕及回收結果。正式身分未證隔離不啟用。
+
+### STG 固定員工首次登入前核對（2026-12-24）
+
+OrgMaster 既有工作 orgmaster-stg-migration-runner 的唯讀執行 6wgl8 確認 02～05 主帳號及編號未占用。經現行版原生建員、在職及目錄連結，未指派職位、部門、管理或財務權。TEST-04 初次查詢在停用時回 404，啟用後遇版本衝突，重新載入再查詢後保存成功。
+
+pjncp 與 8jhbj 按主帳號和完整員工編號交叉讀回，每組各一筆。TEST-01（JFS9901）為 active，TEST-02～05（JFS9902～9905）均為 directory_linked_pending_auth。介面「已連結」只證明目錄已保存。後續須隔離登入、確認有效身分，再驗限時主管、跨部門協作、無權拒絕及停用復職後舊交接拒絕。現行組織尚無測試部門或職位，以上四項未通過驗收。
