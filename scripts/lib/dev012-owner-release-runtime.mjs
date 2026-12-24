@@ -57,6 +57,26 @@ export class OwnerReleaseError extends Error {
   }
 }
 
+const providerServices = ['run', 'cloudbuild', 'storage', 'artifactregistry', 'iam', 'workflows', 'workflowexecutions']
+
+// Keep the machine code unchanged. Never print raw response bodies, URLs or exception text.
+export function ownerFailureContext(error) {
+  if (!(error instanceof OwnerReleaseError)) return ''
+  const detail = String(error.detail)
+  const http = /^[45][0-9]{2}$/u.test(detail)
+  if (error.code === 'CONTROL_OWNER_RUN_READBACK_FAILED') {
+    const reason = http ? 'HTTP_' + detail : detail === 'id' ? 'ID_MISMATCH'
+      : detail === 'TimeoutError' ? 'TIMEOUT' : 'TRANSPORT'
+    return ' [GITHUB_RUN ' + reason + ']'
+  }
+  if (!['DENIED', 'AUTH_REQUIRED', 'OUTCOME_UNKNOWN', 'PROVIDER_REQUEST_FAILED'].includes(error.code)) return ''
+  if (/^gcs-(media|write)-[45][0-9]{2}$/u.test(detail)) return ' [' + detail + ']'
+  if (['TimeoutError', 'TypeError', 'network', 'gcs-media', 'gcs-write'].includes(detail)) return ' [' + detail + ']'
+  const service = providerServices.includes(error.service)
+    ? error.service + ' ' : ''
+  return http ? ' [' + service + 'HTTP_' + detail + ']' : ''
+}
+
 function fail(code, detail = '') {
   throw new OwnerReleaseError(code, detail)
 }
@@ -329,7 +349,11 @@ export function createOwnerTransport({ token, fetchImpl = fetch, sleep = sleepDe
     } catch (error) {
       fail('OUTCOME_UNKNOWN', error?.name ?? 'network')
     }
-    if (!response.ok) fail(typedProviderCode(response.status), String(response.status))
+    if (!response.ok) {
+      const host = URL.canParse(url) ? new URL(url).hostname : ''
+      const service = providerServices.find(name => host === name + '.googleapis.com') ?? 'provider'
+      throw Object.assign(new OwnerReleaseError(typedProviderCode(response.status), String(response.status)), { service })
+    }
     if (response.status === 204) return null
     const text = await response.text()
     return text ? JSON.parse(text) : null
