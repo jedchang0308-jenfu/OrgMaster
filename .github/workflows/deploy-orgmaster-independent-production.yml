@@ -126,6 +126,11 @@ jobs:
           service_account: orgmaster-prod-verifier@jenfu-platform-prod.iam.gserviceaccount.com
           token_format: access_token
           create_credentials_file: false
+      - name: Preflight release identity configuration
+        env:
+          DEV012_ORGMASTER_FIREBASE_API_KEY: ${{ secrets.DEV012_ORGMASTER_FIREBASE_API_KEY }}
+          DEV012_ORGMASTER_FIREBASE_REFRESH_TOKEN: ${{ secrets.DEV012_ORGMASTER_FIREBASE_REFRESH_TOKEN }}
+        run: node scripts/release-identity-preflight-cli.mjs ORGMASTER
       - name: Execute prepare
         env:
           GOOGLE_OAUTH_ACCESS_TOKEN: "${{ steps.auth.outputs.access_token }}"
