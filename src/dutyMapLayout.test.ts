@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildDutyMapProjection, DEFAULT_DUTY_MAP_VIEW, dutyMapDataSchema } from './dutyMap'
 import { createDutyMapSeed } from './dutyMapSeed'
 import { screenshotOrganizationState } from './screenshotData'
-import { buildDutyMapLayout, dutyMapFindingRefs, filterDutyMap, getDutyMapMethods, getFlywheelLabelSize, intersectDutyMapRect, makeDutyMapRelationship, revealDutyMapFindings } from './dutyMapLayout'
+import { buildDutyMapLayout, filterDutyMap, getDutyMapMethods, getFlywheelLabelSize, intersectDutyMapRect, makeDutyMapRelationship } from './dutyMapLayout'
 import type { DutyMapLayout, DutyMapRect } from './dutyMapLayout'
 import type { DutyMapReviewFinding, DutyMapViewState } from './dutyMap'
 
@@ -425,13 +425,7 @@ describe('duty map filtering and layout', () => {
     p.map!.methodLinks.push({ id: 'link1', target: { kind: 'group', id: group.id }, methodId: 'readable' }, { id: 'link2', target: { kind: 'duty', id: duty.dutyId }, methodId: 'private' })
     expect(getDutyMapMethods(p, { kind: 'group', id: group.id }).map(m => m.title)).toEqual(['共通辦法'])
     expect(getDutyMapMethods(p, { kind: 'duty', id: duty.dutyId })).toEqual([])
-    const finding: DutyMapReviewFinding = { id: 'f1', kind: 'chapter-collaboration-only', nodeRefs: [], chapterIds: ['04'], relationshipIds: [], summary: '核對', observed: '已有交接', suggestion: '請核對', reason: '依提供資料' }
     const before = structuredClone(p.map)
-    expect(dutyMapFindingRefs(p, finding).length).toBeGreaterThan(0)
-    expect(revealDutyMapFindings(p, [finding]).departmentIds).toEqual([])
-    expect(revealDutyMapFindings(p, [finding]).expandedGroupIds.length).toBeGreaterThan(0)
-    p.map!.chapterLinks = p.map!.chapterLinks.filter(l => l.chapterId !== '04')
-    expect(dutyMapFindingRefs(p, finding)).toEqual([])
     expect(before?.methodLinks).toHaveLength(2)
   })
 })

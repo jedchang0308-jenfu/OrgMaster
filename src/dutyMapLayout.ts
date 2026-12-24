@@ -1,5 +1,5 @@
-import { DEFAULT_DUTY_MAP_VIEW, dutyMapTargetKey } from './dutyMap'
-import type { DutyMapData, DutyMapNodeRef, DutyMapPoint, DutyMapProjection, DutyMapReviewFinding, DutyMapTarget, DutyMapViewState, DutyMethodSummary } from './dutyMap'
+import { dutyMapTargetKey } from './dutyMap'
+import type { DutyMapData, DutyMapNodeRef, DutyMapPoint, DutyMapProjection, DutyMapTarget, DutyMapViewState, DutyMethodSummary } from './dutyMap'
 
 export const DUTY_MAP_COLORS = { blue: '#286eb5', orange: '#ac570e', green: '#26804c', purple: '#8151a0', teal: '#147b76' }
 const chapterShortNames = ['策略治理', '客戶商務', '產品工程', '採購付款', '生產庫存', '品質管理', '安裝售後', '人力薪工', '設施環安', '資訊知識', '會計財務', '稽核改善']
@@ -48,25 +48,6 @@ export function filterDutyMap(projection: DutyMapProjection, view: DutyMapViewSt
   const departments = projection.departments.filter(d => departmentIds.has(d.id) && (!hasDutyFilter || groups.some(g => g.departmentId === d.id)))
   const visibleIds = new Set(departments.map(d => d.id))
   return { departments, groups, relationships: selectedRelationships.filter(r => visibleIds.has(r.fromDepartmentId) && visibleIds.has(r.toDepartmentId)) }
-}
-
-/** Explicit model references and registered chapter links only; no inferred gaps. */
-export function dutyMapFindingRefs(projection: DutyMapProjection, finding: DutyMapReviewFinding) {
-  const refs = new Map(finding.nodeRefs.map(ref => [dutyMapTargetKey(ref), ref]))
-  projection.map?.relationships.filter(r => finding.relationshipIds.includes(r.id)).forEach(r => {
-    refs.set('department:' + r.fromDepartmentId, { kind: 'department', id: r.fromDepartmentId })
-    refs.set('department:' + r.toDepartmentId, { kind: 'department', id: r.toDepartmentId })
-  })
-  if (!finding.nodeRefs.length) projection.map?.chapterLinks.filter(l => finding.chapterIds.includes(l.chapterId)).forEach(l => refs.set(dutyMapTargetKey(l.target), l.target))
-  return [...refs.values()]
-}
-
-export function revealDutyMapFindings(projection: DutyMapProjection, findings: DutyMapReviewFinding[]): DutyMapViewState {
-  const refs = findings.flatMap(f => dutyMapFindingRefs(projection, f))
-  const groups = new Set(refs.filter(r => r.kind === 'group').map(r => r.id))
-  const duties = new Set(refs.filter(r => r.kind === 'duty').map(r => r.id))
-  projection.map?.memberships.filter(m => duties.has(m.dutyId)).forEach(m => groups.add(m.groupId))
-  return { ...DEFAULT_DUTY_MAP_VIEW, expandedGroupIds: [...groups], selectedNode: null }
 }
 
 export interface DutyMapRect { x: number; y: number; width: number; height: number }

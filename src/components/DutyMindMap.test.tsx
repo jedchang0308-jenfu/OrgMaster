@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildDutyMapProjection, DEFAULT_DUTY_MAP_VIEW } from '../dutyMap'
-import type { DutyMapProjection, DutyMapReviewResult, DutyMapViewState } from '../dutyMap'
+import type { DutyMapProjection, DutyMapViewState } from '../dutyMap'
 import { invalidateOrgMasterPermissions } from '../auth/permissionInvalidation'
 import { dutyMapClient } from '../dutyMapClient'
 import { createDutyMapSeed, DutyMapSeedConflict } from '../dutyMapSeed'
@@ -62,26 +62,14 @@ function select(host: HTMLElement, label: string, value: string) {
   if (value) click(choices.querySelector(`button[value="${value}"]`)!)
   click(trigger)
 }
-function reviewResult(p: DutyMapProjection, requestId: string): DutyMapReviewResult {
-  const first = p.duties.find(d => d.title === '現場維修、保養與改造執行')!, second = p.duties.find(d => d.title === '產品操作、安裝與維護技術文件')!
-  return { requestId, versionId: p.versionId, versionName: p.versionName, versionKind: p.versionKind, revision: p.revision, chapterCatalogVersion: p.chapterCatalogVersion, generatedAt: '2026-11-25T00:00:00Z', findings: [{ id: 'finding1', kind: 'handoff-gap', nodeRefs: [{ kind: 'duty', id: first.id }, { kind: 'duty', id: second.id }], chapterIds: ['03'], relationshipIds: [], summary: '修復經驗交接', observed: '已登錄兩端職掌', suggestion: '核對組裝指引', reason: '維修經驗需要技術文件承接' }] }
-}
 
 describe('DutyMindMap RD UI checks', () => {
-  it('shows four sections and twelve named chapters, six departments and 33 groups without auto review', async () => {
-    const p = fixture(), review = vi.spyOn(dutyMapClient, 'review'), { host } = await mount(p)
-    expect(host.querySelectorAll('.duty-mind-map__chapters > section')).toHaveLength(4)
-    expect(host.querySelectorAll('.duty-mind-map__chapter-row')).toHaveLength(12)
-    expect(host.querySelectorAll('[data-duty-map-node^="department:"]')).toHaveLength(6)
-    expect(host.querySelectorAll('[data-duty-map-node^="group:"]')).toHaveLength(33)
-    expect(host.querySelector('.duty-mind-map__version')).toBeNull()
-    click(host.querySelector('.duty-mind-map__node--group .duty-mind-map__fold')!)
-    expect(host.querySelectorAll('[data-duty-map-node^="duty:"]').length).toBeGreaterThan(0)
-    select(host, '篩選部門', p.departments.find(d => d.name === '財務部')!.id)
-    click(button(host, '供應商、採購與付款管理'))
-    expect(host.querySelectorAll('[data-duty-map-node^="department:"]')).toHaveLength(1)
-    expect(review).not.toHaveBeenCalled()
+  it('renders the map without the removed AI review action', async () => {
+    const { host } = await mount(fixture())
+    expect(host.querySelector('.duty-mind-map__company')).not.toBeNull()
+    expect([...host.querySelectorAll('button')].some(button => button.textContent?.includes('請 AI 盤點'))).toBe(false)
   })
+
   it('combines chapters across sections and clears only the chapter choices', async () => {
     const p = fixture(), { host, current } = await mount(p)
     const department = p.departments.find(d => d.name === '財務部')!
@@ -111,19 +99,7 @@ describe('DutyMindMap RD UI checks', () => {
     click(host.querySelector('[aria-label="開啟職掌明細"]')!)
     expect(host.querySelector('.duty-mind-map__detail')).not.toBeNull()
   })
-  it('unsaved changes cancel in-flight review and block another request until saved', async () => {
-    let signal: AbortSignal | undefined
-    const review = vi.spyOn(dutyMapClient, 'review').mockImplementation((_input, received) => { signal = received; return new Promise(() => undefined) })
-    const { host, switchUnsaved } = await mount(fixture())
-    click(button(host, '請 AI 盤點'))
-    expect(review).toHaveBeenCalledTimes(1)
-    await switchUnsaved(true)
-    expect(signal?.aborted).toBe(true)
-    expect((button(host, '請 AI 盤點') as HTMLButtonElement).disabled).toBe(true)
-    expect(host.querySelector('.duty-mind-map__results')).toBeNull()
-    await switchUnsaved(false)
-    expect((button(host, '請 AI 盤點') as HTMLButtonElement).disabled).toBe(false)
-  })
+
   it('uses ProJED multi selection and copies both forests without changing source data', async () => {
     const p = fixture(), original = structuredClone(p), { host, current } = await mount(p)
     const nodes = host.querySelectorAll('.duty-mind-map__node--group')
@@ -236,153 +212,17 @@ describe('DutyMindMap RD UI checks', () => {
     click(button(host, '策略、治理、風險與法遵管理')); expect(current().expandedGroupIds).toEqual(ids)
     expect(host.querySelectorAll('.duty-mind-map__node--group .duty-mind-map__fold[aria-expanded="true"]')).toHaveLength(2)
   })
-  it('reveals cross-department original branches only on success and restores exact current context on close', async () => {
-    const p = fixture(), finance = p.departments.find(d => d.name === '財務部')!, group = p.map!.groups.find(g => g.departmentId === finance.id)!
-    let finish!: (result: DutyMapReviewResult) => void, requestId = ''
-    const review = vi.spyOn(dutyMapClient, 'review').mockImplementation(input => { requestId = input.requestId; return new Promise(resolve => { finish = resolve }) })
-    const initial = { ...DEFAULT_DUTY_MAP_VIEW, departmentIds: [finance.id], expandedGroupIds: [group.id], showChapters: false }
-    const { host, current } = await mount(p, initial)
-    click(button(host, '請 AI 盤點')); expect(review).toHaveBeenCalledTimes(1)
-    expect(host.querySelectorAll('[data-duty-map-node^="department:"]')).toHaveLength(1)
-    expect(current()).toEqual(initial)
-    await act(async () => finish(reviewResult(p, requestId))); await flush()
-    expect(host.querySelectorAll('[data-duty-map-node^="department:"]')).toHaveLength(6)
-    expect(host.querySelectorAll('.duty-mind-map__node--duty .duty-mind-map__ai-mark')).toHaveLength(2)
-    expect(host.querySelector('[aria-label="AI 盤點理由"]')?.textContent).toContain('維修經驗需要技術文件承接')
-    expect(host.querySelector('[aria-label="AI 盤點理由"]')?.textContent).toContain('生產部')
-    expect(host.querySelector('[aria-label="AI 盤點理由"]')?.textContent).toContain('研發部')
-    click(button(host, '關閉 AI 結果'))
-    expect(current()).toEqual(initial); expect(host.querySelectorAll('.duty-mind-map__ai-mark')).toHaveLength(0)
-  })
-  it('cancels version changes and unmount; late responses cannot mark another version', async () => {
-    const p = fixture(); let finish!: (result: DutyMapReviewResult) => void; let requestId = ''; let signal: AbortSignal | undefined
-    vi.spyOn(dutyMapClient, 'review').mockImplementation((input, received) => { requestId = input.requestId; signal = received; return new Promise(resolve => { finish = resolve }) })
-    const { host, switchVersion, root } = await mount(p)
-    click(button(host, '請 AI 盤點'))
-    vi.mocked(dutyMapClient.get).mockResolvedValue({ ...p, versionId: 'v2', versionName: '下一版本', versionKind: 'current' })
-    await switchVersion('v2'); expect(signal?.aborted).toBe(true)
-    await act(async () => finish(reviewResult(p, requestId))); await flush()
-    expect(host.querySelector('.duty-mind-map__version')).toBeNull(); expect(host.querySelectorAll('.duty-mind-map__ai-mark')).toHaveLength(0)
-    click(button(host, '請 AI 盤點')); act(() => root.unmount()); expect(signal?.aborted).toBe(true)
-    mounts.splice(mounts.findIndex(m => m.root === root), 1); host.remove()
-  })
-  it('preserves the original graph on failure and has no review action for ordinary readers', async () => {
-    const p = fixture(); vi.spyOn(dutyMapClient, 'review').mockRejectedValue(new Error('private provider error'))
-    const initial = { ...DEFAULT_DUTY_MAP_VIEW, departmentIds: [p.departments[0].id] }
-    const { host, current } = await mount(p, initial)
-    click(button(host, '請 AI 盤點')); await flush()
-    expect(host.textContent).toContain('本次 AI 盤點未完成'); expect(host.textContent).not.toContain('private provider error'); expect(current()).toEqual(initial)
-    const reader = await mount({ ...p, canReview: false })
-    expect([...reader.host.querySelectorAll('button')].some(b => b.textContent === '請 AI 盤點')).toBe(false)
-  })
 
-  it('lets a whole-version ordinary reader filter any department and restore all without changing access or reloading', async () => {
-    const p = { ...fixture(), canReview: false }, before = structuredClone(p)
-    const review = vi.spyOn(dutyMapClient, 'review')
-    const { host } = await mount(p)
-    const get = vi.mocked(dutyMapClient.get)
-    expect(host.querySelectorAll('[data-duty-map-node^="department:"]')).toHaveLength(6)
-    for (const name of ['財務部', '研發部']) {
-      const department = p.departments.find(value => value.name === name)!
-      select(host, '篩選部門', department.id)
-      expect(host.querySelectorAll('[data-duty-map-node^="department:"]')).toHaveLength(1)
-      expect(host.querySelector(`[data-duty-map-node="department:${department.id}"]`)).not.toBeNull()
-    }
-    click(button(host, '清除篩選'))
-    expect(host.querySelectorAll('[data-duty-map-node^="department:"]')).toHaveLength(6)
-    expect(host.querySelectorAll('[data-duty-map-node^="group:"]')).toHaveLength(33)
-    expect([...host.querySelectorAll('button')].some(value => value.textContent === '請 AI 盤點')).toBe(false)
-    expect(get).toHaveBeenCalledTimes(1)
-    expect(review).not.toHaveBeenCalled()
-    expect(p).toEqual(before)
-  })
 
-  it('preserves the filtered reading view at the 60-second deadline and ignores a late timed-out result', async () => {
-    const p = fixture(), finance = p.departments.find(department => department.name === '財務部')!
-    const group = p.map!.groups.find(value => value.departmentId === finance.id)!
-    let finish!: (result: DutyMapReviewResult) => void, requestId = '', signal: AbortSignal | undefined
-    vi.spyOn(dutyMapClient, 'review').mockImplementation((input, nextSignal) => {
-      requestId = input.requestId; signal = nextSignal
-      return new Promise(resolve => { finish = resolve })
-    })
-    const initial = { ...DEFAULT_DUTY_MAP_VIEW, departmentIds: [finance.id], expandedGroupIds: [group.id] }
-    const { host, current } = await mount(p, initial)
-    vi.useFakeTimers()
-    click(button(host, '請 AI 盤點'))
-    expect(current()).toEqual(initial)
-    await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
-    expect(signal?.aborted).toBe(true)
-    expect(host.querySelector('[role="alert"]')?.textContent).toContain('本次 AI 盤點未完成')
-    expect(current()).toEqual(initial)
-    expect(host.querySelectorAll('.duty-mind-map__node--department')).toHaveLength(1)
-    await act(async () => finish(reviewResult(p, requestId))); await flush()
-    expect(current()).toEqual(initial)
-    expect(host.querySelectorAll('.duty-mind-map__ai-mark')).toHaveLength(0)
-    expect((button(host, '請 AI 盤點') as HTMLButtonElement).disabled).toBe(false)
-  })
-  it('marks chapter-only empty findings, supports AI filters, and does not add formal relations', async () => {
-    const p = fixture(); p.map!.chapterLinks = p.map!.chapterLinks.filter(l => l.chapterId !== '04')
-    const before = structuredClone(p.map)
-    vi.spyOn(dutyMapClient, 'review').mockImplementation(async input => ({ ...reviewResult(p, input.requestId), findings: [{ id: 'chapter-only', kind: 'chapter-no-duty', nodeRefs: [], chapterIds: ['04'], relationshipIds: [], summary: '採購範圍待確認', observed: '提供資料未列出對應', suggestion: '請主管核對', reason: '僅依本版本資料' }] }))
-    const { host } = await mount(p); click(button(host, '請 AI 盤點')); await flush()
-    const chapterMark = host.querySelector('button[aria-label="AI 盤點：供應商、採購與付款管理"]')
-    expect(chapterMark).not.toBeNull(); click(chapterMark!)
-    expect(host.querySelector('[aria-label="AI 盤點理由"]')?.textContent).toContain('僅依本版本資料')
-    select(host, '篩選 AI 盤點結果', 'duty-unmapped'); expect(host.textContent).toContain('本次沒有此類發現')
-    expect(p.map).toEqual(before)
-  })
-  it('shows a payment collaboration suggestion beside the original finance mapping without editing it', async () => {
-    const p = fixture()
-    const payment = p.duties.find(duty => duty.title === '付款排程與支付對象核實')!
-    p.map!.chapterLinks = p.map!.chapterLinks.filter(link => link.target.kind !== 'duty' || link.target.id !== payment.id || link.chapterId === '11')
-    const before = structuredClone(p.map)
-    vi.spyOn(dutyMapClient, 'review').mockImplementation(async input => ({ ...reviewResult(p, input.requestId), findings: [{
-      id: 'payment-suggestion', kind: 'mapping-suggestion', nodeRefs: [{ kind: 'duty', id: payment.id }], chapterIds: ['04'], relationshipIds: [],
-      summary: '付款補充採購交接對應', observed: '本次資料只有會計財務的主要歸章', suggestion: '請主管核對是否補充採購付款的跨章協作', reason: '供應商對帳與付款之間仍須核對交付依據',
-    }] }))
-    const { host } = await mount(p)
-    click(button(host, '請 AI 盤點')); await flush()
-    const detail = host.querySelector('[aria-label="AI 盤點理由"]')?.textContent
-    expect(detail).toContain('歸章建議')
-    expect(detail).toContain('會計、財務與稅務管理')
-    expect(detail).toContain('供應商、採購與付款管理')
-    expect(detail).toContain('供應商對帳與付款之間仍須核對交付依據')
-    expect(p.map).toEqual(before)
-    click(button(host, '關閉 AI 結果'))
-    expect(p.map).toEqual(before)
-    expect(host.querySelectorAll('.duty-mind-map__ai-mark')).toHaveLength(0)
-  })
 
-  it('locates unmapped work, collaboration-only and empty chapters from the same transient AI result', async () => {
-    const p = fixture(), payment = p.duties.find(duty => duty.title === '付款排程與支付對象核實')!
-    p.map!.chapterLinks = p.map!.chapterLinks.filter(link => !(link.target.kind === 'duty' && link.target.id === payment.id)
-      && link.chapterId !== '08' && !(link.chapterId === '04' && link.kind === 'primary'))
-    const before = structuredClone(p.map)
-    vi.spyOn(dutyMapClient, 'review').mockImplementation(async input => ({ ...reviewResult(p, input.requestId), findings: [
-      { id: 'unmapped-payment', kind: 'duty-unmapped', nodeRefs: [{ kind: 'duty', id: payment.id }], chapterIds: [], relationshipIds: [], summary: '付款工作待歸章', observed: '本次未登錄這項工作的章節', suggestion: '核對主要歸章', reason: '仍保留財務部的原職掌路徑' },
-      { id: 'collaboration-chapter', kind: 'chapter-collaboration-only', nodeRefs: [], chapterIds: ['04'], relationshipIds: [], summary: '採購章只有協作對應', observed: '本次仍有跨章交接', suggestion: '核對交付與承接', reason: '協作對象依本次明示連結顯示' },
-      { id: 'empty-chapter', kind: 'chapter-no-duty', nodeRefs: [], chapterIds: ['08'], relationshipIds: [], summary: '人力章未見職掌對應', observed: '本次未提供本章關聯', suggestion: '請主管確認完整性', reason: '判讀限於這次完整版本的提供資料' },
-    ] }))
-    const { host } = await mount(p)
-    click(button(host, '請 AI 盤點')); await flush()
-    select(host, '篩選 AI 盤點結果', 'duty-unmapped')
-    click(button(host, '待歸章 · 付款工作待歸章'))
-    expect(host.querySelector('[aria-label="AI 盤點理由"]')?.textContent).toContain('財務部 › 支出核算與資金支付 › 付款排程與支付對象核實')
-    select(host, '篩選 AI 盤點結果', 'chapter-collaboration-only')
-    click(button(host, '僅有跨章協作 · 採購章只有協作對應'))
-    const collaboration = host.querySelector('[aria-label="AI 盤點理由"]')?.textContent
-    expect(collaboration).toContain('研發部')
-    expect(collaboration).toContain('管理部')
-    expect(collaboration).toContain('協作對象依本次明示連結顯示')
-    select(host, '篩選 AI 盤點結果', 'chapter-no-duty')
-    click(button(host, '尚無對應職掌 · 人力章未見職掌對應'))
-    expect(host.querySelector('[aria-label="本次 AI 盤點"]')?.textContent).toContain('全公司')
-    expect(host.querySelector('[aria-label="AI 盤點理由"]')?.textContent).toContain('人力、職能與薪工管理')
-    expect(host.querySelector('[aria-label="AI 盤點理由"]')?.textContent).toContain('判讀限於這次完整版本的提供資料')
-    expect(p.map).toEqual(before)
-    click(button(host, '關閉 AI 結果'))
-    expect(p.map).toEqual(before)
-  })
+
+
+
+
+
+
+
+
 
   it('separates legacy empty maps and load failure, and only supplied creation action is rendered', async () => {
     const p = fixture(), create = vi.fn().mockResolvedValue(undefined)
@@ -503,67 +343,9 @@ describe('DutyMindMap RD UI checks', () => {
     }
     expect(latest.dutyMap).toEqual(initial.dutyMap)
   })
-  it('DEV071 gap: selecting a marked duty switches to its finding and pairs actual mapping with the suggestion', async () => {
-    const p = fixture(), duty = p.duties.find(d => d.title === '付款排程與支付對象核實')!
-    p.map!.chapterLinks = p.map!.chapterLinks.filter(l => l.target.id !== duty.id || l.kind === 'primary')
-    vi.spyOn(dutyMapClient, 'review').mockImplementation(async input => ({ ...reviewResult(p, input.requestId), findings: [...reviewResult(p, input.requestId).findings, {
-      id: 'finance-finding', kind: 'mapping-suggestion', nodeRefs: [{ kind: 'duty', id: duty.id }], chapterIds: ['04'], relationshipIds: [],
-      summary: '付款交接待核對', observed: '依提供的職掌資料', suggestion: '建議補上採購付款的跨章交接', reason: '核對支付依據的來源',
-    }] }))
-    const { host } = await mount(p); click(button(host, '請 AI 盤點')); await flush()
-    expect(host.querySelector('[aria-label="AI 盤點理由"]')?.textContent).toContain('修復經驗交接')
-    click(host.querySelector(`[data-duty-map-node="duty:${duty.id}"] .duty-mind-map__node-title`)!)
-    const reason = host.querySelector('[aria-label="AI 盤點理由"]')!
-    expect(reason.textContent).toContain('付款交接待核對')
-    expect(reason.querySelector('[aria-label="已登錄章節對應"]')?.textContent).toContain('主要歸章：會計、財務與稅務管理')
-    expect(reason.textContent).toContain('建議補上採購付款的跨章交接')
-    expect(reason.querySelector('[aria-label="已登錄章節對應"]')?.textContent).not.toContain('供應商、採購與付款管理')
-  })
-  it('DEV071 gap: selecting a result after filtering reveals both original endpoints and closing restores the pre-result context', async () => {
-    const p = fixture(), finance = p.departments.find(d => d.name === '財務部')!
-    const first = p.duties.find(d => d.title === '現場維修、保養與改造執行')!, second = p.duties.find(d => d.title === '產品操作、安裝與維護技術文件')!
-    const initial: DutyMapViewState = { ...DEFAULT_DUTY_MAP_VIEW, departmentIds: [finance.id], chapterIds: ['11'], flywheelIds: ['flywheel-cost'], level: 'details', showChapters: false, expandedGroupIds: [p.map!.groups[0].id], selectedNode: { kind: 'department', id: finance.id } }
-    vi.spyOn(dutyMapClient, 'review').mockImplementation(async input => reviewResult(p, input.requestId))
-    const { host, current } = await mount(p, initial); click(button(host, '請 AI 盤點')); await flush()
-    select(host, '篩選部門', finance.id)
-    expect(host.querySelector(`[data-duty-map-node="duty:${first.id}"]`)).toBeNull()
-    click(button(host, '交接待核對 · 修復經驗交接'))
-    expect(host.querySelector(`[data-duty-map-node="duty:${first.id}"]`)).not.toBeNull()
-    expect(host.querySelector(`[data-duty-map-node="duty:${second.id}"]`)).not.toBeNull()
-    expect(current().departmentIds).toEqual([]); expect(current().chapterIds).toEqual([])
-    click(button(host, '關閉 AI 結果')); expect(current()).toEqual(initial)
-  })
-  it('DEV071 stability: fresh workspace context and inline callbacks retain the map DOM, read request and pending review', async () => {
-    const p = fixture(), get = vi.spyOn(dutyMapClient, 'get').mockResolvedValue(p)
-    let reviewSignal: AbortSignal | undefined
-    const review = vi.spyOn(dutyMapClient, 'review').mockImplementation((_input, signal) => { reviewSignal = signal; return new Promise(() => undefined) })
-    const host = document.createElement('div'); document.body.append(host)
-    const root = createRoot(host); mounts.push({ root, host })
-    function WorkspaceHarness() {
-      const [context, setContext] = useState<DutyMapViewState>({ ...DEFAULT_DUTY_MAP_VIEW })
-      // Match App's renderer invocation, fresh context and inline callback identities.
-      return renderWorkspacePanel('duties', 'active', { duties: () => <section><nav /><DutyMindMap
-        versionId="v1" context={{ ...context, expandedGroupIds: [...context.expandedGroupIds] }}
-        onContextChange={next => setContext({ ...next })} onOpenMethod={() => undefined}
-      /></section> })
-    }
-    await act(async () => root.render(<WorkspaceHarness />)); await flush()
-    const company = host.querySelector('.duty-mind-map__company')
-    const viewport = host.querySelector('.duty-mind-map__viewport')
-    expect(get).toHaveBeenCalledTimes(1)
-    click(button(host, '請 AI 盤點'))
-    click(button(host, '供應商、採購與付款管理')); await flush()
-    expect(host.querySelectorAll('.duty-mind-map__node--department')).toHaveLength(4)
-    expect(host.querySelector('.duty-mind-map__company')).toBe(company)
-    expect(host.querySelector('.duty-mind-map__viewport')).toBe(viewport)
-    click(button(host, '清除篩選')); await flush()
-    expect(host.querySelectorAll('.duty-mind-map__node--department')).toHaveLength(6)
-    expect(get).toHaveBeenCalledTimes(1)
-    expect(get.mock.calls[0][1]?.aborted).toBe(false)
-    expect(review).toHaveBeenCalledTimes(1)
-    expect(reviewSignal?.aborted).toBe(false)
-    expect(button(host, '取消盤點')).toBeDefined()
-  })
+
+
+
   it('DEV071 viewport: compact controls open in a panel while the toolbar stays one row', async () => {
     let width = 188
     const observers = new Set<() => void>()
@@ -623,29 +405,7 @@ describe('DutyMindMap RD UI checks', () => {
     expect(viewport.scrollTop + height / 2).toBeCloseTo(companyY + Number((viewport.querySelector<HTMLElement>('.duty-mind-map__scene')!.style.transform.match(/matrix\(([^)]+)\)/)?.[1].split(',') ?? [])[5] ?? 0))
     expect(dutyMapClient.get).toHaveBeenCalledTimes(1)
   })
-  it('DEV071 revision: same-version changes reload the projection, cancel old AI and reject late results without clearing view filters', async () => {
-    const p = fixture(), finance = p.departments.find(d => d.name === '財務部')!
-    const initial = { ...DEFAULT_DUTY_MAP_VIEW, departmentIds: [finance.id] }
-    let finish!: (result: DutyMapReviewResult) => void, oldRequestId = '', signal: AbortSignal | undefined
-    const review = vi.spyOn(dutyMapClient, 'review').mockImplementation((input, received) => {
-      oldRequestId = input.requestId; signal = received
-      return new Promise(resolve => { finish = resolve })
-    })
-    const { host, current, switchRevision } = await mount(p, initial)
-    click(button(host, '請 AI 盤點'))
-    const oldId = oldRequestId
-    vi.mocked(dutyMapClient.get).mockResolvedValue({ ...p, revision: 'r2', departments: p.departments.map(d => d.id === finance.id ? { ...d, name: '財務與經營分析部' } : d) })
-    await switchRevision('r2')
-    expect(signal?.aborted).toBe(true)
-    expect(dutyMapClient.get).toHaveBeenCalledTimes(2)
-    expect(dutyMapClient.get).toHaveBeenLastCalledWith('v1', expect.any(AbortSignal))
-    expect(host.textContent).toContain('財務與經營分析部')
-    expect(current()).toEqual(initial)
-    await act(async () => finish(reviewResult(p, oldId))); await flush()
-    expect(host.querySelectorAll('.duty-mind-map__ai-mark')).toHaveLength(0)
-    click(button(host, '請 AI 盤點'))
-    expect(review).toHaveBeenLastCalledWith(expect.objectContaining({ versionId: 'v1', expectedVersionRevision: 'r2' }), expect.any(AbortSignal))
-  })
+
   it('DEV071 creation: seed conflicts retain source path and reason while unknown rejection details stay private', async () => {
     const p = fixture(), sourcePath = '鉦富機械／研發部／品質策劃、檢驗與放行／進料與委外品質驗收'
     const create = vi.fn().mockRejectedValueOnce(new DutyMapSeedConflict(sourcePath, '找到同名節點，請先核對實際 ID'))

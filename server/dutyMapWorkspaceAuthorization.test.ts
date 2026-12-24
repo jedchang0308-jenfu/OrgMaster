@@ -132,8 +132,6 @@ describe('DEV-071 A05/A14 whole-version workspace authorization integration (moc
     const before = JSON.stringify(f.version)
     const mapPath = '/api/orgmaster/duty-map?versionId=draft-1'
     const reversePath = '/api/orgmaster/duty-map/method-links?versionId=draft-1&methodId=method-shared'
-    const reviewPath = '/api/orgmaster/duty-map/reviews'
-    const reviewBody = { versionId: 'draft-1', expectedVersionRevision: 'version-r1', chapterCatalogVersion: DUTY_CHAPTER_CATALOG_VERSION, requestId: 'review-request' }
     const map = await f.dispatch('GET', mapPath)
     expect(map.status).toBe(200)
     expect(map.body.departments).toHaveLength(6)
@@ -148,14 +146,13 @@ describe('DEV-071 A05/A14 whole-version workspace authorization integration (moc
     expect(reverse.body.links.map((link: any) => link.title).sort()).toEqual(['委外加工與外部服務交付管理', '進料與委外品質驗收'].sort())
     expect(reverse.body.links.every((link: any) => link.target.kind === 'duty')).toBe(true)
     expect(f.version.document.state.dutyPositionRelations).toEqual([])
-    expect(await f.dispatch('POST', reviewPath, reviewBody)).toMatchObject({ status: 403, body: { error: 'DUTY_MAP_REVIEW_FORBIDDEN' } })
     expect(sdk.constructed).not.toHaveBeenCalled()
     expect(sdk.create).not.toHaveBeenCalled()
     expect(JSON.stringify(f.version)).toBe(before)
     f.globalReader.status = 'revoked'
     expect(f.policy.roleAssignments.filter(value => value.status === 'active' && value.scope.kind === 'global')).toHaveLength(0)
     f.readVersion.mockClear(); f.readMethods.mockClear(); f.exists.mockClear()
-    for (const [method, path, body] of [['GET', mapPath, undefined], ['GET', reversePath, undefined], ['POST', reviewPath, reviewBody]] as const) {
+    for (const [method, path, body] of [['GET', mapPath, undefined], ['GET', reversePath, undefined]] as const) {
       const response = await f.dispatch(method, path, body)
       expect(response).toMatchObject({ status: 403, body: { error: 'WORKSPACE_ACCESS_FORBIDDEN' } })
       expect(response.headers.get('Cache-Control')).toBe('no-store')
