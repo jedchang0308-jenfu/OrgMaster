@@ -59,6 +59,23 @@
 .duty-planning-workspace { display: flex; flex-direction: column; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
 .duty-planning-workspace > .duty-workspace-toolbar, .duty-mind-map > .duty-workspace-toolbar { position: relative; z-index: 12; display: flex; flex: 0 0 36px; align-items: center; gap: 4px; width: 100%; height: 36px; min-width: 0; min-height: 36px; max-height: 36px; margin: 0; padding: 2px 6px; border-bottom: 1px solid var(--workspace-divider-color, #c1d0c8); background: #fff; }
 .duty-workspace-toolbar > .duty-workspace-tabs { display: flex; flex: 1 1 auto; align-items: center; gap: 1px; min-width: 0; height: 32px; margin: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.duty-planning-workspace, .duty-mind-map { position: relative; }
+.duty-slogan-float {
+  --slogan-width: min(250px, 100% - 12px);
+  --slogan-height: 92px;
+  position: absolute; z-index: 3; width: var(--slogan-width); box-sizing: border-box;
+  display: flex; align-items: flex-start; background: #fff5dc; color: #603b19;
+  border-left: 3px solid #d28a2c; border-radius: 2px 12px 12px 2px; box-shadow: 0 3px 12px #65390920;
+}
+.duty-slogan-float[data-collapsed="true"] { --slogan-width: 82px; --slogan-height: 34px; }
+.duty-workspace-slogan { flex: 1; margin: 0; padding: 10px 0 10px 36px; font: 600 14px/1.65 "Noto Serif TC", "PMingLiU", serif; cursor: grab; user-select: none; touch-action: none; }
+.duty-workspace-slogan::before { content: "“"; position: absolute; left: 8px; top: 5px; color: #b57421; font: bold 42px/1 Georgia, serif; }
+.duty-workspace-slogan span { display: block; }
+.duty-workspace-slogan:active { cursor: grabbing; }
+.duty-slogan-float > button { background: transparent; color: inherit; border: 0; border-radius: 10px; cursor: pointer; font: inherit; font-size: 18px; width: 32px; height: 32px; padding: 0; }
+.duty-slogan-float > button:hover { background: #f9e3b3; }
+.duty-slogan-float > button[aria-expanded="false"] { width: 100%; font-size: 13px; }
+.duty-mind-map:fullscreen > .duty-slogan-float { display: none; }
 .duty-workspace-toolbar > .duty-workspace-tabs::-webkit-scrollbar { display: none; }
 .duty-workspace-toolbar > .duty-workspace-tabs > button { flex: 0 0 auto; min-width: 0; min-height: 30px; height: 30px; margin: 0; padding: 4px 7px; border: 0; border-radius: 4px; background: transparent; color: #475467; font: inherit; font-size: 12px; line-height: 1.2; text-align: center; white-space: nowrap; cursor: pointer; }
 .duty-workspace-toolbar > .duty-workspace-tabs > button[aria-current="page"] { background: #e8f0e9; color: #205f4e; font-weight: 650; }
