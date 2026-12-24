@@ -351,7 +351,8 @@ async function assertPristineDatabase(handle) {
   }
 }
 
-async function bootstrap(handle) {
+async function bootstrap(handle, nativePdm) {
+  const catalogOwner = nativePdm ? 'jenfu_ai_pdm_migrator' : 'jenfu_platform_migrator'
   const database = handle.databaseName
   if (!/^dev014_[a-f0-9]{20}$/u.test(database)) throw fail('DEV014_FIXTURE_DATABASE_NAME_REJECTED')
   const sql = [
@@ -370,7 +371,7 @@ async function bootstrap(handle) {
     'CREATE SCHEMA platform_contract AUTHORIZATION jenfu_platform_migrator;',
     'CREATE SCHEMA orgmaster_core AUTHORIZATION jenfu_orgmaster_migrator;',
     'CREATE SCHEMA orgmaster_contract AUTHORIZATION jenfu_orgmaster_migrator;',
-    'CREATE SCHEMA ai_pdm_contract AUTHORIZATION jenfu_platform_migrator;',
+    'CREATE SCHEMA ai_pdm_contract AUTHORIZATION ' + catalogOwner + ';',
     'CREATE VIEW ai_pdm_contract.v_application_role_catalog_v1 AS SELECT ' +
       "'jenfu.application-role-catalog.v1'::text AS contract_version, 'ai-pdm'::text AS application_id, " +
       "'fixture-v3'::text AS catalog_version, now()::timestamptz AS published_at, repeat('0',64)::text AS catalog_sha256, " +
@@ -379,7 +380,12 @@ async function bootstrap(handle) {
       "'employee'::text AS subject_kind, true::boolean AS recommendation_allowed, true::boolean AS delegation_allowed, " +
       "'{\"workspace\":true}'::jsonb AS allowed_scope_kinds, 'standard'::text AS assignment_tier, " +
       "'[]'::jsonb AS permissions, '{}'::jsonb AS metadata, repeat('0',64)::text AS role_definition_hash;",
-    'ALTER VIEW ai_pdm_contract.v_application_role_catalog_v1 OWNER TO jenfu_platform_migrator;',
+    'ALTER VIEW ai_pdm_contract.v_application_role_catalog_v1 OWNER TO ' + catalogOwner + ';',
+    // Historical OrgMaster 005 runs as the Platform migrator and joins this one view.
+    ...(nativePdm ? [
+      'GRANT USAGE ON SCHEMA ai_pdm_contract TO jenfu_platform_migrator;',
+      'GRANT SELECT ON ai_pdm_contract.v_application_role_catalog_v1 TO jenfu_platform_migrator;',
+    ] : []),
     'GRANT USAGE ON SCHEMA ai_pdm_contract TO jenfu_orgmaster_migrator;',
     'GRANT SELECT ON ai_pdm_contract.v_application_role_catalog_v1 TO jenfu_orgmaster_migrator;',
   ].join('\n')
@@ -393,10 +399,10 @@ async function bootstrap(handle) {
   }
 }
 
-async function seedPersistence(handle, capacityIdentities = [], httpsIssuer = false) {
+async function seedPersistence(handle, capacityIdentities = [], httpsIssuer = false, aiPair = null) {
   const client = handle.client
   const batchId = '47000000-0000-4000-8000-000000000001'
-  const artifacts = persistenceFixture(capacityIdentities).artifacts
+  const artifacts = aiPair?.artifacts ?? persistenceFixture(capacityIdentities).artifacts
   if (httpsIssuer) {
     const policy = artifacts.find(([key]) => key === 'orgmaster-governance.v3.json')[2]
     for (const publication of policy.publishedVersions) {
@@ -542,7 +548,7 @@ async function verifyLocalSessionUser(handle, login) {
 export async function initializeLifecycleFixture(handle, options) {
   const target = assertTaskOwnedHandle(handle)
   if (!options || typeof options !== 'object' || Array.isArray(options) ||
-      Object.keys(options).some((key) => !['platformRoot', 'orgmasterRoot', 'capacityPopulation', 'httpsIssuer'].includes(key))) {
+      Object.keys(options).some((key) => !['platformRoot', 'orgmasterRoot', 'capacityPopulation', 'httpsIssuer', 'aiPair', 'nativePdm', 'fmsRelease'].includes(key))) {
     throw fail('DEV014_FIXTURE_OPTIONS_INVALID')
   }
   if (Object.hasOwn(options, 'capacityPopulation') && options.capacityPopulation !== SYNTHETIC_CAPACITY_POPULATION) {
@@ -553,16 +559,24 @@ export async function initializeLifecycleFixture(handle, options) {
     : Object.freeze([])
   const platformRoot = assertRepositoryRoot(options.platformRoot, 'Jenfu-Platform')
   const orgmasterRoot = assertRepositoryRoot(options.orgmasterRoot, 'OrgMaster')
+  let aiPair = null
+  if (Object.hasOwn(options, "aiPair")) {
+    if (options.aiPair !== true || options.capacityPopulation || options.httpsIssuer) throw fail("DEV023_PAIR_OPTIONS_INVALID")
+    const { tsImport } = await import("tsx/esm/api")
+    const { buildAiOwnerFixture } = await tsImport("../../server/testFixtures/aiSyntheticFixture.ts", import.meta.url)
+    aiPair = buildAiOwnerFixture(options.fmsRelease)
+  }
   const sourceSet = readSourceSet(platformRoot, orgmasterRoot)
   const plan = migrationPlan(sourceSet.files)
   await assertPristineDatabase(handle)
-  await bootstrap(handle)
+  if (Object.hasOwn(options,'nativePdm') && (!aiPair || options.nativePdm !== true)) throw fail('DEV023_NATIVE_PDM_OPTIONS_INVALID')
+  await bootstrap(handle, options.nativePdm === true)
 
   const appliedMigrations = []
   let persistenceSeeded = false
   for (const migration of plan) {
     if (migration.repo === 'orgmaster' && migration.path === 'db/migrations/012_dev047_managed_identity_bridge.sql') {
-      await seedPersistence(handle, capacityIdentities, options.httpsIssuer === true)
+      await seedPersistence(handle, capacityIdentities, options.httpsIssuer === true, aiPair)
       persistenceSeeded = true
     }
     try {
@@ -596,10 +610,10 @@ export async function initializeLifecycleFixture(handle, options) {
     fixture: Object.freeze({
       syntheticOnly: true,
       principal: Object.freeze({
-        principalId: 'principal-legacy', identityLinkId: 'identity-link-legacy',
+        principalId: 'principal-legacy', identityLinkId: aiPair ? 'link-employee-legacy' : 'identity-link-legacy',
         status: 'active', accountType: 'human_personal',
       }),
-      employees: Object.freeze([
+      employees: Object.freeze(aiPair ? aiPair.identities.map(({employeeId}) => Object.freeze({employeeId, status:"active"})) : [
         Object.freeze({ employeeId: 'employee-one', status: 'active' }),
         Object.freeze({ employeeId: 'employee-two', status: 'active' }),
         Object.freeze({ employeeId: 'employee-three', status: 'active' }),

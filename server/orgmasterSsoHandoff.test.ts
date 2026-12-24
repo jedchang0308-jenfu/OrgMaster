@@ -136,6 +136,27 @@ describe('DEV-013 OrgMaster startup, health, direct start and callback', () => {
     }))
     expect(result.headers.get('set-cookie')).toContain('Max-Age=' + (persistent ? 2592000 : 3600))
   })
+  const staging = 'https://orgmaster-stg-1055054506544.asia-east1.run.app'
+  const first = '/?staging-first=fms'
+  it.each([
+    [staging, first, first],
+    [publicOrigin, first, '/'],
+    [staging, first + '&code=untrusted', '/'],
+    [staging, first + '&staging-first=fms', '/'],
+    [staging, '/?staging-first=other', '/'],
+  ])('limits catalog return to the exact staging route %s %s', async (origin, target, expected) => {
+    const value = runtime()
+    if (!value.configResult.configured) throw Error()
+    value.configResult.config.publicBaseUrl = new URL(origin)
+    const base = await listen(value, dependencies('on'))
+    const start = await fetch(base + '/api/auth/jenfu-sso/start?returnTo=' + encodeURIComponent(target), { redirect: 'manual' })
+    const authorize = new URL(start.headers.get('location')!)
+    const callback = new URL('/api/auth/jenfu-sso/callback', base)
+    callback.search = new URLSearchParams({ code: 'c'.repeat(43), state: authorize.searchParams.get('state')!, iss: brokerOrigin + '/api/sso' }).toString()
+    const result = await fetch(callback, { redirect: 'manual', headers: { cookie: start.headers.get('set-cookie')!.split(';')[0] } })
+    expect(result.headers.get('location')).toBe(origin + expected)
+  })
+
   it.each(['access_denied', 'temporarily_unavailable'])('returns a verified %s to local login with the original destination and no session', async refusal => {
     const value = runtime(); const deps = dependencies('on'); const base = await listen(value, deps)
     const start = await fetch(`${base}/api/auth/jenfu-sso/start?returnTo=${encodeURIComponent('/people?tab=active')}`, { redirect: 'manual' })

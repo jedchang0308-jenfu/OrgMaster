@@ -4,6 +4,8 @@
 
 - **DEV-075 · 待實作與驗證**　[身分、外部核准與撤權驗收](specs/DEV-075-identity-acceptance.md)。先建固定人員、核准與撤權版本，供各站比對。相依及驗收見 [Platform DEV-026](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#owners)。
 
+- **DEV-057 / Platform DEV-023 P1-1**　[本人登入資格](specs/DEV-057-identity-and-grant-contract-boundary.md#login-eligibility) 候選 143。PG 18.4 合成輸入的登入與拒絕 22/22、外部資格隔離回歸 11/11、DEV-074 39+3 通過。Platform 統籌候選整合，未正式發布。
+
 - **2026-12-21 · DEV-070 / Platform DEV-022**　[平台超管全系統全部權限](specs/DEV-070-platform-super-admin-authority-contract.md)。候選 138、139、140 號沿 137 基線前向追加。跨站隔離驗收由 Platform 主控，未發布。
 
 - **2026-12-16 · DEV-057**　[ERP 於登入版之後接入](specs/DEV-057-identity-and-grant-contract-boundary.md#erp-after-login-1214) 依賴 master 8f8db471 的 118 筆基線（含 DEV-074 122、123）。隔離 PG17.10 通過 13/13。隔離候選追加 124 → 094 → 095 → 125 → 126，正式未執行。
@@ -7608,3 +7610,5 @@ Cloud Run successfully entered MANUAL zero but omitted the previous automatic sc
 ### 2026-10-06 原工作樹草稿本地保存（HISTORY_ONLY）
 
 [DEV-057 草稿收斂／歷史保存](qa/DEV-057-preserved-workspace-drafts-2026-10-06.md)：RECONCILED_HISTORY_ONLY。原 WIP 程式／測試已排除並對齊 protected master；保存時原稿及 SHA manifest 不改，沒有新的產品修正／migration／部署，不改變正式結案或 DEV-122 延期判定。必要 CI 與 review 由本次文件 PR 精確來源證明。
+
+[DEV-075 固定帳號驗收](specs/DEV-075-identity-acceptance.md#固定測試帳號驗收待驗) · Platform DEV-026，P0 並行，尚待實測。

@@ -382,7 +382,7 @@ export async function commitGovernanceMutation(root: string, expectedRevision: s
     const document = follows ? mutation.document : { ...mutation.document, draft: pending! }
     return persistV3(root, current, document, source, mutation, mutation.validationCatalogs, !catalogBatch)
   })
-  if (!publication || !orgmasterFmsPublicationConfigured()) return write()
+  if (!publication) return write()
   const replay = () => withActorWrite(root, actor, async authorizeBeforeCommit => {
     const { current } = await publicationInput(root)
     authorize(current.document)

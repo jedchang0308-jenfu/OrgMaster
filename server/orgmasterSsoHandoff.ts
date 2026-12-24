@@ -1,3 +1,4 @@
+import { stagingFmsMarker } from './stagingFinancialCatalogGate'
 import { ssoReturnTo } from '../src/auth/ssoReturnTo'
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -135,7 +136,7 @@ function encodeTx(tx: Tx, secret: string) {
   return `${payload}.${sign(payload, secret)}`
 }
 
-function decodeTx(value: string | null, secret: string, now: number): { tx: Tx; expired: boolean } | null {
+function decodeTx(value: string | null, secret: string, now: number, origin: string): { tx: Tx; expired: boolean } | null {
   if (!value) return null
   const separator = value.lastIndexOf('.')
   if (separator <= 0) return null
@@ -147,7 +148,7 @@ function decodeTx(value: string | null, secret: string, now: number): { tx: Tx; 
     const tx = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as Tx
     if (tx.clientId !== 'orgmaster' || !/^[A-Za-z0-9_-]{22,256}$/u.test(tx.state) || !/^[A-Za-z0-9_-]{43,128}$/u.test(tx.verifier) || !Number.isSafeInteger(tx.expiresAt)) return null
     if (!tx.returnTo.startsWith('/') || tx.returnTo.startsWith('//') || tx.returnTo.includes('\\') || tx.returnTo.length > MAX_RETURN_TO) return null
-    tx.returnTo = ssoReturnTo(tx.returnTo)
+    tx.returnTo = ssoReturnTo(tx.returnTo, origin)
     return { tx, expired: tx.expiresAt <= now }
   } catch { return null }
 }
@@ -272,7 +273,7 @@ export async function handleOrgmasterSsoRequest(request: IncomingMessage, respon
     if (request.method !== 'GET') { error(response, 405, 'sso_request_invalid', id); return true }
     const reauth = url.searchParams.get('reauth')
     if (url.searchParams.getAll('reauth').length > 1 || (reauth !== null && reauth !== '1')) { error(response, 400, 'sso_request_invalid', id); return true }
-    const returnTo = ssoReturnTo(url.searchParams.get('returnTo') ?? '/')
+    const returnTo = ssoReturnTo(url.searchParams.get('returnTo') ?? '/', setup.config.publicBaseUrl.origin)
     const state = random(16).toString('base64url')
     const verifier = random(32).toString('base64url')
     const callback = `${setup.config.publicBaseUrl.origin}/api/auth/jenfu-sso/callback`
@@ -292,7 +293,7 @@ export async function handleOrgmasterSsoRequest(request: IncomingMessage, respon
   }
   if (request.method !== 'GET') { error(response, 405, 'sso_request_invalid', id); return true }
   const rawTransaction = cookieValue(request.headers.cookie, setup.config.secureCookie,setup.config.publicBaseUrl.origin,environment)
-  const decoded = decodeTx(rawTransaction, setup.config.sessionHashPepper, now())
+  const decoded = decodeTx(rawTransaction, setup.config.sessionHashPepper, now(), setup.config.publicBaseUrl.origin)
   const state = url.searchParams.get('state')
   const code = url.searchParams.get('code')
   const refusal = url.searchParams.get('error')
@@ -387,7 +388,7 @@ export async function handleOrgmasterSsoRequest(request: IncomingMessage, respon
     response.setHeader('Cache-Control', 'no-store')
     response.setHeader('Referrer-Policy', 'no-referrer')
     response.setHeader('X-Correlation-Id', id)
-    response.setHeader('Set-Cookie', [sessionCookie(localToken, setup.config.secureCookie, localPersistent ? LOCAL_PERSISTENT_COOKIE_MAX_AGE_SECONDS : Math.max(1, Math.floor((maxExpiry - nowMs) / 1000)),setup.config.publicBaseUrl), clearCookie(setup.config.secureCookie,setup.config.publicBaseUrl.origin,environment)])
+    response.setHeader('Set-Cookie', [...(handoff.contractVersion === 'jenfu.sso-handoff.v2' ? stagingFmsMarker(environment,localToken,handoff,nowMs) : []), sessionCookie(localToken, setup.config.secureCookie, localPersistent ? LOCAL_PERSISTENT_COOKIE_MAX_AGE_SECONDS : Math.max(1, Math.floor((maxExpiry - nowMs) / 1000)),setup.config.publicBaseUrl), clearCookie(setup.config.secureCookie,setup.config.publicBaseUrl.origin,environment)])
     response.end()
   } catch (errorValue) {
     const failure = callbackFailure(errorValue)

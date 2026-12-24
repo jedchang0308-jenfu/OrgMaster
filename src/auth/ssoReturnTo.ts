@@ -8,7 +8,8 @@ const navigation = new Set([
   'dutyStatus', 'dutyFlywheelText', 'dutyMapChapters', 'dutyMapLevel', 'dutyMapMethods', 'dutyMapNode',
 ])
 
-export function ssoReturnTo(candidate: string) {
+export function ssoReturnTo(candidate: string, origin?: string) {
+  if (origin === 'https://orgmaster-stg-1055054506544.asia-east1.run.app' && candidate === '/?staging-first=fms') return candidate
   if (candidate.length > 1024 || !candidate.startsWith('/') || candidate.startsWith('//')
     || /[\\\u0000-\u001f\u007f]/u.test(candidate)) return '/'
   try {

@@ -85,3 +85,11 @@ ERP late admission (2026-12-14) supersedes the 12/11 prefix above. After the exa
 若正式登入驗證憑證已由負責人另行輪替，137 僅接受同一發布同時指定已封存的工具與驗證收據。檢查來源、前版、版本、憑證證據、工具摘要及即時 Job 讀回，缺少配對或漂移即停止。此情境不沿用 AI 接線既有兩筆遷移的重播權限，仍僅允許從 133 筆追加 137 一筆。
 
 本次基底映像修補後若沿用 v25，僅接受 73ab0186c6fc 所封存的兩份固定收據，預備階段仍核對來源祖先、工具輸入及基礎設施等價、正式工作流程與 Job 讀回。新應用映像須另行通過原始掃描。
+
+### DEV-023 managed staging
+
+Staging ledger 009 and 010 pin the observed PostgreSQL 17.12 server, the exact nonprod OrgMaster migrator, jenfu_stg and its DEV-010 staging marker. The older 001 through 008 sources keep their original 17.10 guards. These additions do not enter the main ledger. 009 grants the existing NOLOGIN FMS and ProJet roles only the required contract readers. 010 uses the current active governance artifact directly because the STG owner has no 115 materialization. Neither migration publishes assignments, catalogs or an epoch.
+
+Use the disposable OrgMaster test-dev023-local-readers fixture with ORGMASTER_DEV057_PROJED_ROOT and ORGMASTER_DEV057_PDM_ROOT set to the tested sources. It checks reader DDL, cross-app denial, unknown identity and session rejection. The managed job separately verifies both ledger prefixes and the immutable source digests in one owner transaction. Retain both applied entries during traffic rollback.
+
+011 retains the PostgreSQL 17.12 staging fence. It scopes the existing session-principal v2 view by issuer and subject without picking a winner. It rechecks the canonical 101 session decision without caching and returns the live epoch to the native caller. No Portal visibility function, principal binding or existing reader changes. Run node scripts/test-dev023-staging-session.mjs to compare both results in a disposable database.

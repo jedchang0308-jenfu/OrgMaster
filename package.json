@@ -108,6 +108,7 @@
     "test:dev-057:projed-users": "vitest run server/orgmasterProjedUsers.test.ts src/components/GovernanceProjedUsers.test.tsx",
     "test:dev-057:projed-users:postgres": "node scripts/test-dev057-projed-users-postgres.mjs",
     "test:dev-057:projed-external:postgres": "node scripts/test-dev057-projed-external-postgres.mjs",
+    "test:dev-057:login-eligibility:postgres": "node scripts/test-dev057-login-eligibility-postgres.mjs",
     "test:dev-057:projed-principal:postgres": "node scripts/dev057-projed-principal-postgres.mjs",
     "qc:dev-057:contract": "node scripts/qc-dev-057-contract.mjs",
     "qc:dev-057:postgres": "node scripts/qc-dev-047-postgres.mjs --suite=dev057",

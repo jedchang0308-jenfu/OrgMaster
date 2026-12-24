@@ -20,3 +20,49 @@
 
 - P1 接原生 API、資格讀取與撤權回歸，包含同時核准／撤回、停用與在途請求。依 [DEV-040](DEV-040-release-recovery-reference.md) 比較 master 正式來源、映像、身分提供者、服務呼叫者、契約及遷移版本。STG 專用映射或初始化差異逐項補驗，不能沿用為正式任用。
 - P2 回傳受影響的提供端與消費站、授權版本、失效結果、回復可讀及未決清單。用「只改職掌顯示」與「共用身分映射改變」確認選測差異。保留原生發布與查回入口，不重建中央發布器。
+
+## A7 啟用及回復相依
+
+OrgMaster 144 只在 ACTIVE 轉 WITHDRAWN 前檢查 ProJet 0070 的 `projed_contract.v_external_withdrawal_receipts_v1`。先確認同庫檢視與遷移角色可讀，未備妥禁止啟用。未取得同 ID 收據時拒絕提前通知，保留原資格，交 ProJet 確認本地移除已提交後重送。契約不可用須修復讀取能力，不得手動改資格、刪觸發器或放寬權限。此約束由資料庫保留，舊服務回復仍須相容。雙叢集隔離測試用唯讀連線模擬同庫檢視，未驗雲端或真人。
+
+### 同庫權限與交易驗收
+
+由 ProJet [DEV-151 同庫驗收](https://github.com/jedchang0308-jenfu/ProJED/blob/main/ai-doc/specs/SPEC-151-external-acceptance.md) 啟動 `npm run verify:dev-144:shared`。使用 DEV-070 拋棄式基線、外部資格至 069 與 144，直接讀 ProJet 0070 檢視。驗證僅遷移角色可透過檢視讀收據，無權讀邀請表，兩站執行角色不得直接讀收據。收據不符或交易未提交時保持 ACTIVE，缺讀取權回 503。僅涵蓋該組遷移與合成身分，未涵蓋完整雲端資料庫。
+
+### DEV-023｜STG 撤權收據前置與重播
+
+ProJet 0070 必須先提供已提交的撤權收據檢視及 OrgMaster 遷移角色讀權。OrgMaster STG 另走 014 → 015，沿用 17.12、資料庫標記與專用身分檢查。缺少前版、檢視、UUID 欄位或讀權即停止。015 與主線 144 共用相同行為，兩者分屬不同遷移序列。
+
+在 ProJet 既有跨站測試環境設 DEV023_STAGING_WITHDRAWAL_QA=1 後執行 npm run verify:dev-144:shared。拋棄式同庫先確認完整 SQL 拒絕本機目標，再模擬 014 帳本執行 015 內文，核對拒絕、提交後可見及重複通知。取消旗標重跑主線 144。兩路各 8 項通過，尚未套用 STG，未驗雲端遷移執行器或真人。
+
+### DEV-023｜014、015 非正式驗收更新
+
+已授權的 STG 遷移來源為 28c39726de1c73da5b6f3a265e7c093d3e67734b。先核對 013 及 ProJet 0070 收據權限，於同一交易先後執行 014、015。回滾演練、提交、獨立唯讀驗證均通過。確認 15 筆帳本、管理函式、觸發器與收據 UUID 欄位。有效超管可查得，未知身分無權，執行身分無直接執行權，財務工作階段發布關閉。沒有新增任用或操作單據。真人邀請、撤回及舊連線拒絕仍待驗。
+
+014 後原 STG 首次採用的函式不存在條件已不成立。開發版預檢與提交均改為要求該函式由遷移角色持有、SECURITY DEFINER、一般執行角色和目前登入身分都無直接執行權。保留工作階段發布關閉、指定超管 Google 重驗、鎖定六角色、無既有目錄及任用、一次性與重播拒絕。不得用此流程開放財務 AI。
+
+以 JF-FMS a133226c 的目錄重跑 scripts/test-dev023-staging-fms-projection.mjs，有無目錄均通過。隔離測試先因舊目錄位置失效及錯用 FMS 身分讀內部 schema 失敗。已使用 OrgMaster 自身模擬身分並保留 FMS 拒絕，另驗缺函式、誤授權與收回。server/stagingFinancialCatalog.test.ts 兩項通過。此修正仍需建置及 STG 本人驗證。
+
+### 2026-12-23 STG 首次採用回復
+
+本人確認時 JF-FMS 已發行，OrgMaster 因 PDM_PUBLICATION_WRITER_REQUIRED 回滾，唯讀確認目錄仍缺。4ce7ce3 修正共用發布協調，STG 候選維持 0%。保留原發行，禁止另發或新增任用。
+
+模擬確認後治理寫入失敗，驗證原文件不變、換工作階段拒絕舊預覽、重新預覽沿用原操作與摘要、只採用一次、僅一筆稽核、拒絕重播並保留任用及草稿。排除 output 副本後 8 檔 43 項通過。仍待 STG 本人採用與獨立讀回。
+
+首次採用頁登入後回到組織架構圖已在隔離 SSO 起始及回呼重現。前端與後端只為指定 STG origin 保留完整 /?staging-first=fms，其他來源、額外或重複參數及其他值均不保留該參數。既有本人重驗與提交條件不變。登入、SSO 與採用測試 4 檔 117 項及型別檢查通過。此變更未包含在 4ce7ce3 候選，仍待 STG 真人驗證。
+
+### 財務首次採用 500 的原生 PostgreSQL 回歸
+
+OrgMaster ea871fd 加本次測試、Platform 9aeee0fb。STG ecceac2 已確認 PDM 撤權開啟。舊管理測試庫缺身分讀取及快照契約，補入原生 082、083、090、092、095、104 相依片段及完整 101、111。測試保留刻意變造的治理版本遭拒，未用它完成目錄採用。
+
+以 DEV070_PLATFORM_FIXTURE_ROOT 指向同版 Platform 執行 node scripts/qc-dev057-pdm-session-publication-postgres.mjs。在隔離庫正式開啟 PDM 發布控制後，合成管理員直接未協調寫入重現 PDM_PUBLICATION_WRITER_REQUIRED。經 withGovernancePdmPublication 和 withActorWrite 重播相同編號及輸入兩次，交易中讀到預期版本和摘要，強制回滾後原版本一致。PDM 與 FMS 寫入模式分離。既有行政 HTTP、停權、維護、回復及身分對應 SQL 元件回歸通過。首次採用頁與伺服器測試、資料庫邊界通過。此為資料庫寫入保護驗證，未在 STG 重送、未證明六角色已採用。仍須原超管重新驗證、核對原發行與採用後讀回。
+
+## 固定測試帳號驗收（待驗）
+
+依 [Platform 五帳號共同規則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#fixed-test-accounts) 與 DEV-026 交接。P0 先核對 TEST-01 無既有占用，原生建立一般員工，讀回唯一關聯與非管理資格。外部核准不建立員工。P1 TEST-05 停用與復職後舊交接仍拒絕。正式名單隔離須含財務可任用與代理候選。 回報版本、環境、代號、成功與拒絕及回收結果。正式身分未證隔離不啟用。
+
+### STG 固定員工首次登入前核對（2026-12-24）
+
+OrgMaster 既有工作 orgmaster-stg-migration-runner 的唯讀執行 6wgl8 確認 02～05 主帳號及編號未占用。經現行版原生建員、在職及目錄連結，未指派職位、部門、管理或財務權。TEST-04 初次查詢在停用時回 404，啟用後遇版本衝突，重新載入再查詢後保存成功。
+
+pjncp 與 8jhbj 按主帳號和完整員工編號交叉讀回，每組各一筆。TEST-01（JFS9901）為 active，TEST-02～05（JFS9902～9905）均為 directory_linked_pending_auth。介面「已連結」只證明目錄已保存。後續須隔離登入、確認有效身分，再驗限時主管、跨部門協作、無權拒絕及停用復職後舊交接拒絕。現行組織尚無測試部門或職位，以上四項未通過驗收。

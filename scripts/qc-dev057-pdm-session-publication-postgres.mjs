@@ -188,6 +188,29 @@ await withAdministrationPostgresFixture(async fixture => {
     [cancelled.operation_id, cancelled.publication_version])).rowCount, 0)
   assert.equal((await admin.query(`SELECT * FROM orgmaster_contract.read_ai_pdm_principal_effective_grants_v6()
     WHERE assignment_id=$1`, [grant.id])).rowCount, 0)
+  const { installSessionAdminReaders } = await import('./lib/dev057-session-principal-pair-postgres-qc.mjs')
+  await admin.query('BEGIN; SET LOCAL ROLE jenfu_orgmaster_migrator')
+  const mappings = await migration('090_dev057_unified_pdm_qualification.sql')
+  const readers = mappings.match(/DO \$native\$[\s\S]+?\$mappings\$;/)
+  assert.ok(readers)
+
+  const scoped = await migration('083_dev070_scoped_administration_admission.sql')
+  const guard = scoped.match(/CREATE FUNCTION orgmaster_core\.lifecycle_blocks_application_v1[\s\S]+?\$scope\$;/)
+  assert.ok(guard)
+  await admin.query(guard[0])
+  await admin.query(readers[0])
+  await installSessionAdminReaders(admin,{
+    '082':await migration('082_dev070_application_admin_full_compatibility.sql'),
+    '083':scoped,
+    '092':policyReader.replaceAll('\r\n','\n'), '095':await migration('095_dev057_erp_administration_catalog.sql'),
+    '104':await migration('104_dev057_principal_portal_visibility.sql'),
+  })
+  await admin.query('COMMIT')
+  const transitions = (await migration('082_dev070_application_admin_full_compatibility.sql')).match(/CREATE TABLE orgmaster_core\.application_admin_definition_transitions_v1[\s\S]+?FROM PUBLIC;/)
+  assert.ok(transitions)
+  await admin.query('BEGIN; SET LOCAL ROLE jenfu_orgmaster_migrator; '+transitions[0]+' COMMIT;')
+  await admin.query(await migration('101_dev057_session_admission_snapshot.sql'))
+  await admin.query(await migration('111_dev057_scoped_session_principal.sql'))
   const initialization = await prepareAdministrationInitializationFixture(fixture)
   await initialization.initialize()
   const platform = await connect('platform-prod-runtime@jenfu-platform-prod.iam')
@@ -407,6 +430,79 @@ await withAdministrationPostgresFixture(async fixture => {
   ), { code: '42501' })
   const activated = await changeControl(0, true, enableHash)
   assert.deepEqual(await changeControl(0, true, enableHash), activated)
+  Object.assign(process.env, settings)
+  try {
+    // A first financial catalog receipt is already issued before this boundary.
+    // Verify the actual PG writer context and roll back before modifying the policy.
+    const store = await vite.ssrLoadModule('/server/orgmasterGovernanceStore.ts')
+    const db = await vite.ssrLoadModule('/server/orgmasterPersistenceRepository.ts')
+    const root = process.cwd()
+    const actor = { ...human.actor, principalId: human.principalId, employeeId: human.employeeId,
+      issuer: session.identity_issuer, subject: session.identity_subject }
+    const identityRows = await org.query('SELECT principal_id FROM orgmaster_contract.read_orgmaster_session_principals_for_identity_v1($1,$2)',[actor.issuer,actor.subject])
+    assert.deepEqual(identityRows.rows,[{principal_id:actor.principalId}])
+    const before = await db.withPersistenceTransaction(()=>store.readStoredGovernanceDocument(root,false))
+    const operationId = randomUUID()
+    const proof = { commandId: operationId, request: { operationId } }
+    const writer = async () => {
+      const result = await db.currentPersistenceTransactionDatabase().query(
+        "SELECT current_setting('orgmaster.pdm_publication_writer',true)='coordinated' AS pdm, current_setting('orgmaster.fms_publication_writer',true)='coordinated' AS fms")
+      return result.rows[0]
+    }
+    // This fixture has a deliberately mutated publication. Its catalog must not be adopted.
+    const coordinate = run => withOrgmasterPdmRevocationClient(client, run)
+    await assert.rejects(coordinate(() => store.commitGovernanceMutation(root,before.revision,
+      () => assert.fail('mutated governance accepted'),actor,()=>{},proof)), { code:'GOVERNANCE_READ_FAILED' })
+    const document = structuredClone(before.document)
+    const active = document.publishedVersions.find(v=>v.id===document.activePolicyVersionId)
+    const version = {...active,id:'assignment-policy-'+operationId,versionNumber:document.publishedVersions.length+1,
+      publishedAt:new Date().toISOString(),publishedByPrincipalId:human.principalId}
+    document.publishedVersions.push(version)
+    document.activePolicyVersionId=version.id
+    document.draft={...structuredClone(active.policy),basePolicyVersionId:version.id,updatedAt:version.publishedAt}
+    const hash = (await admin.query('SELECT orgmaster_core.administration_sha256_v1($1::jsonb) hash',[JSON.stringify(document)])).rows[0].hash
+    const change = {artifactKey:'orgmaster-governance.v3.json',artifactKind:'governance',payload:document,
+      expectedCanonicalSha256:before.revision,nextCanonicalSha256:hash,sourceSha256:hash,sourceBytes:Buffer.byteLength(JSON.stringify(document))}
+    const writeVersion = () => db.currentPersistenceTransactionDatabase().query(
+      'SELECT * FROM orgmaster_core.write_active_persistence_artifacts_with_identity_fence_v3($1::jsonb,$2,$3,$4,$5,$6::jsonb,$7::jsonb)',
+      [JSON.stringify([change]),hash,human.principalId,'financial_catalog_staging_first',operationId,'[]',JSON.stringify(human.actor)])
+    await assert.rejects(db.withPersistenceTransaction(async()=>{
+      await writeVersion()
+      assert.fail('unexpected unfenced write')
+    }),/PDM_PUBLICATION_WRITER_REQUIRED/)
+    const probe = (coordinated,stop) => {
+      const write = () => store.withActorWrite(root,actor,async register=>{
+        const mode = await writer()
+        assert.equal(mode.pdm===true,coordinated)
+        assert.notEqual(mode.fms,true)
+        register(()=>assert.ok(coordinated))
+        if (stop && coordinated) {
+          await writeVersion()
+          const staged = await store.readStoredGovernanceDocument(root,false)
+          assert.equal(staged.document.activePolicyVersionId,version.id)
+          assert.equal(staged.revision,hash)
+        }
+        if (stop) throw stop
+        return 'verified'
+      })
+      return coordinated ? coordinate(()=>store.withGovernancePdmPublication(root,actor.principalId,
+        operationId,proof.request,write)) : write()
+    }
+    const stop = new Error('DEV075_ROLLBACK_POLICY_CHANGE')
+    for (const coordinated of [false,true,true]) {
+      await assert.rejects(probe(coordinated,stop),error=>error===stop)
+      assert.equal((await db.withPersistenceTransaction(()=>store.readStoredGovernanceDocument(root,false))).revision,before.revision)
+    }
+    assert.equal(await probe(true,null),'verified')
+    assert.equal((await db.withPersistenceTransaction(()=>store.readStoredGovernanceDocument(root,false))).revision,before.revision)
+    console.log('DEV075 PDM writer isolated rollback and same command retry PASS')
+  } finally {
+    await closeOrgmasterPersistencePool()
+    for (const [key,value] of Object.entries(priorEnv)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  }
   assert.equal(activated.revision, '1')
   await assert.rejects(changeControl(0, false, 'b'.repeat(64)), /PDM_PUBLICATION_CONTROL_CONFLICT/)
   await assert.rejects(org.query("SELECT orgmaster_core.apply_administration_command_v1('{}','{}')"),

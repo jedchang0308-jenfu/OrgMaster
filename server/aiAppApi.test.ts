@@ -1,17 +1,14 @@
 import { createServer, type Server } from 'node:http'
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { dutyWorkspace, isolatedStore } from './testFixtures/aiDutyWorkspace'
 import { join } from 'node:path'
 import { randomUUID, generateKeyPairSync } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAiAppMiddleware, type AiAppRuntime } from './aiAppApi'
 import { AI_CONTRACT, AiAppError, type AiHandoff } from './aiAppContract'
-import { type AiAppStore, type AiSession, type AiReceipt } from './aiAppStore'
 import { createNativeCall } from './aiNativeOperations'
 import { createOrgmasterApiMiddleware } from './orgmasterApi'
 import { createOrgDocumentFile } from '../src/documentStorage'
-import { createWorkspaceManifest } from '../src/versionWorkspace'
-import { screenshotOrganizationState } from '../src/screenshotData'
 import { currentDutiesMine } from './aiCurrentDuties'
 import { signLocalAiRequest, verifyLocalAiRequest } from '../contracts/ai-app/v1/local-workload.mjs'
 import { buildAiOwnerFixture } from './testFixtures/aiSyntheticFixture'
@@ -28,47 +25,6 @@ const principal={principalId:'principal-employee',employeeId:'employee-one',iden
 const now=()=>new Date().toISOString()
 const handoff=(connectionId=randomUUID()):AiHandoff=>({contractVersion:AI_CONTRACT,appKey:'orgmaster',environment:'local',connectionId,connectionGeneration:1,principal,authEpoch:7,authentication:{authenticatedAt:now(),assuranceLevel:'aal1',context:'isolated-fixture'},expiresAt:new Date(Date.now()+3600000).toISOString()})
 
-/** Test double only. Production uses the transactional native PG store. */
-function isolatedStore():AiAppStore {
-  const sessions=new Map<string,AiSession>(),barriers=new Map<string,string>(),receipts=new Map<string,AiReceipt>()
-  const key=(id:string,generation:number)=>id+':'+generation
-  let tail=Promise.resolve()
-  const locked=async<T>(run:()=>Promise<T>)=>{const before=tail;let release!:()=>void;tail=new Promise<void>(resolve=>release=resolve);await before;try{return await run()}finally{release()}}
-  return {
-    async create(proof,authorizationVersion){return locked(async()=>{if(barriers.has(key(proof.connectionId,proof.connectionGeneration)))throw new AiAppError(401,'connection_revoked')
-      const sessionToken=Buffer.from(randomUUID()+randomUUID()).toString('base64url').slice(0,43)
-      const native={id:randomUUID(),...proof.principal,authEpoch:0,sessionSchemaVersion:2 as const,epochKind:'principal' as const,principalAuthEpoch:proof.authEpoch,issuedAt:now(),authenticatedAt:proof.authentication.authenticatedAt,expiresAt:proof.expiresAt,revokedAt:null,assuranceLevel:proof.authentication.assuranceLevel}
-      sessions.set(sessionToken,{tokenHash:sessionToken,connectionId:proof.connectionId,generation:proof.connectionGeneration,authorizationVersion,native})
-      return {sessionToken,expiresAt:proof.expiresAt,authorizationVersion}})},
-    async session(token){const session=sessions.get(token);if(!session)throw new AiAppError(401,'unauthenticated');return session},
-    async guard(session,run){return locked(async()=>{if(barriers.has(key(session.connectionId,session.generation)))throw new AiAppError(401,'connection_revoked');if(Date.parse(session.native.expiresAt)<=Date.now())throw new AiAppError(401,'session_expired');return run()})},
-    async revoke(connection,generation){return locked(async()=>{const id=key(connection,generation),receipt=barriers.get(id)??randomUUID();barriers.set(id,receipt);return receipt})},
-    async receipt(p,id){return receipts.get(p+':'+id)??null},async commit(p,id,receipt){receipts.set(p+':'+id,receipt)},
-  }
-}
-async function fixture() {
-  const root=await mkdtemp(join(tmpdir(),'orgmaster-ai-'));closes.push(()=>rm(root,{recursive:true,force:true}))
-  const state=structuredClone(screenshotOrganizationState)
-  state.employees=[{id:'employee-one',name:'同名員工',status:'active',departmentIds:[],primaryAssignmentId:null,administrativeApproverOverrideEmployeeId:null},
-    {id:'employee-other',name:'同名員工',status:'active',departmentIds:[],primaryAssignmentId:null,administrativeApproverOverrideEmployeeId:null}]
-  const position={...state.positions[0],id:'position-one',status:'active' as const}
-  state.positions=[position,{...position,id:'position-expired'},{...position,id:'position-other'}]
-  state.members=state.positions.map((p,index)=>({id:p.id,order:index,childrenAxis:'vertical'}))
-  state.assignments=[{id:'assignment-one',employeeId:'employee-one',positionId:'position-one',assignmentType:'regular',validFrom:'2020-01-01',validTo:null},
-    {id:'assignment-expired',employeeId:'employee-one',positionId:'position-expired',assignmentType:'acting',validFrom:'2020-01-01',validTo:'2025-01-01'},
-    {id:'assignment-other',employeeId:'employee-other',positionId:'position-other',assignmentType:'regular',validFrom:'2020-01-01',validTo:null}]
-  state.duties=['duty-one','duty-two','duty-expired','duty-other'].map(id=>({id,title:id,description:'完整職掌說明'}))
-  state.dutyPositionRelations=state.duties.map((d,index)=>({id:'relation-'+index,dutyId:d.id,relationType:'execute',isPrimaryExecutor:true,order:0,target:{kind:'position',positionId:index<2?'position-one':index===2?'position-expired':'position-other'}}))
-  state.dutyMap=undefined;state.processes=[];state.processNodes=[];state.processEdges=[];state.processNodeDutyLinks=[]
-  const manifest=createWorkspaceManifest('current',now())
-  manifest.entries.push({id:'draft',kind:'draft',status:'active',name:'未發布草稿',basedOnVersionId:'current',createdAt:now(),archivedAt:null})
-  await mkdir(join(root,'data','orgmaster-versions'),{recursive:true})
-  await writeFile(join(root,'data','orgmaster-workspace.v1.json'),JSON.stringify(manifest))
-  await writeFile(join(root,'data','orgmaster-versions','current.json'),JSON.stringify(createOrgDocumentFile(state,'document',now())))
-  const draft=structuredClone(state);draft.duties[0].title='草稿不得當現行'
-  await writeFile(join(root,'data','orgmaster-versions','draft.json'),JSON.stringify(createOrgDocumentFile(draft,'draft',now())))
-  return {root,state}
-}
 async function listen(runtime:AiAppRuntime) {
   const middleware=createAiAppMiddleware(runtime)
   const server=createServer((req,res)=>middleware(req,res,()=>{res.statusCode=404;res.end()}))
@@ -82,7 +38,7 @@ async function listen(runtime:AiAppRuntime) {
 }
 function request(operation:string,input:unknown={},operationId?:string) {return {contractVersion:AI_CONTRACT,requestId:randomUUID(),operation,input,...(operationId?{operationId}:{})}}
 async function setup() {
-  const {root,state}=await fixture(),store=isolatedStore(),proof=handoff()
+  const {root,state}=await dutyWorkspace(closes),store=isolatedStore(),proof=handoff()
   let version='policy-one',permitted=true
   const runtime:AiAppRuntime={origin:'http://127.0.0.1:12123',environment:'local',store,native:createNativeCall([createWorkbenchPreferenceMiddleware(root),createOrgmasterApiMiddleware(root)],'http://127.0.0.1:12123'),
     verifyWorkload:async(req)=>{if(req.headers.authorization!=='test-verified-workload')throw new AiAppError(401,'unauthenticated')},exchange:vi.fn(async()=>proof),
@@ -92,11 +48,40 @@ async function setup() {
 }
 
 describe('DEV-074 AI owner / native projections',()=>{
+  it('reports reached phases only and isolates diagnostics from admission',async()=>{
+    const f=await setup()
+    const log=vi.spyOn(console,'info').mockImplementation(()=>{})
+    try {
+      for(const phase of ['workload','exchange','authority','establish','ok','sink']){
+        const body={contractVersion:AI_CONTRACT,requestId:randomUUID(),handoffCode:'private-code'}
+        if(phase==='exchange')vi.mocked(f.runtime.exchange).mockRejectedValueOnce(new AiAppError(401,'unauthenticated'))
+        if(phase==='authority')vi.spyOn(f.runtime,'resolve').mockRejectedValueOnce(new Error('private-authority'))
+        if(phase==='establish')vi.spyOn(f.runtime.store,'create').mockRejectedValueOnce(new Error('private-store'))
+        if(phase==='sink')log.mockImplementationOnce(()=>{throw Error('diagnostics')})
+        const result=await f.call('sessions',body,undefined,phase==='workload'?{authorization:'invalid'}:{})
+        const success=phase==='ok'||phase==='sink'
+        expect(result.status).toBe(success?200:['workload','exchange'].includes(phase)?401:503)
+        const raw=log.mock.calls.at(-1)?.[0]
+        expect(raw).not.toMatch(/private-|subject-one|principal-employee|sessionToken|test-verified-workload/)
+        const event=JSON.parse(raw)
+        const phases=['input','workload','contract','exchange','authority','establish']
+        expect(event).toMatchObject({event:'orgmaster_ai_admission',requestId:body.requestId,
+          phase:success?'establish':phase,status:result.status,outcome:success?'ok':result.body.error.code})
+        expect(Object.keys(event.elapsedMs)).toEqual(phases.slice(0,phases.indexOf(event.phase)+1))
+        for(const ms of Object.values<number>(event.elapsedMs))expect(Number.isInteger(ms)&&ms>=0).toBe(true)
+      }
+      await f.call('describe',undefined,f.token)
+      expect(log).toHaveBeenCalledTimes(6)
+    }finally{log.mockRestore()}
+  })
   it('serves native command schemas with required CAS and preview proof on authenticated describe',async()=>{
     const f=await setup()
+    const resolveAuthority=vi.spyOn(f.runtime,'authority')
     const result=await f.call('describe',undefined,f.token)
+    expect(resolveAuthority).toHaveBeenCalledTimes(1)
     expect(result.status).toBe(200)
-    expect(result.body.descriptorVersion).toBe('orgmaster.ai.2026-12-04.v3')
+    expect(result.body.checkedInvoke).toBe(true)
+    expect(result.body.descriptorVersion).toMatch(/^orgmaster\.ai\.v4\.[a-f0-9]{64}$/)
     expect(result.body.operations).toHaveLength(80)
     expect(result.body.operations.every((row:any)=>row.inputSchema.type==='object')).toBe(true)
     const operation=(name:string)=>result.body.operations.find((row:any)=>row.name===name)
@@ -195,6 +180,64 @@ describe('DEV-074 AI owner / native projections',()=>{
     expect((await f.call('invoke',{...request('duties.current.mine'),contractVersion:'wrong'},f.token)).status).toBe(409)
     expect((await f.call('describe',undefined,f.token,{authorization:'forged'})).status).toBe(401)
     expect((await f.call('invoke',request('duties.current.mine'),f.token,{'x-request-id':randomUUID()})).status).toBe(400)
+  })
+  it('rejects stale or inaccessible checked commands before native work and receipt writes',async()=>{
+    const f=await setup(),operationId=randomUUID()
+    const {descriptorVersion}=(await f.call('describe',undefined,f.token)).body
+    const native=vi.spyOn(f.runtime,'native'),commit=vi.spyOn(f.store,'commit'),receipt=vi.spyOn(f.store,'receipt')
+    const original=request('workspace.version.save',{id:'draft',body:{expectedVersionRevision:'rev',document:{}}},operationId)
+    const payload={...original,expectedKind:'command',expectedDescriptorVersion:descriptorVersion}
+    for(const change of [{expectedDescriptorVersion:descriptorVersion+'x',input:{}},{expectedKind:'query',operationId:undefined}]){
+      const result=await f.call('invoke-checked',{...payload,...change},f.token)
+      expect(result).toMatchObject({status:409,body:{error:{code:'descriptor_changed',retryable:false}}})
+    }
+    expect((await f.call('invoke-checked',original,f.token)).status).toBe(400)
+    for(const expectedDescriptorVersion of ['', 'v'.repeat(129)]){
+      expect((await f.call('invoke-checked',{...payload,expectedDescriptorVersion},f.token)).status).toBe(400)
+    }
+    expect((await f.call('invoke',payload,f.token)).status).toBe(400)
+    f.setPermitted(false)
+    expect((await f.call('invoke-checked',payload,f.token)).status).toBe(403)
+    expect((await f.call('invoke-checked',{...payload,expectedKind:'query'},f.token)).status).toBe(403)
+    f.setPermitted(true);f.setVersion('policy-two')
+    expect((await f.call('invoke-checked',payload,f.token)).status).toBe(401)
+    expect(native).not.toHaveBeenCalled()
+    expect(receipt).not.toHaveBeenCalled()
+    expect(commit).not.toHaveBeenCalled()
+  })
+  it.runIf(process.env.DEV023_LOST_FINAL_CHECK==="1")('recovers the OrgMaster receipt after Platform loses its final check',async()=>{
+    const root=process.env.DEV023_PLATFORM_QA_ROOT!.replaceAll('\\','/')
+    const {lostFinalCheck}=await import(/* @vite-ignore */ root+'/scripts/dev023-lost-final-check.ts')
+    const f=await setup(),operationId=randomUUID()
+    const commit=vi.spyOn(f.store,'commit')
+    const {descriptorVersion}=(await f.call('describe',undefined,f.token)).body
+    const receipt=await lostFinalCheck({...principal,appKey:'orgmaster',
+      command:{...request('preferences.update',{moduleId:'employees',listWidthPx:286},operationId),
+        expectedKind:'command',expectedDescriptorVersion:descriptorVersion},
+      dispatch:(route:string,body:Record<string,unknown>)=>f.call(route,body,f.token)})
+    expect(receipt.result).toMatchObject({data:{moduleId:'employees',listWidth:{preferredPx:286}}})
+    expect(commit).toHaveBeenCalledTimes(1)
+  },60000)
+  it('executes checked reads and shares command receipts with legacy invoke',async()=>{
+    const f=await setup(),operationId=randomUUID()
+    const {descriptorVersion:expectedDescriptorVersion}=(await f.call('describe',undefined,f.token)).body
+    const query={...request('duties.current.mine'),expectedDescriptorVersion,expectedKind:'query'}
+    expect((await f.call('invoke-checked',query,f.token)).status).toBe(200)
+    f.setPermitted(false)
+    const restricted=await f.call('describe',undefined,f.token)
+    expect(restricted.body.descriptorVersion).toBe(expectedDescriptorVersion)
+    expect(restricted.body.operations).toEqual([])
+    expect((await f.call('invoke-checked',query,f.token)).status).toBe(403)
+    f.setPermitted(true)
+    const original=request('preferences.update',{moduleId:'employees',listWidthPx:286},operationId)
+    const commit=vi.spyOn(f.store,'commit')
+    const first=await f.call('invoke-checked',{...original,expectedDescriptorVersion,expectedKind:'command'},f.token)
+    expect(first.status).toBe(200)
+    const replay=await f.call('invoke',original,f.token)
+    expect(replay.body).toEqual(first.body)
+    const read=await f.call('operations/readback',{contractVersion:AI_CONTRACT,requestId:randomUUID(),operationId},f.token)
+    expect(read.body.state).toBe('committed')
+    expect(commit).toHaveBeenCalledTimes(1)
   })
   it('atomically identifies command intent and reads back original result without replaying effects',async()=>{
     const f=await setup(),operationId=randomUUID(),effect=vi.fn(async()=>({status:200,data:{result:'committed'},headers:{},bytes:Buffer.alloc(0)}))
