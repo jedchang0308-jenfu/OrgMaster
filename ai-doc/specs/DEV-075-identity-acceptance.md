@@ -56,3 +56,7 @@ ProJet 0070 必須先提供已提交的撤權收據檢視及 OrgMaster 遷移角
 OrgMaster ea871fd 加本次測試、Platform 9aeee0fb。STG ecceac2 已確認 PDM 撤權開啟。舊管理測試庫缺身分讀取及快照契約，補入原生 082、083、090、092、095、104 相依片段及完整 101、111。測試保留刻意變造的治理版本遭拒，未用它完成目錄採用。
 
 以 DEV070_PLATFORM_FIXTURE_ROOT 指向同版 Platform 執行 node scripts/qc-dev057-pdm-session-publication-postgres.mjs。在隔離庫正式開啟 PDM 發布控制後，合成管理員直接未協調寫入重現 PDM_PUBLICATION_WRITER_REQUIRED。經 withGovernancePdmPublication 和 withActorWrite 重播相同編號及輸入兩次，交易中讀到預期版本和摘要，強制回滾後原版本一致。PDM 與 FMS 寫入模式分離。既有行政 HTTP、停權、維護、回復及身分對應 SQL 元件回歸通過。首次採用頁與伺服器測試、資料庫邊界通過。此為資料庫寫入保護驗證，未在 STG 重送、未證明六角色已採用。仍須原超管重新驗證、核對原發行與採用後讀回。
+
+## 固定測試帳號驗收（待驗）
+
+依 [Platform 五帳號共同規則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#fixed-test-accounts) 與 DEV-026 交接。P0 先核對 TEST-01 無既有占用，原生建立一般員工，讀回唯一關聯與非管理資格。外部核准不建立員工。P1 TEST-05 停用與復職後舊交接仍拒絕。正式名單隔離須含財務可任用與代理候選。 回報版本、環境、代號、成功與拒絕及回收結果。正式身分未證隔離不啟用。

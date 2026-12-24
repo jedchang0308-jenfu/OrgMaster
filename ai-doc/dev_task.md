@@ -7610,3 +7610,5 @@ Cloud Run successfully entered MANUAL zero but omitted the previous automatic sc
 ### 2026-10-06 原工作樹草稿本地保存（HISTORY_ONLY）
 
 [DEV-057 草稿收斂／歷史保存](qa/DEV-057-preserved-workspace-drafts-2026-10-06.md)：RECONCILED_HISTORY_ONLY。原 WIP 程式／測試已排除並對齊 protected master；保存時原稿及 SHA manifest 不改，沒有新的產品修正／migration／部署，不改變正式結案或 DEV-122 延期判定。必要 CI 與 review 由本次文件 PR 精確來源證明。
+
+[DEV-075 固定帳號驗收](specs/DEV-075-identity-acceptance.md#固定測試帳號驗收待驗) · Platform DEV-026，P0 並行，尚待實測。
