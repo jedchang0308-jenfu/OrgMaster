@@ -901,7 +901,7 @@ S0 先保存 `git status --short` 與上述檔案 diff inventory；若這組變�
 | Slice | 實作內容 | Slice gate |
 |---|---|---|
 | S0 Baseline／lock | 確認 active contract、Git boundary、required／forbidden files；保存第 16.5 節 protected diff inventory，禁止覆寫使用者變更 | current dirty tree `52 test files／229 tests`、`npm run build` passed；HEAD `ad5f62b`；既存 bundle-size warning不屬本 DEV blocker |
-| S1 Pure contracts | 新增 route、command／projection、capability modules 與三個 tests | `npm test -- --run src/dutyConfigurationRoute.test.ts src/dutyConfiguration.test.ts src/dutyConfigurationCapability.test.ts src/organizationCommands.duty.test.ts src/duties.test.ts` |
+| S1 Pure contracts | 新增 route、command／projection、capability modules 與三個 tests | `npm test -- --run src/dutyConfigurationRoute.test.ts src/dutyConfiguration.test.ts src/organizationCommands.duty.test.ts src/duties.test.ts` |
 | S2 Minimal UI | 新增 Dock；完成 Drawer organization-chart variant、pending selector 與 CSS，尚不切 legacy routes | S1 gate＋`npm run build`；DOM inventory確認零第二份 Position select |
 | S3 Root integration／cutover | App route/history/current-state adapter、Toolbar mode、OrgNode projection、Inspector entry、mode isolation；移除 App prototype root wiring與 DutyCenter render branch | S1 targeted tests＋`src/dutyPlanningRoute.test.ts`、`src/managementMethodPrototypeRoute.test.ts`、`src/managementMethods/route.test.ts`、build |
 | S4 Failure／persistence | invalid normalization、readonly guards、pending conflict、command error、autosave error、409、focus／version cleanup；補 unit tests缺口 | 完整 `npm test -- --testTimeout=30000`＋build；所有 negative path state signature不變 |

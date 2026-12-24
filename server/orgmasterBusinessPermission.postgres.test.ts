@@ -7,7 +7,7 @@ import { applyGovernanceCommandV3, publicationSnapshotHash } from '../src/govern
 import { evaluateVerifiedPrincipalPermission } from '../src/governance/evaluatePermission'
 import type { GovernanceCommandV2, GovernanceDocumentV3 } from '../src/governance/types'
 // @ts-expect-error Existing JavaScript fixture creates and verifies a disposable cluster only.
-import { withAdministrationPostgresFixture, prepareAdministrationInitializationFixture, drainAdministrationFixtureEvents, createAdministrativeHumanFixture } from '../scripts/lib/dev070-administration-postgres-fixture.mjs'
+import { createAdditionalAdministrationTargetFixture, withAdministrationPostgresFixture, prepareAdministrationInitializationFixture, drainAdministrationFixtureEvents, createAdministrativeHumanFixture } from '../scripts/lib/dev070-administration-postgres-fixture.mjs'
 
 for (const includeV2Definitions of [false, true]) {
 it.skipIf(process.env.ORGMASTER_BUSINESS_PERMISSION_POSTGRES !== '1')(`registers business appointments through the real verified v3 writer without changing initialized admin definition/hash (v2 definitions: ${includeV2Definitions})`, async () => {
@@ -24,7 +24,9 @@ it.skipIf(process.env.ORGMASTER_BUSINESS_PERMISSION_POSTGRES !== '1')(`registers
     await platformFixture.initializePrincipalForAdministrationFixture({ database: platform, handle, principalId })
     const human = await createAdministrativeHumanFixture(fixture, { principalId })
     const permission = ORGMASTER_BUSINESS_PERMISSIONS[0]
-    const reader = { principalId: human.principalId, employeeId: human.employeeId }
+    const reader = await createAdditionalAdministrationTargetFixture(fixture, { employeeId: 'employee-three' })
+    expect(reader.principalId).not.toBe(human.principalId)
+    expect((await admin.query("SELECT principal_id FROM orgmaster_contract.v_active_principal_accounts_v1 WHERE principal_id=$1 AND employee_id=$2 AND employee_status='active'", [reader.principalId, reader.employeeId])).rowCount).toBe(1)
     const read = async () => (await admin.query(`SELECT payload,trim(canonical_sha256) revision FROM orgmaster_core.persistence_artifacts artifact
       JOIN orgmaster_core.persistence_authority authority ON artifact.batch_id=authority.active_batch_id WHERE artifact_key='orgmaster-governance.v3.json'`)).rows[0] as { payload: GovernanceDocumentV3; revision: string }
     const protectedDefinition = async () => (await admin.query(`SELECT orgmaster_core.administrative_protected_definition_v1(publication->'policy') definition,
@@ -60,11 +62,12 @@ it.skipIf(process.env.ORGMASTER_BUSINESS_PERMISSION_POSTGRES !== '1')(`registers
       document = await write({ ...document, activePolicyVersionId: version.id, publishedVersions: [...document.publishedVersions, version], draft: { ...document.draft, basePolicyVersionId: version.id } })
       expect(await protectedDefinition()).toEqual(initialDefinition)
     }
+    expect(evaluateVerifiedPrincipalPermission(document, human, permission.code).status).toBe('allowed')
     expect(allowed()).toBe('denied')
     await command({ type: 'UPSERT_PERMISSION', value: { ...permission } })
     await command({ type: 'UPSERT_APPLICATION_ROLE', value: { id: 'reviewer', applicationId: 'orgmaster', code: 'duty_reviewer', name: '職掌盤點主管', status: 'active', systemDefined: false } })
     await command({ type: 'SET_ROLE_PERMISSION_GRANT', value: { id: 'review-grant', roleId: 'reviewer', permissionId: permission.id, effect: 'allow' } })
-    const appointment = { id: 'review-appointment', applicationId: 'orgmaster', employeeId: human.employeeId, roleId: 'reviewer', roleCodeSnapshot: 'duty_reviewer', roleNameSnapshot: '職掌盤點主管', catalogVersion: null,
+    const appointment = { id: 'review-appointment', applicationId: 'orgmaster', employeeId: reader.employeeId, roleId: 'reviewer', roleCodeSnapshot: 'duty_reviewer', roleNameSnapshot: '職掌盤點主管', catalogVersion: null,
       status: 'active', validFrom: '2026-01-01T00:00:00.000Z', validTo: null, effectState: 'orgmaster-enforced' }
     await command({ type: 'UPSERT_ROLE_ASSIGNMENT', value: { ...appointment, scope: { kind: 'department', value: 'department-1' } } })
     await publish()

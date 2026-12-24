@@ -1456,7 +1456,7 @@ npm test -- src/components/workspace/adapters/MasterDataModuleAdapter.test.tsx s
 ### 26.4 S3 Duty／Process／typed relation
 
 ```powershell
-npm test -- src/components/workspace/adapters/DutyModuleAdapter.test.tsx src/components/workspace/adapters/ProcessModuleAdapter.test.tsx src/components/ProcessPlanningWorkbench.test.tsx src/components/ProcessDutyBridge.test.tsx src/workspace/relationPlacement.test.ts src/dutyConfiguration.test.ts src/dutyConfigurationCapability.test.ts src/dutyConfigurationRoute.test.ts src/dutyPlacement.test.ts src/dutyPlanning.test.ts src/dutyPlanningRoute.test.ts src/processPlanning.test.ts src/processPlanningCapability.test.ts src/processPlanningLayout.test.ts src/processPlanningRoute.test.ts src/organizationCommands.duty.test.ts src/organizationCommands.process.test.ts
+npm test -- src/components/workspace/adapters/DutyModuleAdapter.test.tsx src/components/workspace/adapters/ProcessModuleAdapter.test.tsx src/components/ProcessPlanningWorkbench.test.tsx src/components/ProcessDutyBridge.test.tsx src/workspace/relationPlacement.test.ts src/dutyConfiguration.test.ts src/dutyConfigurationRoute.test.ts src/dutyPlacement.test.ts src/dutyPlanning.test.ts src/dutyPlanningRoute.test.ts src/processPlanning.test.ts src/processPlanningRoute.test.ts src/organizationCommands.duty.test.ts src/organizationCommands.process.test.ts
 ```
 
 必含native＋keyboard三relation、Undo、reload、duplicate/noop/invalid、pending reassignment、三向selection、legacy alias與panel drag交叉negative。

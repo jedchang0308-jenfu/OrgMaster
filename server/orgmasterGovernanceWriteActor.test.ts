@@ -1,7 +1,11 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi, afterEach } from 'vitest'
 import { assertCurrentGovernanceWriteActor } from './orgmasterGovernanceWriteActor'
 import type { OrgmasterDatabase } from './orgmasterDatabase'
+import { loadGovernanceWriteSource } from './orgmasterGovernanceStore'
+import * as persistence from './orgmasterPersistenceRepository'
+import * as workspace from './orgmasterWorkspaceStore'
 
+// orgmasterGovernanceWriteActor
 const actor = { principalId: 'P', employeeId: 'E', issuer: 'issuer', subject: 'subject', bootstrap: false,
   sessionId: '00000000-0000-4000-8000-000000000057', principalAuthEpoch: 3,
   authenticatedAt: '2026-10-05T00:00:00.000Z', assuranceLevel: 'aal1' as const }
@@ -82,5 +86,42 @@ describe('governance native write actor recheck', () => {
     const { db } = database([[session], []])
     await expect(assertCurrentGovernanceWriteActor(db, actor, true)).rejects.toMatchObject({ code: 'IDENTITY_AUTHORITY_UNAVAILABLE' })
     await expect(assertCurrentGovernanceWriteActor({ query: vi.fn().mockRejectedValue(new Error('offline')) } as unknown as Pick<OrgmasterDatabase, 'query'>, actor, true)).rejects.toMatchObject({ code: 'IDENTITY_AUTHORITY_UNAVAILABLE' })
+  })
+})
+
+describe('orgmasterGovernanceWriteSource', () => {
+  afterEach(()=>vi.restoreAllMocks())
+  function sourceMocks(cloud=true){
+   vi.spyOn(persistence,'usesCloudSqlPersistence').mockReturnValue(cloud)
+   vi.spyOn(workspace,'getCurrentWorkspaceSource').mockResolvedValue({version:{id:'current',revision:'workspace-revision'},document:{savedAt:'2026-12-11T00:00:00.000Z',state:{employees:[],departments:[],roles:[],positions:[],assignments:[]}}} as never)
+  }
+  it('keeps an empty native authority explicit instead of restoring legacy eligibility',async()=>{
+   sourceMocks()
+   const query=vi.fn().mockResolvedValue({rows:[]})
+   vi.spyOn(persistence,'currentPersistenceTransactionDatabase').mockReturnValue({query} as never)
+   const source=await loadGovernanceWriteSource('unused')
+   expect(source.administrativePrincipals).toEqual([])
+   expect(source.workspaceRevision).toBe('workspace-revision')
+   expect(query).toHaveBeenCalledTimes(1)
+  })
+  it('propagates unavailable native authority without falling back to legacy policy',async()=>{
+   sourceMocks()
+   const failure=new Error('native authority unavailable')
+   vi.spyOn(persistence,'currentPersistenceTransactionDatabase').mockReturnValue({query:vi.fn().mockRejectedValue(failure)} as never)
+   await expect(loadGovernanceWriteSource('unused')).rejects.toBe(failure)
+  })
+  it('requires the existing writer transaction rather than borrowing a separate connection',async()=>{
+   sourceMocks()
+   const failure=new Error('PERSISTENCE_WRITE_FAILED')
+   vi.spyOn(persistence,'currentPersistenceTransactionDatabase').mockImplementation(()=>{throw failure})
+   await expect(loadGovernanceWriteSource('unused')).rejects.toBe(failure)
+  })
+  it('keeps file-only legacy development independent of native database authority',async()=>{
+   sourceMocks(false)
+   const transaction=vi.spyOn(persistence,'currentPersistenceTransactionDatabase')
+   const source=await loadGovernanceWriteSource('unused')
+   expect(source.administrativePrincipals).toBeUndefined()
+   expect(source.workspaceVersionId).toBe('current')
+   expect(transaction).not.toHaveBeenCalled()
   })
 })
