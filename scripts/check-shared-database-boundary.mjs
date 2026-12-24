@@ -84,7 +84,7 @@ function validateGovernedMigration(sql, filePath, config) {
     }
 
     const executableSql = stripSqlComments(sql)
-    const dev023Staging = ['009_dev023_staging_app_readers.sql','010_dev023_staging_ai_login.sql','011_dev023_staging_session.sql','012_dev023_staging_workspace.sql','013_dev023_staging_notification.sql','014_dev023_staging_fms_projection.sql','015_dev023_staging_withdrawal_receipt.sql']
+    const dev023Staging = ['009_dev023_staging_app_readers.sql','010_dev023_staging_ai_login.sql','011_dev023_staging_session.sql','012_dev023_staging_workspace.sql','013_dev023_staging_notification.sql','014_dev023_staging_fms_projection.sql','015_dev023_staging_withdrawal_receipt.sql','016_dev023_staging_release_jfs9001.sql']
       .some(file => label === config.stagingMigrationDir + '/' + file)
     const stagingTargetChecks = [
       [/\bcurrent_database\s*\(\s*\)[\s\S]{0,120}'jenfu_stg'/iu, 'current_database() must be pinned to jenfu_stg'],
