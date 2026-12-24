@@ -1587,3 +1587,7 @@ DEV-038 的根網址預設請求保留舊版逐字回應。另以同一 canonica
 後續受保護發布先使用原生 `--prepare-only` 取得 release-intent.json 的 releaseId 與檔案 SHA-256。透過既有 `orgmaster-prod-migration-runner` 的 args 覆寫執行 `--operation-mode,DEV025_NOTICE,<releaseId>,<sha256>,read`。此處逗點區隔 argv。讀回 generation 後可將末項 read 改為 `schedule,<generation>,<UUIDv4>,<all|writes>,<startsAt>,<expiresAt>`、`reschedule,<generation>,<相同UUID>,<all|writes>,<startsAt>,<expiresAt>` 或 `cancel,<generation>,<相同UUID>`。UTC 時間須為未來且有效期不得超過該次發布期限。收據依執行識別寫在 `receipts/releases/<releaseId>/<sha256>/notice-<execution>.json`，結果不明先 read，禁止盲目重送。依原生 resume-capsule-ref 在期限內發布。公告起點到達即停止提示，維護只由真實服務狀態確認，公開投影不含 releaseId、摘要及 generation。
 
 DEV-025 正式 canonical 以同一次發布驗證登入，在登出前讀取 `/api/orgmaster/governance/session` 核對本人及 `orgmaster.identity.view`，再用 `/api/orgmaster/governance/?view=current` 核對生效連結格式及遮罩。兩次查詢之間允許合法版本切換。沒有固定員工或筆數要求，收據只記檢查項目及狀態，不保存回應。候選 Workflow 維持原生本人查詢及匿名拒絕驗證。
+
+## DEV-075 正式登入與撤權遷移
+
+ProJet 0070 就緒後，OrgMaster 以 `--dev075-ai-access-append` 搭配同版 `--tool-image-rotation-ref` 執行 full_release。僅從已發布的 140 筆基線原子追加 143_dev057、144_dev075，保留原 143_dev025。固定來源與 SQL 摘要，僅接受套用 2 筆或完整 142 筆重驗，拒絕部分套用、跨庫拒絕證據缺失及 migration_only。故障先讀回，沿用既有回復流程，不下修資料庫。此規劃不代表已發布。

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { EFFECTIVE_ENTRY, RELEASE_NOTICE_ENTRY } from './lib/dev025-release-notice-contract.mjs'
+import { AI_ACCESS_ENTRIES, EFFECTIVE_ENTRY, RELEASE_NOTICE_ENTRY } from './lib/dev025-release-notice-contract.mjs'
 import { GOVERNANCE_READ_ENTRIES } from './lib/dev057-governance-read-migration.mjs'
 import { ERP_EXPENSE_ENTRIES, ERP_EXPENSE_MODE } from './lib/dev057-erp-expense-migration.mjs'
 import { UNIFIED_ROOT_ENTRY, UNIFIED_ROOT_ENTRIES, UNIFIED_ROOT_MODE } from './lib/dev070-unified-root-migration.mjs'
@@ -26,7 +26,7 @@ async function main() {
   assertDev040V3Profile(profile, n1c)
   const args = parseOwnerStageArgs(process.argv.slice(2), profile.artifact.releaseBucket)
   const transport = createOwnerTransport({ token: process.env.GOOGLE_OAUTH_ACCESS_TOKEN ?? '' })
-  const sourceFiles = sourceRevision => new Map([...profile.migrations.entries,...ERP_EXPENSE_ENTRIES,...(revisionHasNameReader(root,sourceRevision)?[PROJET_NAME_ENTRY]:[]),...(revisionHasNameReader(root,sourceRevision,UNIFIED_ROOT_ENTRY)?UNIFIED_ROOT_ENTRIES:[]),...(revisionHasNameReader(root,sourceRevision,RELEASE_NOTICE_ENTRY)?[RELEASE_NOTICE_ENTRY]:[]),...(revisionHasNameReader(root,sourceRevision,EFFECTIVE_ENTRY)?[EFFECTIVE_ENTRY]:[]),...GOVERNANCE_READ_ENTRIES].map(entry => [entry.path, readGitBlob(root, entry.path, sourceRevision)]))
+  const sourceFiles = sourceRevision => new Map([...profile.migrations.entries,...ERP_EXPENSE_ENTRIES,...(revisionHasNameReader(root,sourceRevision)?[PROJET_NAME_ENTRY]:[]),...(revisionHasNameReader(root,sourceRevision,UNIFIED_ROOT_ENTRY)?UNIFIED_ROOT_ENTRIES:[]),...(revisionHasNameReader(root,sourceRevision,RELEASE_NOTICE_ENTRY)?[RELEASE_NOTICE_ENTRY]:[]),...(revisionHasNameReader(root,sourceRevision,EFFECTIVE_ENTRY)?[EFFECTIVE_ENTRY]:[]),...AI_ACCESS_ENTRIES.filter(entry=>revisionHasNameReader(root,sourceRevision,entry)),...GOVERNANCE_READ_ENTRIES].map(entry => [entry.path, readGitBlob(root, entry.path, sourceRevision)]))
   const buildMigrationBundle = (sourceRevision, context = {}) => {
     const files = sourceFiles(sourceRevision)
     return buildDev040OwnerMigrationBundle(profile, buildOrgmasterPackage(n1c), files, sourceRevision, context)

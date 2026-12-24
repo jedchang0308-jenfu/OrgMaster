@@ -66,3 +66,7 @@ OrgMaster ea871fd 加本次測試、Platform 9aeee0fb。STG ecceac2 已確認 PD
 OrgMaster 既有工作 orgmaster-stg-migration-runner 的唯讀執行 6wgl8 確認 02～05 主帳號及編號未占用。經現行版原生建員、在職及目錄連結，未指派職位、部門、管理或財務權。TEST-04 初次查詢在停用時回 404，啟用後遇版本衝突，重新載入再查詢後保存成功。
 
 pjncp 與 8jhbj 按主帳號和完整員工編號交叉讀回，每組各一筆。TEST-01（JFS9901）為 active，TEST-02～05（JFS9902～9905）均為 directory_linked_pending_auth。介面「已連結」只證明目錄已保存。後續須隔離登入、確認有效身分，再驗限時主管、跨部門協作、無權拒絕及停用復職後舊交接拒絕。現行組織尚無測試部門或職位，以上四項未通過驗收。
+
+## DEV-075 正式登入與撤權遷移
+
+ProJet 0070 就緒後，OrgMaster 以 `--dev075-ai-access-append` 搭配同版 `--tool-image-rotation-ref` 執行 full_release。僅從已發布的 140 筆基線原子追加 143_dev057、144_dev075，保留原 143_dev025。固定來源與 SQL 摘要，僅接受套用 2 筆或完整 142 筆重驗，拒絕部分套用、跨庫拒絕證據缺失及 migration_only。故障先讀回，沿用既有回復流程，不下修資料庫。此規劃不代表已發布。

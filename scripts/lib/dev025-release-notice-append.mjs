@@ -1,5 +1,5 @@
 import { canonicalize, createMigrationBundle, sha256 } from './dev012-production-migration-runner.mjs'
-import { assertEffectiveEntries, EFFECTIVE_ENTRY, RELEASE_NOTICE_ENTRY, assertNoticeEntries } from './dev025-release-notice-contract.mjs'
+import { AI_ACCESS_MODE, assertAiAccessEntries, AI_ACCESS_ENTRIES, assertEffectiveEntries, EFFECTIVE_ENTRY, RELEASE_NOTICE_ENTRY, assertNoticeEntries } from './dev025-release-notice-contract.mjs'
 import { sourceSha256, unwrapMigrationTransaction } from './dev040-orgmaster-independent-release.mjs'
 
 export { RELEASE_NOTICE_ENTRY }
@@ -13,15 +13,18 @@ export function releaseNoticeEntry(bytes) {
 }
 
 export function assertReleaseNoticeAppend(before, after, sourceRevision, bytes, effective = false) {
-  const order = effective ? EFFECTIVE_ENTRY.order : RELEASE_NOTICE_ENTRY.order
-  if (after.entries?.length !== order || canonicalize(before.entries) !== canonicalize(after.entries.slice(0,order-1))) throw Error('NOTICE_APPEND_DRIFT')
-  if (effective) assertEffectiveEntries(after.entries)
+  const aiAccess = effective === AI_ACCESS_MODE
+  const pending = aiAccess ? AI_ACCESS_ENTRIES.length : 1
+  const order = aiAccess ? AI_ACCESS_ENTRIES.at(-1).order : effective ? EFFECTIVE_ENTRY.order : RELEASE_NOTICE_ENTRY.order
+  if (after.entries?.length !== order || canonicalize(before.entries) !== canonicalize(after.entries.slice(0,order-pending))) throw Error('NOTICE_APPEND_DRIFT')
+  if (aiAccess) assertAiAccessEntries(after.entries)
+  else if (effective) assertEffectiveEntries(after.entries)
   else assertNoticeEntries(after.entries)
-  if (before.entries.length !== order-1 ||
+  if (before.entries.length !== order-pending ||
       canonicalize(before) !== canonicalize(createMigrationBundle({ target: owner, sourceRevision: before.sourceRevision,
         entries: before.entries }).bundle)) throw Error('NOTICE_BASELINE_DRIFT')
-  const expected = createMigrationBundle({ target: owner, sourceRevision, entries: [...before.entries, bytes ? releaseNoticeEntry(bytes) : after.entries[order-1]] })
+  const expected = createMigrationBundle({ target: owner, sourceRevision, entries: [...before.entries, ...(bytes ? [releaseNoticeEntry(bytes)] : after.entries.slice(order-pending))] })
   if (canonicalize(after) !== canonicalize(expected.bundle)) throw Error('NOTICE_APPEND_DRIFT')
   const { sourceRevision: revision, manifestSha256, ...body } = after
-  return { migrationDisposition: 'FORWARD_APPLY', pendingMigrationCount: 1, migrationInputsSha256: sha256(canonicalize(body)) }
+  return { migrationDisposition: 'FORWARD_APPLY', pendingMigrationCount: pending, migrationInputsSha256: sha256(canonicalize(body)) }
 }
