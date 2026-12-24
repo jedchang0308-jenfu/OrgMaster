@@ -36,9 +36,33 @@ export function assertNoticeEntries(entries) {
       sha256(Buffer.from(sqlBase64,'base64')) !== identity.appliedSha256) throw Error('NOTICE_APPEND_DRIFT')
 }
 
+export const AI_ACCESS_MODE = 'DEV075_AI_ACCESS_APPEND'
+export const AI_ACCESS_SLICE = '075-AI-ACCESS'
+export const AI_ACCESS_ENTRIES = Object.freeze([
+  Object.freeze({ order: 141, version: 'dev057-orgmaster-143', name: 'dev057_principal_login_eligibility',
+    path: 'db/migrations/143_dev057_principal_login_eligibility.sql',
+    sourceSha256: 'fb3a6a7b017d8c53fbc2e0cea53908c20e81888ce442c865fa14c4b6c68f15a0',
+    appliedSha256: '631cbcf6114918b70cc99341e65566030bbda5bfd6050539478afb1205286174' }),
+  Object.freeze({ order: 142, version: 'dev075-orgmaster-144', name: 'dev075_projed_withdrawal_receipt',
+    path: 'db/migrations/144_dev075_projed_withdrawal_receipt.sql',
+    sourceSha256: '683cfeccf71ad7adb4ed5c2dc264029d035f6dfc309456061bf165da8f7ab74f',
+    appliedSha256: '488330249d8aa43e7f96538af068a434d9f7f3146fc20751d0d843bacefe348b' }),
+])
+export const AI_ACCESS_REMEDIATION = Object.freeze({ kind: 'AI_ACCESS', migrationEntries: AI_ACCESS_ENTRIES })
+export function assertAiAccessEntries(entries) {
+  if (entries?.length !== AI_ACCESS_ENTRIES.at(-1).order) throw Error('AI_ACCESS_APPEND_DRIFT')
+  assertEffectiveEntries(entries.slice(0, EFFECTIVE_ENTRY.order))
+  for (const entry of AI_ACCESS_ENTRIES) {
+    const { sqlBase64, ...identity } = entries[entry.order - 1]
+    if (canonicalize(identity) !== canonicalize(entry) ||
+        sha256(Buffer.from(sqlBase64,'base64')) !== entry.appliedSha256) throw Error('AI_ACCESS_APPEND_DRIFT')
+  }
+}
+
 export function noticeAuthority(readiness, authorization, intent) {
+  const aiAccess = readiness?.devId === 'DEV-075'
   const effective = readiness?.slice === EFFECTIVE_SLICE
-  const remediation = effective ? EFFECTIVE_REMEDIATION : NOTICE_REMEDIATION
+  const remediation = aiAccess ? AI_ACCESS_REMEDIATION : effective ? EFFECTIVE_REMEDIATION : NOTICE_REMEDIATION
   const deny = () => { throw Error('NOTICE_AUTHORITY_INVALID') }
   if (readiness?.schemaVersion !== 'orgmaster.routine-release-readiness.v1' ||
       authorization?.schemaVersion !== 'orgmaster.routine-release-authorization.v1' ||
@@ -46,7 +70,7 @@ export function noticeAuthority(readiness, authorization, intent) {
       !intent?.baselineIntentRef || intent.dbFreeMaintenance || intent.principalOnlyRecovery) deny()
   for (const row of [readiness, authorization]) {
     const ref = row.toolRotationRef
-    if (row.devId !== 'DEV-025' || row.slice !== (effective ? EFFECTIVE_SLICE : NOTICE_SLICE) || row.ownerApplicationId !== 'orgmaster' ||
+    if (row.devId !== (aiAccess ? 'DEV-075' : 'DEV-025') || row.slice !== (aiAccess ? AI_ACCESS_SLICE : effective ? EFFECTIVE_SLICE : NOTICE_SLICE) || row.ownerApplicationId !== 'orgmaster' ||
         row.sourceRevision !== intent.sourceRevision || row.releaseId !== intent.releaseId ||
         canonicalize(row.remediation) !== canonicalize(remediation) || row.appArtifactReuse ||
         canonicalize(row.baselineIntentRef) !== canonicalize(intent.baselineIntentRef) ||
@@ -54,5 +78,5 @@ export function noticeAuthority(readiness, authorization, intent) {
         ref.uri !== 'gs://jenfu-platform-prod-orgmaster-release/receipts/tool-rotations/' + intent.sourceRevision + '/app-infra.json' ||
         canonicalize(ref) !== canonicalize(intent.infraReceiptRef)) deny()
   }
-  return { releaseMode: effective ? EFFECTIVE_MODE : NOTICE_MODE, remediation }
+  return { releaseMode: aiAccess ? AI_ACCESS_MODE : effective ? EFFECTIVE_MODE : NOTICE_MODE, remediation }
 }
