@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
 import { crc32cBase64 } from './lib/dev012-production-migration-runner.mjs'
-import { assertControllerImageResolutionProof, assertRuntimeConfig, buildRuntimeConfig, createOwnerTransport, sha256 } from './lib/dev012-owner-release-runtime.mjs'
+import { assertControllerImageResolutionProof, assertRuntimeConfig, buildRuntimeConfig, ownerFailureContext, createOwnerTransport, sha256 } from './lib/dev012-owner-release-runtime.mjs'
 import { DEV060_RELEASE_MODE } from './lib/dev060-fms-catalog-activation-migration.mjs'
 import {DEV070_RELEASE_MODE} from './lib/dev070-administration-migration.mjs'
 
@@ -863,4 +863,65 @@ test('aligned-new assessment requires source identity; unrelated or escalated sc
     await assert.rejects(() => make(changed).waitArtifactEvidence({ profile, sourceRevision: H40, artifactDigest: digest, deadlineAt: '2999-01-01T00:00:00.000Z' }), /ARTIFACT_POLICY_FAILED/u)
   }
   assert.equal(writes, 0)
+})
+
+test('owner run readback keeps its failure code and discloses only safe categories', async () => {
+  const profile = { application: { repository: 'owner/repo' } }
+  for (const [reason, response] of [
+    ['HTTP_403', () => new Response('private-body', { status: 403 })],
+    ['ID_MISMATCH', () => Response.json({ id: 98 })],
+    ['TRANSPORT', () => { throw Object.assign(new Error('private-body'), { name: 'private-name' }) }],
+  ]) {
+    const transport = createOwnerTransport({ token: 'x'.repeat(32), fetchImpl: async () => response() })
+    await assert.rejects(transport.readOwnerRun(profile, 'https://api.github.com/repos/owner/repo/actions/runs/99'), error => {
+      assert.equal(error.code, 'CONTROL_OWNER_RUN_READBACK_FAILED')
+      assert.equal(ownerFailureContext(error), ' [GITHUB_RUN ' + reason + ']')
+      return true
+    })
+  }
+  assert.equal(ownerFailureContext(new Error('private-body')), '')
+})
+
+test('provider write errors have no automatic replay and no private path in diagnostic', async () => {
+  for (const status of [403, 503]) {
+    let calls = 0
+    const transport = createOwnerTransport({ token: 'x'.repeat(32), fetchImpl: async () => {
+      calls++
+      return new Response('private-body', { status })
+    } })
+    await assert.rejects(transport.request('https://cloudbuild.googleapis.com/private?secret=x', { method: 'POST' }), error => {
+      assert.equal(error.code, status === 403 ? 'DENIED' : 'OUTCOME_UNKNOWN')
+      assert.equal(ownerFailureContext(error), ' [cloudbuild HTTP_' + status + ']')
+      return true
+    })
+    assert.equal(calls, 1)
+  }
+})
+
+test('release identity diagnostics use only site labels and bounded error classes', async () => {
+  const { OwnerReleaseError } = await import('./lib/dev012-owner-release-runtime.mjs')
+  const hint = (code, detail) => ownerFailureContext(new OwnerReleaseError(code, detail))
+  for (const key of ['REFRESH_TOKEN', 'API_KEY']) {
+    assert.equal(hint('HTTP_SUITE_CREDENTIAL_MISSING', 'DEV012_ORGMASTER_FIREBASE_' + key), ' [production ' + key + '_MISSING_OR_INVALID]')
+  }
+  assert.equal(hint('HTTP_SUITE_CREDENTIAL_MISSING', 'private'), ' [CHECK_REQUIRED_BINDING]')
+  assert.equal(hint('AUTH_SMOKE_TOKEN_REFRESH_FAILED', 'private'), ' [ORGMASTER CHECK_IDENTITY]')
+  assert.equal(hint('AUTH_SMOKE_SESSION_FAILED', '401'), ' [ORGMASTER HTTP_401]')
+  assert.equal(hint('AUTH_SMOKE_RELOAD_FAILED', '403'), ' [ORGMASTER HTTP_403]')
+})
+
+test('46490822078 provider refusal and uncertain response never replay the request', async () => {
+  for (const status of [403, 503]) {
+    let calls = 0
+    const transport = createOwnerTransport({ token: 'x'.repeat(32), fetchImpl: async () => {
+      calls++
+      return new Response('private-body', { status })
+    } })
+    await assert.rejects(transport.request('https://sqladmin.googleapis.com/private?secret=x'), error => {
+      assert.equal(error.code, status === 403 ? 'DENIED' : 'OUTCOME_UNKNOWN')
+      assert.equal(ownerFailureContext(error), ' [sqladmin HTTP_' + status + ']')
+      return true
+    })
+    assert.equal(calls, 1)
+  }
 })
