@@ -4,6 +4,15 @@
 
 **責任**　OrgMaster 管身分關聯、資格版本、任用與撤權。從 [DEV-057](DEV-057-identity-and-grant-contract-boundary.md)、[原生登錄](../../server/orgmasterProjedPrincipalService.ts)及 [DEV-074](DEV-074-platform-ai-connections.md) 接手。Platform 管登入，ProJet 管看板。Google 身分、有效員工關聯和外部業務資格分別核對。
 
+<a id="on-demand-ai"></a>
+### 2026-12-26　身分與任用按需驗收
+
+依 [Platform DEV-023 按需判定](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-023-unified-ai-access.md#on-demand-ai) 及 [AI 與真人同進同出](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#ai-follows-human)。本輪為核定工作，未舉證項維持待驗。
+
+先向 Platform 提供同一人的有效身分、員工或外部關聯及版本。用 TEST-05 驗停用、復職、事件延遲及晚到重送，舊登入與舊 AI 全程不可讀，撤權回執完整且本人重新核身後才驗新連線。
+
+TEST-02 在 STG 完成換證，但工具目錄缺本人任職及職掌，身分准入回 403。先查身分篩選與工作區資格的相依，再用 TEST-02、03 對照本人任用。不得為補齊工具授予工作區、他人或管理權。此項獨立於外部看板續用。
+
 ## P0 · 先提供身分基線
 
 與 Platform 約定拋棄式庫及穩定合成人員，和私站入口並行。建超管、一般員工、外部待核准與已核准、拒絕、到期、撤權、停用，以及同名不同人的對照。記錄預期本人、發行者、員工關聯、資格版本、資源與期限。原生測試入口重置兩輪後資格相同，舊會話與交接均失效。不得引用正式任用、真實員工資料或以電郵猜測員工編號。

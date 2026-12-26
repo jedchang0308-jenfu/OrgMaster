@@ -2,7 +2,7 @@
 
 <a id="acceptance-dev-075"></a>
 
-- **DEV-075 · 待實作與驗證**　[身分、外部核准與撤權驗收](specs/DEV-075-identity-acceptance.md)。先建固定人員、核准與撤權版本，供各站比對。相依及驗收見 [Platform DEV-026](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#owners)。
+- **DEV-075 · [按需驗收](specs/DEV-075-identity-acceptance.md#on-demand-ai)**　[身分、外部核准與撤權驗收](specs/DEV-075-identity-acceptance.md)。先建固定人員、核准與撤權版本，供各站比對。相依及驗收見 [Platform DEV-026](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#owners)。
 
 - **DEV-057 / Platform DEV-023 P1-1**　[本人登入資格](specs/DEV-057-identity-and-grant-contract-boundary.md#login-eligibility) 候選 143。PG 18.4 合成輸入的登入與拒絕 22/22、外部資格隔離回歸 11/11、DEV-074 39+3 通過。Platform 統籌候選整合，未正式發布。
 
