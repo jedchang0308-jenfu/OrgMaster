@@ -78,3 +78,9 @@ ProJet 0070 就緒後，OrgMaster 以 `--dev075-ai-access-append` 搭配同版 `
 OrgMaster 58cee45f 加本次 server/aiAppApi.test.ts，Platform e6e99ac0 與正式 af5eec97 同樹。合成兩位同名員工，平行呼叫 employment.current.mine、duties.current.mine。組長只見本部門及兩筆職掌。協作員看見本職和另一部門的支援兼任，沒有組長職掌。指定他人的 employeeId 被拒絕，400 且無資料。組長任期結束不影響協作員，兼任結束只剩本職與本部門。
 
 首次合成資料覆蓋部門導致 503，改為保留原部門。首次開啟回執測試漏設 OrgMaster 根目錄，補入 DEV023_ORGMASTER_QA_ROOT、DEV023_PLATFORM_QA_ROOT 及 DEV023_LOST_FINAL_CHECK=1 後全檔 19/19，tsc --noEmit 通過。此為隔離 HTTP、合成工作階段與原生資料讀取，回執使用拋棄式 PostgreSQL。未重設 STG 任用，未以真人帳號查詢，未變更正式行為。STG 本人任職正例仍待實測。
+
+### 本人任職與職掌查詢（DEV-074、Platform DEV-023）
+
+OrgMaster 啟用且已通過既有登入、有效員工映射與撤權檢查時，`employment.current.mine`、`duties.current.mine` 使用 `self_current`。只由已核身工作階段選取本人，按台灣當日現行有效任用投影，不接受指定人員或版本。回傳排除工作階段與登入提供者欄位。工作區、完整版本、草稿、治理紀錄與寫入權維持原判權。描述版本升為 v5，舊描述須刷新。
+
+TEST-02 與 TEST-03 無須取得工作區角色。比對各自主管、跨部門任用及解除結果，確認不可指定他人或取得工作區內容。未綁定員工、停用、撤權或來源不可確認時不可讀取。隔離合成結果與 STG 真實帳號分開記錄。

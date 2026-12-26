@@ -6,6 +6,7 @@ import { randomUUID, generateKeyPairSync } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAiAppMiddleware, type AiAppRuntime } from './aiAppApi'
 import { AI_CONTRACT, AiAppError, type AiHandoff } from './aiAppContract'
+import { allowsCurrentSelf } from './aiAppRuntime'
 import { createNativeCall } from './aiNativeOperations'
 import { createOrgmasterApiMiddleware } from './orgmasterApi'
 import { createOrgDocumentFile } from '../src/documentStorage'
@@ -40,7 +41,7 @@ function request(operation:string,input:unknown={},operationId?:string) {return 
 async function setup() {
   const {root,state}=await dutyWorkspace(closes),store=isolatedStore(),proof=handoff()
   let version='policy-one',permitted=true
-  const runtime:AiAppRuntime={origin:'http://127.0.0.1:12123',environment:'local',store,native:createNativeCall([createWorkbenchPreferenceMiddleware(root),createOrgmasterApiMiddleware(root)],'http://127.0.0.1:12123'),
+  const runtime:AiAppRuntime={root,origin:'http://127.0.0.1:12123',environment:'local',store,native:createNativeCall([createWorkbenchPreferenceMiddleware(root),createOrgmasterApiMiddleware(root)],'http://127.0.0.1:12123'),
     verifyWorkload:async(req)=>{if(req.headers.authorization!=='test-verified-workload')throw new AiAppError(401,'unauthenticated')},exchange:vi.fn(async()=>proof),
     resolve:async()=>({version,allowed:()=>permitted}),authority:async()=>({version,allowed:()=>permitted})}
   const call=await listen(runtime),session=await store.create(proof,version)
@@ -81,7 +82,7 @@ describe('DEV-074 AI owner / native projections',()=>{
     expect(resolveAuthority).toHaveBeenCalledTimes(1)
     expect(result.status).toBe(200)
     expect(result.body.checkedInvoke).toBe(true)
-    expect(result.body.descriptorVersion).toMatch(/^orgmaster\.ai\.v4\.[a-f0-9]{64}$/)
+    expect(result.body.descriptorVersion).toMatch(/^orgmaster\.ai\.v5\.[a-f0-9]{64}$/)
     expect(result.body.operations).toHaveLength(80)
     expect(result.body.operations.every((row:any)=>row.inputSchema.type==='object')).toBe(true)
     const operation=(name:string)=>result.body.operations.find((row:any)=>row.name===name)
@@ -142,6 +143,30 @@ describe('DEV-074 AI owner / native projections',()=>{
     expect(result.body.data[0]).toMatchObject({employeeId:principal.employeeId,principalId:principal.principalId,versionId:'current',title:'duty-one'})
     expect(result.body.data[0].assignments[0].id).toBe('assignment-one');expect(result.body.completeness.state).toBe('complete')
     expect(f.runtime.exchange).not.toHaveBeenCalled()
+  })
+  it('DEV-075 limits a self-only employee to current projections without session metadata',async()=>{
+    const f=await setup()
+    let active=true
+    f.runtime.authority=async()=>({version:'policy-one',allowed:op=>allowsCurrentSelf(op,principal,active)})
+    const describe=async()=> (await f.call('describe',undefined,f.token)).body
+    const catalog=await describe()
+    expect(catalog.operations.map((o:{name:string})=>o.name).sort()).toEqual(['duties.current.mine','employment.current.mine'])
+    const checked=(name:string,input={})=>f.call('invoke-checked',{...request(name,input),expectedDescriptorVersion:catalog.descriptorVersion,expectedKind:'query'},f.token)
+    const result=await checked('employment.current.mine')
+    expect(result.status).toBe(200)
+    expect(Object.keys(result.body.data[0]).sort()).toEqual(['assignments','departments','employee','employeeId','positions','principalId','revision','updatedAt','versionId'])
+    expect((await checked('duties.current.mine')).status).toBe(200)
+    for(const name of ['workspace.index','workspace.version.read','governance.audit.read','duties.map.read']){
+      expect((await checked(name,name.endsWith('.read')&&name!=='governance.audit.read'?{id:'current'}:{})).status).toBe(403)
+    }
+    expect((await checked('employment.current.mine',{employeeId:'employee-other'})).status).toBe(400)
+    f.runtime.authority=async()=>({version:'policy-one',allowed:op=>allowsCurrentSelf(op,{...principal,employeeId:''},true)})
+    expect((await describe()).operations).toEqual([])
+    expect((await checked('duties.current.mine')).status).toBe(403)
+    f.runtime.authority=async()=>({version:'policy-one',allowed:op=>allowsCurrentSelf(op,principal,active)})
+    active=false
+    expect((await describe()).operations).toEqual([])
+    expect((await checked('employment.current.mine')).status).toBe(403)
   })
   it('DEV-075 isolates current duties across departments and ends only the temporary assignment',async()=>{
     const f=await setup()

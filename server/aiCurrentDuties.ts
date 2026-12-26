@@ -10,7 +10,7 @@ export function currentEmploymentMine(selected: WorkspaceDocumentResult, identit
   const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(now))
   const assignments = state.assignments.filter(row => row.employeeId === employee.id && isAssignmentActive(row, date)
     && state.positions.some(position => position.id === row.positionId && position.status === 'active'))
-  return {...identity,employee,assignments,positions:state.positions.filter(row=>assignments.some(assignment=>assignment.positionId===row.id)),
+  return {principalId:identity.principalId,employeeId:identity.employeeId,employee,assignments,positions:state.positions.filter(row=>assignments.some(assignment=>assignment.positionId===row.id)),
     departments:state.departments.filter(row=>employee.departmentIds.includes(row.id)||state.positions.some(position=>position.departmentId===row.id&&assignments.some(assignment=>assignment.positionId===position.id))),
     versionId:selected.version.id,revision:selected.version.revision,updatedAt:selected.version.updatedAt}
 }

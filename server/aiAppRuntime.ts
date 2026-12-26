@@ -39,6 +39,11 @@ function origin(value:string|undefined,local:boolean) {
   catch{throw new Error('ORGMASTER_AI_ORIGIN_INVALID')}
 }
 
+export function allowsCurrentSelf(operation:NativeOperation, identity:{principalId:string;employeeId:string}, active:boolean) {
+  return Boolean(active && identity.principalId && identity.employeeId && operation.permission==='self_current' &&
+    operation.kind==='query' && (operation.name==='employment.current.mine'||operation.name==='duties.current.mine'))
+}
+
 export function createAiAppRuntime(root:string,auth:OrgmasterAuthRuntime,environment:NodeJS.ProcessEnv=process.env):AiAppRuntime|undefined {
   if(environment.ORGMASTER_AI_ENABLED!=='1')return undefined
   assertAiDeploymentConfiguration(environment)
@@ -89,6 +94,7 @@ export function createAiAppRuntime(root:string,auth:OrgmasterAuthRuntime,environ
       operation.name.startsWith('privileged_assignments.')&&operation.name!=='privileged_assignments.command.read'?hasCrossAppOverride(document,actor,now):
       operation.permission==='authenticated'?true:operation.permission==='platform_admin'?rootAccess:
       operation.permission==='native_admin'?Boolean(policy&&hasAdministrativeGrant(policy,identity.principalId,identity.employeeId,'orgmaster',now)):
+      operation.permission==='self_current'?allowsCurrentSelf(operation,identity,Boolean(policy?.applications.some(app=>app.id==='orgmaster' && app.status==='active'))):
       operation.permission==='workspace'?hasEffectiveOrgmasterWorkspaceRole(document,actor,now):
       operation.permission==='method_attachment'?['orgmaster.management_method.read_readable','orgmaster.management_method.read_draft'].some(code=>evaluateVerifiedPrincipalPermission(document,actor,code,{now}).status==='allowed'):
       evaluateVerifiedPrincipalPermission(document,actor,operation.permission,{now}).status==='allowed'
@@ -103,7 +109,7 @@ export function createAiAppRuntime(root:string,auth:OrgmasterAuthRuntime,environ
     return {version,equivalentVersions,allowed}
   }
   return {
-    origin:appOrigin,environment:deploymentEnvironment,store:createAiPostgresStore(pepper,deploymentEnvironment),native:createNativeCall(native,appOrigin),
+    root,origin:appOrigin,environment:deploymentEnvironment,store:createAiPostgresStore(pepper,deploymentEnvironment),native:createNativeCall(native,appOrigin),
     async scope(run){
       if(!database||!localDb)return run()
       // Reuse the established disposable local target and least-privilege rules.

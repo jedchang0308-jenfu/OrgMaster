@@ -8,7 +8,7 @@ import { currentDutiesMine, currentEmploymentMine } from './aiCurrentDuties'
 import { AiAppError, recordSchema, pageSchema, validated } from './aiAppContract'
 import type { OrgmasterSession } from './orgmasterSessionRepository'
 import { setVerifiedRequestIdentity, setTrustedRequestIdentityRevalidator } from './orgmasterRequestIdentity'
-import type { OrgWorkspaceIndex, WorkspaceDocumentResult } from '../src/versionWorkspace'
+import { getWorkspaceIndex, openWorkspace } from './orgmasterWorkspaceStore'
 import { WORKBENCH_PREFERENCE_MODULES } from './workbenchPreferenceRepository'
 
 const object = z.record(z.string(), z.unknown())
@@ -23,8 +23,8 @@ const governance = '/api/orgmaster/governance'
 const id = (value: string) => encodeURIComponent(value)
 /** Closed mappings to native operations. No caller supplied URL, method, SQL or actor. */
 export const nativeOperations: NativeOperation[] = [
-  { name:'duties.current.mine',kind:'query',resourceType:'duty',description:'本人在現行版、台灣當日有效任職的職掌；含所有責任類型及穩定關聯',permission:'workspace',input:pageSchema },
-  { name:'employment.current.mine',kind:'query',resourceType:'employment',description:'本人現行Employee、有效任職及職位/部門；即使未配置職掌也可核對身分與任職',permission:'workspace',input:pageSchema },
+  { name:'duties.current.mine',kind:'query',resourceType:'duty',description:'本人在現行版、台灣當日有效任職的職掌；含所有責任類型及穩定關聯',permission:'self_current',input:pageSchema },
+  { name:'employment.current.mine',kind:'query',resourceType:'employment',description:'本人現行Employee、有效任職及職位/部門；即使未配置職掌也可核對身分與任職',permission:'self_current',input:pageSchema },
   { name:'workspace.index',kind:'query',resourceType:'workspace',description:'現行、草稿及封存版本索引；loadStatus failed 不代表空資料',permission:'workspace',input:pageSchema,route:()=>({path:workspace}) },
   { name:'workspace.version.read',kind:'query',resourceType:'workspace',description:'指定版本全部組織資料、員工、部門、任職、職掌、流程、風險、圖形及關聯',permission:'workspace',input:recordSchema,route:v=>({path:`${workspace}/versions/${id(v.id)}`}) },
   { name:'workspace.draft.create',kind:'command',resourceType:'workspace',description:'沿原生 CAS 從版本建立規劃草稿',permission:'orgmaster.governance.manage',input:object,route:v=>({path:workspace+'/versions',method:'POST',body:v}) },
@@ -126,15 +126,16 @@ export function createNativeCall(middlewares: Connect.NextHandleFunction[], orig
   })
 }
 
-export async function readMine(call: NativeCall, session: OrgmasterSession, revalidate:()=>Promise<OrgmasterSession>, now: string) {
-  const initial=await call({path:workspace},session,revalidate)
-  assertNativeSuccess(initial)
-  const index=initial.data as OrgWorkspaceIndex
-  const result=await call({path:`${workspace}/versions/${id(index.currentVersionId)}`},session,revalidate)
-  assertNativeSuccess(result)
-  const selected=result.data as WorkspaceDocumentResult
-  const check=await call({path:workspace},session,revalidate);assertNativeSuccess(check)
-  if(check.data.currentVersionId!==selected.version.id || check.data.manifestRevision!==index.manifestRevision)throw new AiAppError(409,'cursor_stale')
+// Current-only native projection. Neither version nor actor can come from tool input.
+export async function readMine(root:string, session: OrgmasterSession, revalidate:()=>Promise<OrgmasterSession>, now: string) {
+  const {index,opening:selected}=await openWorkspace(root,'')
+  if(!selected || selected.version.id!==index.currentVersionId)throw new AiAppError(503,'source_unavailable')
+  const check=await getWorkspaceIndex(root)
+  if(check.currentVersionId!==selected.version.id || check.manifestRevision!==index.manifestRevision)throw new AiAppError(409,'cursor_stale')
+  const verified=await revalidate()
+  if(!session.employeeId || !session.principalId || verified.employeeId!==session.employeeId ||
+    verified.principalId!==session.principalId || verified.principalAuthEpoch!==session.principalAuthEpoch)
+    throw new AiAppError(403,'identity_unmapped')
   try{return {rows:currentDutiesMine(selected,session,now),employment:currentEmploymentMine(selected,session,now),version:selected.version}}
   catch(error){throw new AiAppError(error instanceof Error&&error.message==='IDENTITY_UNMAPPED'?403:503,error instanceof Error&&error.message==='IDENTITY_UNMAPPED'?'identity_unmapped':'source_unavailable')}
 }
