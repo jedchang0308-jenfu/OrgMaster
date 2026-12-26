@@ -97,6 +97,7 @@ it.each([
 ])('publishes ERP $role.code through native governance',async ({role,version}) => {
   const f = await fixture()
   const ready = vi.spyOn(erpCatalog, 'erpExpenseCatalogReady').mockResolvedValue(true)
+  const offline = vi.spyOn(registry,'readActiveAiPdmRoleCatalog').mockRejectedValue(new Error('PDM offline'))
   try {
     const command = {type:'UPSERT_ROLE_ASSIGNMENT' as const,commandId:'erp-applicant-immediate',reason:'建立角色指派',value:{
       id:'erp-applicant-assignment',employeeId:f.value.employeeId,applicationId:'erp-hcm' as const,
@@ -109,7 +110,8 @@ it.each([
     const active = result.document.publishedVersions.find(row=>row.id===result.document.activePolicyVersionId)!
     expect(active.policy.roleAssignments).toContainEqual(expect.objectContaining({id:command.value.id,applicationId:'erp-hcm'}))
     expect((await readGovernanceStore(f.root)).revision).toBe(result.revision)
-  } finally {ready.mockRestore()}
+    expect(offline).not.toHaveBeenCalled()
+  } finally {ready.mockRestore();offline.mockRestore()}
 })
 
 it('publishes only the selected appointment atomically, preserves unrelated drafts, and replays exactly once',async()=>{

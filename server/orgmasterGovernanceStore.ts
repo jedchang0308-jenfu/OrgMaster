@@ -308,12 +308,17 @@ async function readV3Raw(root: string, displayOnly = false): Promise<GovernanceS
   }
 }
 // Source versions on retained grants are provenance, not the current PDM policy.
-function pdmCommandCatalog(document: GovernanceDocumentV3, command: GovernanceCommandV2) {
+function needsLivePdmCatalog(document: GovernanceDocumentV3, command: GovernanceCommandV2) {
   const app = command.type === 'RESTORE_ROLE_ASSIGNMENT'
     ? document.draft.roleAssignments.find(row => row.id === command.id)?.applicationId
     : command.type === 'UPSERT_ROLE_ASSIGNMENT' || command.type === 'UPSERT_ROLE_DELEGATION'
       ? command.value.applicationId : undefined
-  return app === 'ai-pdm' ? ['ai-pdm'] : []
+  return app === 'ai-pdm'
+}
+async function assignmentCatalogs(root: string, document: GovernanceDocumentV3, live: boolean) {
+  // Unrelated applications and revocations do not depend on PDM availability.
+  const stored = live ? null : storedGovernanceCatalogs(document)
+  return governanceCatalogsWithHistory(document, stored ?? [await readActiveAiPdmRoleCatalog(root)], live ? ['ai-pdm'] : [])
 }
 function governanceCatalogsWithHistory(document: GovernanceDocumentV3, catalogs: ExternalRoleCatalogSnapshotV1[], preferCurrentApplications: readonly string[] = []) {
   return withPersistenceTransaction(() => withPublishedGovernanceHistory(document, catalogs, usesCloudSqlPersistence() ? async version => {
@@ -625,13 +630,10 @@ export async function applyDraftCommand(root: string, expectedRevision: string, 
     if (!actor.bootstrap) assertActorEmployeeActive(source, actor)
     precondition?.(current, source)
     await assertErpExpenseCommand(current.document, command, source)
-    const reducingCommand = ['REVOKE_ROLE_ASSIGNMENT', 'REVOKE_ROLE_DELEGATION', 'REMOVE_ROLE_ASSIGNMENT'].includes(command.type)
-    const ownedCatalogs = reducingCommand ? storedGovernanceCatalogs(current.document) : null
-    const catalogs = await governanceCatalogsWithHistory(current.document, ownedCatalogs ?? [await readActiveAiPdmRoleCatalog(root)], pdmCommandCatalog(current.document, command))
-    const currentAiPdmCatalog = catalogs.find(value => value.applicationId === 'ai-pdm')
-    const expandsAiPdmAccess = (command.type === 'UPSERT_ROLE_ASSIGNMENT' && command.value.applicationId === 'ai-pdm' && command.value.status === 'active') ||
-      (command.type === 'UPSERT_ROLE_DELEGATION' && command.value.applicationId === 'ai-pdm') || command.type === 'RESTORE_ROLE_ASSIGNMENT'
-    if (expandsAiPdmAccess && currentAiPdmCatalog) assertDynamicCatalogBinding(currentAiPdmCatalog, context)
+    const reducingCommand = ['REVOKE_ROLE_ASSIGNMENT','REVOKE_ROLE_DELEGATION','REMOVE_ROLE_ASSIGNMENT'].includes(command.type)
+    const live = needsLivePdmCatalog(current.document, command)
+    const catalogs = await assignmentCatalogs(root, current.document, live)
+    if (live) assertDynamicCatalogBinding(catalogs[0], context)
     const applied = applyGovernanceCommandV3(current.document, command, actor.principalId, validationSource(source), catalogs)
     if (reducingCommand && !isGovernanceReduction(current.document.draft, applied.document.draft)) throw new GovernanceStoreError('GOVERNANCE_VALIDATION_FAILED')
     const audited = appendAudit(applied.document, boundCommand, actor, { action: command.type, entityType: applied.entityType,
@@ -680,11 +682,9 @@ export async function publishGovernanceChange(root: string, expectedRevision: st
         assignmentPublication ? publicationBase(current.document, source, target) : activeEditingView(current.document)
       await assertErpExpenseCommand(base, command, source)
       const reducing = ['REVOKE_ROLE_ASSIGNMENT', 'REMOVE_ROLE_ASSIGNMENT', 'REVOKE_ROLE_DELEGATION'].includes(command.type)
-      const stored = reducing ? storedGovernanceCatalogs(base) : null
-      const catalogs = await governanceCatalogsWithHistory(base, stored ?? [await readActiveAiPdmRoleCatalog(root)], pdmCommandCatalog(base, command))
-      const catalog = catalogs.find(value => value.applicationId === 'ai-pdm')
-      if (catalog && (command.type === 'UPSERT_ROLE_DELEGATION'
-        || command.type === 'RESTORE_ROLE_ASSIGNMENT' || command.type === 'UPSERT_ROLE_ASSIGNMENT' && command.value.applicationId === 'ai-pdm')) assertDynamicCatalogBinding(catalog, context)
+      const live = needsLivePdmCatalog(base, command)
+      const catalogs = await assignmentCatalogs(root, base, live)
+      if (live) assertDynamicCatalogBinding(catalogs[0], context)
       const applied = applyGovernanceCommandV3(base, command, actor.principalId, validationSource(source), catalogs)
       const publishedDraft = applied.document.draft
       if (reducing && !isGovernanceReduction(active?.policy ?? base.draft, publishedDraft)) throw new GovernanceStoreError('GOVERNANCE_VALIDATION_FAILED')
@@ -766,8 +766,9 @@ export async function validateAssignmentCandidate(root: string, value: Partial<G
     if (!source.state.employees.some(employee => employee.id === value.employeeId && employee.status === 'active'))
       throw new GovernanceStoreError('EMPLOYEE_NOT_ACTIVE')
   }
-  const catalog = await readActiveAiPdmRoleCatalog(root)
-  const catalogs = await governanceCatalogsWithHistory(current, [catalog], (value.applicationId ?? 'ai-pdm') === 'ai-pdm' ? ['ai-pdm'] : [])
+  const catalogs = await assignmentCatalogs(root, current, (value.applicationId ?? 'ai-pdm') === 'ai-pdm')
+  const catalog = catalogs.find(row => row.applicationId === 'ai-pdm')
+  if (!catalog) throw new GovernanceStoreError('EXTERNAL_CATALOG_UNAVAILABLE')
   return validateAssignmentCandidateWithCatalogs(current, value, catalog, catalogs, validationSource(source))
 }
 export async function publishGovernance(root: string, expectedRevision: string, commandId: string, reason: string, organizationVersionId: string, actor: GovernanceActorContext, context: GovernanceWriteContext = {}) {
