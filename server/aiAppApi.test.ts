@@ -1,3 +1,4 @@
+import { selfVersion } from './aiAppStore'
 import { createServer, type Server } from 'node:http'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dutyWorkspace, isolatedStore } from './testFixtures/aiDutyWorkspace'
@@ -136,6 +137,28 @@ describe('DEV-074 AI owner / native projections',()=>{
     expect(replay.status).toBe(200);expect(replay.body.data.listWidth).toEqual(projection)
     expect((await f.call('invoke',request('preferences.update',{moduleId:'employees',listWidthPx:300},operationId),f.token)).status).toBe(409)
     expect((await f.call('invoke',request('workspace.version.save',{id:'draft',body:{}},operationId),f.token)).status).toBe(409)
+  })
+  it('requires one exact active employee mapping and binds its revision and epoch',async()=>{
+    const row={contract_version:'organization.active-principal.v1',principal_id:principal.principalId,
+      employee_id:principal.employeeId,employee_status:'active',mapping_version:'7'}
+    const lookup=async(rows:unknown[],epoch=1)=>{
+      const query=vi.fn().mockResolvedValue({rows})
+      const version=await selfVersion(principal,epoch,{query})
+      expect(query).toHaveBeenCalledWith(expect.stringContaining('v_active_principal_mappings_v1'),[principal.identityIssuer,principal.identitySubject])
+      return version
+    }
+    const version=await lookup([row])
+    expect(version).toMatch(/^self-v1:/)
+    expect(await lookup([row],2)).not.toBe(version)
+    expect(await lookup([{...row,mapping_version:'8'}])).not.toBe(version)
+    for(const rows of [[],[row,row],[{...row,employee_status:'inactive'}],[{...row,employee_id:'other'}],
+      [{...row,principal_id:'other'}],[{...row,mapping_version:null}],[{...row,contract_version:'unknown'}]]){
+      await expect(lookup(rows)).rejects.toMatchObject({status:403})
+    }
+    const f=await setup()
+    const session=await f.store.create(f.proof,version)
+    f.setVersion(version)
+    expect((await f.call('operations/readback',{contractVersion:AI_CONTRACT,requestId:randomUUID(),operationId:randomUUID()},session.sessionToken)).status).toBe(403)
   })
   it('derives my current effective duties by stable Employee, excluding same-name and expired assignments and draft',async()=>{
     const f=await setup(),result=await f.call('invoke',request('duties.current.mine'),f.token)
