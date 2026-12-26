@@ -18,8 +18,10 @@ function SessionPermissionProvider({ principalId, active, failed, recoverSession
   const flight = useRef<Promise<void> | null>(null)
   const controller = useRef<AbortController | null>(null)
   const mounted = useRef(false)
+  const changedGeneration = useRef(-1)
   const invalidate = useCallback((reason: PermissionInvalidationReason) => {
     generation.current++; controller.current?.abort(); flight.current = null
+    if (reason === 'permissions-changed') changedGeneration.current = generation.current
     if (reason === 'unauthenticated' && recheckSession) {
       setState({ kind: 'loading' })
       recheckSession()
@@ -52,7 +54,14 @@ function SessionPermissionProvider({ principalId, active, failed, recoverSession
       }, 30000)
       flight.current = (async () => {
         try {
-          const { payload } = await loadGovernanceSession(principalId, request.signal)
+          const { payload } = await loadGovernanceSession(principalId, request.signal).catch(async error => {
+            // One fresh GET after a change. Never reuse the old projection or replay the mutation.
+            if (version !== changedGeneration.current || !(error instanceof GovernanceApiError) ||
+                error.status !== 503 || error.code !== 'ORGMASTER_SOURCE_UNAVAILABLE') throw error
+            await new Promise(resolve => setTimeout(resolve, 750))
+            if (!mounted.current || version !== generation.current || request.signal.aborted) throw error
+            return loadGovernanceSession(principalId, request.signal)
+          })
           if (!mounted.current || version !== generation.current) return
           setState({ kind: 'ready', projection: payload })
         } catch (error) {

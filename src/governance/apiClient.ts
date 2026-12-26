@@ -140,7 +140,10 @@ export async function loadGovernanceUserLinks() {
 export async function loadGovernanceSession(principalId: string, signal?: AbortSignal) {
   const response = await fetch(`${GOVERNANCE_API_PATH}/session`, { signal, credentials: 'same-origin', cache: 'no-store' })
   const payload: unknown = await response.json().catch(() => null)
-  if (!response.ok) throw new GovernanceApiError('PERMISSION_REQUEST_FAILED', response.status)
+  if (!response.ok) {
+    const unavailable = response.status === 503 && (payload as { error?: unknown } | null)?.error === 'ORGMASTER_SOURCE_UNAVAILABLE'
+    throw new GovernanceApiError(unavailable ? 'ORGMASTER_SOURCE_UNAVAILABLE' : 'PERMISSION_REQUEST_FAILED', response.status)
+  }
   if (!isOrgMasterPermissionProjection(payload, principalId)) throw new GovernanceApiError('PERMISSION_CONTRACT_MISMATCH', 503)
   return { payload, revision: response.headers.get('X-OrgMaster-Governance-Revision') ?? '' }
 }

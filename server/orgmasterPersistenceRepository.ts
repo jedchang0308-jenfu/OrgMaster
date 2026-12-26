@@ -347,6 +347,12 @@ export async function readPersistenceArtifact(input: { localPath: string; artifa
     }
   } catch (error) {
     warnOrgmasterLocalPersistenceDiagnostic('persistence_artifact_read', error, input.artifactKey)
+    if (process.env.ORGMASTER_DEPLOYMENT_ENV === 'staging' && input.artifactKind === 'governance') {
+      const code = (error as { code?: unknown } | null)?.code
+      const category = typeof code === 'string' && ['42501','25P02','53300','57014','55P03','40001','ECONNRESET','ETIMEDOUT','PERSISTENCE_READ_FAILED','PERSISTENCE_ARTIFACT_NOT_FOUND'].includes(code)
+        ? code : error instanceof Error && /timeout/i.test(error.message) ? 'TIMEOUT' : 'OTHER'
+      console.warn(JSON.stringify({ event: 'orgmaster_staging_governance_read_failed', category }))
+    }
     throw mappedError(error, 'PERSISTENCE_READ_FAILED')
   }
 }
