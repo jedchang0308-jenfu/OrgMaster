@@ -22,7 +22,7 @@ export function storedGovernanceCatalogs(document: GovernanceDocumentV3, version
     ? publicationSnapshotHash(payload) : sha256(canonicalJson(payload))
   if (expectedHash !== version.snapshotHash) return null
   const confirmedImmediate = document.auditEvents.some(event =>
-    isImmediateGovernanceCommand({ type: event.action }) && event.commandResult?.operation === event.action
+    (event.action === 'ADOPT_ROLE_CATALOG' || isImmediateGovernanceCommand({ type: event.action })) && event.commandResult?.operation === event.action
     && event.commandResult.outcome === 'published' && event.commandResult.versionId === version.id
     && event.commandResult.versionSnapshotHash === version.snapshotHash
     && event.actorPrincipalId === version.publishedByPrincipalId && event.occurredAt === version.publishedAt)

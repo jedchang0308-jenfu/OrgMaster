@@ -95,3 +95,8 @@ OrgMaster 58cee45f 加本次 server/aiAppApi.test.ts，Platform e6e99ac0 與正�
 OrgMaster 啟用且已通過既有登入、有效員工映射與撤權檢查時，`employment.current.mine`、`duties.current.mine` 使用 `self_current`。只由已核身工作階段選取本人，按台灣當日現行有效任用投影，不接受指定人員或版本。回傳排除工作階段與登入提供者欄位。工作區、完整版本、草稿、治理紀錄與寫入權維持原判權。描述版本升為 v5，舊描述須刷新。
 
 TEST-02 與 TEST-03 無須取得工作區角色。比對各自主管、跨部門任用及解除結果，確認不可指定他人或取得工作區內容。未綁定員工、停用、撤權或來源不可確認時不可讀取。隔離合成結果與 STG 真實帳號分開記錄。
+
+
+## [角色單次發布與驗收](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#role-authority)
+
+一般 PDM 角色移除手動採用。顯示、推薦、預檢、任用、恢復、代理均以 PDM 有效版判定。來源任用保留原版，代理另核現版可代理資格。驗跨版新角色、舊任用代理、過時畫面拒絕、來源故障可撤權。不得跳過損壞任用或發布無關草稿。
