@@ -143,6 +143,49 @@ describe('DEV-074 AI owner / native projections',()=>{
     expect(result.body.data[0].assignments[0].id).toBe('assignment-one');expect(result.body.completeness.state).toBe('complete')
     expect(f.runtime.exchange).not.toHaveBeenCalled()
   })
+  it('DEV-075 isolates current duties across departments and ends only the temporary assignment',async()=>{
+    const f=await setup()
+    const {state}=f
+    state.departments=[...state.departments,
+      {id:'department-a',name:'測試主管組',parentId:null},
+      {id:'department-b',name:'跨部門協作組',parentId:null},
+    ]
+    Object.assign(state.positions[0],{title:'組長',departmentId:'department-a'})
+    Object.assign(state.positions[2],{title:'協作員',departmentId:'department-b'})
+    state.positions.push({...state.positions[0],id:'position-support',title:'跨部門支援'})
+    state.members.push({...state.members[0],id:'position-support',order:3})
+    state.assignments.push({...state.assignments[2],id:'assignment-support',positionId:'position-support',assignmentType:'acting'})
+    state.duties.push({id:'duty-support',title:'支援協作',description:'跨部門支援工作'})
+    state.dutyPositionRelations.push({...state.dutyPositionRelations[0],id:'relation-support',dutyId:'duty-support',
+      target:{kind:'position',positionId:'position-support'}})
+    const publish=()=>writeFile(join(f.root,'data','orgmaster-versions','current.json'),
+      JSON.stringify(createOrgDocumentFile(state,'document',now())))
+    await publish()
+    const other={...principal,principalId:'principal-other',employeeId:'employee-other',identitySubject:'subject-other'}
+    const collaborator=(await f.store.create({...handoff(),principal:other},'policy-one')).sessionToken
+    async function mine(token:string){
+      const [employment,duties]=await Promise.all(['employment.current.mine','duties.current.mine']
+        .map(name=>f.call('invoke',request(name),token)))
+      expect([employment.status,duties.status]).toEqual([200,200])
+      expect(employment.body.data).toHaveLength(1)
+      const [row]=employment.body.data
+      return {employee:row.employeeId,departments:row.departments.map((d:{id:string})=>d.id),
+        titles:row.positions.map((p:{title:string})=>p.title),duties:duties.body.data.map((d:{id:string})=>d.id)}
+    }
+    const peer={employee:'employee-other',departments:['department-a','department-b'],titles:['協作員','跨部門支援'],duties:['duty-other','duty-support']}
+    expect(await Promise.all([mine(f.token),mine(collaborator)])).toEqual([
+      {employee:'employee-one',departments:['department-a'],titles:['組長'],duties:['duty-one','duty-two']},peer])
+    const impersonation=await f.call('invoke',request('duties.current.mine',{employeeId:other.employeeId}),f.token)
+    expect(impersonation.status).toBe(400)
+    expect(impersonation.body.data).toBeUndefined()
+    state.assignments[0].validTo='2025-01-01'
+    await publish()
+    expect(await Promise.all([mine(f.token),mine(collaborator)])).toEqual([
+      {employee:'employee-one',departments:[],titles:[],duties:[]},peer])
+    state.assignments[3].validTo='2025-01-01'
+    await publish()
+    expect(await mine(collaborator)).toEqual({employee:'employee-other',departments:['department-b'],titles:['協作員'],duties:['duty-other']})
+  })
   it('serves explicit draft and whole native document independently of first question',async()=>{
     const f=await setup(),result=await f.call('invoke',request('workspace.version.read',{id:'draft'}),f.token)
     expect(result.status).toBe(200);expect(result.body.data.document.state.duties[0].title).toBe('草稿不得當現行')

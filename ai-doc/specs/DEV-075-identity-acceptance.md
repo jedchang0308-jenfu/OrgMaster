@@ -70,3 +70,11 @@ pjncp 與 8jhbj 按主帳號和完整員工編號交叉讀回，每組各一筆�
 ## DEV-075 正式登入與撤權遷移
 
 ProJet 0070 就緒後，OrgMaster 以 `--dev075-ai-access-append` 搭配同版 `--tool-image-rotation-ref` 執行 full_release。僅從已發布的 140 筆基線原子追加 143_dev057、144_dev075，保留原 143_dev025。固定來源與 SQL 摘要，僅接受套用 2 筆或完整 142 筆重驗，拒絕部分套用、跨庫拒絕證據缺失及 migration_only。故障先讀回，沿用既有回復流程，不下修資料庫。此規劃不代表已發布。
+
+## 2026-12-26　任用差異與跨部門本人查詢
+
+依 Platform DEV-026 現行選測，TEST-02、03 的差異以職位和職掌判定。主管職稱本身不授予他人資料權。共用檢視者正例沿用 TEST-01。
+
+OrgMaster 58cee45f 加本次 server/aiAppApi.test.ts，Platform e6e99ac0 與正式 af5eec97 同樹。合成兩位同名員工，平行呼叫 employment.current.mine、duties.current.mine。組長只見本部門及兩筆職掌。協作員看見本職和另一部門的支援兼任，沒有組長職掌。指定他人的 employeeId 被拒絕，400 且無資料。組長任期結束不影響協作員，兼任結束只剩本職與本部門。
+
+首次合成資料覆蓋部門導致 503，改為保留原部門。首次開啟回執測試漏設 OrgMaster 根目錄，補入 DEV023_ORGMASTER_QA_ROOT、DEV023_PLATFORM_QA_ROOT 及 DEV023_LOST_FINAL_CHECK=1 後全檔 19/19，tsc --noEmit 通過。此為隔離 HTTP、合成工作階段與原生資料讀取，回執使用拋棄式 PostgreSQL。未重設 STG 任用，未以真人帳號查詢，未變更正式行為。STG 本人任職正例仍待實測。
