@@ -554,9 +554,9 @@ async function handle(request: IncomingMessage, response: ServerResponse, root: 
     const body = await parseBody(request)
     const command = body.command as any
     if (!command || !isImmediateGovernanceCommand(command)
-      || (command.type !== 'ADOPT_ROLE_CATALOG' && !ensureCommandShape(command))
+      || !ensureCommandShape(command)
       || typeof command.commandId !== 'string' || typeof command.reason !== 'string') throw new GovernanceStoreError('INVALID_COMMAND')
-    const result = await publishGovernanceChange(root, String(body.expectedRevision ?? ''), command, actor, governanceWriteContext(body))
+    const result = await publishGovernanceChange(root, String(body.expectedRevision ?? ''), command as GovernanceCommandV2, actor, governanceWriteContext(body))
     sendJson(response, 200, { status: result.status, document: sanitizedDocument(activeEditingView(result.document)), revision: result.revision }, result.revision)
     return
   }

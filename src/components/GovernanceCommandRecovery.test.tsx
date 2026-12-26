@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GovernanceCenter } from './GovernanceCenter'
 import { createSeedDocumentV2 } from '../governance/migrateGovernanceV1ToV2'
 import { ORGMASTER_WORKSPACE_VIEWER_ROLE as viewer, readAiPdmRoleCatalog } from '../governance/aiPdmCatalog'
-import type { GovernanceApiSnapshot, GovernanceVersionSummary } from '../governance/apiClient'
+import type { GovernanceApiSnapshot } from '../governance/apiClient'
 import type { GovernanceCommandQueryResultV1, GovernanceRoleAssignmentV2 } from '../governance/types'
 
 const mocks = vi.hoisted(() => ({
@@ -36,19 +36,6 @@ function snapshot(status: GovernanceRoleAssignmentV2['status'] = 'revoked', revi
   document.draft.applicationRoles.push(viewer)
   document.draft.roleAssignments = [assignment(status)]
   return { document: { ...document, draft: { ...document.draft, identityLinks: [] }, publishedVersions: [] }, catalogs: [readAiPdmRoleCatalog()], revision, activeVersionId: null, versions: [] }
-}
-
-function version(number: number): GovernanceVersionSummary {
-  return { id: `version-${number}`, kind: 'assignment-governance-v3', versionNumber: number, publishedAt: '2026-10-04T23:06:30.062Z', publishedByPrincipalId: 'principal-a', publishReason: `第${number}次角色調整`, snapshotHash: `hash-${number}`, organizationVersionId: 'organization-current', effectState: 'not-synchronized' }
-}
-
-function versionSnapshot(revision = 'r1', activeVersionId = 'version-7'): GovernanceApiSnapshot {
-  const document = createSeedDocumentV2('2026-10-06T08:05:02.615Z')
-  document.activePolicyVersionId = activeVersionId
-  document.draft.identityLinks = [{ id: 'identity-operator', principalId: 'principal-a', issuer: 'urn:orgmaster:dev', subject: 'local-admin', subjectHint: '••••', subjectFingerprint: 'fingerprint', employeeId: employee.id, status: 'active', validFrom: '2026-01-01T00:00:00Z', validTo: null } as typeof document.draft.identityLinks[number]]
-  const admin = document.draft.applicationRoles.find(role => role.id === 'role-orgmaster-admin')!
-  document.draft.roleAssignments.push({ ...assignment('active'), id: 'operator-admin', roleId: admin.id, roleCodeSnapshot: admin.code, roleNameSnapshot: admin.name })
-  return { document: { ...document, publishedVersions: [] } as unknown as GovernanceApiSnapshot['document'], catalogs: [readAiPdmRoleCatalog()], revision, activeVersionId, versions: [version(7), version(8)] }
 }
 
 function commandResult(commandId: string, operation: string, status: GovernanceCommandQueryResultV1['status'] = 'committed'): GovernanceCommandQueryResultV1 {
@@ -263,16 +250,4 @@ describe('governance command recovery', () => {
     expect(host.querySelector('.governance-matrix__person-statuses')?.textContent).toBe('已撤銷')
   })
 
-  it('recovers a lost catalog adoption using the same immutable immediate command', async () => {
-    queueLoad(versionSnapshot('r1')); queueLoad(versionSnapshot('r2'))
-    mocks.publishGovernanceChange.mockRejectedValueOnce(new TypeError('response lost'))
-    mocks.loadGovernanceCommandResult.mockImplementation(async(commandId:string)=>commandResponse(commandId,'ADOPT_ROLE_CATALOG'))
-    await mount('assignments')
-    await clickButton('更新角色目錄')
-    const command=mocks.publishGovernanceChange.mock.calls[0][1]
-    expect(command.type).toBe('ADOPT_ROLE_CATALOG')
-    expect(mocks.loadGovernanceCommandResult).toHaveBeenCalledWith(command.commandId)
-    expect(mocks.publishGovernanceChange).toHaveBeenCalledTimes(1)
-    expect(host.textContent).toContain('已查明原操作完成')
-  })
 })

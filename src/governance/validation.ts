@@ -149,7 +149,13 @@ export function validatePolicyDataV2(data: GovernancePolicyDataV2, source?: Gove
     const historicalFinancialCatalog = assignment.applicationId === 'financial-management-system' && assignment.status === 'revoked'
       ? catalogs.find(entry => entry.applicationId === assignment.applicationId && entry.catalogVersion === assignment.catalogVersion
         && !validateFinancialExternalRoleCatalog(entry).length) : undefined
-    const catalog = historicalFinancialCatalog ?? currentCatalog
+    // Removed roles may still be referenced by revoked records. Never use
+    // historical authority to approve an active assignment or restoration.
+    const revokedPdm = assignment.applicationId === 'ai-pdm' && assignment.status === 'revoked'
+      && !currentCatalog?.roles.some(role => role.stableRoleId === assignment.roleId)
+      ? catalogs.find(entry => entry.applicationId === 'ai-pdm' && entry.catalogVersion === assignment.catalogVersion
+        && !validateExternalRoleCatalog(entry).length) : undefined
+    const catalog = historicalFinancialCatalog ?? revokedPdm ?? currentCatalog
     const catalogRole = catalog?.roles.find((entry) => entry.stableRoleId === assignment.roleId)
     if (source && !employeeIds.has(assignment.employeeId)) add('EMPLOYEE_NOT_FOUND', `roleAssignments[${index}].employeeId`, 'employee 不存在')
     if (!role && assignment.applicationId === 'orgmaster') add('REFERENCE_NOT_FOUND', `roleAssignments[${index}].roleId`, 'OrgMaster role 不存在')

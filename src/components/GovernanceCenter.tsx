@@ -263,13 +263,6 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   const delegationSource = delegationSourceAssignments.find((assignment) => assignment.id === delegationSourceId)
   const delegationRecipients = employees.filter((employee) => employee.status === 'active' && employee.id !== delegationSource?.employeeId)
   const publishMutationAllowed = identityMutationAllowed && allows('orgmaster.governance.publish')
-  const publishedAiPdmCatalog = publishedPolicy && publishedPolicy.kind !== 'legacy-policy-v1'
-    ? (publishedPolicy as typeof publishedPolicy & { externalRoleCatalogs: ExternalRoleCatalogSnapshotV1[] })
-      .externalRoleCatalogs.find((entry) => entry.applicationId === 'ai-pdm')
-    : undefined
-  const catalogUpdatePending = Boolean(publicationCatalog && (!publishedAiPdmCatalog ||
-    publishedAiPdmCatalog.catalogVersion !== publicationCatalog.catalogVersion ||
-    (publishedAiPdmCatalog.catalogSha256 ?? publishedAiPdmCatalog.payloadHash) !== publicationCatalog.catalogSha256))
   const recommendationRole = externalRoles.find(role => role.stableRoleId === assignmentRoleId)
   const recommendationRequest = useMemo<EmployeeRecommendationRequest | null>(() => {
     const from = Date.parse(assignmentValidFrom), to = assignmentValidTo ? Date.parse(assignmentValidTo) : null
@@ -342,8 +335,7 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
   async function runCommand(command: ImmediateGovernanceCommand, success: string, catalogBinding = expectedCatalog, authoringRevision = revision) {
     if (!authoringRevision || commandPendingRef.current || unconfirmedRef.current) return false
     const boundCommand = structuredClone(command)
-    const selectedCatalog = command.type === 'ADOPT_ROLE_CATALOG' ? publicationCatalog : catalogBinding
-    const boundCatalog = selectedCatalog ? { ...selectedCatalog } : undefined
+    const boundCatalog = catalogBinding ? { ...catalogBinding } : undefined
     const immediate = isImmediateGovernanceCommand(command)
     const send = () => immediate ? publishGovernanceChange(authoringRevision, boundCommand, currentOrganizationRevision ?? undefined, boundCatalog)
       : patchGovernanceDraft(authoringRevision, boundCommand as GovernanceCommandV2, currentOrganizationRevision ?? undefined, boundCatalog)
@@ -467,10 +459,6 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
     if (!canCreateWorkspaceViewer) return
     await runCommand({ type: 'UPSERT_APPLICATION_ROLE', commandId: crypto.randomUUID(), reason: '新增可限期指派的工作區唯讀角色', value: ORGMASTER_WORKSPACE_VIEWER_ROLE }, '工作區唯讀角色已發布。')
   }
-  async function adoptCatalog() {
-    if (!publishMutationAllowed || !catalogReady || !catalogUpdatePending) return
-    await runCommand({ type: 'ADOPT_ROLE_CATALOG', commandId: crypto.randomUUID(), reason: '採用應用角色目錄更新' }, '應用角色目錄已更新。')
-  }
 
   const canAppointAdministrators = workspaceMutationAllowed && !mobileReadOnly && !unconfirmedCommand && management?.administrationAccess === true
   function renderAdministratorRow(applicationId: AdministratorTarget['applicationId']) {
@@ -546,7 +534,6 @@ export function GovernanceCenter({ employees, departments, roles: _roles, curren
           {application.id === 'orgmaster' && canCreateReader && <button type="button" className="governance-matrix__caption-action" disabled={busy}
             onClick={() => void runCommand({ type: 'UPSERT_APPLICATION_ROLE', commandId: crypto.randomUUID(), reason: '建立限期發布驗證角色，僅可查看員工登入帳號', value: RELEASE_READER }, '已建立發布驗證角色，尚未指派員工。')}>新增發布驗證角色（僅查看員工登入帳號）</button>}
 
-          {application.id === 'ai-pdm' && catalogUpdatePending && publishMutationAllowed && <button type="button" className="governance-matrix__caption-action" disabled={busy || !catalogReady} onClick={() => void adoptCatalog()}>更新角色目錄</button>}
         </span></caption>
         <thead><tr><th scope="col">角色</th><th scope="col">指派員工</th></tr></thead>
         <tbody>{renderAdministratorRow(application.id)}{application.roles.map(renderAssignmentRow)}</tbody>

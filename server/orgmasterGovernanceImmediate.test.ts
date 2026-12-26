@@ -1,3 +1,9 @@
+import * as registry from './applicationRoleCatalogRegistry'
+import {currentProjection} from './aiPdmCurrentCatalog.fixture'
+import vector from '../contracts/ai-pdm-role-policy-catalog/v3/conformance.json'
+import {decodeDynamicAiPdmRoleCatalog} from './aiPdmDynamicRoleCatalog'
+import {createAiPdmRoleCatalog} from '../src/governance/aiPdmCatalog'
+import {readPublishedAiPdmRoleCatalog} from './aiPdmRoleCatalogRepository'
 import { bindActiveFixture } from './effectiveGovernance.fixture'
 import { legacyExpenses, erpOperations, erpOperationsVersion, erpExpenseCatalogVersion } from '../src/governance/erpExpenses'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -143,11 +149,8 @@ it('rejects an unprivileged actor, invalid appointment, and catalog adoption wit
   await expect(publishGovernanceChange(f.root,f.current.revision,command,{...f.actor,principalId:'other',issuer:'other',subject:'other',employeeId:f.value.employeeId})).rejects.toMatchObject({code:'GOVERNANCE_ADMIN_REQUIRED'})
   await expect(publishGovernanceChange(f.root,f.current.revision,{...command,value:{...f.value,employeeId:'missing'}},f.actor)).rejects.toBeDefined()
   expect((await readGovernanceStore(f.root)).revision).toBe(f.current.revision)
-  const commandId={type:'ADOPT_ROLE_CATALOG' as const,commandId:'catalog',reason:'採用更新'}
-  await expect(publishGovernanceChange(f.root,f.current.revision,commandId,f.actor,{expectedCatalog:{catalogVersion:f.catalog.catalogVersion,catalogSha256:'0'.repeat(64)}})).rejects.toMatchObject({code:'EXTERNAL_CATALOG_VERSION_CONFLICT'})
-  const adopted=await publishGovernanceChange(f.root,f.current.revision,commandId,f.actor,{expectedCatalog:{catalogVersion:f.catalog.catalogVersion,catalogSha256:f.catalog.catalogSha256??f.catalog.payloadHash}})
-  expect(adopted.document.publishedVersions.at(-1)!.policy.roleAssignments.map(row=>row.id)).toEqual(['operator-admin'])
-  expect(adopted.document.draft.roleAssignments).toHaveLength(2)
+  await expect(publishGovernanceChange(f.root,f.current.revision,{type:'ADOPT_ROLE_CATALOG',commandId:'old',reason:'retired'} as never,f.actor)).rejects.toMatchObject({code:'INVALID_COMMAND'})
+  expect((await readGovernanceStore(f.root)).revision).toBe(f.current.revision)
 })
 
 
@@ -195,4 +198,32 @@ it('publishes an ERP employee grant after employee removal without reviving hist
     const revoked=await publishGovernanceChange(f.root,result.revision,{type:'REVOKE_ROLE_ASSIGNMENT',commandId:'revoke-erp',reason:'test',id:value.id},f.actor)
     expect(revoked.document.publishedVersions.at(-1)!.policy.roleAssignments.find(r=>r.id===value.id)?.status).toBe('revoked')
   } finally {ready.mockRestore()}
+})
+
+it('uses the live PDM role without adoption, fences stale screens, and retains grant provenance',async()=>{
+  const f=await fixture()
+  const prior=await publishGovernanceChange(f.root,f.current.revision,{type:'UPSERT_ROLE_ASSIGNMENT',commandId:'prior',reason:'prior',value:f.value},f.actor)
+  const baseline=await readPublishedAiPdmRoleCatalog(process.cwd(),vector.baselineCatalogVersion)
+  const artifact=decodeDynamicAiPdmRoleCatalog(currentProjection(vector),[baseline])
+  const live=createAiPdmRoleCatalog('valid',artifact.publishedAt,artifact)
+  const spy=vi.spyOn(registry,'readActiveAiPdmRoleCatalog').mockResolvedValue(live)
+  try {
+    const role=live.roles[9]
+    const value={...f.value,id:'custom',catalogVersion:live.catalogVersion,roleId:role.stableRoleId,roleCodeSnapshot:role.code,roleNameSnapshot:role.displayName}
+    expect((await validateAssignmentCandidate(f.root,value)).issues).toEqual([])
+    const unrelated=structuredClone(f.current.document)
+    unrelated.draft.roleAssignments[1].roleId='unknown'
+    const invalid=validateAssignmentCandidateWithCatalogs(unrelated,value,live,[live,f.catalog],f.source)
+    expect(invalid.issues.find(issue=>issue.code==='EXTERNAL_ROLE_UNKNOWN')?.message).toContain('既有任用')
+    const command={type:'UPSERT_ROLE_ASSIGNMENT' as const,commandId:'live',reason:'live',value}
+    const expectedCatalog={catalogVersion:live.catalogVersion,catalogSha256:live.catalogSha256??live.payloadHash}
+    await expect(publishGovernanceChange(f.root,prior.revision,command,f.actor,{expectedCatalog:{...expectedCatalog,catalogSha256:'0'.repeat(64)}})).rejects.toMatchObject({code:'EXTERNAL_CATALOG_VERSION_CONFLICT'})
+    const result=await publishGovernanceChange(f.root,prior.revision,command,f.actor,{expectedCatalog})
+    const src=f.value
+    const delegation={id:'proxy',sourceAssignmentId:src.id,fromEmployeeId:src.employeeId,toEmployeeId:f.actor.employeeId!,applicationId:'ai-pdm' as const,roleId:src.roleId,catalogVersion:src.catalogVersion!,scope:src.scope,status:'active' as const,validFrom:src.validFrom,validTo:'2027-01-01T00:00:00.000Z',reason:'fixture',effectState:'not-synchronized' as const}
+    const grant=await publishGovernanceChange(f.root,result.revision,{type:'UPSERT_ROLE_DELEGATION',commandId:'proxy',reason:'proxy',value:delegation},f.actor,{expectedCatalog})
+    expect(grant.document.publishedVersions.at(-1)!.policy.roleDelegations[0].catalogVersion).toBe(src.catalogVersion)
+    spy.mockRejectedValue(new Error('offline'))
+    await expect(publishGovernanceChange(f.root,grant.revision,{type:'REVOKE_ROLE_ASSIGNMENT',commandId:'revoke',reason:'remove',id:value.id},f.actor)).resolves.toMatchObject({status:'applied'})
+  } finally {spy.mockRestore()}
 })

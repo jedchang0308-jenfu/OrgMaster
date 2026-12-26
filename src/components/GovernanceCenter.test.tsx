@@ -152,7 +152,7 @@ describe('governance version presentation', () => {
     expect(host.querySelector('.governance-privileged')).toBeNull()
     expect(host.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('指派設定')
     expect(host.querySelector('#assignment-system-orgmaster')?.closest('caption')?.textContent).toContain('新增工作區唯讀角色')
-    expect(host.querySelector('#assignment-system-ai-pdm')?.closest('caption')?.textContent).toContain('更新角色目錄')
+    expect(host.querySelector('#assignment-system-ai-pdm')?.closest('caption')?.textContent).not.toContain('更新角色目錄')
     expect(host.querySelector('#assignment-system-financial-management-system')?.closest('caption')?.querySelector('button')).toBeNull()
     expect(host.querySelector('[aria-label="待發布變更"]')).toBeNull()
   })
@@ -204,17 +204,6 @@ describe('governance version presentation', () => {
     expect(mocks.patchGovernanceDraft).not.toHaveBeenCalled()
   })
 
-  it('publishes the selected catalog binding from the PDM table and hides the action after adoption', async () => {
-    const old=structuredClone(readAiPdmRoleCatalog());old.catalogVersion='old';old.payloadHash='1'.repeat(64)
-    const snapshot=withPublishedCatalog(fixture(),old)
-    const published=structuredClone(snapshot.document)
-    Object.assign(published.publishedVersions[0],{externalRoleCatalogs:[snapshot.catalogs[0]]})
-    mocks.publishGovernanceChange.mockResolvedValue({payload:{document:published},revision:'new-revision'})
-    const host=await render(snapshot,true,'verified-session','assignments')
-    await act(async()=>host.querySelector('#assignment-system-ai-pdm')!.closest('caption')!.querySelector<HTMLButtonElement>('button')!.click())
-    expect(mocks.publishGovernanceChange.mock.calls[0]).toEqual(['governance-revision',expect.objectContaining({type:'ADOPT_ROLE_CATALOG'}),undefined,{catalogVersion:snapshot.catalogs[0].catalogVersion,catalogSha256:snapshot.catalogs[0].catalogSha256??snapshot.catalogs[0].payloadHash}])
-    expect(host.textContent).not.toContain('更新角色目錄')
-  })
   it('shows an empty history only after its sources return successfully', async () => {
     const host=await render({...fixture(null),versions:[]})
     expect(host.textContent).toContain('尚無變更紀錄')
