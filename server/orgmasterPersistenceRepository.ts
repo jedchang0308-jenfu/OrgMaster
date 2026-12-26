@@ -331,8 +331,16 @@ export async function readPersistenceArtifact(input: { localPath: string; artifa
     }
   }
   try {
-    const result = await database(input.database).query(`SELECT artifact_key, artifact_kind, payload, canonical_sha256, source_revision
+    const db = database(input.database)
+    const read = () => db.query(`SELECT artifact_key, artifact_kind, payload, canonical_sha256, source_revision
       FROM orgmaster_core.read_active_persistence_artifact_v1($1)`, [input.artifactKey])
+    // Pool.query discards a broken connection. Only a standalone, read-only
+    // governance fetch can be repeated on another client, never a transaction.
+    const result = await read().catch(error => {
+      if (input.database || transactionDatabase.getStore() || input.artifactKind !== 'governance' ||
+          error?.code !== 'ECONNRESET') throw error
+      return read()
+    })
     if (result.rowCount !== 1) throw new OrgmasterPersistenceError('PERSISTENCE_ARTIFACT_NOT_FOUND')
     const row = result.rows[0]
     if (row.artifact_kind !== input.artifactKind) throw new OrgmasterPersistenceError('PERSISTENCE_READ_FAILED')
@@ -357,13 +365,19 @@ export async function readPersistenceArtifact(input: { localPath: string; artifa
   }
 }
 
+// A missing optional function causes pg-pool to discard the client on each
+// failed query. Remember only its absence per pool. Never cache permissions.
+const compactUnavailableUntil = new WeakMap<Queryable, number>()
+
 // DEV-057. This projection is a read input, never a CAS/write document.
 // Missing deployment or an ambiguous publication requires the original reader.
 // A broken pointer, denied access or another SQL error remains a failure.
 export async function readCurrentGovernanceArtifact() {
   if (!usesCloudSqlPersistence() || transactionDatabase.getStore() || localSandboxPersistenceTarget.getStore()) return null
   try {
-    const result = await database().query<{ document: unknown; revision: string }>(
+    const db = database()
+    if ((compactUnavailableUntil.get(db) ?? 0) > Date.now()) return null
+    const result = await db.query<{ document: unknown; revision: string }>(
       'SELECT document - \'draft\' AS document, revision FROM orgmaster_core.read_current_governance_document_v1()')
     if (result.rowCount !== 1) throw new OrgmasterPersistenceError('PERSISTENCE_ARTIFACT_NOT_FOUND')
     const row = result.rows[0]
@@ -371,7 +385,10 @@ export async function readCurrentGovernanceArtifact() {
     if (row.document === null) return null
     return { payload: objectPayload(row.document), revision: row.revision }
   } catch (error) {
-    if ((error as { code?: string })?.code === '42883') return null
+    if ((error as { code?: string })?.code === '42883') {
+      compactUnavailableUntil.set(database(), Date.now() + 60_000)
+      return null
+    }
     throw mappedError(error, 'PERSISTENCE_READ_FAILED')
   }
 }
