@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { nativeInputJsonSchema } from './aiNativeInputSchemas'
 import { AI_APP, AI_CONTRACT, AiAppError, handoffSchema, invokeSchema, pageSchema, uuid, validated, type AiHandoff } from './aiAppContract'
 import { assertNativeSuccess, nativeOperations, nativeSourceUrl, operationInput, readMine, workspaceDataCategories, type NativeCall, type NativeOperation } from './aiNativeOperations'
-import { intentHash, type AiAppStore, type AiSession } from './aiAppStore'
+import { intentHash, isSelfSession, type AiAppStore, type AiSession } from './aiAppStore'
 import { withOrgmasterAiPublication, withPersistenceActor } from './orgmasterPersistenceRepository'
 import { aiPublicationOptions } from './aiPublicationOptions'
 import type { WorkbenchPreferenceReceipt } from './workbenchPreferenceRepository'
@@ -169,6 +169,7 @@ export function createAiAppMiddleware(runtime:AiAppRuntime|undefined):Connect.Ne
       }
       if(url.pathname==='/api/ai/v1/operations/readback'&&request.method==='POST'){
         const parsed=validated(readback,input),result=await guarded(async()=>{
+          if(isSelfSession(session.authorizationVersion)) throw new AiAppError(403,'forbidden')
           const receipt=await runtime.store.receipt(session.native.principalId,parsed.operationId)
           if(!receipt){
             // File-backed native commands have an authoritative atomic receipt

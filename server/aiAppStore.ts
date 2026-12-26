@@ -20,6 +20,23 @@ export const intentHash = (value: unknown): string => {
   return createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex')
 }
 
+type EmployeeIdentity = Pick<OrgmasterSession,'principalId'|'employeeId'|'identityIssuer'|'identitySubject'>
+export const isSelfSession = (version:string) => version.startsWith('self-v1:')
+export async function selfVersion(identity:EmployeeIdentity, epoch:number, database=currentPersistenceTransactionDatabase()) {
+  const {rows}=await database.query(`SELECT contract_version,principal_id,employee_id,employee_status,mapping_version
+    FROM orgmaster_contract.v_active_principal_mappings_v1
+    WHERE principal_issuer=$1 AND principal_subject=$2 FETCH FIRST 2 ROWS ONLY`,[identity.identityIssuer,identity.identitySubject])
+  const row=rows[0]
+  if(rows.length!==1 || !identity.employeeId || row.employee_status!=='active' ||
+    row.contract_version!=='organization.active-principal.v1' || row.principal_id!==identity.principalId ||
+    row.employee_id!==identity.employeeId || !/^[1-9][0-9]*$/.test(String(row.mapping_version))) throw new AiAppError(403,'identity_unmapped')
+  return 'self-v1:'+intentHash({principalId:identity.principalId,employeeId:identity.employeeId,epoch,
+    issuer:identity.identityIssuer,subject:identity.identitySubject,mapping:String(row.mapping_version)})
+}
+async function requireSelf(identity:EmployeeIdentity,epoch:number,version:string) {
+  if(await selfVersion(identity,epoch)!==version) throw new AiAppError(401,'unauthenticated')
+}
+
 /** Same runtime transaction as native v3 writers; no owner/migrator credentials. */
 export function createAiPostgresStore(pepper: string, environment: string): AiAppStore {
   const db=()=>currentPersistenceTransactionDatabase()
@@ -38,15 +55,20 @@ export function createAiPostgresStore(pepper: string, environment: string): AiAp
     if(!Number.isFinite(Date.parse(native.expiresAt))||Date.parse(native.expiresAt)<=Date.now())throw new AiAppError(401,'session_expired')
     // Local owner mapping only. General operations never ask Platform for grants
     // or epochs; its revoke fanout closes the connection barrier before publish.
-    const mapping=await db().query(`SELECT principal_id,employee_id FROM orgmaster_contract.v_orgmaster_session_principals_v2
+    if(isSelfSession(row.authorization_version)) {
+      await requireSelf(native,native.principalAuthEpoch,row.authorization_version)
+    } else {
+      const mapping=await db().query(`SELECT principal_id,employee_id FROM orgmaster_contract.v_orgmaster_session_principals_v2
       WHERE principal_issuer=$1 AND principal_subject=$2`,[native.identityIssuer,native.identitySubject])
-    if(mapping.rows.length!==1||mapping.rows[0].principal_id!==native.principalId||mapping.rows[0].employee_id!==native.employeeId)throw new AiAppError(401,'unauthenticated')
+      if(mapping.rows.length!==1||mapping.rows[0].principal_id!==native.principalId||mapping.rows[0].employee_id!==native.employeeId)throw new AiAppError(401,'unauthenticated')
+    }
     return {tokenHash,connectionId:row.connection_id,generation:Number(row.generation),authorizationVersion:row.authorization_version,native}
   }
   return {
     create:async(handoff,authorizationVersion)=>withPersistenceTransaction(async()=>{
       if(handoff.environment!==environment)throw new AiAppError(409,'contract_mismatch')
       await lock(handoff.connectionId,handoff.connectionGeneration);await barrier(handoff.connectionId,handoff.connectionGeneration)
+      if(isSelfSession(authorizationVersion)) await requireSelf(handoff.principal,handoff.authEpoch,authorizationVersion)
       const sessionToken=createOpaqueSessionToken(),tokenHash=hashSessionToken(pepper,sessionToken),now=new Date().toISOString()
       const native=await createOrgmasterSessionRepository(db()).create({sessionIdHash:tokenHash,...handoff.principal,authEpoch:0,
         sessionSchemaVersion:2,epochKind:'principal',principalAuthEpoch:handoff.authEpoch,issuedAt:now,
@@ -69,8 +91,11 @@ export function createAiPostgresStore(pepper: string, environment: string): AiAp
       }
       await barrier(session.connectionId,session.generation)
       const fresh=await load(session.tokenHash)
-      if(intentHash(fresh.native)!==intentHash(session.native))throw new AiAppError(401,'unauthenticated')
-      const result=await run();await barrier(session.connectionId,session.generation);return result
+      if(fresh.authorizationVersion!==session.authorizationVersion || intentHash(fresh.native)!==intentHash(session.native))throw new AiAppError(401,'unauthenticated')
+      const result=await run()
+      await barrier(session.connectionId,session.generation)
+      if(isSelfSession(session.authorizationVersion)) await load(session.tokenHash)
+      return result
     }),
     revoke:async(connection,generation)=>withPersistenceTransaction(async()=>{
       await lock(connection,generation)

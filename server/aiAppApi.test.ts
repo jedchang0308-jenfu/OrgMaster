@@ -1,3 +1,8 @@
+import * as persistence from './orgmasterPersistenceRepository'
+import * as governance from './orgmasterGovernanceStore'
+import staging from '../config/ai-app/staging-v1.json'
+import { nativeOperations } from './aiNativeOperations'
+import { selfVersion } from './aiAppStore'
 import { createServer, type Server } from 'node:http'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dutyWorkspace, isolatedStore } from './testFixtures/aiDutyWorkspace'
@@ -6,7 +11,7 @@ import { randomUUID, generateKeyPairSync } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAiAppMiddleware, type AiAppRuntime } from './aiAppApi'
 import { AI_CONTRACT, AiAppError, type AiHandoff } from './aiAppContract'
-import { allowsCurrentSelf } from './aiAppRuntime'
+import { allowsCurrentSelf, createAiAppRuntime } from './aiAppRuntime'
 import { createNativeCall } from './aiNativeOperations'
 import { createOrgmasterApiMiddleware } from './orgmasterApi'
 import { createOrgDocumentFile } from '../src/documentStorage'
@@ -136,6 +141,55 @@ describe('DEV-074 AI owner / native projections',()=>{
     expect(replay.status).toBe(200);expect(replay.body.data.listWidth).toEqual(projection)
     expect((await f.call('invoke',request('preferences.update',{moduleId:'employees',listWidthPx:300},operationId),f.token)).status).toBe(409)
     expect((await f.call('invoke',request('workspace.version.save',{id:'draft',body:{}},operationId),f.token)).status).toBe(409)
+  })
+  it('exposes only personal tools through actual admission when the workspace has no role',async()=>{
+    for (const [key,value] of Object.entries(staging)) vi.stubEnv(key,value)
+    vi.stubEnv('ORGMASTER_SESSION_HASH_PEPPER','s'.repeat(40))
+    const resolveActivePrincipal=vi.fn().mockRejectedValue({code:'principal_not_active'})
+    const runtime=createAiAppRuntime('.', {principals:{resolveActivePrincipal}} as never)!
+    const proof={...handoff(),environment:runtime.environment}
+    const query=vi.fn().mockResolvedValue({rows:[{contract_version:'organization.active-principal.v1',
+      principal_id:principal.principalId,employee_id:principal.employeeId,employee_status:'active',mapping_version:'7'}]})
+    const app={id:'orgmaster',status:'active'}
+    const document={activePolicyVersionId:'v',publishedVersions:[{id:'v',kind:'assignment-governance-v3',policy:{applications:[app]}}]}
+    const db=vi.spyOn(persistence,'currentPersistenceTransactionDatabase').mockReturnValue({query})
+    const policy=vi.spyOn(governance,'readStoredGovernanceDocument').mockResolvedValue({document} as never)
+    try {
+      const result=await runtime.resolve(proof)
+      expect(nativeOperations.filter(result.allowed).map(op=>op.name).sort()).toEqual(['duties.current.mine','employment.current.mine'])
+      expect(result.version).toMatch(/^self-v1:/)
+      expect(resolveActivePrincipal).toHaveBeenCalledWith(principal.identityIssuer,principal.identitySubject)
+      app.status='disabled'
+      await expect(runtime.resolve(proof)).rejects.toMatchObject({status:403})
+      app.status='active'
+      for(const [code,status] of [['principal_ambiguous',403],['principal_directory_unavailable',503],['auth_contract_mismatch',409]]){
+        resolveActivePrincipal.mockRejectedValueOnce({code})
+        await expect(runtime.resolve(proof)).rejects.toMatchObject({status})
+      }
+      expect(query).toHaveBeenCalledTimes(1)
+    } finally {policy.mockRestore();db.mockRestore()}
+  })
+  it('requires one exact active employee mapping and binds its revision and epoch',async()=>{
+    const row={contract_version:'organization.active-principal.v1',principal_id:principal.principalId,
+      employee_id:principal.employeeId,employee_status:'active',mapping_version:'7'}
+    const lookup=async(rows:unknown[],epoch=1)=>{
+      const query=vi.fn().mockResolvedValue({rows})
+      const version=await selfVersion(principal,epoch,{query})
+      expect(query).toHaveBeenCalledWith(expect.stringContaining('v_active_principal_mappings_v1'),[principal.identityIssuer,principal.identitySubject])
+      return version
+    }
+    const version=await lookup([row])
+    expect(version).toMatch(/^self-v1:/)
+    expect(await lookup([row],2)).not.toBe(version)
+    expect(await lookup([{...row,mapping_version:'8'}])).not.toBe(version)
+    for(const rows of [[],[row,row],[{...row,employee_status:'inactive'}],[{...row,employee_id:'other'}],
+      [{...row,principal_id:'other'}],[{...row,mapping_version:null}],[{...row,contract_version:'unknown'}]]){
+      await expect(lookup(rows)).rejects.toMatchObject({status:403})
+    }
+    const f=await setup()
+    const session=await f.store.create(f.proof,version)
+    f.setVersion(version)
+    expect((await f.call('operations/readback',{contractVersion:AI_CONTRACT,requestId:randomUUID(),operationId:randomUUID()},session.sessionToken)).status).toBe(403)
   })
   it('derives my current effective duties by stable Employee, excluding same-name and expired assignments and draft',async()=>{
     const f=await setup(),result=await f.call('invoke',request('duties.current.mine'),f.token)

@@ -7,6 +7,8 @@
 <a id="on-demand-ai"></a>
 ### 2026-12-26　身分與任用按需驗收
 
+**候選實作**　僅在一般工作區准入找不到有效資格時，以既有有效員工檢視表比對發行者、主體、本人及員工。缺漏、重複、停用及來源故障不放行。本人範圍綁定關聯版本與登入世代，在原生交易前後核對，只列出及執行本人任職、職掌兩項查詢，不可讀取指令回執。保留工作區及資料庫撤權屏障。隔離模擬已驗，實際 STG 任用與撤權待查。
+
 依 [Platform DEV-023 按需判定](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-023-unified-ai-access.md#on-demand-ai) 及 [AI 與真人同進同出](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#ai-follows-human)。本輪為核定工作，未舉證項維持待驗。
 
 先向 Platform 提供同一人的有效身分、員工或外部關聯及版本。用 TEST-05 驗停用、復職、事件延遲及晚到重送，舊登入與舊 AI 全程不可讀，撤權回執完整且本人重新核身後才驗新連線。

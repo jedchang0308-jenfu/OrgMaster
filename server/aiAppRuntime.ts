@@ -3,7 +3,7 @@ import { GoogleAuth } from 'google-auth-library'
 import { randomUUID } from 'node:crypto'
 import { AI_APP, AI_CONTRACT, AiAppError, type AiHandoff } from './aiAppContract'
 import { createAiAppMiddleware, type AiAppRuntime, type AiAuthority } from './aiAppApi'
-import { createAiPostgresStore, type AiSession } from './aiAppStore'
+import { createAiPostgresStore, isSelfSession, selfVersion, type AiSession } from './aiAppStore'
 import { aiOrgmasterAuthorizationVersion, legacyAiAuthorizationVersion } from './aiAuthorizationVersion'
 import { createNativeCall, type NativeOperation } from './aiNativeOperations'
 import { createOrgmasterApiMiddleware } from './orgmasterApi'
@@ -29,7 +29,7 @@ import { createGreaseTrapQualificationService } from './orgmasterGreaseTrap'
 import type { OrgmasterDatabase } from './orgmasterDatabase'
 import { createPrincipalAdmissionRepository } from './orgmasterPrincipalAdmissionRepository'
 import { createOrgmasterLocalSandboxDatabase, isOrgmasterLocalSandboxDatabaseTarget } from './orgmasterDatabase'
-import { currentPersistenceTransactionDatabase, withOrgmasterLocalSandboxPersistenceTarget } from './orgmasterPersistenceRepository'
+import { withPersistenceTransaction, currentPersistenceTransactionDatabase, withOrgmasterLocalSandboxPersistenceTarget } from './orgmasterPersistenceRepository'
 import { signLocalAiRequest, verifyLocalAiRequest } from '../contracts/ai-app/v1/local-workload.mjs'
 import { assertAiDeploymentConfiguration } from './aiProductionConfig'
 
@@ -72,7 +72,7 @@ export function createAiAppRuntime(root:string,auth:OrgmasterAuthRuntime,environ
     createWorkbenchPreferenceMiddleware(root),
     createOrgmasterApiMiddleware(root),createOrgmasterGovernanceMiddleware(root,false,false,{},
       {lifecycle:auth.administrationLifecycle,verifyRuntime:auth.administrationLocalGuard}),createOrgmasterManagementMethodMiddleware(root,false)]
-  const authority=async(identity:{principalId:string;employeeId:string;identityIssuer:string;identitySubject:string},nativeSession?:AiSession,epoch=0):Promise<AiAuthority>=>{
+  const authority=async(identity:{principalId:string;employeeId:string;identityIssuer:string;identitySubject:string},nativeSession?:AiSession,epoch=0,selfOnly=false):Promise<AiAuthority>=>{
     const {document}=await readStoredGovernanceDocument(root),now=new Date().toISOString()
     const actor={principalId:identity.principalId,employeeId:identity.employeeId,issuer:identity.identityIssuer,subject:identity.identitySubject,bootstrap:false,
       ...(nativeSession?{sessionId:nativeSession.native.id,principalAuthEpoch:nativeSession.native.principalAuthEpoch,authenticatedAt:nativeSession.native.authenticatedAt,assuranceLevel:nativeSession.native.assuranceLevel}:{})}
@@ -103,6 +103,12 @@ export function createAiAppRuntime(root:string,auth:OrgmasterAuthRuntime,environ
     // of the global policy ID; resource rules are still evaluated live below.
     if(!policy)throw new AiAppError(403,'forbidden')
     const principalEpoch=nativeSession?.native.principalAuthEpoch??epoch
+    if(selfOnly || (nativeSession && isSelfSession(nativeSession.authorizationVersion))) {
+      if (!policy.applications.some(app=>app.id==='orgmaster' && app.status==='active')) throw new AiAppError(403,'forbidden')
+      // The store compares the exact mapping before and after each guarded query.
+      const version=nativeSession?.authorizationVersion ?? await withPersistenceTransaction(()=>selfVersion(identity,principalEpoch))
+      return {version,allowed:operation=>allowsCurrentSelf(operation,identity,true)}
+    }
     const version=aiOrgmasterAuthorizationVersion(policy,identity,principalEpoch)
     const equivalentVersions=document.publishedVersions.flatMap(previous=>previous.kind==='assignment-governance-v3'&&aiOrgmasterAuthorizationVersion(previous.policy,identity,principalEpoch)===version
       ?[previous.id,legacyAiAuthorizationVersion(previous.policy,identity,principalEpoch)]:[])
@@ -145,8 +151,11 @@ export function createAiAppRuntime(root:string,auth:OrgmasterAuthRuntime,environ
     },
     async resolve(handoff:AiHandoff){
       const principal=await principals.resolveActivePrincipal(handoff.principal.identityIssuer,handoff.principal.identitySubject)
-        .catch(error=>{throw (error as {code?:string})?.code==='principal_directory_unavailable'?new AiAppError(503,'source_unavailable'):
+        .catch(error=>{
+          if ((error as {code?:string})?.code==='principal_not_active') return null
+          throw (error as {code?:string})?.code==='principal_directory_unavailable'?new AiAppError(503,'source_unavailable'):
           (error as {code?:string})?.code==='auth_contract_mismatch'?new AiAppError(409,'contract_mismatch'):new AiAppError(403,'identity_unmapped')})
+      if(!principal) return authority(handoff.principal,undefined,handoff.authEpoch,true)
       if(principal.principalId!==handoff.principal.principalId||principal.employeeId!==handoff.principal.employeeId)throw new AiAppError(403,'identity_unmapped')
       // The verified exchange supplies the epoch. The native writer still validates
       // it against the existing session fence, including central revocation.
