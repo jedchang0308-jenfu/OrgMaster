@@ -29,7 +29,7 @@ export async function withJointDuties<T>(
     const origin='http://127.0.0.1:'+addr.port
     const policy:AiAuthority={version:'joint-reader',allowed:op=>op.name==='duties.current.mine'}
     const middleware=createAiAppMiddleware({
-      origin,environment:'local',store:isolatedStore(),exchange,
+      root,origin,environment:'local',store:isolatedStore(),exchange,
       native:createNativeCall([createOrgmasterApiMiddleware(root)],origin),
       async resolve(proof){
         const p=proof.principal

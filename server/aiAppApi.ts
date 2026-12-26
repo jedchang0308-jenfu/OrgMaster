@@ -13,7 +13,7 @@ import { withExternalToolModelBudget } from './externalToolModelBudget'
 
 export type AiAuthority = {version:string; equivalentVersions?:string[]; allowed:(operation:NativeOperation)=>boolean}
 export type AiAppRuntime = {
-  store:AiAppStore; native:NativeCall; origin:string; environment:string
+  root:string; store:AiAppStore; native:NativeCall; origin:string; environment:string
   verifyWorkload(request:IncomingMessage,raw:string):Promise<void>
   exchange(handoffCode:string):Promise<unknown>
   resolve(handoff:AiHandoff):Promise<AiAuthority>
@@ -33,7 +33,7 @@ const operationSchemas=new Map(nativeOperations.filter(op=>!op.pending).map(op=>
   inputSchema:nativeInputJsonSchema(op),outputSchema:{type:'object'},
 }]))
 // Bump the dispatch revision for semantic changes without a schema change.
-const descriptorVersion='orgmaster.ai.v4.'+intentHash({
+const descriptorVersion='orgmaster.ai.v5.'+intentHash({
   ...base,operations:[...operationSchemas.values()],workspaceDataCategories,
   pending:nativeOperations.filter(op=>op.pending).map(({name,resourceType,pending})=>({name,resourceType,pending})),
 })
@@ -217,7 +217,7 @@ export function createAiAppMiddleware(runtime:AiAppRuntime|undefined):Connect.Ne
         let data:unknown,completeness:unknown={state:'complete'},sourceVersion:string|undefined
         let sources:Array<{appKey:string;resourceType:string;id:string;url:string;version?:string;updatedAt?:string}>=[]
         if(operation.name==='duties.current.mine'||operation.name==='employment.current.mine'){
-          const result=await readMine(runtime.native,session.native,revalidate,queriedAt)
+          const result=await readMine(runtime.root,session.native,revalidate,queriedAt)
           const rows=operation.name==='employment.current.mine'?[result.employment]:result.rows
           const paged=page(rows,operationValue,session,secret,intentHash({version:result.version,date:queriedAt.slice(0,10),rows}),operation.name)
           data=paged.data;completeness=paged.completeness;sourceVersion=result.version.revision
