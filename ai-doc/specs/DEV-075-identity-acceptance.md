@@ -4,10 +4,20 @@
 
 **責任**　OrgMaster 管身分關聯、資格版本、任用與撤權。從 [DEV-057](DEV-057-identity-and-grant-contract-boundary.md)、[原生登錄](../../server/orgmasterProjedPrincipalService.ts)及 [DEV-074](DEV-074-platform-ai-connections.md) 接手。Platform 管登入，ProJet 管看板。Google 身分、有效員工關聯和外部業務資格分別核對。
 
+<a id="stg-prod-parity"></a>
+
+### STG 與 PROD 功能等效（待落實）
+
+依 [共同規則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#stg-prod-parity)與 [Platform DEV-026](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#parity-p0)，本站兩個環境共用部署定義，分別注入環境參數，沿既有流程自動比對生效設定與產物。
+
+核對同人映射、角色現行版、任用範圍、代理、期限與撤權派送。兩個環境分別核身，沿用相同版本檢查。已發布角色可直接任用，撤權或停用後舊交接及舊授權不得再用，復職不復活舊連線。缺必要派送路徑時，單靠任用寫入成功不能結案。
+
+12/27 STG db98482 與 Platform 32375f3bb078 已驗 TEST-02 見主管覆核與跨部門交接、TEST-03 僅見交接，兩人查詢他人資料均遭拒絕，測試任用及組織已回收。此證據限指定職掌。
+
 <a id="on-demand-ai"></a>
 ### 2026-12-26　身分與任用按需驗收
 
-**候選實作**　僅在一般工作區准入找不到有效資格時，以既有有效員工檢視表比對發行者、主體、本人及員工。缺漏、重複、停用及來源故障不放行。本人範圍綁定關聯版本與登入世代，在原生交易前後核對，只列出及執行本人任職、職掌兩項查詢，不可讀取指令回執。保留工作區及資料庫撤權屏障。隔離模擬已驗，實際 STG 任用與撤權待查。
+**候選實作**　僅在一般工作區准入找不到有效資格時，以既有有效員工檢視表比對發行者、主體、本人及員工。缺漏、重複、停用及來源故障不放行。本人範圍綁定關聯版本與登入世代，在原生交易前後核對，只列出及執行本人任職、職掌兩項查詢，不可讀取指令回執。保留工作區及資料庫撤權屏障。隔離模擬已驗，後續實測範圍見[職掌驗收](#stg-prod-parity)。
 
 依 [Platform DEV-023 按需判定](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-023-unified-ai-access.md#on-demand-ai) 及 [AI 與真人同進同出](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#ai-follows-human)。本輪為核定工作，未舉證項維持待驗。
 
