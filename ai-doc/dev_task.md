@@ -2,7 +2,7 @@
 
 <a id="acceptance-dev-075"></a>
 
-- **[DEV-075　通用身分、任用與撤權](specs/DEV-075-identity-acceptance.md#autonomy-p0)**　一般登入與專站分離，驗現行角色改權前全域登出。 · [Git 歷史索引](https://github.com/jedchang0308-jenfu/OrgMaster/blob/188d55af5c487d9a7e905b404ca06f4dcee50612/ai-doc/dev_task.md)
+- **[DEV-075　通用身分、任用與撤權](specs/DEV-075-identity-acceptance.md#autonomy-p0)**　驗唯一任用入口、代理、停復職及改權隔離。 · [Git 歷史索引](https://github.com/jedchang0308-jenfu/OrgMaster/blob/188d55af5c487d9a7e905b404ca06f4dcee50612/ai-doc/dev_task.md)
 
 - **DEV-057 / Platform DEV-023 P1-1**　[本人登入資格](specs/DEV-057-identity-and-grant-contract-boundary.md#login-eligibility) 候選 143。PG 18.4 合成輸入的登入與拒絕 22/22、外部資格隔離回歸 11/11、DEV-074 39+3 通過。Platform 統籌候選整合，未正式發布。
 
