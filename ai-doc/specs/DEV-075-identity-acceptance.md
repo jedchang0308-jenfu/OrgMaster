@@ -4,6 +4,12 @@
 
 **責任**　OrgMaster 管身分關聯、資格版本、任用與撤權。從 [DEV-057](DEV-057-identity-and-grant-contract-boundary.md)、[原生登錄](../../server/orgmasterProjedPrincipalService.ts)及 [DEV-074](DEV-074-platform-ai-connections.md) 接手。Platform 管登入，ProJet 管看板。Google 身分、有效員工關聯和外部業務資格分別核對。
 
+<a id="autonomy-p0"></a>
+
+## P0　依操作縮減相依（待驗收）
+
+依[共同架構原則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#architecture-principles)與[Platform 分工](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#autonomy-p0)執行。通用資格與 ProJet 專屬准入分開查詢。先交付向後相容的契約，再由 Platform 切換。隔離測試令專屬來源不可用，一般員工及合格外部仍能完成各自的通用核身，專站拒絕。錯人、停用、任用到期仍拒絕。角色只發布一次，保留歷史任用、代理與版本衝突檢查。
+
 <a id="stg-prod-parity"></a>
 
 ### STG 與 PROD 功能等效（待落實）
