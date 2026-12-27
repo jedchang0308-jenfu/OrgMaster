@@ -1590,4 +1590,13 @@ DEV-025 正式 canonical 以同一次發布驗證登入，在登出前讀取 `/a
 
 ## DEV-075 正式登入與撤權遷移
 
-ProJet 0070 就緒後，OrgMaster 以 `--dev075-ai-access-append` 搭配同版 `--tool-image-rotation-ref` 執行 full_release。僅從已發布的 140 筆基線原子追加 143_dev057、144_dev075，保留原 143_dev025。固定來源與 SQL 摘要，僅接受套用 2 筆或完整 142 筆重驗，拒絕部分套用、跨庫拒絕證據缺失及 migration_only。故障先讀回，沿用既有回復流程，不下修資料庫。此規劃不代表已發布。
+前版 140 筆基線原子追加 `143_dev057`、`144_dev075` 的雙筆流程已封存，保留原 `143_dev025` 及 142 筆完整前綴以供回復與比對。
+
+<a id="dev075-scoped-login"></a>
+### DEV-075 登入資格按需查核
+
+OrgMaster 先提供 `orgmaster_contract.read_principal_login_eligibility_v2(text,text,boolean)`。僅信任已驗證的 issuer、subject。第三參數為 false 時只回傳唯一、在職、有效且無衝突的員工對應，`projed_revision` 永遠為空，不需 ProJet 准入來源或其讀權。已證實的個人帳號員工關係保留原有身分類型。缺少對應不推定為員工或私人資格。true 時另查 ProJet 原生准入、已核身的 Google 對應及生命週期阻擋。v1 保留相同參數、回傳、授權與拒絕語意，共用 true 路徑。查核故障不改走較窄查詢，不取代應用端判權。
+
+- STG 按 `016` 前綴及原生目標檢查套用 `017_dev023_staging_scoped_login.sql`。與正式 `145_dev075_scoped_login_eligibility.sql` 共用相同函式及 ACL 內容。Platform 可用 `dev023-stg-consumers.mjs scope-check` 讀回資格函式前置，再驗執行身分實際存取及拒絕。
+- 正式只允許從已驗證的 142 筆前綴（尾筆 `144_dev075`）以 `--dev075-ai-access-append` 搭配同版 `--tool-image-rotation-ref` 做 full_release。固定來源與套用摘要，僅追加 145 一筆，或完整 143 筆零寫入重驗。未知前綴、部分套用、缺跨庫拒絕證據、migration_only 皆拒絕。
+- Platform 在相應環境有 v2 後再使用員工查詢。來源為 ProJet 或需其資格時維持合併查核。回復先讀回，再依既有流程回復受影響應用，舊用戶端仍可呼叫 v1，不下修資料庫。
