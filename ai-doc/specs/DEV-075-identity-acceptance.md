@@ -8,7 +8,7 @@
 
 先交付相容的身分查詢。專站來源故障時，合格員工仍可使用一般入口。外部依既有資格核身，ProJet 單獨驗專屬准入。錯人、停用及到期拒絕。
 
-[七站分工與順序](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#autonomy-p0) · [共同規則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#architecture-principles)
+[七站分工與順序](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#autonomy-p0) · [共同規則與 25 項決策](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#operating-decisions)
 
 <a id="stg-prod-parity"></a>
 
@@ -18,8 +18,8 @@
 | --- | --- |
 | 環境 | 比對身分、現行角色、任用範圍、代理、期限與派送。生效角色可直接任用，派送缺失時不能以任用寫入結案。 |
 | 續用與拒絕 | 提供有效本人關聯及版本。以 TEST-05 驗停用、復職、事件延遲及重送。舊登入與 AI 全程不可讀，撤權回執完整且重新核身後才驗新連線。 |
-| 身分 | 沿用 TEST-01，核對唯一關聯與非管理資格。外部核准不建立員工。P1 TEST-05 停用與復職後舊交接仍拒絕。正式名單隔離須含財務可任用與代理候選。 |
-| 原生權限 | 一般 PDM 角色移除手動採用。顯示、推薦、預檢、任用、恢復、代理均以 PDM 有效版判定。來源任用保留原版，代理另核現版可代理資格。驗跨版新角色、舊任用代理、過時畫面拒絕、來源故障可撤權。不得跳過損壞任用或發布無關草稿。 |
+| 身分 | 沿用 TEST-01，驗一個身分只綁一個 Google 帳號，換綁保留永久識別，工作與個人不併帳，核對非管理資格。外部核准不建立員工。P1 TEST-05 停用與復職後舊交接仍拒絕。正式名單隔離須含財務可任用與代理候選。 |
+| 原生權限 | 一般 PDM 角色移除手動採用。顯示、推薦、預檢、任用、恢復、代理均以 PDM 有效版判定。有效任用直接適用已發布角色，原任用保留歷史版本，代理另核現版可代理資格。驗跨版新角色、舊任用代理、過時畫面拒絕、來源故障可撤權。不得跳過損壞任用或發布無關草稿。 |
 
 [TEST-02、03 職掌實測與回收](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#parity-p0)只涵蓋指定任用。主管頭銜不授予其他人員的資料權。
 
@@ -37,7 +37,7 @@
 |---|---|---|
 | 登入與本人職掌 | 在職員工回到正確映射，畫面與已啟用 AI 的本人職掌一致。個人身分的 employeeId 為空 | 未知、矛盾映射或失效者不能獲得員工權限。外部人員不得探索內部任用或組織資料 |
 | 外部邀請 | 接 ProJet 原生申請，核准人確認指定本人、看板、角色與效期。發布資格版本供 ProJet 於本人接受時核對 | 待審、已拒、換人、過期或撤回不生效。核准不直接建立看板成員。重複送達只認一次，不擴及其他看板 |
-| 改權 | 登入建立快照，日常操作沿本地快照。改權先撤受影響的舊會話再發布，重登只得新權限 | 模擬接收站回執遺失，未決不能冒稱已完成。撤銷後舊會話及舊 AI 請求均不得讀回，無關員工仍可工作 |
+| 改權 | 登入建立快照，日常操作沿本地快照。任用或現行角色實際改權，按影響人數驗本人全域登出完成再發布，重登只得新權限 | 模擬接收站回執遺失，未決不能冒稱已完成。撤銷後舊會話及舊 AI 請求均不得讀回，無關員工仍可工作 |
 
 **交接條件**　基線先交各消費站做隔離正反驗收。合規入口可用後才做真人邀請。STG 須讀回有效版本、本人接受和失效後拒絕。缺核准、外部通路或本人證據時，對應案例保留受阻。
 
