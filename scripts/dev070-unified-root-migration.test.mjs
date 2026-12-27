@@ -209,18 +209,18 @@ test('incident readback is read-only, matches both receipts and never projects p
   assert.equal(queries.at(-1),'ROLLBACK')
   assert.ok(queries.every(q=>/^(BEGIN READ ONLY|SET LOCAL|SELECT |ROLLBACK)/u.test(q)))
 })
-import { AI_ACCESS_ENTRIES, AI_ACCESS_MODE, AI_ACCESS_REMEDIATION, AI_ACCESS_SLICE, EFFECTIVE_MODE, EFFECTIVE_ENTRY, EFFECTIVE_SLICE, EFFECTIVE_REMEDIATION, NOTICE_MODE, NOTICE_SLICE, NOTICE_REMEDIATION, noticeAuthority } from './lib/dev025-release-notice-contract.mjs'
+import { AI_ACCESS_BASE_MODE, AI_ACCESS_BASE_ENTRIES, AI_ACCESS_ENTRIES, AI_ACCESS_MODE, AI_ACCESS_REMEDIATION, AI_ACCESS_SLICE, EFFECTIVE_MODE, EFFECTIVE_ENTRY, EFFECTIVE_SLICE, EFFECTIVE_REMEDIATION, NOTICE_MODE, NOTICE_SLICE, NOTICE_REMEDIATION, noticeAuthority } from './lib/dev025-release-notice-contract.mjs'
 for (const [flag,mode,slice,remediation,target,count] of [
   ['--dev025-notice-append', NOTICE_MODE, NOTICE_SLICE, NOTICE_REMEDIATION, NOTICE_TARGET, 139],
-  ['--dev075-ai-access-append', AI_ACCESS_MODE, AI_ACCESS_SLICE, AI_ACCESS_REMEDIATION, AI_ACCESS_TARGET, 142],
+  ['--dev075-ai-access-append', AI_ACCESS_MODE, AI_ACCESS_SLICE, AI_ACCESS_REMEDIATION, AI_ACCESS_TARGET, 143],
   ['--dev025-effective-append', EFFECTIVE_MODE, EFFECTIVE_SLICE, EFFECTIVE_REMEDIATION, EFFECTIVE_TARGET, 140],
 ]) test(flag + ' must bind its exact tool, full release, new generation, and receipt including denials', () => {
   const source = new Map(files).set(RELEASE_NOTICE_ENTRY.path,readFileSync(RELEASE_NOTICE_ENTRY.path))
   const effective = mode === EFFECTIVE_MODE
   const access = mode === AI_ACCESS_MODE
-  const pending = access ? 2 : 1
+  const pending = 1
   if (access) for (const row of [EFFECTIVE_ENTRY,...AI_ACCESS_ENTRIES]) source.set(row.path,readFileSync(row.path))
-  const previous = access ? buildDev040OwnerMigrationBundle(profile,pkg,source,revision,{releaseMode:EFFECTIVE_MODE,executionMode:'full_release'}).bundle : effective ? buildDev040OwnerMigrationBundle(profile,pkg,source,revision,{releaseMode:NOTICE_MODE,executionMode:'full_release'}).bundle : current
+  const previous = access ? buildDev040OwnerMigrationBundle(profile,pkg,source,revision,{releaseMode:AI_ACCESS_BASE_MODE,executionMode:'full_release'}).bundle : effective ? buildDev040OwnerMigrationBundle(profile,pkg,source,revision,{releaseMode:NOTICE_MODE,executionMode:'full_release'}).bundle : current
   if (effective) source.set(EFFECTIVE_ENTRY.path,readFileSync(EFFECTIVE_ENTRY.path))
   const ref = { uri: 'gs://jenfu-platform-prod-orgmaster-release/receipts/tool-rotations/' + revision + '/app-infra.json', sha256: 'd'.repeat(64) }
   const args = [flag, '--tool-image-rotation-ref=' + ref.uri + '#sha256=' + ref.sha256]
@@ -236,6 +236,19 @@ for (const [flag,mode,slice,remediation,target,count] of [
   assert.throws(() => buildDev040OwnerMigrationBundle(profile,pkg,source,revision,{...context,executionMode:'migration_only'}))
   if (access) {
     assert.equal(target.atomicAppend,true)
+    assert.equal(selectDeployMigrationMode({},profile,previous),AI_ACCESS_BASE_MODE)
+    assert.deepEqual(remediation.migrationEntries,[AI_ACCESS_ENTRIES.at(-1)])
+    assert.equal(previous.entries.at(-1).version,AI_ACCESS_BASE_ENTRIES.at(-1).version)
+    for (const count of [140,141,143]) {
+      const other={entries:next.entries.slice(0,count)}
+      assert.throws(()=>selectDeployMigrationMode(parseDeployProductionArgs(args),profile,other),/AI_ACCESS_BASELINE_INVALID/)
+      assert.throws(()=>assertReleaseNoticeAppend(other,next,revision,undefined,mode))
+    }
+    const historicalFiles=new Map(source)
+    historicalFiles.delete(AI_ACCESS_ENTRIES.at(-1).path)
+    assert.equal(buildDev040MigrationBundleForIntent(profile,pkg,historicalFiles,
+      {sourceRevision:revision,migrationManifestSha256:previous.manifestSha256}).bundle.manifestSha256,previous.manifestSha256)
+    assert.throws(()=>buildDev040OwnerMigrationBundle(profile,pkg,historicalFiles,revision,context))
     for (const change of [rows=>rows.pop(),rows=>rows.splice(-2,2,...rows.slice(-2).reverse()),rows=>rows.at(-2).sqlBase64='AA==',rows=>rows.at(-1).sqlBase64='AA==']) {
       const corrupt = structuredClone(next)
       change(corrupt.entries)

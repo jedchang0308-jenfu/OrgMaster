@@ -5,6 +5,8 @@ const query='SELECT * FROM orgmaster_contract.read_principal_login_eligibility_v
 
 export async function verifyLoginEligibility({admin,platform}) {
   const read=async(subject,provider=issuer)=>(await platform.query(query,[provider,subject])).rows
+  const scoped=async(subject,provider,include)=> (await platform.query(
+    'SELECT * FROM orgmaster_contract.read_principal_login_eligibility_v2($1,$2,$3)',[provider??issuer,subject,include])).rows
   const cases=[]
   async function check(name,subject,expected,provider) {
     const rows=await read(subject,provider)
@@ -17,6 +19,17 @@ export async function verifyLoginEligibility({admin,platform}) {
       assert.deepEqual(identity,{contract_version:'orgmaster.principal-login-eligibility.v1',
         principal_issuer:provider??issuer,principal_subject:subject,...expected},name)
     }
+    // Compare the same identity, lifecycle and conflict cases under both
+    // projections. An independent private admission is never an employee.
+    const facts=rows=>rows.map(({observed_at,contract_version,...row})=>{
+      assert.ok(observed_at instanceof Date)
+      assert.equal(contract_version,'orgmaster.principal-login-eligibility.v2')
+      return row
+    })
+    const combined=rows.map(({observed_at,contract_version,...row})=>row)
+    assert.deepEqual(facts(await scoped(subject,provider,true)),combined,name+' combined')
+    assert.deepEqual(facts(await scoped(subject,provider,false)),
+      combined.filter(row=>row.employee_id!==null).map(row=>({...row,projed_revision:null})),name+' employee')
     cases.push(name)
   }
   const employee={principal_id:'principal-a',principal_kind:'employee',employee_id:'employee-a',mapping_version:'7',projed_revision:null}
@@ -89,6 +102,19 @@ export async function verifyLoginEligibility({admin,platform}) {
   cases.push('no core, employee lookup or public access')
   await admin.query('REVOKE SELECT ON orgmaster_contract.v_projed_principal_admissions_v1 FROM jenfu_platform_runtime')
   await assert.rejects(read('personal-b'),{code:'42501'})
-  cases.push('existing source ACL still required')
+  await assert.rejects(scoped('employee-a',issuer,true),{code:'42501'})
+  await admin.query(`UPDATE orgmaster_core.v_current_identity_links_v1 SET link=jsonb_set(link,'{validTo}',to_jsonb(now()+interval '1 hour'))`)
+  assert.equal((await scoped('employee-a',issuer,false))[0].mapping_version,'7')
+  assert.deepEqual(await scoped('personal-b',issuer,false),[])
+  assert.deepEqual(await scoped('employee-a',issuer,null),[])
+  assert.equal((await admin.query(`SELECT has_function_privilege('jenfu_orgmaster_runtime',
+    'orgmaster_contract.read_principal_login_eligibility_v2(text,text,boolean)','EXECUTE') allowed`)).rows[0].allowed,false)
+  cases.push('ProJet source ACL required only for ProJet')
+  await admin.query('ALTER VIEW orgmaster_contract.v_projed_principal_admissions_v1 RENAME TO unavailable_admission_fixture')
+  assert.equal((await scoped('employee-a',issuer,false))[0].mapping_version,'7')
+  await assert.rejects(scoped('employee-a',issuer,true),{code:'42P01'})
+  await admin.query('REVOKE EXECUTE ON FUNCTION orgmaster_contract.read_active_principal_mappings_for_identity_v1(text,text) FROM jenfu_platform_runtime')
+  await assert.rejects(scoped('employee-a',issuer,false),{code:'42501'})
+  cases.push('no ProJet view required, core mapping ACL still required')
   return {scope:'DEV057_LOGIN_ELIGIBILITY',cases}
 }

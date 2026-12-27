@@ -1,5 +1,5 @@
 import { canonicalize, createMigrationBundle, sha256 } from './dev012-production-migration-runner.mjs'
-import { AI_ACCESS_MODE, assertAiAccessEntries, AI_ACCESS_ENTRIES, assertEffectiveEntries, EFFECTIVE_ENTRY, RELEASE_NOTICE_ENTRY, assertNoticeEntries } from './dev025-release-notice-contract.mjs'
+import { AI_ACCESS_MODE, AI_ACCESS_PENDING, assertAiAccessEntries, AI_ACCESS_ENTRIES, assertEffectiveEntries, EFFECTIVE_ENTRY, RELEASE_NOTICE_ENTRY, assertNoticeEntries } from './dev025-release-notice-contract.mjs'
 import { sourceSha256, unwrapMigrationTransaction } from './dev040-orgmaster-independent-release.mjs'
 
 export { RELEASE_NOTICE_ENTRY }
@@ -14,7 +14,7 @@ export function releaseNoticeEntry(bytes) {
 
 export function assertReleaseNoticeAppend(before, after, sourceRevision, bytes, effective = false) {
   const aiAccess = effective === AI_ACCESS_MODE
-  const pending = aiAccess ? AI_ACCESS_ENTRIES.length : 1
+  const pending = aiAccess ? AI_ACCESS_PENDING.length : 1
   const order = aiAccess ? AI_ACCESS_ENTRIES.at(-1).order : effective ? EFFECTIVE_ENTRY.order : RELEASE_NOTICE_ENTRY.order
   if (after.entries?.length !== order || canonicalize(before.entries) !== canonicalize(after.entries.slice(0,order-pending))) throw Error('NOTICE_APPEND_DRIFT')
   if (aiAccess) assertAiAccessEntries(after.entries)

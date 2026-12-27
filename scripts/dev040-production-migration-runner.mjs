@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { AI_ACCESS_MODE, AI_ACCESS_ENTRIES, assertAiAccessEntries, EFFECTIVE_MODE, EFFECTIVE_ENTRY, assertEffectiveEntries, NOTICE_MODE, RELEASE_NOTICE_ENTRY, assertNoticeEntries } from './lib/dev025-release-notice-contract.mjs'
+import { AI_ACCESS_BASE_ENTRIES, AI_ACCESS_MODE, AI_ACCESS_ENTRIES, assertAiAccessEntries, EFFECTIVE_MODE, EFFECTIVE_ENTRY, assertEffectiveEntries, NOTICE_MODE, RELEASE_NOTICE_ENTRY, assertNoticeEntries } from './lib/dev025-release-notice-contract.mjs'
 import { AI_CONNECTION_MODE, AI_CONNECTION_LEDGER_COUNTS, assertAiConnectionEntries } from './lib/dev074-ai-connection-migration.mjs'
 import { LOGIN_LEDGER_COUNTS, LOGIN_PERFORMANCE_ENTRY, LOGIN_PERFORMANCE_MODE, assertLoginPerformanceEntries } from './lib/dev057-login-performance-migration.mjs'
 import { GOVERNANCE_READ_ENTRY, GOVERNANCE_READ_MODE, assertGovernanceReadEntries } from './lib/dev057-governance-read-migration.mjs'
@@ -69,7 +69,7 @@ export const FULL_ACCESS_TARGET = Object.freeze({...TARGET,entryCount:74,allowed
 export const AI_CONNECTION_TARGET=Object.freeze({...TARGET,entryCount:118,allowedExistingLedgerCounts:AI_CONNECTION_LEDGER_COUNTS})
 export const LOGIN_PERFORMANCE_TARGET = Object.freeze({...TARGET,entryCount:LOGIN_PERFORMANCE_ENTRY.order,allowedExistingLedgerCounts:LOGIN_LEDGER_COUNTS})
 export const GOVERNANCE_READ_TARGET = Object.freeze({...TARGET,entryCount:GOVERNANCE_READ_ENTRY.order,allowedExistingLedgerCounts:Object.freeze(Array.from({length:GOVERNANCE_READ_ENTRY.order-90+1},(_,index)=>90+index))})
-export const AI_ACCESS_TARGET = Object.freeze({ ...TARGET, entryCount: AI_ACCESS_ENTRIES.at(-1).order, allowedExistingLedgerCounts: Object.freeze([EFFECTIVE_ENTRY.order,AI_ACCESS_ENTRIES.at(-1).order]), atomicAppend: true })
+export const AI_ACCESS_TARGET = Object.freeze({ ...TARGET, entryCount: AI_ACCESS_ENTRIES.at(-1).order, allowedExistingLedgerCounts: Object.freeze([AI_ACCESS_BASE_ENTRIES.at(-1).order,AI_ACCESS_ENTRIES.at(-1).order]), atomicAppend: true })
 export const EFFECTIVE_TARGET = Object.freeze({ ...TARGET, entryCount: EFFECTIVE_ENTRY.order, allowedExistingLedgerCounts: Object.freeze([139,140]), atomicAppend: true })
 export const NOTICE_TARGET = Object.freeze({ ...TARGET, entryCount: RELEASE_NOTICE_ENTRY.order, allowedExistingLedgerCounts: Object.freeze([138,139]), atomicAppend: true })
 export const UNIFIED_ROOT_TARGET = Object.freeze({ ...TARGET, entryCount: UNIFIED_ROOT_ENTRY.order, allowedExistingLedgerCounts: Object.freeze([134,138]), atomicAppend: true })
