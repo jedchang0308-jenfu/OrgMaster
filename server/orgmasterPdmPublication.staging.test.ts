@@ -4,7 +4,6 @@ import type { PdmPublicationOptions } from '../scripts/lib/orgmaster-pdm-publica
 const calls = vi.hoisted(() => ({
   publish: vi.fn(async (value: unknown) => value),
   token: vi.fn(async (_audience: string) => 'synthetic-native-oidc-token'),
-  fms: vi.fn(() => ({ readback: vi.fn(), dispatch: vi.fn() })),
 }))
 vi.mock('../scripts/lib/orgmaster-pdm-publication.mts', async importOriginal => ({
   ...await importOriginal<typeof import('../scripts/lib/orgmaster-pdm-publication.mts')>(),
@@ -14,7 +13,7 @@ vi.mock('./orgmasterPrincipalLifecycleClient', async importOriginal => ({
   ...await importOriginal<typeof import('./orgmasterPrincipalLifecycleClient')>(),
   defaultIdTokenProvider: calls.token,
 }))
-vi.mock('./orgmasterFmsRevocationClient', () => ({ createOrgmasterFmsRevocationClient: calls.fms }))
+import { fmsRevocationCommand } from '../scripts/lib/orgmaster-fms-revocation-wire.mts'
 
 import { publishAfterOrgmasterPdmRevocation } from './orgmasterPdmPublication'
 import { pdmRevocationCommand } from './orgmasterPdmRevocationClient'
@@ -162,16 +161,40 @@ describe('native persistent-staging PDM producer composition', () => {
     vi.stubGlobal('fetch', fetch)
     await publishAfterOrgmasterPdmRevocation(options())
     expect(composed().client).toBeDefined(); expect(composed().fms?.client).toBeDefined()
-    expect(calls.fms).toHaveBeenCalledOnce()
     await expect(composed().client!.readback(command)).resolves.toBeNull()
     expect(calls.token).toHaveBeenCalledExactlyOnceWith(PRODUCTION_PLATFORM)
     expect(fetch).toHaveBeenCalledWith(PRODUCTION_PLATFORM + '/api/internal/pdm-session-revocation/v1/readback', expect.anything())
   })
 
-  it('does not extend FMS remote auto-configuration to staging when enabling PDM', async () => {
-    setEnvironment({ ORGMASTER_FMS_SESSION_REVOCATION_ENABLED: 'true' })
-    await publishAfterOrgmasterPdmRevocation(options())
-    expect(composed().client).toBeDefined(); expect(composed().fms?.client).toBeUndefined()
-    expect(calls.fms).not.toHaveBeenCalled()
+  it('keeps FMS off unless explicitly enabled independently of PDM', async () => {
+    for (const flag of [undefined, 'false', '1']) {
+      setEnvironment({ ORGMASTER_FMS_SESSION_REVOCATION_ENABLED: flag })
+      await publishAfterOrgmasterPdmRevocation(options())
+      expect(composed().client).toBeDefined()
+      expect(composed().fms).toBeUndefined()
+    }
+    expect(calls.token).not.toHaveBeenCalled()
+  })
+
+  it('uses the exact staging audience for FMS even when PDM is disabled', async () => {
+    setEnvironment({ ORGMASTER_FMS_SESSION_REVOCATION_ENABLED: 'true', ORGMASTER_PDM_SESSION_REVOCATION_ENABLED: undefined })
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(null, { status: 404 }))
+    vi.stubGlobal('fetch', fetch)
+    await publishAfterOrgmasterPdmRevocation(options(false))
+    expect(composed().client).toBeUndefined()
+    const request = fmsRevocationCommand({ operationId: 'bcafa699-835b-4798-9462-85415bfb1211',
+      prepareEventId: 'da47c265-177b-4da5-ab49-19449884eb66', terminalEventId: '5bda1553-a463-457e-95d2-ad7614dd0fe2',
+      baselineVersion: 'a'.repeat(64), targetVersion: 'b'.repeat(64), principalIds: ['principal-1'] }, 'prepare', null)
+    await expect(composed().fms!.client!.readback(request)).resolves.toBeNull()
+    expect(calls.token).toHaveBeenCalledExactlyOnceWith(PLATFORM)
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(PLATFORM + '/api/internal/fms-session-revocation/v1/readback',
+      expect.objectContaining({ redirect: 'error', method: 'POST', body: JSON.stringify(request) }))
+  })
+
+  it('rejects a production FMS destination before minting an identity token', async () => {
+    setEnvironment({ ORGMASTER_FMS_SESSION_REVOCATION_ENABLED: 'true', ORGMASTER_JENFU_SSO_BROKER_ORIGIN: PRODUCTION_PLATFORM })
+    await expect(publishAfterOrgmasterPdmRevocation(options(false))).rejects.toThrow('WRONG_STAGING_LIFECYCLE_TARGET')
+    expect(calls.token).not.toHaveBeenCalled()
+    expect(calls.publish).not.toHaveBeenCalled()
   })
 })
