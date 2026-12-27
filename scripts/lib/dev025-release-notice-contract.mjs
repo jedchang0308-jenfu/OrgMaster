@@ -38,7 +38,10 @@ export function assertNoticeEntries(entries) {
 
 export const AI_ACCESS_MODE = 'DEV075_AI_ACCESS_APPEND'
 export const AI_ACCESS_SLICE = '075-AI-ACCESS'
-export const AI_ACCESS_ENTRIES = Object.freeze([
+// A sealed 143+144 pair may be reconstructed for recovery and comparison.
+// It is not an executable migration mode in this generation.
+export const AI_ACCESS_BASE_MODE = 'DEV075_AI_ACCESS_SEALED'
+export const AI_ACCESS_BASE_ENTRIES = Object.freeze([
   Object.freeze({ order: 141, version: 'dev057-orgmaster-143', name: 'dev057_principal_login_eligibility',
     path: 'db/migrations/143_dev057_principal_login_eligibility.sql',
     sourceSha256: 'fb3a6a7b017d8c53fbc2e0cea53908c20e81888ce442c865fa14c4b6c68f15a0',
@@ -48,11 +51,20 @@ export const AI_ACCESS_ENTRIES = Object.freeze([
     sourceSha256: '683cfeccf71ad7adb4ed5c2dc264029d035f6dfc309456061bf165da8f7ab74f',
     appliedSha256: '488330249d8aa43e7f96538af068a434d9f7f3146fc20751d0d843bacefe348b' }),
 ])
-export const AI_ACCESS_REMEDIATION = Object.freeze({ kind: 'AI_ACCESS', migrationEntries: AI_ACCESS_ENTRIES })
-export function assertAiAccessEntries(entries) {
-  if (entries?.length !== AI_ACCESS_ENTRIES.at(-1).order) throw Error('AI_ACCESS_APPEND_DRIFT')
+export const AI_ACCESS_PENDING = Object.freeze([
+  Object.freeze({ order: 143, version: 'dev075-orgmaster-145', name: 'dev075_scoped_login_eligibility',
+    path: 'db/migrations/145_dev075_scoped_login_eligibility.sql',
+    sourceSha256: 'cdfadcca1297ffc58394dc7ebf7987b3e66a8e908a43e86c133ee4693f1ffdc0',
+    appliedSha256: '00363d7db8d60c3c924ba9fe7b0ab35f22f9251d5a94b723d8f60bd1236bd9f3' }),
+])
+export const AI_ACCESS_ENTRIES = Object.freeze([...AI_ACCESS_BASE_ENTRIES,...AI_ACCESS_PENDING])
+export const AI_ACCESS_REMEDIATION = Object.freeze({ kind: 'AI_ACCESS', migrationEntries: AI_ACCESS_PENDING })
+export const assertAiAccessEntries = entries => assertAccessPrefix(entries,AI_ACCESS_ENTRIES)
+export const assertAiAccessBaseline = entries => assertAccessPrefix(entries,AI_ACCESS_BASE_ENTRIES)
+function assertAccessPrefix(entries, expected) {
+  if (entries?.length !== expected.at(-1).order) throw Error('AI_ACCESS_APPEND_DRIFT')
   assertEffectiveEntries(entries.slice(0, EFFECTIVE_ENTRY.order))
-  for (const entry of AI_ACCESS_ENTRIES) {
+  for (const entry of expected) {
     const { sqlBase64, ...identity } = entries[entry.order - 1]
     if (canonicalize(identity) !== canonicalize(entry) ||
         sha256(Buffer.from(sqlBase64,'base64')) !== entry.appliedSha256) throw Error('AI_ACCESS_APPEND_DRIFT')

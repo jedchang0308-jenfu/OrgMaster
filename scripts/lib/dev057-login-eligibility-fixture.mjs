@@ -85,6 +85,22 @@ export async function installLoginEligibilityFixture(admin) {
         'status','active','validFrom',now()-interval '1 hour','validTo',now()+interval '1 hour'));
     RESET ROLE;`)
   await admin.query(await migration('143_dev057_principal_login_eligibility'))
+  const scoped=(await migration('145_dev075_scoped_login_eligibility')).replaceAll('\r\n','\n')
+  const staging=(await migration('staging/017_dev023_staging_scoped_login')).replaceAll('\r\n','\n')
+  const previous=await migration('staging/016_dev023_staging_release_jfs9001')
+  const reader='CREATE FUNCTION orgmaster_contract.read_principal_login_eligibility_v2'
+  assert.equal(staging.slice(staging.indexOf(reader)).trim(),scoped.slice(scoped.indexOf(reader),scoped.indexOf('COMMIT;')).trim())
+  // Exercise the exact ledger extension on our disposable database. Leave
+  // the actual staging target guard intact for the deployment runner.
+  const constraint=previous.match(/ALTER TABLE orgmaster_core\.staging_schema_migrations ADD CONSTRAINT staging_migration_name_pair_v16 CHECK [^;]+;/)[0]
+  await admin.query(`BEGIN;
+    CREATE TABLE orgmaster_core.staging_schema_migrations(version text,name text);
+    ${constraint}
+    INSERT INTO orgmaster_core.staging_schema_migrations VALUES ('dev023-staging-release-016','016_dev023_staging_release_jfs9001.sql');
+    ${staging.slice(staging.indexOf('-- Ledger extension'),staging.indexOf(reader))}
+    INSERT INTO orgmaster_core.staging_schema_migrations VALUES ('dev023-staging-scoped-login-017','017_dev023_staging_scoped_login.sql');
+    ROLLBACK;`)
+  await admin.query(scoped)
 }
 
 export async function withLoginEligibilityFixture(callback) {

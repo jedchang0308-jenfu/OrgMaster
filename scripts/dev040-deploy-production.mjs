@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { AI_ACCESS_MODE, AI_ACCESS_ENTRIES, AI_ACCESS_SLICE, AI_ACCESS_REMEDIATION, EFFECTIVE_MODE, EFFECTIVE_ENTRY, EFFECTIVE_SLICE, EFFECTIVE_REMEDIATION, NOTICE_MODE, NOTICE_SLICE, NOTICE_REMEDIATION, RELEASE_NOTICE_ENTRY } from './lib/dev025-release-notice-contract.mjs'
+import { AI_ACCESS_BASE_MODE, AI_ACCESS_BASE_ENTRIES, AI_ACCESS_MODE, AI_ACCESS_ENTRIES, AI_ACCESS_SLICE, AI_ACCESS_REMEDIATION, EFFECTIVE_MODE, EFFECTIVE_ENTRY, EFFECTIVE_SLICE, EFFECTIVE_REMEDIATION, NOTICE_MODE, NOTICE_SLICE, NOTICE_REMEDIATION, RELEASE_NOTICE_ENTRY } from './lib/dev025-release-notice-contract.mjs'
 import { AI_CONNECTION_MODE, AI_CONNECTION_SLICE, AI_CONNECTION_REMEDIATION, AI_CONNECTION_ENTRY, AI_PRODUCTION_ENV } from './lib/dev074-ai-connection-migration.mjs'
 import { LOGIN_PERFORMANCE_ENTRIES, LOGIN_PERFORMANCE_MODE, LOGIN_PERFORMANCE_SLICE, LOGIN_PERFORMANCE_REMEDIATION, assertLoginPerformanceAppend } from './lib/dev057-login-performance-migration.mjs'
 import { GOVERNANCE_READ_ENTRIES, GOVERNANCE_READ_MODE, GOVERNANCE_READ_SLICE, GOVERNANCE_READ_REMEDIATION } from './lib/dev057-governance-read-migration.mjs'
@@ -309,8 +309,9 @@ export function selectDeployMigrationMode(options, profile, baselineBundle) {
   const adopted=baselineTail===currentTail ? baselineTail : null
   // The ERP suffix is optional and is not in the ordinary login profile.
   // Explicit append must win even when the current login tail is already deployed.
-  if (options.aiAccessAppend && baselineTail !== EFFECTIVE_ENTRY.version) throw Error('AI_ACCESS_BASELINE_INVALID')
+  if (options.aiAccessAppend && baselineTail !== AI_ACCESS_BASE_ENTRIES.at(-1).version) throw Error('AI_ACCESS_BASELINE_INVALID')
   if (options.aiAccessAppend || baselineTail === AI_ACCESS_ENTRIES.at(-1).version) return AI_ACCESS_MODE
+  if (baselineTail === AI_ACCESS_BASE_ENTRIES.at(-1).version) return AI_ACCESS_BASE_MODE
   if (options.effectiveAppend || baselineTail === EFFECTIVE_ENTRY.version) return EFFECTIVE_MODE
   if (options.noticeAppend || baselineTail === RELEASE_NOTICE_ENTRY.version) return NOTICE_MODE
   if(options.dev070UnifiedRootAppend || baselineTail===UNIFIED_ROOT_ENTRY.version) return UNIFIED_ROOT_MODE
