@@ -1,37 +1,35 @@
 # DEV-075｜身分、外部核准與撤權驗收
 
-2026-12-23 · [Platform DEV-026 分工與相依](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#sequence)／[共同規則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#risk-based-acceptance)。規劃已核定，本任務實作與驗收待辦。
-
 **責任**　OrgMaster 管身分關聯、資格版本、任用與撤權。從 [DEV-057](DEV-057-identity-and-grant-contract-boundary.md)、[原生登錄](../../server/orgmasterProjedPrincipalService.ts)及 [DEV-074](DEV-074-platform-ai-connections.md) 接手。Platform 管登入，ProJet 管看板。Google 身分、有效員工關聯和外部業務資格分別核對。
 
 <a id="autonomy-p0"></a>
 
-## P0　依操作縮減相依（待驗收）
+## 本站工作與驗收
 
-依[共同架構原則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#architecture-principles)與[Platform 分工](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#autonomy-p0)執行。通用資格與 ProJet 專屬准入分開查詢。先交付向後相容的契約，再由 Platform 切換。隔離測試令專屬來源不可用，一般員工及合格外部仍能完成各自的通用核身，專站拒絕。錯人、停用、任用到期仍拒絕。角色只發布一次，保留歷史任用、代理與版本衝突檢查。
+先交付相容的身分查詢。專站來源故障時，合格員工仍可使用一般入口。外部依既有資格核身，ProJet 單獨驗專屬准入。錯人、停用及到期拒絕。
+
+[七站分工與順序](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#autonomy-p0) · [共同規則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#architecture-principles)
 
 <a id="stg-prod-parity"></a>
 
-### STG 與 PROD 功能等效（待落實）
+<a id="on-demand-ai"></a>
 
-依 [共同規則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#stg-prod-parity)與 [Platform DEV-026](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#parity-p0)，本站兩個環境共用部署定義，分別注入環境參數，沿既有流程自動比對生效設定與產物。
-
-核對同人映射、角色現行版、任用範圍、代理、期限與撤權派送。兩個環境分別核身，沿用相同版本檢查。已發布角色可直接任用，撤權或停用後舊交接及舊授權不得再用，復職不復活舊連線。缺必要派送路徑時，單靠任用寫入成功不能結案。
+| 核對項目 | 本站條件 |
+| --- | --- |
+| 環境 | 比對身分、現行角色、任用範圍、代理、期限與派送。生效角色可直接任用，派送缺失時不能以任用寫入結案。 |
+| 續用與拒絕 | 提供有效本人關聯及版本。以 TEST-05 驗停用、復職、事件延遲及重送。舊登入與 AI 全程不可讀，撤權回執完整且重新核身後才驗新連線。 |
+| 身分 | 沿用 TEST-01，核對唯一關聯與非管理資格。外部核准不建立員工。P1 TEST-05 停用與復職後舊交接仍拒絕。正式名單隔離須含財務可任用與代理候選。 |
+| 原生權限 | 一般 PDM 角色移除手動採用。顯示、推薦、預檢、任用、恢復、代理均以 PDM 有效版判定。來源任用保留原版，代理另核現版可代理資格。驗跨版新角色、舊任用代理、過時畫面拒絕、來源故障可撤權。不得跳過損壞任用或發布無關草稿。 |
 
 12/27 STG db98482 與 Platform 32375f3bb078 已驗 TEST-02 見主管覆核與跨部門交接、TEST-03 僅見交接，兩人查詢他人資料均遭拒絕，測試任用及組織已回收。此證據限指定職掌。
 
-<a id="on-demand-ai"></a>
-### 2026-12-26　身分與任用按需驗收
+## DEV-075 正式登入與撤權遷移
 
-**候選實作**　僅在一般工作區准入找不到有效資格時，以既有有效員工檢視表比對發行者、主體、本人及員工。缺漏、重複、停用及來源故障不放行。本人範圍綁定關聯版本與登入世代，在原生交易前後核對，只列出及執行本人任職、職掌兩項查詢，不可讀取指令回執。保留工作區及資料庫撤權屏障。隔離模擬已驗，後續實測範圍見[職掌驗收](#stg-prod-parity)。
+前版 140 筆基線原子追加 `143_dev057`、`144_dev075` 的雙筆流程已封存，保留原 `143_dev025` 及 142 筆完整前綴以供回復與比對。現行 145 與 STG 017 的順序、前置及回復依 [DEV-040 登入資格按需查核](DEV-040-jenfu-platform-entitlement-user-integration.md#dev075-scoped-login)。
 
-依 [Platform DEV-023 按需判定](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-023-unified-ai-access.md#on-demand-ai) 及 [AI 與真人同進同出](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#ai-follows-human)。本輪為核定工作，未舉證項維持待驗。
+本機 PostgreSQL 18.4 拋棄式測試已比對 v1、v2 的外部身分、有效任用、帳號衝突、到期及撤權結果。撤回 ProJet 專屬讀權或移除其准入來源後，一般員工查核可用，涉及 ProJet 的查核拒絕。撤回共用員工查詢權後，員工查核也拒絕。此結果不代表 STG 或正式已套用。
 
-先向 Platform 提供同一人的有效身分、員工或外部關聯及版本。用 TEST-05 驗停用、復職、事件延遲及晚到重送，舊登入與舊 AI 全程不可讀，撤權回執完整且本人重新核身後才驗新連線。
-
-TEST-02 在 STG 完成換證，但工具目錄缺本人任職及職掌，身分准入回 403。先查身分篩選與工作區資格的相依，再用 TEST-02、03 對照本人任用。不得為補齊工具授予工作區、他人或管理權。此項獨立於外部看板續用。
-
-## P0 · 先提供身分基線
+### 先提供身分基線
 
 與 Platform 約定拋棄式庫及穩定合成人員，和私站入口並行。建超管、一般員工、外部待核准與已核准、拒絕、到期、撤權、停用，以及同名不同人的對照。記錄預期本人、發行者、員工關聯、資格版本、資源與期限。原生測試入口重置兩輪後資格相同，舊會話與交接均失效。不得引用正式任用、真實員工資料或以電郵猜測員工編號。
 
@@ -43,7 +41,7 @@ TEST-02 在 STG 完成換證，但工具目錄缺本人任職及職掌，身分�
 
 **交接條件**　基線先交各消費站做隔離正反驗收。合規入口可用後才做真人邀請。STG 須讀回有效版本、本人接受和失效後拒絕。缺核准、外部通路或本人證據時，對應案例保留受阻。
 
-## P1–P2 · 自動化與發布
+### 自動化與發布
 
 - P1 接原生 API、資格讀取與撤權回歸，包含同時核准／撤回、停用與在途請求。依 [DEV-040](DEV-040-release-recovery-reference.md) 比較 master 正式來源、映像、身分提供者、服務呼叫者、契約及遷移版本。STG 專用映射或初始化差異逐項補驗，不能沿用為正式任用。
 - P2 回傳受影響的提供端與消費站、授權版本、失效結果、回復可讀及未決清單。用「只改職掌顯示」與「共用身分映射改變」確認選測差異。保留原生發布與查回入口，不重建中央發布器。
@@ -51,6 +49,9 @@ TEST-02 在 STG 完成換證，但工具目錄缺本人任職及職掌，身分�
 ## A7 啟用及回復相依
 
 OrgMaster 144 只在 ACTIVE 轉 WITHDRAWN 前檢查 ProJet 0070 的 `projed_contract.v_external_withdrawal_receipts_v1`。先確認同庫檢視與遷移角色可讀，未備妥禁止啟用。未取得同 ID 收據時拒絕提前通知，保留原資格，交 ProJet 確認本地移除已提交後重送。契約不可用須修復讀取能力，不得手動改資格、刪觸發器或放寬權限。此約束由資料庫保留，舊服務回復仍須相容。雙叢集隔離測試用唯讀連線模擬同庫檢視，未驗雲端或真人。
+
+<details>
+<summary>A7 同庫權限、交接與財務首次採用</summary>
 
 ### 同庫權限與交易驗收
 
@@ -84,19 +85,16 @@ OrgMaster ea871fd 加本次測試、Platform 9aeee0fb。STG ecceac2 已確認 PD
 
 以 DEV070_PLATFORM_FIXTURE_ROOT 指向同版 Platform 執行 node scripts/qc-dev057-pdm-session-publication-postgres.mjs。在隔離庫正式開啟 PDM 發布控制後，合成管理員直接未協調寫入重現 PDM_PUBLICATION_WRITER_REQUIRED。經 withGovernancePdmPublication 和 withActorWrite 重播相同編號及輸入兩次，交易中讀到預期版本和摘要，強制回滾後原版本一致。PDM 與 FMS 寫入模式分離。既有行政 HTTP、停權、維護、回復及身分對應 SQL 元件回歸通過。首次採用頁與伺服器測試、資料庫邊界通過。此為資料庫寫入保護驗證，未在 STG 重送、未證明六角色已採用。仍須原超管重新驗證、核對原發行與採用後讀回。
 
-## 固定測試帳號驗收（待驗）
+</details>
 
-依 [Platform 五帳號共同規則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#fixed-test-accounts) 與 DEV-026 交接。P0 先核對 TEST-01 無既有占用，原生建立一般員工，讀回唯一關聯與非管理資格。外部核准不建立員工。P1 TEST-05 停用與復職後舊交接仍拒絕。正式名單隔離須含財務可任用與代理候選。 回報版本、環境、代號、成功與拒絕及回收結果。正式身分未證隔離不啟用。
+<details>
+<summary>身分基線、職掌與跨部門驗收歷程</summary>
 
 ### STG 固定員工首次登入前核對（2026-12-24）
 
 OrgMaster 既有工作 orgmaster-stg-migration-runner 的唯讀執行 6wgl8 確認 02～05 主帳號及編號未占用。經現行版原生建員、在職及目錄連結，未指派職位、部門、管理或財務權。TEST-04 初次查詢在停用時回 404，啟用後遇版本衝突，重新載入再查詢後保存成功。
 
 pjncp 與 8jhbj 按主帳號和完整員工編號交叉讀回，每組各一筆。TEST-01（JFS9901）為 active，TEST-02～05（JFS9902～9905）均為 directory_linked_pending_auth。介面「已連結」只證明目錄已保存。後續須隔離登入、確認有效身分，再驗限時主管、跨部門協作、無權拒絕及停用復職後舊交接拒絕。現行組織尚無測試部門或職位，以上四項未通過驗收。
-
-## DEV-075 正式登入與撤權遷移
-
-ProJet 0070 就緒後，OrgMaster 以 `--dev075-ai-access-append` 搭配同版 `--tool-image-rotation-ref` 執行 full_release。僅從已發布的 140 筆基線原子追加 143_dev057、144_dev075，保留原 143_dev025。固定來源與 SQL 摘要，僅接受套用 2 筆或完整 142 筆重驗，拒絕部分套用、跨庫拒絕證據缺失及 migration_only。故障先讀回，沿用既有回復流程，不下修資料庫。此規劃不代表已發布。
 
 ## 2026-12-26　任用差異與跨部門本人查詢
 
@@ -112,7 +110,8 @@ OrgMaster 啟用且已通過既有登入、有效員工映射與撤權檢查時�
 
 TEST-02 與 TEST-03 無須取得工作區角色。比對各自主管、跨部門任用及解除結果，確認不可指定他人或取得工作區內容。未綁定員工、停用、撤權或來源不可確認時不可讀取。隔離合成結果與 STG 真實帳號分開記錄。
 
+**候選實作**　僅在一般工作區准入找不到有效資格時，以既有有效員工檢視表比對發行者、主體、本人及員工。缺漏、重複、停用及來源故障不放行。本人範圍綁定關聯版本與登入世代，在原生交易前後核對，只列出及執行本人任職、職掌兩項查詢，不可讀取指令回執。保留工作區及資料庫撤權屏障。隔離模擬已驗，後續實測範圍見[職掌驗收](#stg-prod-parity)。
 
-## [角色單次發布與驗收](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#role-authority)
+**先前失敗紀錄**　TEST-02 在 STG 完成換證，但工具目錄缺本人任職及職掌，身分准入回 403。先查身分篩選與工作區資格的相依，再用 TEST-02、03 對照本人任用。不得為補齊工具授予工作區、他人或管理權。此項獨立於外部看板續用。
 
-一般 PDM 角色移除手動採用。顯示、推薦、預檢、任用、恢復、代理均以 PDM 有效版判定。來源任用保留原版，代理另核現版可代理資格。驗跨版新角色、舊任用代理、過時畫面拒絕、來源故障可撤權。不得跳過損壞任用或發布無關草稿。
+</details>
