@@ -33,16 +33,16 @@ export async function readOrgmasterFmsPublicationControl(database: Database) {
 }
 
 export async function publishAfterOrgmasterPdmRevocation<T>(options: PdmPublicationOptions<T>) {
-  const localAi=Boolean(localAiRevocationOrigin())
-  // Staging already has a native Google/OIDC transport with an exact nonprod
-  // target guard. Opt in explicitly without borrowing production/local mode.
-  const stagingPdm = process.env.ORGMASTER_DEPLOYMENT_ENV === 'staging'
-    && process.env.ORGMASTER_PDM_SESSION_REVOCATION_ENABLED === 'true'
+  // Both clients use the same guarded OIDC transport. Staging opts in per receiver.
+  const staging = process.env.ORGMASTER_DEPLOYMENT_ENV === 'staging'
+  const native = Boolean(localAiRevocationOrigin()) || process.env.ORGMASTER_DEPLOYMENT_ENV === 'production'
+    || process.env.JENFU_LOCAL_HOST_MODE === 'integrated'
+  const pdm = native || (staging && process.env.ORGMASTER_PDM_SESSION_REVOCATION_ENABLED === 'true')
   let client = options.client ?? configuredClient.getStore() ??
-    (options.enabled && (localAi || process.env.ORGMASTER_DEPLOYMENT_ENV === 'production' || process.env.JENFU_LOCAL_HOST_MODE === 'integrated' || stagingPdm) ? createOrgmasterPdmRevocationClient() : undefined)
+    (options.enabled && pdm ? createOrgmasterPdmRevocationClient() : undefined)
   let fms = options.fms ?? (orgmasterFmsPublicationConfigured() ? {
     enabled: readOrgmasterFmsPublicationControl,
-    client: localAi || process.env.ORGMASTER_DEPLOYMENT_ENV === 'production' || process.env.JENFU_LOCAL_HOST_MODE === 'integrated' ? createOrgmasterFmsRevocationClient() : undefined,
+    client: native || staging ? createOrgmasterFmsRevocationClient() : undefined,
   } : undefined)
   if (client) client = await withLocalPdmPublicationPause(options.commandKey, client)
   if (fms?.client) fms = { ...fms, client: await withLocalPublicationPause(options.commandKey, fms.client) }

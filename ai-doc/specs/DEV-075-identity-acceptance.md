@@ -6,7 +6,7 @@
 
 ## 本站工作與驗收
 
-先交付相容的身分查詢。專站來源故障時，合格員工仍可使用一般入口。外部依既有資格核身，ProJet 單獨驗專屬准入。錯人、停用及到期拒絕。
+先交付相容的身分查詢。專站來源故障時，合格員工仍可使用一般入口。外部依既有資格核身，ProJet 單獨驗專屬准入。錯人、停用及到期拒絕。STG 的 PDM 與 FMS 撤權各自明確啟用，兩者共用核對非正式環境的 Platform OIDC 傳輸。財務仍須核對資料庫發布開關、版本及回執，不能據此啟用財務 AI。
 
 [七站分工與順序](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#autonomy-p0) · [共同規則與 25 項決策](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#operating-decisions)
 
