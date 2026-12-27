@@ -2,7 +2,7 @@
 
 <a id="acceptance-dev-075"></a>
 
-- **[DEV-075　通用身分、任用與撤權](specs/DEV-075-identity-acceptance.md#autonomy-p0)**　一般登入獨立查資格，ProJet 另驗准入。
+- **[DEV-075　通用身分、任用與撤權](specs/DEV-075-identity-acceptance.md#autonomy-p0)**　一般登入獨立查資格，ProJet 另驗准入。 · [過往變更](https://github.com/jedchang0308-jenfu/OrgMaster/blob/8037cfee7f9265fddce284e1b733b1e337b8f788/ai-doc/dev_task.md)
 
 - **DEV-057 / Platform DEV-023 P1-1**　[本人登入資格](specs/DEV-057-identity-and-grant-contract-boundary.md#login-eligibility) 候選 143。PG 18.4 合成輸入的登入與拒絕 22/22、外部資格隔離回歸 11/11、DEV-074 39+3 通過。Platform 統籌候選整合，未正式發布。
 
@@ -167,7 +167,6 @@
 - 既有 Scheduler 的 Platform 全域登出補送已獨立於 OrgMaster 改權發布控制，須隨預設關閉的 OrgMaster runtime 部署，早於 Platform 產生全域待送事件。隔離 HTTP 驗證發布關閉時舊 Platform 路由缺席／relay 明示關閉維持排程 200，部分完成回 503，下一輪取得成功後復原。自有控制讀取失敗也會嘗試補送 Platform。重跑 `npx vitest run server/orgmasterManagedIdentityLifecycleApi.test.ts`。另以 Platform 三方元件腳本的隔離副本接真實 owner 交易與 OrgMaster Scheduler HTTP，注入終態派送中斷，確認舊 session 已撤銷、新登入被擋，下一輪排程保存原操作的持久回執、新登入恢復，中央 epoch 只前進一次。此輪使用合成 OIDC。
 - 審核候選 ABI 依 Platform `a2cf8698` 實作兩個 versioned SQL 讀取。隔離 PostgreSQL 由實際 PDM runtime 角色驗初載分頁、微秒錨點、過期游標與版號、未來 scope、委派、精確終態重播與撤銷空區間。只有 PDM runtime 具兩個新函式的執行權。真正的行政授權會封存提交後區間，PDM 終態由既有補送等待原生 lifecycle 回執後完成。正式控制已依三方驗收結果啟用，讀回 enabled=true、revision=1。
 
-
 <a id="dev-070-platform-administration"></a>
 
 ## DEV-070：平台超級管理員權威與首次初始化
@@ -299,57 +298,12 @@
 
 狀態：`Production RELEASED / Post-release Readback PASS / remainingHumanAction=0`。本節結案本次 OrgMaster 工具設定抽離、受控 image rotation、smoke 同身分重新驗證與一般發布；不改其他 DEV、跨專案驗收或既有歷史證據的完成分母。時間以下同時保留 provider UTC，正式完成時間為 **2026-10-19 01:30:50（Asia/Taipei）／2026-10-18T17:30:50.808Z**。
 
-### 來源、審查與正式結果
-
 - 起始 [PR #134](https://github.com/jedchang0308-jenfu/OrgMaster/pull/134) 已合併（`ad4e6be3355305329833a83005889be61c46f6ee`）；後續同範圍 PR #135～#143 已走既有 protected PR／required `Production Source QC`。最新 [PR #143](https://github.com/jedchang0308-jenfu/OrgMaster/pull/143) head=`540cbfc458c754bdb599189357baf58c280d541f`、正式 merge source=`eaf57c72a0f0e285fa45ea9edc7f8d9b5db5f1f6`；[Codex 審查](https://github.com/jedchang0308-jenfu/OrgMaster/pull/143#issuecomment-6252798323)、[PR required CI 39148851892](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/39148851892)、[master required CI 39149078460](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/39149078460) 均保留。沒有使用 admin bypass。
 - 正常入口 `npm run deploy:production`；release=`ORGMASTER-REL-20261018172319997-EAF57C7`，[owner workflow 39149384356](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/39149384356) 的 `prepare → build → migrate → candidate → entrypoint → verify → decision → activate → canonical → finalize` 十階段全部 success；failure handler skipped。原生 terminal=`PASS / RELEASED / remainingHumanAction=0`；`control/active.json`=`FINALIZED / RELEASED`、同一 source／release。
-- 正式 target=`jenfu-platform-prod / asia-east1 / orgmaster-prod`；canonical=`https://orgmaster-prod-9536592944.asia-east1.run.app`。provider readback：`orgmaster-prod-8ea68362879c` Ready、100% traffic、0 candidate tags；前一個正式 recovery baseline=`orgmaster-prod-1a9b606130ae` 保留，未刪正式服務、revision、release bucket 或映像。
-- 本機／required CI 的適用驗證已完成：R2 owner 377/377、QC 選取 361/361、tool 54/54＋13/13、production tools 13/13、abort 6/6、app 930 PASS／4 skipped、build 與 DB boundary PASS。這些仍是本機／CI 層證據；正式發布完成由上列 owner workflow、native receipts 與 provider readback 支持，不將 RD 自查改稱獨立 QC，也不新增全產品 UI／跨專案 L4 結論。
 
-### 映像、plan 與憑證責任
-
-- App digest=`asia-east1-docker.pkg.dev/jenfu-platform-prod/orgmaster-release/orgmaster@sha256:718f0ce418047cb1b71966c5a470e25725907de2fa731803177266efba251eee`。原 build=`231b0e76-62e9-4f25-b39b-0382e429ee0a`、artifact source=`a26f422c0ab0f49a180af531398a27bdf7eb5469`、source archive SHA-256=`2df45643cf1f74314be61650d6dd727b8b540fa4bd4335545b097de45c339fc5`、build-input SHA-256=`082bcdc8f1003a04aba88c441084c2c879bcc696ae49b80ba5de4e65705d2849`。本次 build receipt 明列 `REUSED_CROSS_SOURCE_RELEASE_EXECUTOR_ONLY`，保留原 provenance／SBOM／scan 及新 executor source 關聯，沒有重建映像；不把原 artifact 標為新 source 建置。
-- Tool digest=`asia-east1-docker.pkg.dev/jenfu-platform-prod/orgmaster-release/orgmaster-migration-runner@sha256:28e997842c7c95a8a89a0f76ed16e34797f500dcd1d962208b6cb6227ec189ab`。原 build=`b84ff653-d07f-42c3-933b-a04a084c85c4`、build source=`7b4caed847003509ca8668f0153952e05034c7f5`；rotation source=`47576d1db2144d8ea826fe2205a8131c96ed6356`。`APP_INFRA_IMAGE_ROTATION` 完整 75 addresses，唯一 update=`google_cloud_run_v2_job.migration[0]` 的 immutable image；完整 before／after 其餘值相同（只適用既有 gcloud client metadata normalization）。controller、IAM、Secret resource、grant、sibling resources 不在該 plan 變更中。
-- Tool rotation root=`gs://jenfu-platform-prod-orgmaster-release/receipts/tool-rotations/47576d1db2144d8ea826fe2205a8131c96ed6356/`：`app-infra.json#sha256=c8c13739c03ed909879b07d074df2e10100a02edf20e9c8239af6ee918902cf7`；`plan.bin#sha256=538ea3ee229eb5a7492d56903ee90cf5b93353d817ec53d2ac8905cfbcd9dd83`；`plan.json#sha256=88a94d98d643f74093512be7333167b273a0980cc74a8632a205d14af3e856b3`。來源、完整 plan、前後 state／Job、build proof／output manifest 均保存，不以 digest 差異代替 rotation proof。
-- 原401=`auth_token_invalid` 已以同一 Principal 的唯讀撤銷狀態定位：既有登入時間 `2026-10-11T09:39:48.000Z` 早於 `revokedBefore=2026-10-17T15:48:00.510Z`。受人類另行授權，既有 Job 暫時切換已封裝 reader，唯一診斷 execution=`orgmaster-prod-migration-runner-bf9bx`；完整還原前後 template SHA-256 同為 `114b791d19d33e013b6f35bbd6fbe7a0bb1c09783124803c2aae4ffcec0ce297`，`databaseWrites=0 / ddl=0 / imagesBuilt=0`。不能將整段任務寫成零 Job executions。原生讀回=`gs://jenfu-platform-prod-orgmaster-release/receipts/releases/DEV014-LIFECYCLE-READBACK/v2/7b4caed847003509ca8668f0153952e05034c7f5/smoke-principal-revocation-20261018-R1.json#sha256=48165ccdb4722b81c26abc45fde1023da4051741c940e44f843f844cfb0fb977`。
-- 原 smoke Secret 僅新增授權的 v11 並同步原 GitHub production secret；同一 Principal／Employee／provider pair。原 COMMITTED 收據=`gs://jenfu-platform-prod-orgmaster-release/receipts/credential-reauth/2026-10-18T13-45-36.661Z-918b3a404ef4b8c7.json#sha256=bbdf970363fdb9ea2e6fa6952335b43e0aef258966c4c2620aa95c9ebc072457`。後續重新驗證沿用 v11，沒有新增 v12：`gs://jenfu-platform-prod-orgmaster-release/receipts/credential-reauth/2026-10-18T15-58-03.189Z-b9afad31d73086be.json#sha256=11e76dcd4524195d23d6d15f810e2276cf5acd6e660832f8356a9e529071b110`；continuation=`gs://jenfu-platform-prod-orgmaster-release/receipts/credential-continuation/1792339084281-fbaa74f62a2d1cac.json#sha256=72f0929c6d8b3ab5be8797379a2f4940dd96e069f8b875cb869967ae2f1094bf`。密碼、token、cookie 不寫入文件。
-- 獨立 `APP_INFRA_SMOKE_CREDENTIAL_ROTATION` root=`gs://jenfu-platform-prod-orgmaster-release/receipts/releases/ORGMASTER-SMOKE-V11-5CFD92199493/`：`app-infra.json#sha256=e1303a2bd9b9d61da65e1711a9e4b5a63847d2cb13c4f8d055e761b06f6946ee`；`plan.bin#sha256=ea92446d1a24abb4ed47662d95e15a58121c3d65b917982a71943d87f0ea8de8`；`plan.json#sha256=1f3a6401357898559fa9a62d592e7db7b333e16b6edf0ecb618c9409c61ec80d`。同一 75 addresses，唯一 Workflow 內容變動為固定 Secret version `10 → 11`；沒有與 image-only rotation 合成一個寬鬆 plan。provider readback Workflow=`orgmaster-prod-candidate-smoke / 000011-696 / ACTIVE`、原 smoke SA；Secret v11=`ENABLED`。
-- 一般發布 `migrate=UNCHANGED_VERIFIED`、`migrationsExecuted=0`、`pendingMigrationCount=0`、`dataImportsExecuted=0`；完整 001–031 source bundle 未變，無 DDL／import／bootstrap／grant 或手動業務資料修改。`databaseVerification=PRIOR_RELEASE_EVIDENCE_PLUS_CURRENT_RUNTIME_SMOKE`、`liveLedgerRead=false`：本次沒有重新 SQL 讀取或 replay 31-row ledger，不擴稱全資料逐筆比對。正常登入／登出 smoke 的 session 操作與業務資料修改分開記錄。
-
-### 正式 smoke 與原生收據
-
-Candidate execution=`40852a77-5369-4c38-bcc3-ec465195239a`：auth-mode／Platform Principal session／session reload／authenticated preferences／governance session／managed-identity read 為200，SSO start／authorize／callback 為303；未登入 probes 與撤銷 session 為401，整體 PASS。Canonical smoke：Platform Principal session200、SSO三段303、reload200、preference read200、未登入401、撤銷401，整體 PASS。帳號註冊、外部通知、file／outbox delivery 在 verify receipt 均為 DISABLED。這些為既有正式 API smoke 分母，不代表新跑互動式 UI 或其他專案業務驗收。
-
-Immutable intent=`gs://jenfu-platform-prod-orgmaster-release/receipts/releases/ORGMASTER-REL-20261018172319997-EAF57C7/release-intent.json#sha256=fe233057a005ae1f1df1af175c635d0ed91c4f67949e597b9b52ccb3a9a5138e`。下表 object 路徑均接在 `gs://jenfu-platform-prod-orgmaster-release/receipts/releases/ORGMASTER-REL-20261018172319997-EAF57C7/fe233057a005ae1f1df1af175c635d0ed91c4f67949e597b9b52ccb3a9a5138e/`；SHA-256 是完整 provider object bytes 的雜湊，與 JSON 內部 `receiptSha256` 欄位不同。
-
-| Object（全部 PASS） | Object SHA-256 |
-| --- | --- |
-| prepare.json | `0d24eaa329195df9c7fcfbf7f3dd4742d224f09e3e670d6099b1a85310f34588` |
-| build.json | `0ef264f6f7c8a5fe4acfc9dcd0917a22ec6b8dbbdcd3be67a7d9bd91955d1ce4` |
-| migrate.json | `f3e1d7b4d6ba709b61a930dd99eeb2ce8bb6fea08d715f7a05ce1688bfce4249` |
-| candidate.json | `c36fe7889a000448d4f9817cf0d56d17979ba76365e7ca5d26e302113b0c0b97` |
-| entrypoint.json | `115d5fe9aa7dedaea1d034d0bab6675b418f10487decd4262cc0a8bcb26efe91` |
-| verify.json | `4bdf3fb23d9f2a6c3a4a6db4641ce0252f0806b9218306b8445a69c957c06f1d` |
-| decision.json | `7b3d658a7067a55745fae4fea5be58ca130d979f08e013e671d505d34aff8667` |
-| activate.json | `93c19226244351ad459f43d9a35703a3d02450ea656e4aa2dd76b5831d3275d5` |
-| canonical.json | `c73c3c5faf113a6f856d56e38c2ff495f2a27013aae5fae766b0b6ecc7aa7877` |
-| finalize.json | `e7c8bb84479dab6378c86369427201df21ddd6b53912015ec784822c0d1ffd04` |
-| terminal.json | `37cebb929f8d7183f785c59aa75050494b7368046997cece25c4558a64a7a636` |
-| provenance.json | `f46ff73aeb68696e42a1115258233fec09a00c978e48dd332b0dde78696bb77f` |
-| sbom.json | `fe6df289a0c2453c5dc46bcecbf8c347fbdb7350e1198674938c371cf642c1a8` |
-| scan.json | `4f86885be2213b3b3b061a2ddb87ece1f08ab7dd4b7c562d8d1ec6e230e9ff77` |
-| dev014-consumer-conformance.json | `7cf260dcccb6e733b17bbbb197e88787040f76e26917eed28c06677609859e90` |
-
-同根 `deployment-capsule.json` SHA-256=`4f0f841979f92a4212fabff922f1773c06e556afcf559bbfcf3b0e3f1f041009`；intent 同層的 owner authorization／readiness／runtime config／source lock 亦保存。全部原生資料仍由 owner immutable objects 提供發布權威；本機收尾驗證為 `releaseAuthority=false`。
-
-### 失敗保留、完成範圍與資源收尾
-
-- 原 [401 失敗 run 39127645349](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/39127645349)、`ORGMASTER-REL-20261018123122113-A26F422` 的 `PRE_ACTIVATION_ABORTED` terminal 原樣保留；其 object ref=`gs://jenfu-platform-prod-orgmaster-release/receipts/releases/ORGMASTER-REL-20261018123122113-A26F422/70f29d0abfe2f4d57d471149fb2ba032af083c5250c80c6c3328d9a6b84077a6/terminal.json#sha256=bc3096e74b3114e2ba4d46dc79a4d6c49b26617ece5cf4fdcdfd499a09815067`。其後 [run 39148126448](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/39148126448) 在 prepare 因 `ROUTINE_INFRA_CHANGED` fail-fast，下游 skipped、未 build／migrate／candidate／切流；PR143 將 tool rotation ref 同時綁到 immutable authorization／readiness，native prepare 比對後才續發。舊失敗不是當前未完成事項，不改寫原收據。
 - 本次任務無待完成的 PR／required CI／rotation／reauth／正式發布／發布後 API smoke 或人工操作；不把 DEV-058、AI-PDM v7/RD、其他歷史 local slice 或跨專案 CAPA 整案視為本次已完成，也不為它們執行額外正式操作。未重跑無關 UI／性能 benchmark，不將本次成功推論為那些分母通過。
-- 完整本機保存位置=`output/release-closeout/ORGMASTER-REL-20261018172319997-EAF57C7/`：`preserved-local-files.json` 記錄159份原本機檔案的來源／保存路徑／bytes／SHA-256；包含第一個有效失敗、Job 診斷及還原、owner QC reports、原 handoff 與 source reviews。`provider/` 保存 release／兩個 rotation 的原 object bytes、binary／JSON plan、before／after state／Job／Workflow；同一目錄下另存 GH PR134～143／run／branch protection 與正式 readback。私有 metadata／plan 留在 ignored output，不放進 tracked 文件；沒有密碼／token／cookie 證據副本。
-- 清理結果（2026-10-19）：本次 `C:\VIBE CODING\OrgMaster\.release-clones\prod-2f7c4af`、其 dependency junction、`C:\VIBE CODING\OrgMaster\.worktrees\release-tool-config-decoupling` 與兩個已空容器已移除；來源保留於 local／remote Git refs，159份本機證據逐bytes保存（4,138,674 bytes），其餘本次依賴／build／Terraform provider cache 可重建。Native Git removal 曾因 `Filename too long` 部分失敗並解除登錄；保留原 `cleanup-result.json`，另逐檔分類殘留740份（629 committed source／97已保存證據／14可重建cache）、確認0 links與無active use後，只清除此精確殘留目錄；最終 `cleanup-recovery-result.json`（上述本機保留位置，非 Git 追蹤檔案） 為PASS。這是人工授權範圍內的 task-resource cleanup 記錄，`releaseAuthority=false / governorReceipt=false`，不偽稱 Governor adapter receipt，也不以系統free-space差值宣稱精確回收量。
-- CUA確認唯一殘留本任務憑證頁 `tabId=1200850196` 已為REVALIDATED後關閉，remaining matching tabs=0；本機62458／65342皆無listener，無本次runtime存活。原主分支仍 `codex/dev058-docs-submission@1d71d50102a91bfdb1e9b5f47020a30e9886b096`；AGENTS bytes SHA與收尾前相同，原CAPA任務／索引修改保留。不切換、不reset、不提交他人修改；另一個 `C:\VIBE CODING\.worktrees\OrgMaster\dev057-catalog-v7-20261011`／原分支保留，非本次清理對象。正式retained revisions、bucket、映像、Workflow／Secret版本與Scheduler皆保留。
-- `evidence-checks.json`（上述本機保留位置，非 Git 追蹤檔案） 為本機保存／一致性檢查；205份文字檔的JWT／Firebase refresh-token／private-key實值模式檢查為0命中。原工作樹的既有修改另外保留；本節僅記錄已完成發布與本機清理，文件提交不建立正式映像或觸發正式發布。
+
+[PR #134 首敗、回復與正式讀回](https://github.com/jedchang0308-jenfu/OrgMaster/blob/8037cfee7f9265fddce284e1b733b1e337b8f788/ai-doc/dev_task.md#L302-L353)
 
 ## DEV-040 production tool 設定解耦（2026-10-18）
 
@@ -401,43 +355,6 @@ Native `ORGMASTER/DEV-057#catalog-v7`，來源 `AI-PDM/DEV-121#rd-capabilities`�
 
 合併與 required CI 後，先以精確失敗 revision/tag、合法 100% Principal-only baseline 和 etag CAS 收束殘留候選；安全讀回後才重新準備 source-bound owner release。沿現有 default-off checksum replay→獨立 enablement→原生 exact Scheduler resume→固定 JFS9014 正常 writer 停用/恢復與 receipt/epoch/L4，不原樣重跑過期計畫。不得重綁正式員工、自動啟用原停用者或新增 v1/bridge/pilot。DEV-057 R40 和 DEV-015 已完成授權整合維持原結案。
 
-<details><summary>HISTORY_ONLY: R3/R4/R6 checkpoints, superseded by R7 above</summary>
-
-## DEV-057 DEV-014 Principal lifecycle v2 — false-state owner release pending, enablement/L4 pending (2026-10-06)
-
-Current state: OrgMaster release ORGMASTER-REL-20261005232946673-F3E3130 remains serving at orgmaster-prod-a48a05dc0080 with migration 031 installed and the complete 31-row ledger; runtime SESSION_USER readback passed. The background flag remains false and the product Scheduler PAUSED. Platform R38 source 2c864651bba305479ceab884712fc5b7e4b322a6 is RELEASED at 100% revision jenfu-platform-prod-918ba7cde2d7; native 011 verification is applied=0/replayed=11 ([receipt](../../Jenfu-Platform/output/dev-012/inputs/dev014-platform-published-lifecycle-false-chain-r38-20261006.json)). This completes the consumer-side replay evidence only. OrgMaster R3 runner image for source 8de46ca22483b8b56fc91dd8db0c9656a34e6881 is built, but APP_INFRA_IMAGE_ROTATION is not applied and no false-state owner release from that source is published.
-
-Next native sequence:
-1. Finish protected-source CI, then the runner-only false-state owner release using --dev014-principal-lifecycle-v2-remediation, a fresh source-bound --dev014-infra-ref, and proof-bound Principal-only recovery. Apply the existing APP_INFRA_IMAGE_ROTATION complete-address gate with only the exact runner image field changed and all non-image fields identical. Because the installed ledger already has 31 rows, require the complete checksum-native Job replay: applied=0, replayed=31. Keep the lifecycle flag false and Scheduler PAUSED; do not substitute smoke credential reuse or app-infra-reuse proof.
-2. After that owner release is finalized, run the existing --dev014-principal-lifecycle-enable mode separately under its unchanged gate. It is runtime-only false→true, requires UNCHANGED_VERIFIED and zero DDL, and is not combined with runner rotation.
-3. Resume only the exact Scheduler after the enablement release and fresh owner readbacks. Use the existing normal Principal fixture flow and v2 readback evidence for event, Platform receipt, auth epoch, replay/recovery, and Production L4. The readback is observational; no migration or manual SQL is added.
-
-
-</details>
-
-<details><summary>HISTORY_ONLY: pre-install lifecycle checkpoints, superseded by the current state above</summary>
-
-發布前 native readback 出現固定 prefix separator 缺陷，已取得 credential／SQL 前的精確原因並完成聚焦修正；兩次失敗 execution 已終止且原 Job template 完整還原。[修正與原始 FAIL](qa/DEV-057-lifecycle-readback-correction-2026-10-06.md)記錄 LOCAL_REGRESSION 17/17；待 protected source／新 immutable runner 及 native ledger／queue readback，不計入 Production 或 L4 完成。
-
-Source: JENFU/DEV-014 QA014-07 through QA014-10; native owner: ORGMASTER/DEV-057. This is a remaining DEV-014 source slice, not a new task. The completed Principal-only authorization scope remains closed and unchanged; migration 030 is preserved as the immutable predecessor and the current bundle ceiling is 31.
-
-Migrations 001–030 are immutable. The source-bound remediation accepts only exact migration 031, version dev014-orgmaster-031, from a 30-row verified prefix, or checksum-verified no-DDL replay of all 31 rows. The filename and source/applied checksum binding are owned by [the lifecycle release contract](../scripts/lib/dev014-principal-lifecycle-release.mjs). Historical runtime v1 writer and worker EXECUTE surfaces are revoked. Normal writes use the verified human Principal path through the v2 identity-fenced writer; workload execution uses the typed owner/purpose/provider binding and actual PostgreSQL SESSION_USER. It does not trust a worker label, request-selected Principal, or UID/email fallback. Events freeze affected Principals and provider pairs so delivery cannot expand later to a dynamic Employee-wide target.
-
-Platform consumer migration 011 verifies the versioned OrgMaster producer contracts and manifest before DDL. Cross-application access stays on versioned contract views; OrgMaster does not access platform_core. Before the owner migration Job, the release requires a fresh source-matched APP_INFRA_IMAGE_ROTATION for the migration-runner image. Its validated receipt proves the exact 31-row ledger, at most one applied migration, and checksum-verified replay of the remainder; candidate follows receipt validation.
-
-The lifecycle install keeps ORGMASTER_PRINCIPAL_LIFECYCLE_ENABLED=false. Local enablement wiring is complete through the protected-source operator, source-bound readiness and the normal owner release; only false→true is permitted, with every other runtime field/Secret unchanged and zero DDL. The separate product Scheduler stays PAUSED through release, then its exact-job operator rereads both published owners before resume. The human accepted Scheduler and runtime usage fees on 2026-10-06; creation and activation now await provider evidence, independently of the DEV-040 release watchdog.
-
-Local SQL/capacity evidence remains [R6/R7](../../Jenfu-Platform/ai-doc/qa/evidence/DEV014-REMAINING-DELIVERY-20261005/orgmaster-lifecycle-r6-r7-local-projection-20261006.json): R7 passed 23 SQL cases; R6 completed 500 refresh attempts in 15 minutes, with 215 allowed/85 denied interactive requests. Directory/OIDC are synthetic. [R9 independent QC](../../Jenfu-Platform/ai-doc/qa/evidence/DEV014-REMAINING-DELIVERY-20261005/dev014-org-lifecycle-activation-qc-r9-20261006.projection.json) passed 326 cases across 27 Node files with no drift in its 727-file map, before official-source integration. It covers activation/Scheduler/recovery wiring; prior R8 312-case evidence remains frozen. Integration must retain the formal v6 packaging check and Dockerfile; the stale worktree's v5-only check is superseded. Full build/required CI, real provider latency, Cloud SQL IAM and Production L4 are still unverified.
-
-- [x] R7 task-owned native PostgreSQL: 23 local cases; exact runtime-connection refusal and cleanup recorded complete. Current 031 header-only correction reuses unchanged SQL body evidence; it is not a fresh applied-hash receipt.
-- [x] R6 synthetic capacity: 500 attempts/15 minutes, zero repeats/failures, max concurrency 2; not 500 real Google identities or unconditional interactive PASS.
-- [x] R9 source-frozen 326-case Node/caller QC on the pre-integration candidate; raw/source manifests retained. Post-integration checks, full build and required CI remain separate.
-- [ ] Fresh source-matched migration-runner image rotation and validated 30→31 or exact 31-row replay receipt.
-- [ ] Owner candidate and Principal recovery evidence, real provider/Scheduler readback, live IAM/SESSION_USER, production recovery and Production L4.
-- [ ] Production false→true owner activation and exact-job resume/readback. The local caller is implemented; [JENFU current sequence](../../Jenfu-Platform/ai-doc/specs/DEV-014-managed-identity-production-activation.md#current-lifecycle-completion-20261005) is authoritative. Failure containment pauses scheduling and records the outcome; recovery uses only a v2-compatible Principal-only background=false version. Post-release recovery and positive lifecycle behavior still require formal evidence.
-
-</details>
-
 ## DEV-057 active-v6 reader批次正式結案（2026-10-06，現行）
 
 [本owner正式closure](qa/DEV-057-catalog-v6-production-closure-2026-10-06.json)維護本批最終結果，參與AIPDM/DEV-121最高管理能力批次。PR112／required PR/master CI／owner37333434478已SUCCESS，source `22e81f31e478dd72170c61a71387c81b66efe688`、`orgmaster-prod-157cdf5f7cc2` 正式100%／零tag；migration UNCHANGED_VERIFIED／DDL0，未重寫任何指派。
@@ -445,34 +362,6 @@ Local SQL/capacity evidence remains [R6/R7](../../Jenfu-Platform/ai-doc/qa/evide
 R13真實PG24案及實際catalog/workspace2案完成：無local manifest正向、missing/corrupt PG不能由local救回，cleanup通過。tested四檔與reviewed／merged來源等值；fresh正式SSO同Principal、治理session及正常role workspace200，active exact v6／九角色／readonly；Jed原exact direct/global指派與active v6閉合。獨立QA bounded5/5、QC無P1/P2，私人JENFU57raw及hash引用在owner closure。
 
 只關閉本批active reader／image packaging與persistence source修正；角色／scope／Principal producer邊界不變。低角色／撤權／scope／expiry等沿原正式及current PG層級，不改標fresh。原404／500／503、local CP與pre-auth argument FAIL保留；retained Principal-only recovery Ready不等於本批新traffic rehearsal。DEV-014其他Directory／Employee編號／背景義務及DEV-122未驗business保持原判定。
-
-<details><summary>HISTORY_ONLY：本批原始v6 reader進度（由上述正式結果取代）</summary>
-
-## DEV-057 目錄 v6 相容讀取（2026-10-05，執行中）
-
-[v6 包裝與 persistence source 矯正](qa/DEV-057-catalog-v6-runtime-package-correction-2026-10-05.md)：PR111 packaging已 RELEASED，正常治理session200；另確認role workspace503來自CloudSQL reader前的local stat。最小port修正、缺失／損壞拒絕與真實PG整鏈已PASS，獨立source QC通過；新版protected PR／ordinary release／正式HTTP及畫面待驗。保留先前404、500、503原FAIL，不重寫指派或歷史。
-
-沿既有 `ORGMASTER/DEV-057#identity-grants`，參與 `AIPDM/DEV-121#system-admin-capabilities`；本批 [current reader 契約](specs/DEV-057-identity-and-grant-contract-boundary.md#system-admin-catalog-v6-reader)已 RD Implementation Ready。只修 exact active artifact 的 registry／治理／workspace 一致性，歷史指派不重寫。
-- [x] 本機 exact v5/v6、unknown／mixed／tamper／歷史 snapshot 與正常 server caller 回歸（LOCAL_PASS）。
-- [x] 真實 PostgreSQL producer→AI-PDM consumer 的 direct/global、非 target Principal、scope、撤權與 expiry（R11／本批R13；LOCAL_NATIVE_PASS）。
-- [x] 既有protected PR／required CI、v5/v6 ordinary owner release與exact Jed direct/global formal讀回（各自證據，不等於整批L4）。
-- [ ] 本批persistence source矯正的protected PR／required CI、ordinary owner release及v6 workspace／Jed UI驗收。
-本機／native整合見[原checkpoint](qa/DEV-057-active-catalog-v6-local-checkpoint-2026-10-05.json)與[本次source矯正checkpoint](qa/evidence/DEV057-CATALOG-PACKAGE-20261005/workspace-source-correction-checkpoint.json)；保留原凍結狀態，新版release與正式workspace／UI尚待驗。前批 Google連結及employee-number correction的原成果保留，不改判定、不新增主任務。
-
-
-</details>
-
-<details><summary>HISTORY_ONLY：舊工作樹 v6 進度（由上述正式結案取代）</summary>
-
-## DEV-057 目錄 v6 相容讀取（2026-10-05，執行中）
-
-沿既有 `ORGMASTER/DEV-057#identity-grants`，參與 `AIPDM/DEV-121#system-admin-capabilities`；本批 [current reader 契約](specs/DEV-057-identity-and-grant-contract-boundary.md#system-admin-catalog-v6-reader)已 RD Implementation Ready。只修 exact active artifact 的 registry／治理／workspace 一致性，歷史指派不重寫。
-- [ ] 本機 exact v5/v6、unknown／mixed／tamper／歷史 snapshot 與正常 server caller 回歸。
-- [ ] 真實 PostgreSQL producer→AI-PDM consumer 的 direct/global、非 target Principal、scope、撤權與 expiry。
-- [ ] 同批 protected PR／required CI、ordinary owner release；先 v5正式讀回，再 v6升版後治理及grant readback／L4。
-以上尚未完成；前批 Google連結及employee-number correction的原成果保留，不改判定、不新增主任務。
-
-</details>
 
 ## DEV-057 員工 Google 連結矯正（2026-10-05）
 
@@ -514,64 +403,7 @@ global logout三份old me均401，正常Google／Portal回復後三owner me200�
 
 本輪Principal-only授權整合與owner正式出口已完成，剩餘是文件QC／protected doc PR。F01–F10／O01–O07原出口、真PG與Production不同層級、DEV014／DEV118歷史原結論保留；不把每個route／resource未實跑的Production positive算PASS。AI-PDM/DEV-122一般業務lifecycle／附件、42P08與held workload仍DEFERRED_NOT_PASS，不阻擋此授權scope，不因結案退休資產。shared grant counter不增；dirty PBDS raw SHA `b4c43cbc9c2a5c0fed27b59c8d43d5c7bd10fccbe4d28b3376200a27f7a319c3`保留。
 
-**HISTORY_ONLY 分界：下方歷史checkpoint保留當時結論，已由頂部正式結案checkpoint取代，不是施工佇列。**
-
-**DEV-057 current checkpoint（2026-10-05，R35B連續source-only reuse修正）：** 來源 `JENFU/DEV-015#principal-only-production-reliability`。R35治理批次PR #101已合併official `4403dafcbaf94deb81c41d6dd200c20e700d5700`，required PR QC `37236439390`／main QC `37236587425`均SUCCESS；[正式prepare readback](../../Jenfu-Platform/output/dev-012/inputs/dev057-r35-release-preparation.json) 在native infra-reuse以 `SMOKE_ROTATION_INFRA_INVALID` 停止，candidate／traffic／database前無application mutation。正式current RELEASED仍為R34 source `70d3bf336bb92cb17a62d2687c2427d7eb43a3fb`、revision `orgmaster-prod-cf25a7b71930`、control generation222；不退選R21 baseline或重做Secret／IAM／Terraform。
-
-[原始chain readback](../../Jenfu-Platform/output/dev-012/inputs/dev057-r35-reuse-chain-readback.json) 證明current infra為d34 reuse→原a80 smoke rotation／numeric8／serial116，歷史prior為ac50 APPLIED／serial115；舊helper直接把current prior當original schema，且後續不能要求116大於116。本批只在原continuation解析最多32層sealed prior reuse chain，逐層驗own refs／source locks／published intent與RELEASED terminal、同rotation／credential／state／75地址及實際executable／IaC閉包；最終仍以原ac50驗原rotation嚴格遞增與apply-time freshness。current baseline／current control及provider雙讀CAS不變，prepare不新增provider／registry GET；第33層可診斷拒絕，無新schema／gate。
-
-先以第二、第三次真正producer→owner prepare harness重現2/2 FAIL，再修正為PASS；新增10個continuation測例含逐層wrong seal／ref／source／owner／state／version／credential／executable／terminal／current control、cycle與32層邊界。完整routine68/68、[完整affected owner Node suite](../../Jenfu-Platform/output/dev-012/inputs/dev057-r35b-reuse-owner-tests-final-result.json) 250/250 PASS／0 FAIL／0 SKIP，[原TAP](../../Jenfu-Platform/output/dev-012/inputs/dev057-r35b-reuse-owner-tests-final.tap.log)封存。測試前後本批2code hash穩定，PG7的392個critical raw hashes全保留，原dirty PBDS hash `b4c43cbc9c2a5c0fed27b59c8d43d5c7bd10fccbe4d28b3376200a27f7a319c3`不變；不重跑未變runtime的PG24／app690。既有QC的19檔Node子集另[實跑207/207](../../Jenfu-Platform/output/dev-012/inputs/dev057-r35b-reuse-qc-subset-tests-result.json)，只同步固定expected pass197→207；未執行會重跑app的完整QC入口。主工作[歷史source-lock readback](../../Jenfu-Platform/output/dev-012/inputs/dev057-r35b-historical-source-lock-readback.json)確認R34／原03c5兩端exact master clean lock與RELEASED terminal、migration binding及previousRevision相符，未mutation。R35B修正仍未protected merge／fresh-source封存／正式owner release／Production L4；以下R35治理與更早本機紀錄保留各自當時層級。
-
-**HISTORY_ONLY 分界：下方歷史 checkpoint 保留當時結論，已由頂部R35B現行續接取代，不是施工佇列。**
-
-**DEV-057 current checkpoint（2026-10-05，managed Principal own governance RD）：** 來源 `JENFU/DEV-015#identity-grants`；本 checkpoint 更新下方先前「待合併／僅本機」快照。PR #100 已合併至 official `70d3bf336bb92cb17a62d2687c2427d7eb43a3fb`、required main QC `37224831764` SUCCESS；R34 主工作已讀回正常 Jed Org SSO／me same P／E／AAL1、governance／session 與 managed reads。正式 JFS9015 active managed Principal 的治理 JSON aliases 為零，但 Org role 也為零，屬正常缺權限，不把該人宣稱為已重現 false-deny，沒有 live grant 或逐人 bridge。
-
-本批刪除 own governance current evaluator／publication／activation／UI readiness 的重複 JSON alias dependency，DTO／UI 使用可信 session Employee。write actor、current published authority、workspace／governance CAS 在同 runtime client TX 收斂；既有 common locks 加 own session FOR SHARE，COMMIT 前再驗 native eligibility／epoch／expiry 及原 published 有效時間。Financial／privileged generic caller 的 actor authority 也改 active published V3，正常 activation 後殘留 draft 不可自授權；特權 target／admission 保留原邊界。未新增 migration、ACL、Job image rotation、DEV 或 gate。
-
-本批驗證為 LOCAL_CONTRACT／TASK_OWNED_PG PASS。[required source checks](../../Jenfu-Platform/output/dev-012/inputs/dev057-r35-required-source-checks-1791145841736-results.json) 實跑 owner240/240、abort6/6、DB boundary及build PASS；首輪 QC／完整 app 的兩個 FAIL 是舊測例把同 Employee 的另一已驗 Principal 當偽造、把 inactive JSON alias 當 native withdrawal。保留 other Employee／exact Principal target 的拒絕邊界後，[QC recheck](../../Jenfu-Platform/output/dev-012/inputs/dev057-r35-source-qc-recheck-1791146408069-delivery.json) 含完整 npm test 一次：Node QC197/197、app690 PASS／3 SKIP，重用未變 owner／abort／boundary／build，未重複加總不同輪次。首輪 focused61/61及 Financial active-version／published privileged／final expiry37/37仍保留原層級。
-
-最終 [PG7 delivery](../../Jenfu-Platform/output/dev-012/inputs/dev057-r35-governance-native-pg-1791148538445-delivery.json)／[native result](../../Jenfu-Platform/output/dev-012/inputs/dev057-r35-governance-native-pg-1791148538445-native-result.json) 為 exit0、原24/24案例 PASS，D57-21 producer→consumer 與 D57-22 產品3/3全部實跑。D57-22封存50筆固定scalar stages，六種 withdrawal均觀察 exact native writer wait，依序 session401／epoch401／governance CAS409／workspace409／quarantine401／admission401且候選零額外副作用；write-first commit與revoke-waits也通過。原每鎖5秒觀測斷言、native30秒／child120秒及原分母保留。consumer validation source為官方 AI-PDM 528429913272ceb3e8d77bb0fcf30d450c6fb368，相對正式 runtime source 56ecb7a93b68140476cc2c913e4eca7e4308559a僅share tests／DEV-122docs前進、runtime／migrations byte-equivalent；Platform epoch producer為官方 08e3832337330980705271fc9ec1c327236a7422。五項 cleanup與critical source preservation全部true，cluster／ports／temp及capacity lease已清理。本批仍未 protected source merge／正式部署／Production 行為驗證或聯合 L4；一般業務延期範圍不變。
-
-前六次 native overall FAIL 保留原 delivery／stdout與因果，沒有改寫為 PASS或 Production grant失敗：
-
-- [1791144249315](../../Jenfu-Platform/output/dev-012/inputs/dev057-r35-governance-native-pg-1791144249315-delivery.json)：D57-21使用舊官方56ec share測例，不滿足原15案斷言；改用已合併官方528測試來源，沒有降低分母或改正式 runtime。
-- [1791144540197](../../Jenfu-Platform/output/dev-012/inputs/dev057-r35-governance-native-pg-1791144540197-delivery.json)：D57-22完整流程遇 native it預設5秒 timeout；沿既有30秒設定並補固定stages，未據此宣稱後續 lock失敗只是budget。
-- [1791145153926](../../Jenfu-Platform/output/dev-012/inputs/dev057-r35-governance-native-pg-1791145153926-delivery.json)：holder transaction內重讀pg_stat_activity沿用固定activity snapshot，未觀察writer wait；改獨立autocommit observer，保留exact function／5秒斷言。
-- [1791146496241](../../Jenfu-Platform/output/dev-012/inputs/dev057-r35-governance-native-pg-1791146496241-delivery.json)：native writer每次建立新active batch，fixture卻還原retired seed batch，使下一workspace測例前403；改從current authority讀回／還原active artifacts與effects。
-- [1791147073710](../../Jenfu-Platform/output/dev-012/inputs/dev057-r35-governance-native-pg-1791147073710-delivery.json)：quarantine新增pending lifecycle，fixture只還link_state，下一admission前原生mapping正確401；只在disposable目標驗winner/no-effects後刪本case exact新事件，保留baseline事件／單調revision，再驗typed／own resolver／WriteActor positive，沒有偽造completed或receipt。
-- [1791147923925](../../Jenfu-Platform/output/dev-012/inputs/dev057-r35-governance-native-pg-1791147923925-delivery.json)：產品child3/3 PASS，但Vitest agent reporter隱藏PASS console，runner取得0/50；改直接stdout傳固定安全JSON，PG7才取得真實50筆。每輪五項cleanup及source preservation均true，原失敗不覆蓋。
-
-上述原證據均在 JENFU/DEV-015 output/dev-012/inputs/dev057-r35-governance-native-pg-<上述prefix>-delivery.json 及同prefix native result／stdout／cleanup／lease-release。
-
-writer branch `codex/dev014-free-fixture-operator` 從 `a5f1188ca6de82ba5d624c7f00eec6a50d2495de` 正常 fast-forward 至 official `70d3bf3`。原 dirty PBDS raw SHA-256 `b4c43cbc9c2a5c0fed27b59c8d43d5c7bd10fccbe4d28b3376200a27f7a319c3` 保留，未納入本批。新的 native fixture 雖使用實際 session row／official epoch contract，SSO identity 注入仍為合成；Platform epoch 讀取後的 in-flight revoke 不宣稱跨 owner 取消保證。交易與證據層級依[現行契約](specs/DEV-057-identity-and-grant-contract-boundary.md#已驗-principal-的-own-governance-decision-與交易責任)。
-
-**HISTORY_ONLY 分界：下方歷史 checkpoint 保留當時結論，已由頂部現行續接取代，不是施工佇列。**
-
-**DEV-057 current checkpoint（2026-10-05，data-mode fix待合併）：** 來源 `JENFU/DEV-015#principal-only-production-reliability`。本checkpoint更新下方各節當時「僅本機／未Cloud」的狀態快照，歷史原文保留。source-only reuse／OCI proof已由PR #99合併至official `59eb6b65ac886bbf3d59f1fe5432bbbf572f5d42`，required [PR QC 37223074400](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/37223074400)及[main QC 37223217116](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/37223217116)均SUCCESS。native首次preflight因reader篩掉6個data rows，把原profile／rotation完整75地址誤算69而拒絕 `SMOKE_REUSE_STATE_DRIFT`；沒有deploy／migrate／traffic。此批只保留完整69 managed＋6 data集合，維持逐址唯一、原75分母、missing／extra／duplicate拒絕，既有fixture改真實mode並補data正反案例；修正前重現同錯，修正後routine58/58、syntax／diff-check PASS，主工作完整owner240/240 PASS、兩檔source唯讀peer QC無P1/P2 blocking，QC固定分母197不變。
-
-主工作使用未合併reader執行[完整native唯讀diagnostic](../../Jenfu-Platform/output/dev-012/inputs/dev057-r33-full-native-readonly.json)已PASS：provider全75、state serial116及原state／manifest hash不變、Job／controller模板相等、own OCI index→amd64 child相符；constructor雙讀CAS、16份executable inputs、numeric8／Workflow `000008-e45`與exact `PRE_ACTIVATION_ABORTED`／retained RELEASED baseline joins通過。此結果 `unreleasedReaderFix=true`、`receiptPublished=false`、`releaseAuthority=false`、`productionMutation=false`、`productionL4=false`，未封存或發布diagnostic為release receipt。本data-mode修正仍未protected merge，native新來源封存、正式release及Production L4仍待原owner流程，不新增DEV／gate，不重写原rotation／credential或改驗收分母。施工branch仍 `codex/dev014-free-fixture-operator`、base `e7bd63d299a5d8210ac2f30b05c8aa6064e37b13`；原dirty PBDS hash保持 `b4c43cbc9c2a5c0fed27b59c8d43d5c7bd10fccbe4d28b3376200a27f7a319c3`。
-
-**DEV-057 workspace 讀取可靠性修正（2026-10-04，未發布）：** 來源 `JENFU/DEV-015#principal-only-production-reliability`。正式 `03c5ed58d54462e676e05a8e4be7dc03bacc8ba8` 的 `/api/auth/jenfu-sso/start` 曾有 provider 429／0 秒拒絕；同源前端 workspace 每 1.5 秒啟動非等待式讀取，缺少單輪互斥及背景取消，屬已確認的請求放大缺陷，未認定任何既有分頁數量為事件因果。本批只在既有 App／storage 責任點加入 `src/workspace/serverSynchronization.ts`：完整 index／version 週期最多一筆、完成後再排程，hidden／unmount 取消 GET，resume 不爆量，失敗延遲 3／6／12／24／30 秒封頂；保留 autosave、未儲存草稿及版本／revision 晚到保護。沒有 Cloud 容量、身分、權限、DB 或 writer 契約變更。
-
-原分支 `codex/dev014-free-fixture-operator`、base `967fb654e8d920e4137bbba8f51dcad99702928f`；聚焦 `serverSynchronization`／`serverWorkspaceStorage`／`hydration`／`versionWorkspace` 共 18 案及 `tsc --noEmit` 通過。完整 diff 與實際本機檢查交接在 JENFU/DEV-015 `output/dev-012/inputs/dev015-orgmaster-workspace-poll-fix.patch`、`dev015-orgmaster-workspace-poll-fix-local-evidence.json`；正式 owner required checks／發布後正常 SSO 與 workspace 前景／背景讀回待後續執行，本機 PASS 不等於 Production L4，不改原驗收分母。
-
-**DEV-057 own smoke fresh-password reauth（2026-10-04，未發布）：** 來源 `JENFU/DEV-015#principal-only-production-reliability`。既有 Org own v7 的 signed auth_time 早於本輪 global logout；新原生 `scripts/dev057-smoke-credential-reauth.mjs` 固定 owner／prior provider pair，經 fresh password、normal Platform Principal AAL1 session reload/logout，再提供 own Secret adjacent-version／GitHub同步及 redacted receipt，取代通用 bootstrap 作此矯正入口。受控 [owner 邊界](specs/DEV-057-identity-and-grant-contract-boundary.md#smoke-憑證-freshness-的-owner-邊界) 定義預設7→8、PARTIAL／未知 outcome、TTL及source fence；沿既有DEV，不新增Principal／Employee／role／DB／Cloud scope。聚焦全合成測試 27/27、三檔 Node syntax 與 diff-check 通過；exact product hashes 已取得獨立唯讀 QC no blocking。正式 required owner CI 待主線執行，本機結果不等於正式 reauth／發布；未啟動頁面、provider authentication、Secret／GitHub寫入或發布，Production L4=false。
-
-**DEV-057 ordinary smoke rotation續接（2026-10-04，未發布）：** 來源 `JENFU/DEV-015#principal-only-production-reliability`。PR #96 own reauth已合併；原普通 release仍沿舊infra ref且未join新7→8 rotation，現於同一原生CLI／routine責任點補可選own immutable `--smoke-rotation-ref`。要求native APPLIED＋原apply freshness／Principal AAL1、own75項完整集合、foundation／images／executable bytes不漂移；operator live metadata與prepare immutable證據分層。既有routine tests新增10案，focused47/47、完整native owner202/202與QC原生子集合159/159 PASS，五檔Node syntax及diff-check通過；required QC既有固定分母依實跑同步159，無新job／gate。Codex唯讀source review未見阻斷，獨立peer QC與其餘既有owner exit checks由同批PR／required CI追溯。source fence與全部protected stages保留，尚未正式reauth／rotation／發布，Production L4=false。
-
-**DEV-057 own aligned-new build scan續接（2026-10-05，未發布）：** 來源 `JENFU/DEV-015#principal-only-production-reliability`。Org owner 的新 GCC HIGH 阻斷由本owner的exact image／source、native bytes與Node TLS／crypto loader閉包證據判定；PBDS與aligned-new共用一批隔離inventory，保留原始scanner數及各CVE獨立assessment。新adapter／loader／PBDS聚焦合成24/24、runtime注入與exact讀回新增3/3 PASS；主工作實跑native owner [225/225](../../Jenfu-Platform/output/dev-012/inputs/dev057-r33-org-owner-tests.log)、QC exact subset [182/182](../../Jenfu-Platform/output/dev-012/inputs/dev057-r33-org-qc-subset-tests.log)，範圍為 `LOCAL_CONTRACT PASS`，其餘owner exit checks、source review／merge與正式release仍由同批後續收斂。own source `a6ed901c04ed1f03f41e64d132e516b602b0c515`／image `edbeec18a3b296ebc5ae3c16d585129a9f6e0c41cb71f23b38d62b74fe47340e` 的隔離inspection `08c35047-c806-45e9-af12-87e51c54765c` SUCCESS，565 ELF／8 loaded objects／0 native addons；[own policy](../config/release/dev015-gcc-aligned-new-applicability.json)指向封存assessment `7bf9bbd659467ec289aecbef6155d5528287534b743126a7078d62fe7ee163bf`。本機adapter對raw own log及canonical assessment驗證相符，不代替provider release／Production L4。
-
-own inspection log ref=`gs://jenfu-platform-prod-orgmaster-release/logs/cloud-build/log-08c35047-c806-45e9-af12-87e51c54765c.txt`，raw SHA-256=`d045fec782beda6b25f8d6ed9322ef02288b8395fe18542252fa9181b0f6fd44`、provider readback SHA-256=`558f87a96fd783eb099572d4af54d960d0f4d2a87d96c09d952a1c55a279c729`、inspection program SHA-256=`e2bf24c9e525f301291b6428506fa0a9683e41886fbc11305893ab948a2e82c2`。沿[現行施工契約](specs/DEV-057-identity-and-grant-contract-boundary.md#owner-gcc-aligned-new-applicability-續接)，不借AI-PDM owner verdict，不新增DEV／gate，不改O01–O07／F01–F10或Production L4分母。既有required checks及正式release由同批owner後續收斂；原未提交PBDS assessment byte hash保留。
-
-**DEV-057 source-only applied-smoke reuse（2026-10-05，未發布）：** 來源 `JENFU/DEV-015#principal-only-production-reliability`。新 source不能直接消費原 source已APPLIED numeric8 rotation；在既有prerequisite producer新增 `infra-reuse`，正常CLI／routine／prepare消費新的own source-bound sealed receipt。保留原rotation／credential及apply-time TTL，要求source／16份executable／完整75 address-set／state／manifest不變；operator唯讀雙驗完整Job/controller模板、UID及100% ready serving、Workflow／Secret metadata。own controller合法OCI index解析須由同repo raw parent／唯一linux-amd64 child bytes SHA及provider digest/header／size／platform proof封存，直接同digest亦可；prepare依既有verifier IAM只離線重驗sealed proof及source／app／abort-control CAS，不新增GET或權限。原reuse＋smoke聚焦20/20、prerequisite 6/6及主工作舊版owner235/235、QC192/192 PASS；加入5個manifest／offline proof測例後，當輪19檔Node QC exact subset實跑197/197 PASS並更新固定分母197。完整owner及其餘出口須由同批主工作重驗，native provider preflight／Production L4仍未完成。本輪未執行Cloud操作。本輪branch仍 `codex/dev014-free-fixture-operator`、base `62c9903b725ee232767bb4ef61d59f08761263f1`；原未提交PBDS raw hash `b4c43cbc9c2a5c0fed27b59c8d43d5c7bd10fccbe4d28b3376200a27f7a319c3`保留。入口及限制見[現行契約](specs/DEV-057-identity-and-grant-contract-boundary.md#已完成-smoke-rotation-的-source-only-infra-reuse)，不混入grant counter矯正，不改Production L4分母。
-
-## DEV-057 R33 歷史整鏈驗證（本機通過，未發布；非本輪施工入口）
-
-來源 `JENFU/DEV-015#native-v4-transfer`；沿既有 DEV-057，不新增任務。`DEV057_CROSS_OWNER_AI_PDM_ROOT` 指向已授權 consumer 時，D57-21 以實際 OrgMaster writer 发布 v4 grants，讀回 reviewer/owner typed tuple，再呼叫 AI-PDM restricted PostgreSQL consumer。personal/privileged 均驗證 assigned、revoked、out-of-scope、restored、送審至核准/重播；structured evidence 必須與 actual actor/owner/phase 相符。沒有新 Production caller、schema、grant、逐人狀態或應用發布。
-
-R33 task-owned PostgreSQL18.4 整鏈通過，驗證 AI-PDM actual075 static action migration/replay，不再以fixture seed補送審FK前提。Verified session輸入仍為合成，不代替正式審批；cluster/ports/temp及lease已清理。證據由 JENFU/DEV-015 `output/dev-012/inputs/dev015-r33-transfer-action-postgres-result.json` 及 R32 global logout/recovery checkpoint追溯。此證據是歷史本機整合結果，不是本輪 Production L4。當時記錄的 fixture mapping、一般業務審批及背景／下載流程仍未結案，屬 AI-PDM 一般業務 lifecycle／附件範圍，延至 AI-PDM/DEV-122，不阻擋本輪 OrgMaster Principal-only 身分／授權交付。Production L4仍待各 owner 按現行契約取得證據；原spec/QA工作樹修改保留，不混入本批。
-
-**DEV-057 R20 歷史發布可靠性子項（非新施工入口）：** provider traffic行序修正及當時測試／PR／發布狀態依[原任務歷史快照](dev_task-history-2026-10-03.md)與原始receipt追溯，不把當時「待PR／capsule」重開為現行queue。共同現況／下一交付依本節current契約與JENFU盤點；本輪僅Principal-only身分及授權整合，沒有增加業務功能驗收。
+[DEV-057 早期驗收與 R33 本機結果](https://github.com/jedchang0308-jenfu/OrgMaster/blob/8037cfee7f9265fddce284e1b733b1e337b8f788/ai-doc/dev_task.md#L517-L575)
 
 ## 專案最高產品原則
 
@@ -1549,31 +1381,6 @@ Future capsule：Google Admin 授權營運、primary Email 更名的受控恢復
 - 驗收方向：Google Admin建立的真實Cloud Identity使用者依employeeNumber命名；OrgMaster只接受username精確相符的唯一候選並連結immutable principal。改號期間只有新JFS可經last verified username登入同一principal；stale read不影響已通過live IdP＋active Employee＋effective role的既有功能，但新link／mismatch清除fail closed。定期、事件及人工refresh共用single adapter；所有provider write call為0。
 - Re-entry trigger：RD依direct spec完成I0～I6並取得可追溯evidence後，回PM／Tech Lead判定`RD Implementation Complete`；production facts與release gate維持獨立，不另問已收斂的產品選項。
 
-### 變更紀錄
-
-- 2026-09-14：本輪只優化文件，修正auth client／route、current workspace producer、永久reservation、gate-off legacy與old＋new apps失效、singleton writer fence／local讀取隔離及sync rerun／bounded attempts／global budget。新增direct spec A17～A22，均NOT_RUN；DEV-040 R2仍只允許既定001～011，012不得加入現行release runner。舊紀錄保留為歷史，不當作本輪實作／QC證據。
-
-- 2026-09-08：依RD Tech Lead第二輪審查繼續補齊DEV-047架構。從現行repo確認舊principal view取governance snapshot、outbox enqueue限`ai-pdm`、runtime曾取得core全function EXECUTE及Firebase claims不足；direct spec因此新增current-workspace authority、legacy／managed共同Employee與invalidation barrier、跨legacy history／managed record的永久pair reservation、owned multi-app outbox V1相容wrapper、可在policy啟用前完成的application support attestation、舊writer revoke＋42883限定rolling fallback、random candidate、refresh lease／ordering／retention、OrgMaster role gate及gate-aware permanent-link quarantine。另關閉support認證／policy發布循環依賴與gate-off quarantine被outbox阻塞兩項實作死角。文件維持`RD Implementation Ready`且P0／P1 gap=0；本輪仍未建立012、改source、啟動runtime或操作production。
-- 2026-09-08：依RD Tech Lead review優化DEV-047文件。關閉五項blocking gap：DB admission enable／backout與active-principal known-negative predicate、managed／legacy共享transaction lock、logical／physical principal ID與mapping version、Employee／Directory失效＋central epoch outbox atomicity及no-old-session-resurrection、old-JFS resolver與provider alias責任範圍。同步擴充I0～I6、exact file impact、PostgreSQL fail-seeking cases與acceptance traceability；文件維持`RD Implementation Ready`，source與production均未變更。
-- 2026-09-08：依使用者要求把DEV-047由`RD Contract Ready`升級為`RD Implementation Ready`。Direct spec固定server-owned identity registry、legacy active exemption、`012` migration與routine-only runtime、active-principal additive union、first-login/auth/permission composition、normal UI replacement、I0～I6 exact file plan、crash/backout及test/evidence矩陣。P0 Human與P1 execution gap均為0；production owner／tenant／credential／live sandbox／apply／activation／release仍gated。本輪只改文件，尚未實作。
-- 2026-09-08：依使用者要求把DEV-047升級為`RD Contract Ready`並新增直接spec。固定Directory customer＋user ID與Firebase issuer＋UID雙鍵bridge、pending-auth→首次登入原子綁定、logical data／state／API／permission／error、sync SLO、QA／QC、stop conditions及Workspace Licensing read-scope限制。P0 Human Decision gap與P1 RD estimation contract gap均為0；physical schema／migration、exact implementation plan、sandbox bridge與production facts仍gated。本輪只改文件，不代表已實作。
-- 2026-09-08：使用者於`#引導模式`回答`7A／8A／9A`。當時固定employeeNumber更正期間只有新JFS短碼、resolver沿既有link導向同一immutable principal的last verified Google username，並讓stale／unknown不自動中斷既有合法Employee／role功能；其old-JFS與unknown語意已由上方Tech Lead correction限縮為OrgMaster resolver及last-trusted-present。唯讀同步的定期、關鍵Employee commit事件及具權限者人工refresh三路single-adapter模式不變。新增A28～A30並同步修訂ADR-007、DEV-040、DEV-045與documentation map；本輪只改文件。
-- 2026-09-08：使用者於`#引導模式`回答`4A／5A／6A`。固定Cloud Identity建立、credential、rename、suspend、reactivate、session與Workspace完整生命週期皆由Google Admin／identity provider操作，OrgMaster為zero provider write；employeeNumber可先更正並顯示`identity_alias_mismatch`，只由Google Admin人工改名及唯讀精確readback清除；初次link只接受精確`lower(employeeNumber)@jenfu.com.tw`唯一候選，不設例外。此為對Round 2／3停用／session、Round 5／6 rename、Round 9 reactivation intents的Intentional Replacement；同步修訂ADR-007、DEV-040、DEV-045與documentation map，文件仍為`Brief Ready`，本輪只改文件。
-- 2026-09-08：使用者於同一`#引導模式`邊界輪回答`2A／3A`。初次Cloud Identity managed user與credential固定由Google Admin建立／交付，OrgMaster只在Employee上下文搜尋、人工確認並連結既有immutable principal；Workspace狀態固定由server-side最小權限read-only adapter自動同步，不接受手動狀態為權威。此為對OrgMaster initial create／invite／temporary credential契約的Intentional Replacement；當時保留的rename／deactivate／reactivate／session責任已由上方Round 12 `4A／5A`收斂。同步修訂ADR-007與受影響索引，文件仍為`Brief Ready`，本輪只改文件。
-- 2026-09-08：使用者於`#引導模式`選擇Workspace責任邊界`1A`。固定Workspace授權新增／移除、Gmail／Calendar／Drive資料處置、交接、留存、核准與執行全部在Google Admin／Workspace完成；OrgMaster只顯示含來源時間與`stale／unknown`語意的唯讀授權狀態，不建立license intent、資料案件、阻擋規則、write credential／scope或mutation入口。此為對Round 10 OrgMaster授權編排條款的Intentional Replacement；同步修訂ADR-007與受影響索引，文件仍為`Brief Ready`，本輪只改文件。
-- 2026-09-08：使用者接受`#批判`後的單一身分模型，固定全員使用Cloud Identity基礎公司身分，Workspace只作同一principal的選配服務授權；取消建立時的帳號類型選擇與換帳號語意。當時曾把Workspace移除readback與具責任人的交接／匯出／保留處置納入OrgMaster編排；此操作設計已由上方Round 11 `1A`取代，僅保留身分與授權分離。此為Round 1／2／3舊帳號類型契約的Intentional Replacement；同步修訂ADR-007與受影響索引，文件仍為`Brief Ready`，本輪只改文件。
-- 2026-09-08：使用者於`#引導模式`Round 9回答`1A／2C／3A`。固定Employee可無號建立／保存，但新active transition前必須有有效`JFS####`；既有active無號資料非回溯停用而改為逐筆補正。復職只依current Position／published adoption重算position-derived角色，其他角色重新核准；當時的provider reactivation intent已由上方Round 12 `4A`取消，現行由Google Admin重新啟用。補上A23～A25；文件仍為`Brief Ready`，本輪只改文件。
-- 2026-09-07：使用者於`#引導模式`Round 8回答`1B／2A／3A`。固定Employee可先建立／保存再於明細補設employeeNumber，缺號阻擋managed account；當時留下的active gate已於Round 9收斂。同一自然人復職沿用原Employee、current JFS與既有principal；每位Employee最多一個`human_daily_managed`帳號，Cloud Identity／Workspace只作同一principal的服務／授權轉換。同步保留DEV-045一般one-to-many account projection並補上UI入口、fail-closed與A20～A22。文件仍為`Brief Ready`；本輪只改文件。
-- 2026-09-07：使用者於`#引導模式`Round 7回答`1B／2A／3A`。固定超級管理者手動指定完整`JFS####`、允許跳號但任何曾正式配置的號碼永久不重用，以及Employee／UI顯示大寫而Provider username正規化為小寫`jfs####@jenfu.com.tw`、登入比對不分大小寫；補上commit時占號、併發唯一性與大小寫tombstone防繞過。文件仍為`Brief Ready`；本輪只改文件。
-- 2026-09-07：使用者於`#引導模式`Round 6指定employeeNumber統一為`JFS`＋4位流水號（例`JFS0001`、`JFS0002`），取消前一輪批次匯入並固定只能逐一建立／設定，另確認rename失敗採`3A`：Employee新編號不回滾、舊Provider帳號維持登入、顯示同步失敗並以原intent對帳／重試。此為對Round 5 backfill方式的Intentional Replacement；本輪只改文件。
-- 2026-09-07：使用者於`#引導模式`Round 5回答`1A／2A／3A`。選定`jenfu.com.tw`作正式managed account網域，但明確標記為尚待DNS／Google Admin證實的Human Selected target；既有Employee逐筆回填並驗證employeeNumber。當時的provider rename intent已由上方Round 12 `5A`取消，現行採Google Admin人工改名與`identity_alias_mismatch`唯讀收斂。文件仍為`Brief Ready`；本輪只改文件。
-- 2026-09-07：使用者於`#引導模式`Round 4回答`1B／2A／3B`。當時固定共用IAM／Provider Adapter為provider mutation唯一executor、provider帳號採`<employeeNumber>@<verified-company-domain>`且canonical identity仍為immutable `issuer + subject`，以及只有provider證實首次登入並完成強制改密碼後才標示「已啟用」。其中initial create／credential executor已由Round 11 `2A`取代；immutable principal與唯讀啟用證據仍保留。Spec impact判定為ADR-007與DEV-045的compatible future successor，現階段不新增ADR；本輪只改文件。
-- 2026-09-07：使用者回答credential follow-up `1A`。當時以「首次登入前rotate新temporary credential並撤銷舊credential」取代原Round 3 `3C`的原密碼回顯意圖；此整個OrgMaster credential流程已由Round 11 `2A`取代，現行不建立rotate intent或接收secret。文件仍為`Brief Ready`，本輪只改文件。
-- 2026-09-07：使用者於`#引導模式`Round 3回答`1C／2A／3C`。`1C`固定managed account型態不設預設值、每次由超級管理者主動選擇；`2A`固定current Employee active→inactive commit前顯示影響預覽並明確確認。`3C`要求首次登入前可重新查看原temporary password，因必須保存可還原credential而與既有零持久化／不可再次顯示安全基線衝突，已記錄為`Credential Storage Conflict / Human Re-entry Required`，未納入可實作契約；本輪只改文件。
-- 2026-09-07：使用者於`#引導模式`Round 2明確回答`1A／2B／3A`。當時固定只有OrgMaster超級管理者以person-specific privileged identity開通帳號、每次建立由管理者選擇managed account型態，以及Employee inactive後建立provider lifecycle intent；initial create與帳號型態已由Round 10／11取代，停用／session intent已由Round 12 `4A`取消並外移Google Admin。同步更新DEV-045 JML capsule，local完成狀態不回開。
-- 2026-09-07：使用者於`#引導模式`明確回答`1B／2B／3C`。當時固定Workspace／Cloud Identity分流、員工編號可行政更正但永久不重用，以及管理者人工交付一次性暫時密碼；帳號分流與OrgMaster temporary credential已由Round 10／11取代，員工編號更正／不重用仍有效。文件仍為`Brief Ready`，本輪只改文件。
-- 2026-09-07：依使用者要求建立`Brief Ready`開發文件；初版由OrgMaster承擔開通編排與Employee關係治理，員工編號只作登入別名；其中initial provisioning已由Round 11 `2A`改為Google Admin-first，OrgMaster只保留搜尋、人工確認與連結。Canonical principal仍由identity provider管理；本輪只改文件。
-
 ## DEV-046：統一清單明細工作台與可擴充關係拖曳框架
 
 狀態：`Production Released / Scoped Local Browser QC Passed / Production Interactive UI Not Verified`
@@ -1613,18 +1420,6 @@ Future capsule：Google Admin 授權營運、primary Email 更名的受控恢復
 - 證據：[本輪分支部署前驗證紀錄](qa/OrgMaster-branch-predeployment-validation-2026-10-07.md)、[latest browser observations](../output/predeploy/20261007-branch-validation/ui/observations.json)、[R2/QC/Vitest/build logs](../output/predeploy/20261007-branch-validation/)。
 - 現行Production readback：workflow十個release stages成功、failure stage skipped；API smoke為platform-principal-session 200、SSO start／authorize／callback 303、session reload 200、preference-db-read 200、preference-unauthenticated 401、session-revoked 401。這些status不改變workbenchPreference使用local JSON的既有判定。Canonical JS／CSS逐bytes SHA與local build一致；普通release `UNCHANGED_VERIFIED`、零DDL／import、candidate tags 0，032／033仍未apply。已識別本地runtime、ports、TEMP與`gh watch`均退出／清理。Production互動畫面未驗證：CUA `getState`及newtab呼叫timeout／kernel reset且未取得tab ID，是否建立／清理該tab未知；不宣稱browser surface全數清理。狀態為`Production Released / Scoped Local Browser QC Passed / Production Interactive UI Not Verified`，不代表完整DEV-014／L4或重簽DEV-046完整18節gate；既有lifecycle flag維持true。詳見[本輪QA](qa/OrgMaster-branch-predeployment-validation-2026-10-07.md)。
 - 停止條件：需要改domain schema／Command／permission、DEV-033 mobile boundary、第二selection／resolver／mutation owner、allowlist外核心檔或production migration／release時停止回PM／Tech Lead。
-
-### 變更紀錄
-
-- 2026-10-07共用寬度slice：使用者核准「共用行為＋各面板寬度設定」並要求執行；八個consumer接入同一policy與frame，修正intrinsic list第一次keyboard resize的起點。當時typecheck及client／server build通過，八個browser寬度與偏好觀察已保存於`output/playwright/dev046/responsive-sharing-20261007/observations.json`，暫時runtime／browser已清理且ports released。自動驗證受sandbox EPERM阻擋，完整QA/QC pending；原032未apply，未release。
-- 2026-10-07 shared framework normalization：使用者要求所有面板的寬度限制一致。八個consumer沿用同一`WorkspaceListDetailSurface`，共用policy設定panel/list/detail minimum為200／66／200px、dual threshold 274px、偏好66–800px；移除員工專屬width alias。新增033 forward-only migration統一資料庫constraint，尚未apply。`npm run build`與`npm run check:db-boundary`通過；最新統一設定尚未browser／test驗證，完整QA/QC與local release gate仍pending。
-- 2026-10-07 follow-up：同列再點擊收合明細內容，並讓寬版遵守`detailVisible`；WorkspaceLayout以viewport投影clamped split，空間不足時改用focused tabs，保留原保存排列。依拖曳回饋將Employee並列minimum調整為560px，560–639px時維持list／detail並列，並擴大split divider透明hit area至24px。另依清單欄寬回饋，Employee list最低寬度由220px降至66px（縮小70%），並以032 forward-only migration讓帳號偏好可保存新範圍。未執行測試、建置或browser QC，032未套用；9/4既有證據不代表本follow-up已驗證。
-- 2026-10-07 follow-up：依使用者追加決策，Employee外層panel minimum由560px調為200px；surface寬度不足394px時經既有明細transition自動關閉detail，只保留完整list，394px以上可並列顯示list與detail。未執行測試、建置或browser QC。
-- 2026-10-07 follow-up：依使用者追加決策，Employee明細minimum由320px調為200px；雙欄minimum由394px更新為274px（66px list＋8px separator＋200px detail），不足時自動關閉detail並保留list；其他consumer明細minimum維持320px。未執行測試、建置或browser QC。
-- 2026-10-07 follow-up：Employee明細因寬度不足自動關閉後，寬度恢復至274px以上會自動重開；使用者手動關閉的明細維持關閉。未執行測試、建置或browser QC。
-- 2026-09-04：依使用者追加決策，將細部風格與排版固定以Employee workspace surface為基準；新增三個presentation primitives、scoped visual tokens、`standard|edge-to-edge`detail body boundary與F046-09 visual parity Gate。Tech Lead重新覆核後維持通過；未修改產品程式或runtime。
-- 2026-09-04：完成DEV-046 local／isolated implementation。八個consumer接入永久list／separator／detail frame；統一click／Arrow／Escape、清單寬度pointer／keyboard調整與verified-principal account preference；補上011 forward-only migration、preference repository／API、typed relation extension path及Employee視覺基準。`npm test` 196 files／797 tests／1 skipped、typecheck、client／server build、DEV-010 N2 16／16、DB boundary、diff check及task-owned browser evidence通過；未apply production migration、deploy或release。
-- 2026-09-04：依使用者要求建立並補至`RD Implementation Ready`；RD Technical Lead完成根因、最小架構、技術債、FMEA與證據審查後通過。本輪只修改權威spec、ADR amendment與索引，未修改產品程式或執行runtime／測試。
 
 ## DEV-045：員工帳號邀請與登入身分設定
 
@@ -1666,15 +1461,6 @@ Future capsule：Google Admin 授權營運、primary Email 更名的受控恢復
 - 已固定opaque Employee ID、pure GET、append-only command receipt、create／replay disposition、exact request／provider／audit DTO、same-origin mutation gate、single-writer HTTP fence、runtime singleton／failure isolation、development startup recovery、exact repo／file／symbol、local ledger schema與path、S0→S4、test scripts、browser provenance及runtime cleanup；RD Technical Lead re-review=`PASS`，P0 gap=`0`、P1 gap=`0`。
 - local／isolated implementation 已完成；後續只可在新的變更範圍內重用本輪契約與證據。正式provider、Email、Cloud SQL、deploy與release仍未授權。
 
-### 變更紀錄
-
-- 2026-09-04：依使用者要求補齊DEV-045架構：把Employee ↔ identity的一對多不變量落到plural DTO、mixed-state projection與A14；抽出shared identity-link policy；以account API single-writer fence取代啟用後的舊current／generic identity HTTP mutation surface；固定runtime singleton、單一startup readiness與account-only failure isolation；另移除不存在的candidate enrollment狀態，以append-only command receipts及每次resend獨立request key補齊管理操作冪等／crash recovery，並新增純讀`readExistingGovernanceStore()`避免GET觸發seed／migration，新增A15及S0～S4對應Gate。Spec Impact為compatible refinement加intentional successor surface replacement，不新增ADR；文件維持`RD Implementation Ready`，未修改產品程式或runtime。
-- 2026-09-04：完成DEV-045 local／isolated implementation：account enrollment types、local provider、append-only ledger／CAS、reconciliation service、HTTP runtime／governance fence、Employee「登入帳號」UI與modal、四角色permission及browser harness落地。Targeted 16 files／56 tests、build與browser QC通過；full regression僅保留兩個既有test-discovery failures，未執行production provider／Email／Cloud SQL／deploy／release。
-- 2026-09-04：依RD Technical Lead review關閉1個P0與4個P1：新增provider call前持久化的`providerRequestKey`、同flow／development startup recovery與response-loss reconciliation，改採opaque Employee ID、固定GET pure read、補齊create／replay disposition及request／provider／audit types，並新增same-origin mutation Gate與A13；re-review=`PASS`，文件維持`RD Implementation Ready`，未修改產品程式或runtime。
-- 2026-09-04：升級為`RD Implementation Ready / RD Not Started / Documents Only`。固定exact file／symbol allowlist、V1 local ledger、provider port、service／route DTO、Employee UI wiring、現行版與帳號治理解耦、S0→S4、targeted／aggregate／browser Gate及cleanup；P0／P1 gap=0，未修改產品程式或runtime。
-- 2026-09-04：升級為`RD Contract Ready / RD Not Started / Documents Only / Production Provisioning Gated`；建立權威spec，固定local／isolated Current Phase、權限、狀態機、API／provider port、冪等與QA／QC契約。未修改產品程式、provider環境或production資料。
-- 2026-09-04：依使用者確認建立DEV-045 `Brief Ready`。固定Employee主入口、邀請新帳號／連結既有帳號雙路徑、OrgMaster治理編排／共同IAM執行責任、狀態與驗收方向；未修改產品程式或provider環境。
-
 ## DEV-044：地端測試角色一鍵登入
 
 狀態：local implementation complete
@@ -1693,11 +1479,6 @@ Readiness：`P0 gap=0 / P1 gap=0`
 - S3：✓ AuthGate四角色一鍵登入、登入狀態顯示姓名／角色與「切換角色」恢復流程。
 - S4：✓ targeted 7 files／36 tests、typecheck、client／server build、A1～A8 browser QA／QC及可執行full regression 185 files／776 tests PASS、1 skipped。
 - Stop condition：需要production identity／role寫入、跨repo契約、正式credential、deploy或release時停止。
-
-### 變更紀錄
-
-- 2026-09-04：依使用者要求建立DEV-044。Spec Impact Preflight=`Compatible exception`；保留正式Firebase/BFF與自動化exact-header入口，只新增development＋loopback測試角色。四個profile與API／cookie／permission／UI／failure recovery／QA-QC契約已達RD Implementation Ready，開始local implementation。
-- 2026-09-04：local implementation完成。修正未配置production dependency時的地端logout與初始401 console噪音；四角色權限、重新整理、切換、HttpOnly cookie、員工登入身分入口、發布／模擬UI gate、三viewport、鍵盤與visible-error sweep均PASS。完整證據見`output/playwright/dev044/manifest.md`；既有localhost:5000 PID 12468保留運行。
 
 ## DEV-043：員工明細登入身分與帳號治理入口
 
@@ -1724,11 +1505,6 @@ Readiness：`P0 gap=0 / P1 gap=0`
 - S3：全域section可見名稱改為「帳號治理」，Employee名稱open-or-focus員工明細，雙surface以App refresh token重讀canonical governance state。
 - S4：targeted、typecheck、client/server build、B1～B7 browser QA／QC與排除兩個既有非 Vitest fixture的功能回歸通過；標準 full regression為`185 passed／771 tests／1 skipped`，另有兩個既有`No test suite found` discovery failures，已獨立追蹤；task-owned runtime完成清理。
 - Stop condition：raw identity暴露、權限繞過、需要改schema／provider／production data或越出spec allowlist時立即回PM；不得另建帳號主檔或第二mutation path。
-
-### 變更紀錄
-
-- 2026-09-03：依使用者確認完成DEV-043 RD文件與RD技術主管審查。將主要入口固定在Employee detail，global identity section改為帳號治理索引；補server-derived actor endpoint、狀態矩陣、唯一性、permission、failure recovery、S1～S4與browser evidence contract。P0／P1 gap=0，開始local implementation。
-- 2026-09-03：完成DEV-043 local implementation與B1～B7 browser evidence；targeted `6 files／25 tests`、typecheck、client/server build通過。標準 full regression為`185 passed／771 tests／1 skipped`，僅兩個既有`dev010-n2` script fixture因無 Vitest suite回報失敗；明確排除該兩檔後功能回歸仍為`185 passed／771 tests／1 skipped`。證據見`output/playwright/dev043/manifest.md`；未commit、merge、deploy或release。
 
 ## DEV-042：單層功能工作台與可收合清單明細
 
@@ -1863,16 +1639,6 @@ Readiness：`P0 gap=0 / P1 gap=0`
 - 若某模組無法在單一panel context保留必要脈絡，立即依spec stop condition回PM；不得為追求形式一致犧牲核心任務。Process與Level差異已在surface matrix固定，不再是待確認問題。
 - 下一步只執行 local release gate 的核對；未取得使用者／PM明確授權，不執行candidate freeze、commit、merge、deploy或release。
 - 本次已執行 DEV-042 production code與測試；未執行candidate freeze、commit、merge、deploy或release。
-
-### 變更紀錄
-
-- 2026-10-07 launcher toggle scoped verification：branch browser harness確認已開啟module再次點擊後正常關閉；此為toggle slice的browser evidence，不重跑DEV-042既有完整S7／E1～E9 gate。branch-level自動化與其他viewport結果見[本輪QA報告](qa/OrgMaster-branch-predeployment-validation-2026-10-07.md)及`output/predeploy/20261007-branch-validation/ui/observations.json`。Production release仍gated。
-- 2026-09-02：既有使用者 localhost:5000 完成探索性 browser smoke，確認十個頂部功能入口均可直接加入／聚焦，員工清單與相鄰明細可開關，關閉後來源列 focus restore且舊 `WorkspaceQuickDrawer` 未掛載；未使用 fresh fixture／task-owned runtime，正式 S7 仍維持 pending。
-- 2026-09-02：依權威契約完成 DEV-042 production implementation。移除正式 drawer／promotion control flow，十模組統一頂部 open-or-focus；master-data／Duty／Management Method採相鄰list-detail，`openDetails`為session唯一明細權威，URL支援`details=none`與無效明細fail-closed，窄panel採單surface投影，明細關閉後恢復來源row focus。targeted `8 files／34 tests`＋`6 files／16 tests`、typecheck、client／server build、source scan與allowlist diff check通過；full regression `170 files／711 passed／4 failed／1 skipped`，四個失敗均為既有 DEV-040 tests；Browser S7尚未執行。狀態更新為`Implementation Code Complete / Targeted Automated Gate Passed / Full Regression Blocked by Pre-existing DEV-040 Failures / Browser QA-QC Pending`。
-- 2026-09-02：依RD技術主管審查優化DEV-042契約，結論`Pass after contract optimization`。移除逐panel detail副本、`contextMode`及三態runtime taxonomy，固定session-owned唯一`openDetails`＋route projection、optional-context open intent與`supportsCollapsibleDetail:boolean`；補上`details=none`相容歧義修正、context／localSelection原子不變量、窄化production allowlist及排除test的source scan。P0／P1 readiness gap維持0；未修改產品程式或執行測試／commit／deploy。
-- 2026-09-02：升級至`RD Implementation Ready`。建立權威spec並完成現況symbol、single open intent、session-owned detail state與route／URL projection、`details` route、十模組surface matrix、container responsive、accessibility、exact allowlist、S0～S7、targeted／browser evidence、FMEA、failure recovery及dirty-worktree Git boundary；ADR-009新增DEV-042 amendment。P0／P1 readiness gap=0；未修改產品程式或執行測試／commit／deploy。
-- 2026-09-02：依使用者確認建立 DEV-042；固定單層功能工作台、頂部直接 open-or-focus、清單＋可收合明細、全模組 feature parity及 DEV-039／041 保留邊界。文件成熟度為 `Brief Ready`，未進入產品實作。
-- 2026-09-02：依使用者要求直RD修復並完成驗證。修正 DEV-040 governance／catalog 測試契約漂移與 management-method local-development actor precedence，fresh Browser S7 E1～E9通過；全回歸 `174 files／716 passed／1 skipped`，typecheck、client／server build通過，fixture已archive。DEV-042狀態升為`RD Implementation Complete / Browser QA-QC Passed / Local Release Gate Pending`；未執行candidate freeze、commit、merge、deploy或release。
 
 ## DEV-041：跨面板關係拖曳互動一致化
 
@@ -2013,23 +1779,6 @@ Readiness：`P0 gap=0 / P1 gap=0`
 - 現有 `workspace/entityDrag.ts` 的 typed payload／registered resolver、`workspace/relationPlacement.ts` 的唯一 session，以及 App composition root 的 mutation ownership 均為既有權威，不得在共用元件內複製商業規則。
 - 若遷移必須新增第二 MIME、第二 resolver／mutation owner、global event bus、第三方 DnD dependency、跨畫布單一 React Flow instance，無法避免與職位階層／流程節點 gesture 衝突，或必須刪除DEV-039既有鍵盤能力，停止並回 PM 做架構決策。
 - 本輪已完成S0～S7 shared-boundary automated implementation並通過automated gate；`Duty lane→ProcessNode` native effect capability P1 blocker已由shared policy correction關閉，且正常入口的真實 HTML5 `DataTransfer` 四向、zero-mutation revision guard、auto-pan、API／revision、cleanup／console aggregate已取得。唯一開放項為 noop／rejected `dropEffect=none` 的 Chromium terminal drop effect policy；candidate commit、merge、deploy及release仍未授權。
-
-### 變更紀錄
-
-- 2026-09-21：依使用者要求移除「完整鍵盤等價配置」Future Phase 需求；保留 DEV-039 既有 keyboard placement 相容基線，未修改產品程式。
-- 2026-09-01：依使用者確認的員工拖曳觸發與即時定位範本建立 `DEV-041 Brief Ready`；採共用 headless 互動核心，不擴張 DEV-039 frozen scope。
-- 2026-09-01：引導決策 `1A／2B／3A` 寫回；固定已登錄 Relation Placement 範圍、所有來源整物件／整卡拖曳，以及同一 DEV 內分步遷移但全部 parity 後才交付。
-- 2026-09-01：引導決策 `4A／5A／6A` 寫回；固定整卡拖曳但排除互動控制、採瀏覽器原生移動門檻區分 click／drag，以及只做 owner canvas 四邊平移且保留 viewport／zoom。
-- 2026-09-01：引導決策 `7A／8A／9C` 寫回；固定三態且非僅色彩的落點回饋、成功後保留工作脈絡，以及第一版只交付滑鼠拖曳；鍵盤擴充不列入交付。
-- 2026-09-01：引導決策 `10A／11A／12A` 寫回；固定 noop／rejected 零 mutation 且顯示原因、低強度候選加 hovered 強回饋，以及成功後保留來源選取／清單位置供合法連續配置。主要產品決策完成至 `12A`。
-- 2026-09-01：依 `13A` 升級為 `RD Contract Ready`；盤點既有 single MIME／resolver／session／mutation owner，建立intentional replacement、三個共用薄層、狀態事件、來源目標矩陣、資料／API／權限／相容、normal-entry UI、QA／QC evidence與停止條件。未進入產品實作。
-- 2026-09-01：依使用者要求升級為`RD Implementation Ready`；補齊exact新增／修改／維持不變檔案、共用adapter API、keyboard相容策略、S0～S7遷移、failure recovery、targeted commands、fresh evidence、FMEA、dirty-worktree provenance及Git allowlist。P0／P1 spec gap=0；未進入產品實作。
-- 2026-09-01：完成RD Technical Lead Review並優化DEV-041權威contract；關閉第二pair矩陣、主要文字區被interactive policy排除、非同步preview／事件冒泡未定、target與canvas cleanup混用及未追蹤測試作Gate五項風險。狀態維持`RD Implementation Ready / Implementation Not Started`，review verdict=`Pass after contract optimization`。
-- 2026-09-01：依DEV-041 contract完成S0～S6及S7 automated implementation：新增純互動、headless source／target binding與owner auto-pan；完成Employee／Duty／ProcessNode四向surface migration、outcome lifecycle、shared CSS、keyboard compatibility與source policy；新增OrgNode parity test。targeted `11 files／48 tests`、full `170 files／689 tests（1 skipped）`、typecheck與build均通過；browser smoke確認正常入口 selectors及舊handle移除。狀態更新為`RD Implementation Complete / Automated Gate Passed / Browser Native Evidence Pending`；native DataTransfer QA／QC仍開放，未授權candidate freeze或commit。
-- 2026-09-01：RD Technical Lead follow-up定位ProcessNode在React Flow內的native promotion阻斷：ancestor `mousedown`會在瀏覽器`dragstart`前攔截。未新增第二拖曳路徑，僅在共用source adapter加入明確的`stopMouseDownPropagation`選項並由ProcessNode root啟用；補shared adapter regression，保留其他surface事件流。其後以全新fixture及system Chrome正常入口完成一條`ProcessNode→Duty` native RD probe，artifact=`output/playwright/dev041/F041-S7-PROC-DUT-native-rd-probe.json`；另將`onBegin`收斂為必要callback，缺失時fail-closed，並將`onCancel`收斂為required，缺失時不輸出draggable；target若缺`onPreview`／`onCommit`亦 fail-closed。targeted `11 files／52 tests`、full `170 files／693 tests（1 skipped）`、typecheck與build通過；另補factory重建後pointer-origin、terminal cancel及target fail-closed regression，四向native、failure cases、console與cleanup仍由QA／QC gate獨立補齊。
-
-- 2026-09-02：完成 DEV-041 fresh browser QA／QC aggregate。四向 `EMP-POS`／`DUT-POS`／`PROC-DUT`／`DUT-PROC` 以四個獨立 fixture、正常產品入口、system Chrome及真實 HTML5 DataTransfer取得 strict MIME、正確 effect negotiation、terminal drop／dragend、revision change、canonical readback與 0 console/pageerror；Organization／Process owner canvas 四邊 auto-pan、zoom保留、取消後revision不變亦通過。`NOOP-EMP-POS`／`REJECT-PROC-POS`確認zero mutation與terminal dragend，但Chromium在 `dropEffect=none` 不派送terminal drop，記為 `pass-with-browser-gap`；aggregate=`output/playwright/dev041/F041-QA-QC-native-aggregate.json`。所有fixture cleanup均`archived`，5080已釋放、5000未觸碰。DEV-041現行狀態更新為`RD Implementation Complete / Automated Gate Passed / Browser Native QA-QC Partial / Effect Policy Decision Pending`，未授權candidate freeze／commit／merge／deploy／release。
-- 2026-09-02：使用者接受Chromium在`dropEffect=none`時不派送terminal `drop`的原生行為。驗收契約收斂為：合法拖放要求terminal `drop`與恰好一次mutation；noop／rejected要求terminal `dragend`、zero mutation、revision unchanged、session cleanup及0 console/pageerror。aggregate增加`contractDecision`並將zero-mutation disposition更新為`pass`；產品程式與effect policy不變。DEV-041更新為`Browser Native QA-QC Passed / Candidate Freeze Ready / Authorization Pending`，未授權freeze／commit／merge／deploy／release。
 
 ## DEV-040：鉦富平台角色生效與 AI-PDM 既有使用者整合
 
@@ -2182,57 +1931,6 @@ Phase 1無剩餘P0／P1人類產品決策。DEV-004 `004-S0～S5`與DEV-006 S1�
 - production credential、remote Cloud SQL migration、deploy／release 必須另進 release gate。
 - 下一步：ID1A／ID1B、JMS-PLATFORM-005 `005-S0～S4B`／`S5`與Platform DEV-006 S4A receipt consumer local gate已通過；由owner提供production 3＋1 evidence，完成DEV-006 S4B release preflight後，才可依`Platform 002→AI-PDM 055→OrgMaster 005→006`順序進行正式 migration、candidate／repository switch與production authority cutover。不得在目前autosave運行中直接切換。
 - DEV-009安全切片`009-S0～009-S4`已完成：S1 PostgreSQL、S2 OrgMaster normal-path browser、S3 AI-PDM aggregate與S4 cross-repo皆有frozen report／candidate SHA。S4 frozen report=`../../Jenfu-Management-system/output/qa/dev-009/cross-repo/DEV009-S4-2026-09-02T18-21-31-904Z/report.json`，report SHA=`f8fa0128ba7304efd4cd326cbe4f94952be3095986ad3006b86a61acce213a9b`，candidate SHA=`4ab63077b3425028c9ffc0df7be84126c199cd10856ce82db746b4de106c554f`。下一步為`009-R1 Release Gate Required`；本slice不授權schema apply、真實principal／role mutation、bootstrap、deploy或release。
-
-### 變更紀錄
-
-- 2026-09-02（DEV-009 S1 local completion，歷史分母）：當時`test:dev-009`=`17 files／68 tests PASS`；目前已擴增並重跑為`19 files／75 tests PASS`，S1 frozen PostgreSQL report=`output/qa/dev-009/postgres/DEV009-S1-2026-09-02T18-10-44-005Z/report.json`。未執行schema apply、真實principal／grant、bootstrap、runtime／deploy／release。
-- 2026-09-02（DEV-009 S2 local completion，早期證據已被取代）：當時`18 files／72 tests`與`output/playwright/dev009-s2/manifest.md`使用local mock transport；現行S2證據改為frozen production artifact real Chromium `8／8 PASS`，report=`output/qa/dev-009/browser-real/DEV009-S2-2026-09-02T18-09-45-579Z/report.json`。
-- 2026-09-03（DEV-009 S4 cross-repo closure）：Platform cross-repo fixed cases與S1～S3 frozen receipt驗章PASS；報告=`../../Jenfu-Management-system/output/qa/dev-009/cross-repo/DEV009-S4-2026-09-02T18-21-31-904Z/report.json`，report SHA=`f8fa0128ba7304efd4cd326cbe4f94952be3095986ad3006b86a61acce213a9b`；下一步`009-R1 Release Gate Required`。
-- 2026-09-02（原始提案，UI入口已由下一筆取代）：將JMS-PLATFORM-009 OrgMaster slice升級為`RD Implementation Ready / Documents Only`，固定exact `human_privileged` principal、專用read／preview／publish、V2 generic deny、legacy V2 exception、alert／audit／invalidation同交易、offline control-plane isolation、projection v2與`009-S0→S4／R1`；當時的獨立「特權管理」入口不再是現行方案。未修改程式、schema、資料、runtime、bootstrap、deploy或release。
-- 2026-09-02：依使用者UI簡化決策，取消獨立「特權管理」頁與route，改為既有`assignments`選到AI-PDM `system_admin`時就地顯示「特權設定」。專用read／preview／publish、V2 generic deny、exact principal、step-up、audit／alert／invalidation及offline isolation不變；Documents Only，未修改產品runtime。
-- 2026-09-02（前一版，已由下一筆技術主管複審取代）：依Dev PM完成頁內方案的implementation-ready收斂：補ordinary／privileged／unsupported mode matrix、當時的exact五欄catalog discriminator、adapter metadata保留、role切換清draft／忽略late response、`GovernancePrivilegedAssignments`元件邊界與`QA-009-01～16` evidence contract。下一步仍只執行`009-S0`；Documents Only。
-- 2026-09-02：依RD技術主管複審修正DEV-009：以shared full-policy classifier取代分散五欄判斷，current bundled／live adapter必須保留完整policy、歷史V1缺欄snapshot只讀；以provider `auth_time`→session `authenticatedAt`的AAL2五分鐘gate取代獨立step-up receipt；補auth／session／live catalog exact files、S0共同ownership及viewport/client interaction boundary。P0／P1=`0`，維持`RD Implementation Ready / Documents Only`。
-- 2026-09-01：同步Platform DEV-006 `006-S4A` consumer gate完成：IAR v2 vendor lock、receipt hash／freshness／redaction／count validation、PCR／IAR independent preflight與8-fixture QC均PASS；Platform僅消費DEV-040 receipt，不讀projection、不重算taxonomy、不建立Employee。JMS-PLATFORM-005與production identity／authority仍未切換。
-- 2026-09-01：依RD技術主管ownership審查，將原`040-ID1`拆成`040-ID1A` Employee rekey與`040-ID1B` identity admission／IAR。IAR schema、3＋1 owner baseline、classifier與receipt歸DEV-040，Platform repo只託管cross-repo runner；DEV-006 S4A改為receipt consumer。同步移除循環的PCR→IAR source revision、重複classifier與重複fixture，不改產品行為、資料、runtime或release。
-- 2026-09-01：依使用者「繼續升級DEV-005」補齊JMS-PLATFORM-005的OrgMaster direct implementation contract。第21節固定Governance V3、V2非破壞轉換、live AI-PDM catalog、recommendation SHA、principal-scoped management grants、app-scoped API、migration 005、current-workspace source invalidation、session refresh、effective／authority views、ACL、UI、commands與rollback。狀態升為`RD Implementation Ready / Not Implemented`；本輪只改文件，未建立contract／migration／程式／測試或改資料、runtime、release。
-- 2026-09-01：依使用者授權執行JMS-PLATFORM-005第一波local／isolated implementation：新增`server/aiPdmRoleCatalogRepository.ts` read-only contract catalog adapter、Governance V3 supporting types、Position-to-Role recommendation domain與5項 targeted tests；catalog fixture、system／external role restrictions、scope conflict、recommendation-only與catalog tamper／missing fail-closed語意均通過。另完成Platform task-owned PostgreSQL migration 055 fresh／立即 replay、active view readback、active uniqueness與view read-only boundary probe。Live OrgMaster persistence、API／UI、migration 005、authority switch與production資料仍未執行。
-- 2026-09-01：依DEV-005 RD技術主管複審修正OrgMaster direct contract：V3 assignment補`subjectKind／targetPrincipalId`，system admin限exact privileged principal且不可recommendation／delegation，external role改為零組織任職Employee anchor的manual-direct assignment並必填finite hard expiry；catalog version改為provenance、active catalog為policy authority；撤權／切換改成authority mutation＋outbox先commit、session refresh post-commit重試。文件維持`RD Implementation Ready / Not Implemented`，產品與資料均未變更。
-- 2026-09-01：依DEV-005角色能力focused technical review同步OrgMaster契約：新增唯一app-scoped role capability projection與cursor change feed；target V3移除未上線per-employee recommendation decision／legacy basis；一般AI-PDM採用能力改為`ai-pdm.position_adoption.manage`並與OrgMaster recommendation governance分權；BFF四route收斂為兩facade。契約層`P0/P1=0`，本輪只改文件，未修改產品、schema、資料、runtime或release。
-- 2026-09-01：依RD技術主管審查優化`040-ID1`，關閉五項契約缺口：migration boundary改為maintenance sentinel＋crash-recovery journal，並補齊V3 sponsor／grant／decision與跨app session closure；UUIDv7隨機plan改為exact sensitive execution plan重用；只rekey非UUIDv7並保留有效UUIDv7；`principalAdmissions`移除重複`employeeId`權威；projection移除subject-only／Employee UUID fingerprint。同步Platform DEV-005／006與QA契約後，P0／P1 readiness gap維持0，判定`RD Implementation Ready / Not Implemented`。
-- 2026-09-01：依使用者要求補齊DEV-040開發文件，並依一次性豁免取代原擬兩段式bridge。`040-ID1`固定非UUIDv7 Employee直接rekey、有效UUIDv7保留、受影響reference完整重寫、單一V8 baseline、無產品級legacy mapping，以及governance taxonomy schema／commands、redacted V2 view columns、fingerprint公式、Platform IAR v2 consumer boundary、exact OrgMaster file allowlist、failure recovery、QA／QC與future re-entry；另關閉JMS-PLATFORM-005與`040-ID1`同用migration 005的衝突，固定005→006並要求V3保留`principalAdmissions`。P0／P1 readiness gap為0，狀態為`RD Implementation Ready / Not Implemented`。本輪只改文件，未修改產品、schema、資料、帳號、runtime、traffic、deploy或release。
-- 2026-09-01（已由本節上方ownership審查取代）：當時規劃由DEV-006 S4A負責IAR classifier／preflight；現行契約已改為DEV-040 `040-ID1B`擁有classifier／receipt，DEV-006只消費receipt。本筆只保存文件演進。
-- 2026-09-01：使用者確認帳號治理`1B / 2A / 3D`。DEV-040改採一人一公司managed identity、共用信箱退出平台登入／角色、一般管理日常identity＋step-up、高權限同人專用privileged identity；`info@`採非破壞退場。舊`ready=0 / missing_employee=4`只作當時快照，現行gate改為3筆human ready＋1筆legacy shared login disabled。另固定`Employee.id=UUIDv7` target；Employee舊ID的實際遷移方式已由同日one-time exception取代為直接rekey。本次只修訂文件，未改產品程式、Employee／帳號／角色資料、Firebase、Cloud SQL、runtime、traffic、deploy或release。
-- 2026-09-01：完成 DEV-039 paired Duty→ProcessNode strict native admission 的新鮮重演與文件同步。全新 fixture `draft-fac7242d-f6b5-4e48-80f7-2d1424548be0`於既有 canonical 流程入口，從已連結職掌 lane拖至 ProcessNode；觀察到`dragstart／dragenter／dragover／dragend`與 strict MIME，但沒有 terminal `drop`、UI成功結果或domain mutation，API `200`且revision／既有link IDs不變。artifact=`output/playwright/dev039/F039-S7-E1-duty-process-native-blocked.json`，fixture archive manifest=`3294af10da7136c203ca3cac0f3a049e9d69563421cda22f09584d253e3313d0`，5080已釋放、5000未觸碰。正式判定`E1-DUT-PROC-NATIVE=blocked／not-run`，E1 aggregate、正式 QA-QC與E4不變；不新增runner、fallback、resolver、mutation owner或第二證據清冊。
-
-- 2026-09-01：完成 DEV-039 現行 runner／文件計數一致性修正。`output/playwright/dev039/e2-admission.pw.ts`目前宣告七個 test case（五案 E2＋`E3-LIFECYCLE`＋`E3-WARNING`），現行摘要與索引統一為`7 passed`；舊的`8 passed`僅作必要的歷史 provenance，不覆寫現行判定。本次只改文件，不修改產品契約、測試、資料、dependency、runtime、commit、merge、deploy或release。
-
-- 2026-09-01：補齊 DEV-039 `Current readiness audit` 文件索引。主spec第2.2節集中區分 RD Implementation `Ready`（P0／P1 readiness gap=`0`）與交付 gate：E1=`Partial／Open`、E2=`Partial／Open`、E3=`Pass`、E4=`Blocked`；parity第0.1節與evidence manifest頂部同步相同快照。此更新只改善冷啟動判讀與防止歷史段落誤讀，不新增產品架構、debug API、第二history／layout store、synthetic fallback或第二份證據清冊。
-
-- 2026-09-01：完成 DEV-039 E2 history authority／E3 warning source audit。`useOrgHistory` 的 `past／present／future` 僅由 App 內部持有，runner `0→1→0` 只屬行為性 Undo round-trip，不能填充嚴格 `historyLength`；Process canvas／WorkspaceLayout無直接 `console.warn`，Vite tooling advisory、React Flow transient warning與產品 error boundary分開治理。新增 targeted `2 files／10 tests passed` provenance；E2／E3維持`Partial／Open`，不新增產品debug state、history API、第二 history／layout store、global suppress或其他技術債。
-- 2026-09-01：使用者5000 runtime E1補充。在既有 `http://localhost:5000`（PID `23840`，非本任務owned）以全新 fixture `draft-3778d6ea-b4cb-4ce0-b93f-5a8b3afc8b3a`重跑一次性 CDP probe；`1280×720`、HeadlessChrome `149.0.0.0`下source／target geometry preflight可通過，但`intercepted=null`、事件與strict事件均為空，未取得可採用`dragstart→dragover→drop`／`DataTransfer.types`。API before／after均`200`、revision均為`7f09bc...`且既有process link不變，fixture archive final manifest revision `b6e50360dd1aeeb7880918e0d3439189ccf79cbb07df031dca07778b6ef1b538`；5000未停止。此筆只確認換runtime仍是runner capability blocked，不提升E1、不新增synthetic path或第二resolver／mutation owner；詳見主spec§26.21.11、Parity§16.15.9。
-- 2026-09-01：補記 DEV-039 文件／靜態 gate：`git diff --check`、`npx tsc --noEmit --pretty false`、`npm run build` 均通過；Vite extension／chunk-size advisory 歸類為 tooling，不改產品 warning 或 E2／E3 判定。
-- 2026-09-01：補記 DEV-039 execution-hygiene provenance。B16 fixture `draft-2357c0ad-871c-4876-b3d2-935242dad73f` 僅完成 prepare／cleanup，沒有可採用拖曳操作；archive manifest revision=`e1db06f6c35dfa96c1af3ead409c8c50ed73528ac175a2966a766cdf29273a28`，不得計入E1／E2／E3案例。同步確認 typecheck、build、diff check通過；5000 user-owned PID `23840`保留、task-owned 5080未遺留，DEV-039判定與QA-QC狀態不變。
-- 2026-09-01：補記 DEV-039 E3-LIFECYCLE task-owned raw-console／lifecycle rerun。隔離 fixture `draft-fd5238aa-6bf9-4d90-949a-9e22706a8fe2` 只執行既有 `e2-admission.pw.ts` 的 E3-LIFECYCLE，結果 `1 passed (11.5s)`；mount／close／reveal／mindmap→flow／reload皆維持active Process canvas observer最多`1`、pending rAF=`0`，raw與product diagnostics均為空，archive final manifest revision=`2d40124a3851b98cb41e8b46745fcc997a4f9b118950790d48c87c6cb0848e1d`。task-owned `5080`已停止並釋放，user-owned `5000`未觸碰；此筆只補E3-LIFECYCLE個案，不關閉E3-WARNING aggregate、E1 native、E2 aggregate或E4，不新增產品架構或第二輸入路徑。
-- 2026-09-01：補記 DEV-039 E3 geometry／listener evidence hardening。既有 runner 以隔離 fixture `draft-2adac105-5202-4554-a7d0-6233cbdf32ac` 增加可見 canvas geometry與document／window keydown scoped inventory，結果 `1 passed (10.2s)`；mount／reveal／flow／reload canvas不超過parent，close後visible count=`0`，document capture keydown回baseline `0`，observer最多`1`且pending rAF=`0`，archive final manifest revision=`848e8b7bf861957022fa8fcb0b505b80439b60fea616eedfd77bccc9c42ee10c`。這是驗證層增量，不新增產品debug state、API、global listener或第二套lifecycle owner；E3-LIFECYCLE個案維持`pass`，E3-WARNING aggregate仍開放。
-- 2026-09-01：補記 DEV-039 E3 full listener inventory exploratory observation。隔離 fixture `draft-373f011e-0b0d-4636-a344-89145edd552d` 重跑既有 E3-LIFECYCLE，結果 `1 passed (18.9s)`；test-only EventTarget listener與`isConnected`分類觀察到 close／reveal／flow 的 React Flow portal target計數增加，但 reload後回到 `disconnected=0`。probe持有DOM target，故不得把 disconnected count直接判為產品 leak；E3-LIFECYCLE個案維持`pass`、E3-WARNING aggregate仍`Partial／Open`，待QA-QC用未注入instrumentation的DevTools listener／heap或production-like remount profile判定。archive final manifest revision=`f99a52978576269240a7f3f25069e61d1240cba26ddc456f910c44aca16dd29d`，5080已停止釋放、5000 user-owned未觸碰；不新增產品架構、debug API或第二輸入路徑。
-
-- 2026-08-31：同步使用者核准的DEV-006 activation／repository-switch slice。新增default-off Cloud SQL product repository adapter、runtime CAS／media functions與stores整合；targeted 10 files／26 tests、full 159 files／661 tests、typecheck／build、fresh G1 12／12通過。capsule=`DEV006-R1-c617c6cf9e0d`在private-only／zero-traffic candidate完成4 migrations×2、13 artifacts／2 media import／replay、RCN-01～09與transactional active read／CAS write／stale-CAS／media probe，rollback後authority=0/null、batch=1、membership=0。專案缺漏的Google-managed Cloud SQL service agent已補建且只具標準`roles/cloudsql.serviceAgent`。4 jobs、candidate、secret、image、build source、local context/temp全數清理；source metadata與AI-PDM traffic不變，5000 runtime保留。未部署、未持久切authority或改traffic；evidence=`../../Jenfu-Management-system/output/dev-006/releases/DEV006-R1-c617c6cf9e0d/`。
-- 2026-08-31：同步Platform DEV-006 production-bound candidate closure。使用者核准exact target與private-only、zero-traffic restore candidate；Cloud SQL rehearsal完成admin bootstrap、低權限shadow import／replay、rollback-only role verifier、RCN-01～08與preflight blockers=0。final G1=`DEV006-G1-20260831T110155230Z-bb41efa2`，capsule=`DEV006-R1-be8d4e071328`，13 artifacts／2 media／784066 bytes。OrgMaster live workspace在驗證期間持續autosave，已列為concurrent drift並排除於immutable capsule，本任務未寫local data。未切產品repository／authority、未deploy／改traffic；candidate、Job、task secrets/images/build sources/local contexts全數刪除。evidence=`../../Jenfu-Management-system/output/dev-006/releases/DEV006-R1-be8d4e071328/`。
-- 2026-08-31：同步Platform DEV-006 R1 blocker closure（歷史pre-approval capsule）。建立content-addressed capsule `DEV006-R1-16d70f8da53e`，12項input與4項ordered migration逐檔hash驗證，dirty worktree不進artifact；當時preflight blocker由8項降為3項，已由後續`DEV006-R1-be8d4e071328` supersede。
-- 2026-08-31：同步Platform DEV-006 G1與Lane 3 release preflight。OrgMaster新增additive `002_dev006_orgmaster_persistence.sql`、migration CLI與task-owned QC runner；現行local source只讀inventory，fresh runner實測canonical source bytes＋mtime不變及cleanup redaction，generated fixture在隔離PostgreSQL完成12／12、P0／P1=0。evidence=`../../Jenfu-Management-system/output/dev-006/DEV006-G1-20260831T072459383Z-d373abd4/`；前一run已被fresh evidence取代。preflight因release source／target／backup／reconciliation／rollback／candidate缺件而`BLOCKED`。未切換產品runtime預設、未寫現行資料、未碰live Cloud SQL／Firebase、未deploy或release。
-- 2026-08-31：同步Platform DEV-004 `004-S5 Local PASS`。三repo cross-contract／regression／build、fresh PostgreSQL 43／43、redaction／cleanup與10張browser evidence全部PASS，OrgMaster部分含focused 14、full 651、client＋server build及actual Node BFF fail-closed畫面；evidence=`../../Jenfu-Management-system/output/dev-004/DEV004-S5-20260831T054317661Z-75bb1fcc/`。本次只同步OrgMaster開發文件，未修改OrgMaster產品行為、schema、資料、production runtime或release。
-- 2026-08-31：同步Platform DEV-004 `004-S4 Local Complete`。Platform建立Next.js 16.3 auth shell、Portal opaque session、active-principal／central epoch per-request gate、local／global logout及failure UI；contract與focused 6 files／24 tests、production build、fresh isolated PostgreSQL 43／43＋cleanup、HTTP fail-closed、1440／1024／390 browser、login keyboard與failure focus recovery均PASS，evidence=`../Jenfu-Management-system/output/playwright/dev004-s4/manifest.md`。本次只同步OrgMaster開發文件，未修改OrgMaster產品、schema、資料、runtime或release；下一個共同IAM slice為S5。
-- 2026-08-31：依使用者指令完成DEV-004 `004-S3`。OrgMaster新增production Node BFF、Firebase token exchange、opaque app-local session、active-principal／central epoch per-request gate、全business API先驗證、Employee lifecycle adapter及不先render資料的AuthGate；development只允許loopback＋exact headers並維持既有`dev:local`。contract PASS、focused 4 files／14 tests、full 159 files／651 tests、TypeScript、client＋server build、server restart及1440／1024／390三視窗browser均PASS；evidence=`output/playwright/dev004-s3/manifest.md`。未修改AI-PDM、未連live DB／Firebase、未套production migration、未deploy或release。
-- 2026-08-31：同步Platform DEV-004 `004-S2 Gate Closure`。AI-PDM只修正兩支QC runner，fresh focused 14／14、AI-PDM DEV-046 16／16、login alias 21／21及targeted engineering checks通過，S2改為`Local Complete`。本次只同步OrgMaster開發文件，未修改OrgMaster產品、schema、資料、runtime或release；OrgMaster下一slice仍為`004-S3`。
-- 2026-08-31：同步Platform本輪`14A`／DEV-004 `004-S2`初始狀態。AI-PDM完成default-off、cookie-only、single-mode Jenfu adapter，focused 14／14、isolated auth 12／12、typecheck、lint與isolated build通過，完整legacy基準無新增失敗；當時兩個pre-existing exceptions使S2 exit gate仍open。本次只同步OrgMaster開發文件，未修改OrgMaster產品、schema、資料、runtime或release；OrgMaster下一slice仍為`004-S3`。
-
-- 2026-08-31：使用者選擇平台引導題`12A`；完成DEV-004 `004-S0`。OrgMaster新增byte-identical vendor contract、SHA lock、`contracts:check`／`test:dev-004`／`qc:dev-004`，aggregate SHA=`4d27c1e297b516207f931f57e443ecda99e260c56369132f9a269d11920cda96`且drift self-test PASS。尚未修改OrgMaster auth產品程式、Employee、DB、UI、runtime或release；下一個app slice為`004-S3`。
-- 2026-08-31：使用者選擇平台引導題`11B`；DEV-004共同IAM／app-local session補到RD Implementation Ready，DEV-040同步固定OrgMaster production Node BFF、全business API auth gate、active employee lifecycle、opaque local session、central epoch與exact file／test boundary。只開放DEV-004 local／isolated實作，未修改產品程式、schema、資料、環境或release。
-- 2026-08-30：依 `4A / 5A / 6B` 建立 Brief Ready；修訂 ADR-007、DEV-037 spec／QA evidence boundary，並連結 Jenfu Management System ADR-003。本輪未修改產品程式、測試、資料、Firebase、Cloud SQL、deploy 或 release。
-- 2026-08-30：記錄下一輪 `1B / 2A / 3A`（本 DEV 對應 `7B / 8A / 9A`）；固定 legacy role 全部重設、staged cutover 與 app-scoped role administrator。文件維持 Brief Ready，未進 RD／QA／QC／release。
-- 2026-08-30：記錄本輪 `4A / 5A / 6A`（本 DEV 對應 `10A / 11A / 12A`）；固定待生效 assignment、cross-role pilot 後按部門分批，以及 legacy role 唯讀觀察期。文件維持 Brief Ready，未進 RD／QA／QC／release。
-- 2026-08-30：記錄本輪 `7B / 8A / 9A`（本 DEV 對應 `13B / 14A / 15A`）；固定 OrgMaster super-admin 永久跨 app override、P0／P1 零容忍 rollback，以及 legacy role 30 日或兩個 production release cycle 的較晚觀察期限。Human Decision Gate 完成；文件仍維持 Brief Ready，未進 RD／QA／QC／release。
-- 2026-08-30：使用者選擇平台引導題`10A`；DEV-040補齊published assignment state、role catalog input、permission／super-admin、UI Entry、Cloud SQL persistence migration、batch authority／rollback與QA／QC evidence contract，升為`RD Contract Ready / RD Not Started / Documents Only`。未修改產品程式、schema、資料或環境。
 
 ## DEV-039：可組合規劃桌面與跨面板關聯配置
 
@@ -2728,133 +2426,6 @@ Re-entry trigger：全部現有功能完成parity manifest並通過正常入口�
 - 已在 task-created Chrome tab、B16 draft、`localhost:5000` 觀察 Employee→Position native drop 的 DOM 結果：`B16 空職位` 出現 `B16 無任職員工，主職`，`role=alert=0`。同target 再拖曳維持原結果；Duty→Process invalid target 未增加連結，`Escape` 後回到 idle。
 - 此筆 evidence 沒有獨立保存 `dataTransfer.types`、API／revision readback；瀏覽器擴充套件的 message-channel error 另列為工具雜訊，不當成產品 console 判定。E1／E2 仍須依主spec第26.13節補齊，E3 warning 亦未關閉。
 
-### 變更紀錄
-
-- 2026-10-07 viewport-fit follow-up scoped verification（現行追加範圍）：最新branch browser harness exit 0，`ui/observations.json`為`pass=true`。1024 fine-pointer viewport的六panel saved split因空間不足投影成1 stack，saved layout不變且`draggable=true`；真實`dragTo` edge drop建立2 regions／1 separator、保留6 tabs，明確drop後才更新saved layout。390 touch單region為`draggable=false`且無document overflow。此結果只驗收該follow-up，不重新宣稱DEV-039完整18節browser gate通過；測試／build與remaining preflight及DB gate見[branch validation report](qa/OrgMaster-branch-predeployment-validation-2026-10-07.md)。Runtime/browser已關閉、port released、temporary root removed；19張該範圍截圖已視覺覆核。
-- 2026-10-07 follow-up 初始實作紀錄（當時未驗）：修正窄viewport將saved split投影成單一tab stack後，該投影誤停用桌面tab drag及drop path無法對應實際layout的問題。此狀態由上方後續scoped verification更新；保留此行作執行時點provenance。
-- 2026-09-02：依實際 946×698 桌面試用修正 DEV-039 工作台 tab 無法拖曳分割的回歸。根因是 Shell 把 `viewportWidth < 1024` 直接當成 mobile single-surface，導致 fine-pointer 桌面的 tab `draggable=false` 且 pin／arrange 消失；改由 `resolveWorkspaceCompositionCapability` 只以 hover＋fine pointer 判斷 layout composition，split 方向仍由 module minimum 動態限制，domain mutation capability 不變。新增 `LAYOUT-TAB-DRAG-01`／B17、capability 與 native MIME drop-zone 回歸；targeted `2 files／8 tests`、typecheck、946×698 真實滑鼠拖曳由 1 個 stack 形成 2 個 region 通過，證據為 `F039-QC-13-narrow-desktop-tab-drag-split.png`。本次修正尚未 commit、merge、deploy 或 release。
-- 2026-09-01：DEV-039新增 E1 paired Duty→ProcessNode reverse native boundary。全新 B16 fixture `draft-fac7242d-f6b5-4e48-80f7-2d1424548be0`命中 source／target geometry並讀到 strict `application/x-orgmaster-entity` 至 `dragover`，但未產生 terminal `drop`、UI結果或domain mutation；API `200`且revision不變。artifact=`output/playwright/dev039/F039-S7-E1-duty-process-native-blocked.json`，archive manifest=`3294af10da7136c203ca3cac0f3a049e9d69563421cda22f09584d253e3313d0`。正式判定`E1-DUT-PROC-NATIVE=blocked／not-run`，E1 aggregate、正式 QA-QC與E4不變；除非取得可讀真實 HTML5 `DataTransfer`的新runner，否則停止同類重試，不新增synthetic fallback、第二MIME／resolver／mutation owner或第二份證據清冊。
-
-- 2026-09-01：同步 DEV-039 ProcessNode source handle pan-arbitration 窄修正與索引邊界。`onMouseDownCapture` stopPropagation 已於既有 handle 落地並由 `ProcessPlanningWorkbench` `1 file／5 tests` 覆核；typecheck／build通過，strict runner仍缺可採用 `dragover／drop`，E1／E4不變。此為局部事件仲裁修正，不新增 state、listener、MIME、resolver、Command、API或第二輸入路徑。
-
-- 2026-09-01：依 DEV-039 E2 authority audit 將不可由正常產品入口取得的內部 `historyLength` 從 required evidence 改為 optional diagnostic，新增唯一 `historyEvidence` 行為性 Undo round-trip（合法 mutation → 恰好一次 `Control+Z` → 完整 canonical relation IDs 回 baseline）。同步主spec第2.3／26.14節、Parity第16.6.1節、evidence runner與本摘要；不新增產品 debug API、第二 history store、resolver、mutation owner、schema或輸入路徑。E2 五案需以新 record 重跑後才可提升 aggregate；E1 strict native、E4 freeze與正式 QA-QC仍開放。
-
-- 2026-09-01：補齊 DEV-039 E3 native DevTools listener／warning closure。以隔離 fixture `draft-5ab9ff12-e5f0-4bfc-8141-eddc1fb4e078` 使用既有 `output/playwright/dev039/e2-admission.pw.ts` 合併重跑 `E3-LIFECYCLE` 與 E3-WARNING native CDP case，結果 `2 passed (15.7s)`；與同 fixture 五案 E2 合計 `7 passed`。不注入 `EventTarget` monkey-patch、不持有 DOM target，raw diagnostics=`[]`；Process canvas close後為`0`、reveal／flow／reload為`1`，window／document／viewport portal listener回到`40／8／139` mount baseline。artifact=`F039-S7-E3-warning-cdp-listeners.png`，archive final manifest revision=`2903c3813ccd0cd38de638c10d6646a8c5b4ab02da5b6055b5e96a300179eee6`；5080 task-owned runtime已停止並釋放，5000 user-owned未觸碰。依主spec第26.21.17節，E3-WARNING現為`pass`；E1 native仍`blocked／not-run`、E2 history-length仍`Partial／Open`、E4仍`Blocked`，不改產品架構、資料模型或輸入路徑。
-
-- 2026-09-01：補上 DEV-039 E1 CDP native transport capability probe。以全新 B16 fixture `draft-011e0e3a-d7ca-4b00-9b35-a481d9bf8c5c`、canonical `/`、`1280×720`、Chromium `149.0.0.0`與 task-owned `127.0.0.1:5080`確認 ProcessNode source／Duty target geometry；CDP僅觀察到注入 strict MIME的 `dragenter／dragover`，未建立可採用真實 `dragstart／drop`，API前後revision與既有process link不變。fixture archive response `200`、final manifest revision `8dbcc25d675cbf42bce7862918e8160233cfa5b3d89ded4772df1dba541d8101`，5080 runtime／listen port已cleanup，5000 user-owned runtime保留。依保守判定E1 ProcessNode↔Duty仍`blocked／not-run`、paired direction仍`not-run`、E1 aggregate`Partial／Open`；只新增 evidence provenance與一次性 probe，不新增產品架構、synthetic path、MIME／resolver／mutation owner、schema、API或fallback。
-
-- 2026-09-01：補齊 DEV-039 final stability rerun。隔離 fixture `draft-dbdd513f-a15b-4297-a4f5-819a4f08d80c` 重跑五案 E2 加 `E3-LIFECYCLE`，結果 `6 passed (34.4s)`，archive final manifest revision `e647287fd737dbf35e185ce081a1351b92bced7352ea10e06e370867cbf03e76`；capability-loss re-entry 以 persisted process-link readback 取代短暫 toast 作唯一准入，未改產品契約或資料模型。E2 aggregate仍`Partial／Open`，E3-LIFECYCLE個案`pass`，E3-WARNING／E1 native／E4仍開放。
-
-- 2026-09-01：補齊 DEV-039 最新 E2／E3 fresh rerun 與 evidence serializer correction。以隔離 fixture `draft-17e1204c-7d3f-47c2-bd50-c692823be999` 重跑五案 E2 加 `E3-LIFECYCLE`，結果 `6 passed (32.5s)`，archive final manifest revision `d7f7eb9cf31a58f693801d0d46f27866d03659bc8441483f5004131526cbffd9`；5080 runtime與port已cleanup。runner將 E2 duplicate／409 recovery history欄位正規化為數值 baseline／recovery，避免把API snapshot誤寫入history；產品未新增debug state、history API、resolver、MIME、mutation owner、schema或第二保存路徑。E2 aggregate仍因嚴格 history-length 未直接暴露維持`Partial／Open`，E3-LIFECYCLE個案`pass`、E3-WARNING／E1 native／E4仍開放。
-
-- 2026-09-01：完成 DEV-039 現行文件一致性稽核。修正 dev_task 入口與 S7 索引中仍把 E2 re-entry／409 或 E3 standalone／reveal 寫成待補的舊摘要；現行判定統一為 E2 五案 browser record 已補齊（僅嚴格 history-length 未直接暴露）、E3-LIFECYCLE 個案 `pass`（E3 warning／正式 QA-QC仍 open），E1 ProcessNode↔Duty native `blocked／not-run`、E4 `Blocked`。本次只做文件來源與狀態收斂，不修改產品契約、資料、測試、dependency、runtime、commit、merge、deploy或release。
-- 2026-09-01：補記 DEV-039 headful native runner capability probe。建立一次性 `scripts/dev039-headful-native-probe.mjs`，以 Playwright `headless:false`與實際滑鼠路徑排除既有 headless／CDP runner限制；隔離 fixture `draft-cdd24b6d-d8de-404a-ac9a-1ee9a257b899`、task-owned `127.0.0.1:5080`、`1280×720`。第一次因未先選取 ProcessNode而無可見 Duty target，修正 harness後第二次在原生拖曳期間超過75秒無輸出並中止；未取得strict `dragstart→dragover→drop`、`DataTransfer.types`、API mutation或paired direction，亦未使用synthetic／API直寫。fixture cleanup CLI exit=`0`、final `manifestRevision=49bf03ff348e27e5dc66b0d428119e6ef759e9b99eb6e504de5bfff61bad728b`。此筆只作runner provenance，E1 ProcessNode→Duty維持`blocked／not-run`、paired `not-run`、E1 aggregate與E4不變；不新增第二runner、fallback、resolver、mutation owner或證據清冊。完整欄位見主spec第26.21.22節、parity第16.15.18節。
-- 2026-09-01：補記最後一次 `ProcessPlanningWorkbench.test.tsx` targeted rerun 超過60秒無輸出後已安全停止；保留既有 `1 file／5 tests passed`成功紀錄，不以未完成重跑覆蓋基線。此筆不改產品判定、E1／E4或既有測試基線。
-
-- 2026-09-01：補齊DEV-039 E3 lifecycle browser probe／combined admission。以隔離 fixture `draft-3983041c-deb2-4e9e-badf-5e1aa5ecbee0` 重跑同一 `output/playwright/dev039/e2-admission.pw.ts`，五個E2 failure-path加`E3-LIFECYCLE`共 `6 passed (31.5s)`；mount／close／reveal／mindmap→flow／reload均觀察到Process canvas active observer不累積（可見時為`1`、close後為`0`）、pending animation frame為`0`，產品diagnostics為空。archive final manifest revision為`28390b5c0322c842d28ddc0b31f7fa0db9074810e37e5a890db38495ce322beb`，5080 runtime與port已cleanup。`E3-LIFECYCLE`個案標`pass`，`E3-WARNING` aggregate仍`Partial／Open`；不新增產品debug state、listener、resolver、MIME、mutation owner、schema、API或第二輸入路徑。
-- 2026-09-01：補齊DEV-039 E2 editable re-entry／409 recovery browser admission。以隔離 fixture `draft-1e4eaddc-43cd-487c-836e-8ec35dd1a6a0` 重跑五案，結果 `5 passed (25.9s)`；E2-CAPABILITY-LOSS 完成 mobile readonly後切回桌面重新進入並以 Undo 還原，E2-409-RECOVERY 以 timestamp-only server revision bump 重演 stale PUT `409`、複製未保存內容與明確重新載入，五案同步 assignment／relation／link zero-mutation、dirty／autosave、document keydown listener與fixture cleanup。archive final manifest revision為`9b0ec78e6fbf8135978910517db8724722acd4bd4344786bda6569f862854cbd`，5080 runtime與port已cleanup；E2 aggregate仍因嚴格history-length schema與E1／E3未閉合維持`Partial／Open`，不改產品資料模型、API、resolver、MIME或第二輸入路徑。
-
-- 2026-09-01：補上DEV-039 E2 listener lifecycle／owner cleanup rerun。以隔離 fixture `draft-e85b3c44-0c70-4cb1-baf2-16f2bbdf9fae` 重跑四案，結果 `4 passed (22.6s)`；document capture `keydown` 均由 placing 的`1`回 baseline `0`，並同步 assignment／relation zero-mutation、history／Undo、dirty／autosave、focus與fixture cleanup。`App.tsx`新增owner-driven cleanup effect，必要source／target surface或drawer關閉即沿用`cancelRelationPlacement()`，不新增listener、resolver、MIME、mutation owner、store、schema或第二輸入路徑。archive final manifest revision為`4ab018e15bbcc319f8cbc13139147670eaaaaa5a8375b8bb27ecf6fe6164a5c2`，5080 runtime與port已cleanup；E2仍因重新editable與409/recovery欄位未完整維持`Partial／Open`，E1／E3／E4不變。
-
-- 2026-09-01：補齊DEV-039 E2-INVALID fresh browser evidence。以同一 B16 fixture 執行 Employee→ProcessNode 不相容 pair，取得 visible fail-closed、source focus recovery、API `200`、hydrated→after relation／process-link IDs與revision zero-mutation、產品 diagnostics `[]`；因runner未輸出 dirty／history／autosave欄位，單案標`partial`，E2 aggregate與E4不提升。同步主spec第26.21.1節、parity第16.15節、evidence manifest與documentation_map；另修正 `scripts/dev039-s7-fixture.mjs` 的dev identity headers與Windows CLI entrypoint判斷，fixture與5080 runtime已cleanup，未新增產品契約、resolver、MIME、mutation owner、輸入路徑、schema或資料模型。
-- 2026-09-01：補上DEV-039 E2 persistence／history probe rerun。以新隔離 fixture `draft-67c6e1cc-6e2d-4f7e-be9b-bfd32840e41f` 重跑四案，結果 `4 passed (20.0s)`；四案 assignment／relation／link zero-mutation、persistence snapshot均無「未儲存變更」，E2-INVALID另完成有效 Employee→Position配置後單次Undo還原，並在開啟 persistence menu 前捕捉到拒絕後焦點。測試 helper改以`DEV039_E2_VERSION_ID`指定fixture並以既有DocumentMenu trigger click收闔，未改產品契約；完整history／listener／409 recovery欄位仍開放，E2 aggregate維持`Partial／Open`。fixture archive final manifest revision為`434adf105d33a8acc9486ab20507a85af047a6195b9d510075426ad6e05ffd2c`，5080 runtime與port已cleanup。
-
-- 2026-08-31：補齊主spec第26.13.1節對應的自動化 fail-closed coverage。新增 `E2-UNLOAD`、`E2-INVALID`、`E2-CAPABILITY-LOSS` pure／component tests；並新增 `ProcessPlanningCanvas.lifecycle.test.tsx` 的兩 frame 單次 fit、observer disconnect與hidden pending rAF cancellation coverage；最新 targeted pure／fixture `11 files／57 tests`、component／composition `6 files／24 tests`（關聯三檔合併重跑 `3 files／18 tests`）、aggregate `160 files／663 tests`，typecheck、build與diff check通過。瀏覽器 unload／capability-loss與listener inventory record仍開放，產品契約與S7狀態不變。
-
-- 2026-08-31：新增DEV-039 E2 failure-path fresh browser evidence。以同一 B16 fixture 的 task-owned Playwright 補得 `E2-COMMIT-REJECT`、`E2-CAPABILITY-LOSS`、`E2-UNLOAD`；三案 status `200`、hydrated→after relation／link IDs與revision不變、產品 diagnostics為空，並補記 typed source payload 的兩個 animation frame focus recovery。`E2-INVALID`、完整 dirty／history／autosave／listener inventory仍開放，E2 aggregate不提升；證據與索引見主spec第26.21節、parity第16.15節、`output/playwright/dev039/manifest.md`。fixture已recoverably archive，5080 runtime已cleanup。
-
-- 2026-08-31：收斂DEV-039文件現行摘要，將幾何窄修正前的 `656 tests` 明確標為歷史基線，現行數字與判定統一回主spec第26.15～26.18節；不改寫歷史證據、不改產品契約。
-
-- 2026-08-31：補上DEV-039 E1 native runner admission邊界，將真實 `DataTransfer`／可見owner geometry preflight固定回主spec第26.18節；工具無法產生native事件時只記 `blocked／not-run`，不新增第二runner、輸入路徑或產品fallback。
-
-- 2026-08-31：補齊DEV-039主spec第26.13.1節的最小 failure／lifecycle case matrix，將E2 invalid／unload／capability／command rejection與E3 mount／split-reveal／close-reload固定成可派工單案；同步更新現行測試基線為`159 files／657 tests`，不新增產品狀態、resolver、evidence schema或輸入路徑。
-
-- 2026-08-31：完成 Process canvas 幾何／生命週期窄修正並更新最終程式 gate。既有 surface 改用 `min-width／min-height:0`、正常文件流、兩個 animation frame 後單次 `fitView`及observer／rAF cleanup；B16 split／reload／flow量得 owner canvas內 source handles、無 overflow、產品 console `0／0`，artifact為`F039-S7-E3-process-geometry-after-fix.png`。targeted `3 files／17 tests`、full regression `159 files／657 tests`、typecheck、build與diff check通過；E1 native、E2 failure、E3完整lifecycle及E4 freeze仍開放，未commit、merge、deploy或release。
-
-- 2026-08-31：補記短高度 split panel 的 editor saturation 幾何 follow-up；以既有 canvas `min-height:180px; flex:1 1 180px`避免 editor 區塊將 canvas 壓成零高度，並保存 `F039-S7-E3-process-canvas-min-height.png` 與 hit-test 量測。只關閉局部幾何 observation，不提升 E1／E3 aggregate 或改動資料／關聯契約；本輪未新增 dependency、resolver、MIME、mutation owner、commit、merge、deploy或release。
-
-- 2026-08-31：依最新 B16 分割版面量測補上 Process canvas 幾何／生命週期 blocker。記錄 graph panel 約 `360×206px`、canvas 約 `358×390px`、React Flow root 約 `637.5×617px`及 source handle 超出可見範圍；新增主spec第26.17節與Parity第16.10節的最小修正／窄測試索引。維持 `E1-NATIVE`、`E2-FAILURE`、`E3-WARNING` Partial／Open、`E4-FREEZE` Blocked；本輪只修改文件，未修改產品程式、資料、dependency、commit、merge、deploy或release。
-
-- 2026-08-31：補齊DEV-039現行證據讀取規則。主spec第26.13～26.18節分別作為派工、record契約、最新逐案結果、Process canvas 幾何窄修正、native runner admission與同步優先序；Parity第16.6～16.11節及evidence manifest只作索引／provenance。明確固定E1／E2／E3為Partial／Open、E4為Blocked，避免單案pass或歷史段落被誤判為aggregate完成；本輪只修改開發文件，未修改產品程式、資料、dependency、commit、merge、deploy或release。
-
-- 2026-08-31：補記Chrome CUA fresh observation：Employee→Position native DOM mutation、same-target noop與Duty→Process invalid＋Escape cancel；E1／E2仍未因缺strict MIME、API／revision、target unload／capability-loss與E3 warning而關閉。本輪只同步DEV-039文件與evidence manifest。
-
-- 2026-08-31：完成S7 native runner availability decision。task-owned Playwright未產生可採用native事件，Chrome browser-client亦無可連線tab；依主spec第26.19節將ProcessNode↔Duty維持`not-run`、E1 aggregate維持`Partial／Open`，停止重複同類工具嘗試並保留single resolver／mutation owner邊界。本輪只同步開發文件與證據邊界，未修改產品、資料、dependency、commit、merge、deploy或release。
-- 2026-08-31：補充In-app Browser CUA與keyboard capability-loss observation。CUA未產生可採用native事件；keyboard placing切換現行版會離開placing狀態，但缺API／revision／zero-mutation完整record，因此E2與E1 aggregate不變；本輪只同步文件與證據邊界。
-- 2026-08-31：補充Chrome extension CUA重試結果。隔離Chrome分頁沿用B16 source／target與canonical入口仍未產生可採用native事件；E1 aggregate不變，本輪只同步文件與證據邊界。
-- 2026-08-31：新增E3 lifecycle fresh observation。完成Process standalone／close／reveal／視角切換／Duty往返／reload，保存`F039-S7-E3-lifecycle-iab.png`；幾何與owner局部pass，但listener inventory未取得，E3 aggregate維持`Partial／Open`。
-
-- 2026-08-31：校正DEV-039現行closure索引至主spec第26.13節／parity第16.6節，補記targeted `7 files／34 tests`與aggregate `159 files／656 tests`基線；歷史節保留，native／failure／warning仍未關閉。
-
-- 2026-08-31：將DEV-039 S7剩餘收斂整理為主spec第26.13節的`E1-NATIVE → E2-FAILURE → E3-WARNING → E4-FREEZE` RD execution packet，固定owner、允許修改範圍、命令、artifact欄位、cleanup與stop conditions；本輪只同步開發文件，不改產品程式、資料、dependency、commit、merge、deploy或release。
-
-- 2026-08-31：以單一 fork worker 重跑 DEV-039 全量回歸，`159 test files／656 tests`通過；前次5個平行worker timeout未重現。同步主spec、parity與evidence manifest，保留S7 native／failure／warning開放狀態；本輪未修改產品程式或測試設定。
-
-- 2026-08-31：依最新fresh CUA結果完成DEV-039 S7文件收斂。修正早期B16 native紀錄與目前可關閉證據的分層，明確標示CUA未觸發`dataTransfer`為`Not proven`；新增主spec第26.12節的`E1 Native delivery → E2 Failure paths → E3 React Flow warning → E4 Candidate freeze`收斂順序，並同步 parity、documentation_map與evidence manifest。後續只沿用既有`RelationPlacementSession`／resolver／target adapter；本輪未修改產品程式、資料、dependency、commit、merge、deploy或release。
-
-- 2026-08-31：完成DEV-039 S7 fresh QA／QC補跑與文件同步。以task-owned `127.0.0.1:8080`及B16 fixture `draft-84ff0ba0-4ff7-48f4-889a-d66693d4c46b`重驗正常功能入口、ProcessNode↔Duty keyboard、duplicate/no-op、Escape focus、readonly、draft reload及1440／1024／390 viewport；links `process-duty-2`／`process-duty-3`由API讀回一致，fixture已封存、8080已釋放，5000（PID 23840）未停止。以in-app browser CUA實際執行ProcessNode→Duty、Employee→Position、Duty→ProcessNode native drag均未觀察到HTML5 `dataTransfer` drop／mutation，且fresh session保留一次React Flow parent-size console warning；invalid／target卸載與完整native evidence仍未收斂。狀態維持`Relation Placement Implemented / QA-QC Reopened`，不進candidate freeze、commit、merge、deploy或release。
-
-- 2026-08-31：完成S7-PROC-01窄接線與B16 ProcessNode↔Duty雙向native驗證。`ProcessDutyBridge`新增strict MIME Duty targets與App preview／commit props；B16以`process-duty-2`及`process-duty-4`建立canonical link，duplicate為noop，並補1024×768 editable與390×844 readonly spot-check。targeted `2 files／9 tests`、full regression `159 files／656 tests`、typecheck、build、source scan與diff check通過；fresh QA-QC、完整viewport matrix與正式auth仍待收斂，狀態更新為`Relation Placement Implemented / QA-QC Reopened`，未commit、merge、deploy或release。
-
-- 2026-08-31：依B16 loopback結果繼續升級DEV-039開發文件。新增S7 Remaining implementation package，將ProcessNode→Duty native唯一缺口定位為`ProcessDutyBridge`的Duty target wrapper與`ProcessPlanningWorkbench` preview／commit窄Props接線；固定S7-PROC-01～S7-CLOSE-04的派工順序、驗收、fresh evidence、cleanup與停止條件。沿用既有`RelationPlacementSession`、resolver與`LINK_PROCESS_NODE_DUTY`，不新增架構。狀態維持`Relation Placement Partial Evidence / QA-QC Reopened`，本輪只修改文件，未修改產品程式、資料、dependency、commit、merge、deploy或release。
-- 2026-08-31：完成S7 Playwright runner admission fresh attempt。以task-owned `127.0.0.1:5080`、Chromium `149.0.7827.55`、`1280x720`、canonical `功能→流程規劃→在工作台開啟`及B16 fixture執行；ProcessNode source與Duty target皆在可見owner panel，但`locator.drag_to`與pointer path未產生可觀察`dragstart／dragover／drop`或strict `dataTransferTypes`。API `200` readback確認fixture只保留既有Process link、沒有domain mutation；fixture已recoverably archive，5080 runtime已停止且port已釋放。依主spec第26.15.1節判定`E1-PROC-DUT-NATIVE=blocked`、paired `E1-DUT-PROC-NATIVE=not-run`，E1 aggregate仍`Partial／Open`；本輪只補evidence與停止條件，未修改產品契約、dependency、schema、resolver、mutation owner、commit、merge、deploy或release。
-
-- 2026-08-31：依使用者要求繼續升級DEV-039 S7開發文件，完成Implementation Readiness Review。固定`App`唯一Relation Placement owner、`relationPlacement.ts` pure reducer、latest-state resolver、single commit dispatcher、來源模組capability、exact file／symbol與runtime migration；建立S7-0～S7-5、舊Employee／Duty state／MIME／handler／CSS deletion allowlist、failure recovery、targeted／aggregate命令及task-owned B16 fixture／cleanup／evidence。P0／P1 readiness缺口為0，狀態升為`S7 RD Implementation Ready / RD Not Started / QA-QC Reopened`；本輪只修改開發文件，未修改產品程式、測試、資料、dependency、commit、merge、deploy或release。
-
-- 2026-08-31：完成S7 B16 loopback smoke。以task-owned `127.0.0.1:8080`、Playwright `dev039-s7`、Chromium `HeadlessChrome/151.0.0.0`、`1280×720`及loopback dev identity經正常入口建立fixture；Employee native新增任職、Employee keyboard兼任、Duty＋lane native主執行、same-target noop、Escape cancel、current readonly與draft reload通過API／UI readback，ProcessNode↔Duty native未閉合。fixture version `draft-01b4ed05-2b86-48b9-85c3-669a7f258476`已recoverably archive；證據與兩張native截圖見`output/playwright/dev039/manifest.md`。狀態維持`Relation Placement Partial Evidence / QA-QC Reopened`，未commit、merge、deploy或release。
-
-- 2026-08-31：依開始實作的結果同步DEV-039狀態為`Relation Placement Partial Evidence / QA-QC Reopened`。已新增`relationPlacement.ts` pure reducer與effect／capability測試，App已建立唯一session owner與single commit boundary，Employee／Duty／Process source handle及registered target完成接線；舊平行state與legacy MIME／未使用檔案已移除，Process composition harness、source-policy regression及B16 pure fixture CLI／test已加入；relation／component／fixture targeted `6 files／28 tests`、full regression `159 files／655 tests`、typecheck、build與source scan通過。B16 loopback native／keyboard partial evidence已建立並封存fixture；ProcessNode↔Duty native、fresh QA／QC、正式auth與全viewport matrix仍待完成，未宣稱S7／DEV-039完成，未commit、merge、deploy或release。
-- 2026-08-31：繼續補齊S7 Current Phase RD Contract。新增canonical UI Entry、來源把手與明確解除區、`idle／placing／committing`轉換、single commit、Employee取代／Duty主執行移轉結果語意、Data／API／Permission／Dependency不變、failure recovery、representative fixture及evidence layer；沒有待人類產品決策，狀態升級為`S0～S6 Historical Complete / S7 RD Contract Ready / RD Not Started / QA-QC Reopened`。Exact repo／symbol migration、test命令與B16 executable fixture仍待Implementation Readiness；本輪只修改開發文件。
-- 2026-08-31：依使用者試用回饋與第一性架構審查建立DEV-039 S7 Relation Placement Session Brief。將真正能力從「跨面板拖曳」改定義為「typed關係配置」，固定native與keyboard共用Placement生命週期、`resolveRegisteredDrop`單一preview／commit規則、既有assignment helper／OrganizationCommand mutation authority及候選版本前刪除舊重複drag state。`F039-REL-01`因只有keyboard baseline而重新開啟；S0～S6其他證據保留。狀態改為`S0～S6 Historical Complete / S7 Brief Ready / Implementation Not Requested / QA-QC Reopened`。本輪只修改開發文件，未修改產品程式、測試、dependency、資料、API、commit、deploy或release。
-
-- 2026-08-30：依使用者要求完成S6 Implementation Readiness Review。主spec固定exact exports／Props、App owner factories、Duty三view、overlay allowlist、host-local定位、named container、S6-0～S6-5、failure recovery及targeted／aggregate／B14～B15 Gate；ADR及parity manifest同步。P0／P1 readiness缺口為0，DEV-039改為`可執行 / S6 RD Implementation Ready / RD Not Started / QA-QC Reopened`。本輪只修改開發文件，未修改產品程式或執行測試、commit、deploy、release。
-
-- 2026-08-30：依RD主管「穩定且不累積技術債」要求，把同類缺口盤查轉成DEV-039 S6 Panel Boundary Hardening開發契約。ADR-009新增Panel Surface Ownership amendment；主spec新增persistent／panel transient／global transient三層、selection state authority、container／capability分離、exact file impact、migration、failure recovery、source policy、B14～B15與AR-08～AR-11；parity manifest新增四項S6 ID並登錄Duty fixed detail、master-data dual mount及Management Method／Duty overlay gaps。DEV-039由完成改為`S6 RD Contract Ready / RD Not Started / QA-QC Reopened`。本輪只修改開發文件，未修改產品程式、測試、dependency、資料、API、commit、deploy或release。
-
-- 2026-08-30：修正工作職掌明細錯誤跟隨組織圖panel的所有權缺口。原本`DutyDetailDrawer`固定掛載於`organizationSurface`，因此工作職掌移到左下region後，明細仍出現在左上；改由`DutyModuleAdapter`在configuration mode內統一擁有清單與明細，並以相鄰兩欄正常文件流呈現。新增`LAYOUT-OWNERSHIP-01`與`B13`；targeted `1 file／3 tests`、full `149 files／617 tests`、build及1900×960三panel browser geometry通過，證據為`F039-QC-12-duty-detail-panel-ownership.png`。未commit、merge、deploy或release。
-
-- 2026-08-30：修正DEV-039 split separator只有resize游標、實際無法連續調整的缺口。原因是recursive render產生的新container ref在第一次pointer move觸發layout rerender後取代舊ref；原listener遂失去父容器幾何。改由separator直接透過React Pointer Events與pointer capture讀取目前父split，up／cancel釋放capture，並新增rerender regression及hover／active回饋。新增`LAYOUT-RESIZE-01`與`B12`；targeted `1 file／5 tests`、full `149 files／615 tests`、build、1280×800 browser drag及console 0 error／0 warning通過，ratio由50%連續調至59%，證據為`F039-QC-11-split-resize.png`。未commit、merge、deploy或release。
-
-- 2026-08-30：修正兼任風險無法成為獨立工作台的版面缺口。原因是舊版`.role-risk-panel { position:absolute; right:0; width:min(420px,...) }`在樣式載入順序上覆蓋workspace adapter；新增較高範圍選擇器`.composable-workspace .role-risk-panel--workspace`，使直接型panel回到正常文件流並填滿自身region，外層split／tab仍可控制並排。新增`LAYOUT-DIRECT-01`與`B11`；977×698 standalone route計算為`regions=1`、`x=0`、`width=977`、`position:relative`、無水平溢出，證據為`F039-QC-10-role-risk-standalone-page.png`。未commit、merge、deploy或release。
-
-- 2026-08-30：依試用回饋將DEV-039工作台結構分隔線改為共用藍色token。`workspace.css`新增`--workspace-divider-color`／`--workspace-divider-strong-color`，套用至chrome、Drawer、清單／明細、region tab、管理辦法panel action列及split separator；卡片、表格與表單內部分隔維持中性。新增`LAYOUT-SEP-01`，1440×900／390×844 visual、computed-style與overflow QC通過，證據為`F039-QC-07-blue-structural-dividers.png`及`F039-QC-08-blue-dividers-narrow.png`。未commit、merge、deploy或release。
-
-- 2026-08-30：依試用回饋修正DEV-039共用主資料panel。`MasterDataModuleAdapter`清單欄由比例欄改為Directory固定寬度（桌面／窄桌面`242px`、`690px`以下`190px`），明細Inspector回到adapter正常文件流並與清單緊鄰，避免中間空白與窄版絕對定位覆蓋；員工、職位、部門共用`data-layout="adjacent-list-detail"`相鄰契約，層級使用`list-only`維持單欄。新增`LAYOUT-ADJ-01`及component order regression；targeted `4 files／12 tests`、full `149 files／614 tests`、`npm run build`、1440×900／1024×768及390×844 browser geometry／visual QC通過，證據已回填`output/playwright/dev039/manifest.md`。未commit、merge、deploy或release。
-
-- 2026-08-30：完成DEV-039 S6 Panel Boundary Hardening。以`WorkspaceOverlayProvider`、`PanelOverlayHost`、`GlobalOverlayHost`及`WorkspacePortal`建立typed overlay邊界；各module persistent surface改由owner panel／owner factory掛載，Duty三view、Management Method transient、drag preview與Role Risk standalone均完成分層；移除feature viewport-fixed selectors、App共享master-data detail與raw portal。新增source policy、owner／DOM count／host missing／surface primitive regression；S6 targeted `8 files／21 tests`、full `154 files／631 tests`、`npm run build`與`git diff --check`通過，browser re-QC確認Duty／Management Method／Role Risk owner與overflow。狀態升級為`S0～S6 Implementation Complete / QA-QC Passed / Local Release Gate Pending / No Release Requested`；未commit、merge、deploy或release。
-
-- 2026-08-28：完成DEV-039 final QA-QC。依既定QA計畫重新執行desktop／1023／390 fail-seeking QC，發現並修正窄版仍顯示pin／drag-grip、手機頂欄裁切`功能`入口兩項缺口；新增component regression後重跑targeted `84 files／366 tests`、full `149 files／614 tests`與build，全部通過。狀態升級為`RD Implementation Complete / QA-QC Passed / Local Release Gate Pending / No Release Requested`；未commit、merge、deploy或release。
-
-- 2026-08-28：完成DEV-039 Current Phase RD實作與S5 replacement。建立`output/playwright/dev039/manifest.md`，補齊十模組正常入口、七個Drawer promotion、三typed relation、B1～B8、responsive/mobile、current readonly、reduced motion、recovery、damaged layout及legacy alias證據；修復Role Risk窄版mutation顯示與窄版focus回桌面active tab不一致。retired source scan 0 matches，full regression `149 files／612 tests`與build通過。狀態改為`RD Implementation Complete / Local RD Gates Passed / Independent QA-QC Pending`；未commit、merge、deploy或release。
-
-- 2026-08-28：依最新RD實作與browser walkthrough修改DEV-039開發文件。狀態更新為`S1 Core Gates Browser-Proven / S2～S4 Partial Parity Evidence / F039 Consolidation Pending / S5 Not Started`；`recoveryOpen=false`舊假狀態已移除，並記錄十模組入口、initial organization-only network、hidden lifecycle、三region layout、pin、零panel、canonical history、layout／route修復、桌面／手機唯讀、editable draft、管理辦法dirty/focus與部分typed keyboard結果。剩餘工作固定為`F039`、完整relation／failure矩陣、full regression及S5 allowlist／legacy removal；未授權merge、deploy或release。
-
-- 2026-08-28：依RD主管架構審查修改DEV-039開發文件。把實作狀態由`S1 Integration In Progress`校正為`S1～S4 Product Wiring Present / Parity Closure Pending / S5 Not Started`；補上單向依賴、單一render／mutation／canonical composition、bounded extensibility、surface lifecycle與safe replacement七項closure。最新targeted `20 files／45 tests`通過；full regression、B1～B8、F039、legacy removal、QA／QC、deploy與release仍未完成。
-
-- 2026-08-28：依RD主管實作期審查，把DEV-039由`RD Not Started`校正為`RD Implementation In Progress（S0 Complete / S1 Integration In Progress）`。記錄workspace targeted `13 files／28 tests`與build通過，並區分S0完成、S1 primitives完成／App整合未完、S2～S5待執行；補上P0／P1 closure及架構優雅度守則。未宣稱browser、QA／QC、removal、deploy或release完成。
-
-- 2026-08-28：依RD主管審視修改DEV-039工程契約與摘要。十module改由keyed context map統一exact ID與route/session/promotion型別；registry只保留metadata/context，typed adapter composition成為唯一render owner，capability仍由既有module resolver擁有。Panel close補成request／guard／commit並涵蓋Back；重型surface補上lazy first mount、hidden suspension與close cleanup。同步更新parity state、FMEA、acceptance及S0／S1／S4驗證。本輪只改開發文件，未改產品程式、測試、dependency、資料、deploy或release。
-
-- 2026-08-28：完成Implementation Readiness Review，DEV-039升級為`RD Implementation Ready / RD Not Started`。選定React 19＋CSS Grid／Flex有限自製split-tree／tab engine且不新增dependency；固定S0～S5實際檔案／symbol、pure reducer與effect boundary、App bootstrap／recovery／409 wiring、module adapters、provider isolation及exact targeted／full／build／browser command。P0／P1文件阻塞為0；本輪只修改開發文件，未改產品程式、測試、dependency、資料、deploy或release。
-
-- 2026-08-28：建立`ai-doc/specs/DEV-039-composable-planning-workspace.md`與ADR-009，將DEV-039升級為`RD Contract Ready / RD Not Started`。固定canonical `/`、十模組registry、242px左側推移Drawer、split-tree＋tab stack、minimum placement、URL／local／session三權威、promotion／pin、typed drag、global capability、DEV-020相容recovery、legacy alias、S0～S5及Medium-riskQA/QC。沒有待人類產品決策；dock engine、repo/file/symbol與exact tests留待Implementation Readiness Review。本輪未修改產品程式、測試、dependency、資料、deploy或release。
-
-- 2026-08-28：完成`ai-doc/specs/DEV-039-feature-parity-manifest.md`第一版baseline inventory與target mapping。清冊涵蓋全部現有module、全域chrome、keyboard、state、authority與typed relation，並把current document recovery列為P1 Restore；版本比較、standalone治理模擬器、管理辦法舊prototype及被取代composition列為intentional exclusions。DEV-039仍維持`Brief Ready / Implementation Not Requested`，所有`F039` fresh evidence、Contract決策、removal allowlist、產品實作與QA/QC均未完成。
-
-- 2026-08-28：使用者明確覆寫前一輪最小Slice決策，要求Current Phase一起啟用所有現有功能，包含兼任風險，避免改版遺失任何能力。新增零功能遺失parity manifest與deletion gate，將流程、職掌、管理辦法、角色治理、兼任風險及現有typed drag恢復Current Phase；版本／文件／儲存／搜尋／唯讀狀態列為全域chrome。預設仍只開組織圖。文件維持`Brief Ready`，未修改產品程式。
-
-- 2026-08-28：使用者固定DEV-039第一個最小可開發切片只啟用成熟的組織架構圖、員工、職位、部門、層級。Current Phase改為驗證共用workspace shell、四種Drawer promotion、五種單一panel、shared selection／pin與browser-local layout；流程、職掌、管理辦法、Process心智圖／流程圖及typed relation drag移入Future Phase。Slice 1不得刪DEV-038舊UI，文件維持`Brief Ready`，未修改產品程式。
-
-- 2026-08-28：寫入`#引導模式` Round 4 Human Decision Brief。使用者確認`13A` Drawer內選取／最小摘要並攜帶脈絡、`14A` 第一版單一模組panel、`15A` promotion保留既有layout；固定`在工作台開啟`背後自動加入或聚焦、pin優先及module surface registry。員工／職位／流程／職掌／管理辦法Drawer＋panel與組織圖單層panel記為目標surface architecture，第一個可開發slice啟用集合待下一輪最小scope決策。文件維持`Brief Ready`，未修改產品程式。
-
-- 2026-08-28：寫入 `#引導模式` Round 3 Human Decision Brief。使用者確認 `7B` 面板入口移至頂部單一Popover、`8A` pin隔離panel context但仍可操作、`9B` 所有panel可關閉並允許零panel工作台；另提出「每個功能最多兩層：Drawer＋完整工作台」作為待Round 4收斂的Human Proposed原則。文件維持`Brief Ready`，未修改產品程式或新增spec／ADR。
-
-- 2026-08-28：寫入 `#引導模式` Round 2 Human Decision Brief。使用者確認 `4B自訂` 預設配置只顯示組織架構圖、`5C` 未釘選面板跟隨shared selection且個別面板可pin、`6A` 第一版每種panel type只允許一份；空白桌面、模板Modal、預開心智圖／職掌及同類多實例均不進Current Phase。文件維持`Brief Ready`，未修改產品程式或新增spec／ADR。
-
-- 2026-08-28：寫入 `#引導模式` Round 1 Human Decision Brief。使用者確認 `1A` 受控Dock／Split且不重疊、`2A` drop預覽後立即執行既有Command並提供結果提示＋Undo、`3A` layout只在目前瀏覽器保存並於reload恢復；拒絕完整浮動Windows、逐次確認dialog、批次暫存與第一版跨裝置／帳號同步。文件維持`Brief Ready`，未修改產品程式或新增spec／ADR。
-
-- 2026-08-28：依使用者確認建立 DEV-039 `Brief Ready` 與 branch `codex/dev-039-composable-workspace`。固定可組合規劃桌面、受控 dock、第一版 panel catalog、兩條 typed drag 關係、OrganizationDocument V7／既有 Command 單一權威、分支內先新後刪及合併前無 runtime 雙模式；本輪未修改產品程式、測試、資料、dependency、deploy 或 release。
-
 ## DEV-038：流程－職掌－責任聯動規劃工作台
 
 狀態：完成（Process／V7 domain baseline保留；固定UI composition已由DEV-039／042替換，QA／QC併入現行交付證據）
@@ -3024,16 +2595,6 @@ RD 現可直接依 spec 第 14 節 S0→S6 實作。若需要 allowlist 外 prod
 ### Future Phase Capsule
 
 狀態：`Future Phase Captured / Not Requested`。真實試用後才考慮流程泳道、節點輸入輸出／風險、RACI 延伸、流程版本比較、process-scoped responsibility、AI 輔助找遺漏／斷線、ELK 大型排版、BPMN、多人共編及管理辦法穩定語意 reference；不得先建立 disabled 功能或空泛 plugin system。
-
-### 變更紀錄
-
-- 2026-08-28：修正流程清單為 0 筆時的入口可發現性。可編輯版本在空狀態直接顯示 `＋ 新增流程`；唯讀版本改顯示切換可編輯草稿提示，不顯示 disabled 建立控制。新增 editable／read-only 空狀態 component harness 驗收；DEV-038 仍維持 `RD Implementation Ready / MVP Implementation In Progress / QA-QC Pending`，未 deploy／release。
-
-- 2026-08-27：依本輪 RD 實作與瀏覽器驗證更新 DEV-038。S4／S5 已完成 MVP：Process／node 編輯與 edge 控制、`ProcessOrganizationCanvas` 組織投影、三向 stable-ID 高亮、native HTML5 drag、keyboard Enter／Escape、V7 draft autosave／reload；typecheck、targeted `7 files／13 tests`、full `129 files／566 tests`、build（`370.97 kB gzip`）與六 viewport screenshot 已保存。S6 仍待 API negative／invalid V7／409／provider isolation／reduced-motion／data-sanity 等正式 QC 證據與 release gate，未 deploy／release。
-
-- 2026-08-27：依使用者要求把 DEV-038 補至 `RD Implementation Ready`，並記錄 MVP implementation in progress。已完成 V7 domain／migration、Dagre layout、`/process-planning` route、雙視角、Process／node 基本建立、Duty link、四 lane click／native drag、Position drop projection 與 workspace 422 reason；typecheck、targeted `12 files／40 tests`、full `128 files／565 tests`、build pass（`368.67 kB gzip`）。完整 Process 編輯控制項、既有組織 React Flow 同頁重用、keyboard placement、三向高亮、component harness 與六 viewport evidence 仍是 QA gate；未 deploy／release。
-- 2026-08-27：升級 DEV-038 為 `RD Contract Ready`；以 ADR-008 固定 OrganizationDocument V7 單一權威與 V6→V7 migration，補齊 command／transaction、route／URL、正常入口、selection owner、viewport、capability、failure recovery、referential delete guard 與 High-risk evidence contract。仍缺 repo/file、exact symbols、implementation slices、dependency lockfile與 executable tests，因此尚非 `RD Implementation Ready`；未修改產品程式、測試、資料或 dependency。
-- 2026-08-27：建立 DEV-038 `Brief Ready`，記錄流程優先的規劃順序、三種圖形投影、ProcessNode↔Duty↔DutyPositionRelation↔Position 資料鏈、中央橋接欄、由左向右配置、React Flow＋Dagre 優先、DEV-034／036 相容邊界、Minimum Viable Slice、驗收及 Future Phase。未修改產品程式、測試、資料、dependency、deploy 或 release。
 
 ## DEV-037：外部角色目錄與角色指派權責重整
 
@@ -3234,12 +2795,6 @@ Git boundary：本輪產品只改 `src/components/GovernanceCenter.tsx`／`.css`
 
 Phase 3 live integration 的目的，是讓 AI-PDM 提供權威角色目錄並消費 OrgMaster 已發布 assignment。執行前需確認跨 repo 修改授權、service authentication、catalog delivery、assignment consumption、stale／revocation、compatibility window 與 rollback；驗收必須從正常角色指派入口一路證明 AI-PDM server enforcement，不以 OrgMaster UI 成功或 API fixture 取代。
 
-### 變更紀錄
-
-- 2026-08-27：建立 `Brief Ready`；新增 ADR-007，修訂 ADR-004／005、DEV-027／035、QA evidence boundary、dev_task 與 documentation map。本輪未修改產品程式或 AI-PDM。
-- 2026-08-27：依使用者要求升級為 `RD Contract Ready`；建立權威 spec，固定唯讀 catalog、assignment／role delegation、publish-as-approval、local-only effect、legacy V1 compatibility、UI／API boundary、QA/QC evidence 與 stop conditions。未修改產品程式或 AI-PDM。
-- 2026-08-27：完成 RD Readiness Review，升級為 `RD Implementation Ready / RD Not Started`；固定 V2 schema、9-role bundled catalog 與 source hash、V1 非破壞 migration／recovery、command／route／error signatures、UI field matrix、file allowlist、S1～S4 gate 與獨立 High-risk QA／QC 計畫。未修改產品程式或 AI-PDM。
-
 ## DEV-036：雙視角責任規劃完整工作台
 
 狀態：完成／待本機 release gate
@@ -3416,11 +2971,6 @@ active view 與當前視角篩選條件寫入 URL；重新整理及 browser back
 - `Compatible contract`：DEV-028／029／031 的 Duty identity、relation identity、anomaly 推導、organization state、commands、Undo／Redo、autosave 與 CAS 可沿用；歷史完成證據不因 future Brief 失效。
 - ADR：不需要。Current Phase 不改資料權威、schema、API、permission 或 transaction boundary。
 - Readiness：`RD Implementation Complete / QA-QC Passed`。正常入口、route serialization、component ownership、projection、failure recovery、repo file boundary、targeted／full tests、build、browser evidence provenance 均已完成；本輪只保留 local release gate，未執行 deploy／release。
-
-### 變更紀錄
-
-- 2026-08-26：依使用者「先做最少功能、之後再修」將第一輪收斂為 Minimum Viable Slice，並升級至 `RD Implementation Ready`。保留兩個正式視角；Audit 只做搜尋、三 anomaly 複選、列表與 read-only Drawer，Distribution 只做 Position／department 文字搜尋與四欄 count。工程契約：`ai-doc/specs/DEV-036-duty-dual-perspective-workbench.md`；本輪未修改產品程式或測試。
-- 2026-08-26：依使用者確認建立 DEV-036 `Brief Ready`。第一版固定兩個正式視角「責任盤點／責任分布」，建立三層資訊架構、共同頁面骨架、視角任務邊界、URL／入口方向、Current Scope、Out of Scope、驗收方向與 future re-entry；本輪未修改產品程式或測試。
 
 ## DEV-034：組織圖內嵌工作事項責任配置模式
 
@@ -3645,19 +3195,6 @@ DEV-034 把這個未交付設計獨立成新的可驗收交付點：責任配置
 
 R1 當時已完成 RD 實作與 QA／QC handoff；pure route／toggle command／capability modules、Dock／OrgNode／Drawer／App composition、S0→S5與 B1～B9均有歷史實作與證據。R2已取代其入口與互動，RD不得把本段當成現行實作指令或沿用其passed狀態。
 
-### 變更紀錄
-
-- 2026-08-25：依使用者明確要求建立 DEV-034；把先前未交付的組織圖責任配置模式從 DEV-032 歷史 future 段落轉為獨立 `Brief Ready` 交付點。Current Phase 不恢復管理辦法智能引用、AI 職掌判斷、額外職位清單或手機編輯；本輪未修改產品程式、測試或資料。
-- 2026-08-25：依使用者要求盤點 `App` root composition、OrgNode、DutyCenter、Duty commands、organization V6、Undo／autosave／CAS 與三個 legacy routes，建立 `ai-doc/specs/DEV-034-org-chart-inline-duty-configuration.md` 並升級為 `RD Contract Ready`。本輪仍未修改產品程式、測試或資料。
-- 2026-08-25：依使用者要求補至 RD 可開發；固定 required／forbidden repo files、pure module exact symbols、App／Node／Dock／Drawer wiring、S0→S5、failure injection及 B1～B9 evidence contract。盤點期間另有 management-method chapter navigation dirty changes進入工作樹，已列為受保護邊界；current dirty tree baseline為 `52 test files／229 tests`與 build通過。DEV-034升級為 `RD Implementation Ready / RD Not Started`，本輪未修改產品程式或正式資料。
-- 2026-08-25：依 `dev-pm` 完成 DEV-034 S5；`npm test -- --testTimeout=30000` 通過 `58 test files／251 tests`，`npm run build` 與 `git diff --check` 通過。完成 B7 primary transfer／Undo-Redo、B8 pending same-relation-ID fixture、B9 三 viewport／console／network／overflow 與 legacy alias；另修正配置 Dock 遮擋畫布下緣，active workspace 依 viewport 預留 Dock 安全區。證據見 `output/playwright/dev034/manifest.md` 與 browser screenshots；未 deploy／release，狀態升級為 `RD Implementation Complete / QA-QC Passed / Local Release Gate Pending`。
-- 2026-08-25：依瀏覽器回饋完成 DEV-034 UX 微調：Position 卡片不再顯示工作事項／職掌長文字，僅保留 assigned 節點輪廓；責任閱讀集中於 Dock／按需 Drawer。763×698／1440×900 smoke、`58 test files／251 tests` 與 build 通過，補充證據為 `duty-card-compact-763x698.png`。
-- 2026-08-25：依使用者要求執行工作事項選擇表面優化：底部大型 picker 改為左側 `280～320px` 推移式面板，組織圖使用剩餘畫布；`720px` 以下改同 route 全寬表面。清單改為扁平列、單一「待處理（n）」群組，刪除逐列狀態及空白說明；選定後自動收合，唯讀最小任務列仍可更換 Duty 並壓縮為單列。本輪新增 Dock render regression test，854×698／1440×900／390×844 UI QC、`59 test files／253 tests`、build 與 diff check 證據見既有 DEV-034 manifest／補充 screenshots；未改 domain、API、schema、route、command、保存或 release 邊界。
-- 2026-08-25：使用者確認 R2 產品方向：將整個職掌入口納入既有左側主資料 rail，沿用其他清單的固定位置、panel shell、搜尋、選取與收合以建立高度肌肉記憶；選取職掌後就地設定精確責任，再由左向右拖到 Position。R2 明確取代頁首入口、特殊 picker、底部 Dock 與點擊 Position mutation；R1 程式及 `output/playwright/dev034/manifest.md` 只保留歷史證據。本輪將 DEV-034 重新標示為 `R2 Brief Ready / RD Not Started`，未修改產品程式、測試或資料。
-- 2026-08-25：依 `dev-pm` 執行 DEV-034 R2：完成第五 `DirectoryDock` 職掌清單、兩列五 lane、native／keyboard drag handle、assign-only latest-state resolver、React Flow 二維 auto-pan、普通 Position click 閱讀隔離、Inspector explicit remove 及 R1 Dock／Toolbar 入口 cutover。新增拖曳契約與 resolver regression；`npm test -- --testTimeout=30000` 通過 `59 test files／258 tests`，`npm run build` 通過。in-app browser 在本輪重啟 localhost 後受 URL policy 阻擋，尚未建立 `output/playwright/dev034-r2/manifest.md`，故狀態為 `RD Implementation Complete / QA-QC Pending Browser Gate / Local Release Gate Pending`，未 deploy／release。
-- 2026-08-25：依使用者要求把 R2補至`RD Implementation Ready / RD Not Started`。固定第五Directory、route與Inspector selection分離、assign-only drop resolver、專用MIME、native／keyboard drag、React Flow二維auto-pan、pending same-ID、R1 artifacts移除、repo allowlist、S0～S5、R2-B1～B9、Verification Integrity、FMEA及全新`dev034-r2` evidence邊界；本輪只更新開發文件，未修改產品程式、測試或資料。
-- 2026-08-26：依使用者介面回饋將職掌列的兩個動作明確分離：點擊職掌名稱開啟既有明細 Inspector／Drawer；名稱旁獨立 chevron 按鈕負責展開／收起責任 lane，兩者不互相觸發。同步更新 `expandedDutyId` UI state、ARIA、CSS／prop wiring與 route contract；in-app browser smoke已確認名稱開明細時責任 lane不展開、chevron可展開／收起且不產生 relation mutation。
-
 ## DEV-033：手機唯讀與桌面編輯的產品能力邊界
 
 狀態：完成（`RD Implementation Complete / Automated Gate Passed / Browser QA-QC Passed / Local Release Gate Pending`）
@@ -3756,11 +3293,6 @@ OrgMaster 的主要規劃與治理工作需要大範圍比較、拖放、關係�
 - Automated gate：`npm test`（181 files／749 passed／1 skipped）、`npm run build`；`src/workspace/capability.test.ts` 覆蓋 desktop／1023／hover／fine pointer／mobile／recovery boundary。
 - Browser evidence：`output/playwright/dev033/dev033-mobile-390x844.png`、`output/playwright/dev033/dev033-desktop-1440x900.png`；fresh console error sweep=0。
 - 本 DEV 完成 local implementation 與 QA／QC；不授權 candidate freeze、commit、merge、deploy 或 release。
-
-### 變更紀錄
-
-- 2026-08-23：依使用者明確決策建立專案最高產品原則與 `Brief Ready`；手機固定唯讀、桌面／筆電沿用既有治理條件，平板及 deterministic capability boundary 待後續確認。本輪未修改產品程式。
-- 2026-09-03：依 DEV-033 RD contract 完成全系統 deterministic mutation boundary；採 `>=1024px + hover + fine pointer` 的 desktop gate，手機／觸控窄版唯讀；補齊 global chrome、version workspace、Organization／Duty／Process／Management Method／Governance／Role Risk 的 UI 與 handler guards。`npm test`、build、390／1024／1440 fresh Chromium與console sweep通過；production rollout 仍走 release gate。
 
 ## DEV-032：精簡自由管理辦法系統
 
@@ -5069,20 +4601,6 @@ PM 升級 `RD Contract Ready` 前仍須完成的工程／原型工作；第 3、
 
 `Future Phase Captured / Not Requested`：新增組織圖以外的責任選位方式，例如職位清單、責任配置專用搜尋／部門篩選或鍵盤選位。只有真實使用證據顯示組織圖節點選位已造成可重現的尋找失敗或效率問題時才重新進入；目前不得作為成長預留而先行實作。
 
-### 變更紀錄
-
-- 2026-08-24：Human-confirmed freeform／AI-native／interactive-reading direction：管理辦法改以自由多媒體電子正文為第一權威，固定14章降為選填模板，Method Stage／Step 只供程序型內容按需使用；OrgMaster 保存正文／關聯，Google Workspace 只作登入、來源、附件、備份與外部協作。Current Phase 新增 stable Content Block 與 declarative presentation 的架構限制及受控 TOC／drawer／collapse／popover／lightbox／relation detail 驗收方向，禁止任意 code injection 與隱藏必要控制。AI 約90%編修工作量與 ChangeSet 審查列入 Future Phase，人類保留100%制度決策與套用權。本輪只更新 `Brief Ready` 文件與索引，未修改產品程式、schema、API、測試或原型。
-- 2026-08-24：Interactive prototype implementation：依使用者要求執行 DEV-032 可操作原型。新增 `/management-methods` 的 14 章人員增補管理辦法、七階段／九原子步驟、共用 Work Item、Related Resource 與既有組織圖 responsibility mode；Position 以文字顯示責任並精確返回原步驟，手機為條件式唯讀且 deep link 不可進入配置。`npm test` 38 files／212 tests、`npm run build`、桌面／390px Chromium flow 與 console 檢查通過；證據在 `output/playwright/dev032-prototype/manifest.md`。原型資料為 session-only，未建立正式 schema／API／persistence，狀態仍非 `RD Contract Ready`。
-- 2026-08-24：Real management-method refinement／Human-confirmed no legacy trace：以人員增補管理情境檢查 DEV-032，新增 Method Stage、原子步驟分類、情境角色人工選位及 Related Resource 輕量連結方向；Current Phase 明確不保存舊代碼、舊版次、原始檔名、來源檔、來源章節或差異追溯，也不建立 DOCX 匯入。本輪只更新 `Brief Ready` 文件與索引，未建立 spec／ADR、schema、API、UI 或修改產品程式。
-- 2026-08-24：Brief detail continuation：新增決策狀態總表、概念物件契約、零或一個主要 Work Item reference 假設、共用資料刪改／參照完整性、缺口與恢復語意及真實流程原型計畫。確認既有 `DELETE_DUTY` cascade 在 DEV-032 實作後不得刪除仍被 Method Step 引用的 Work Item，列為 future `Intentional replacement`；本輪仍是 Brief 文件工作，未建立 schema／API/spec 或修改產品程式。
-- 2026-08-24：Design-thinking refinement：以「一個新頁面、兩個既有工作表面」補齊管理辦法 UX；完整編輯頁用按需文件切換器、章節導覽與單一正文捲動區，工作事項可在步驟中搜尋／快速建立／就地編輯，責任只在組織圖配置。定義保存後跨頁、精確返回步驟、權威投影、解除引用不刪主檔、空白／錯誤／鍵盤／手機唯讀及原型驗證方向；均為 Brief 層 AI assumption，未建立 spec、未修改產品程式。
-- 2026-08-24：Human-confirmed draft-first scope：Current Phase 定位為「制度內容編製與職掌關聯工具」，只支援 `MP` 管理辦法及單一建置中草稿；保留獨立永久身分與 `MP-xxxx`，但不建立 revision、organization snapshot、核准／生效／失效／取代、合規維護責任或其他制度物件。正式受控文件治理已改列 Future Phase，並以首次正式發布、ISO 輔導／預稽核、多人審核或歷史有效版本需求作為重新進入條件。本輪只更新 Brief，未修改產品程式。
-- 2026-08-24：Human-confirmed scope convergence：管理辦法確定使用完整編輯頁；「不新增頁面」只限制責任配置，後者維持既有組織架構頁直接點選 Position。本階段不新增責任配置專用搜尋／清單／篩選／鍵盤選位，也不新增工作事項層級的職責重疊風險規則，只沿用既有兼任風險設定及資料完整性驗證；兩項擴充能力已保存為 Future Phase。本輪只更新 Brief，未修改產品程式。
-- 2026-08-24：Human-confirmed future `Intentional replacement`：責任配置沿用既有組織架構頁，不新增頁面、永久第三欄或全職位複製清單；工作事項清單選定後收合為最小任務列，以責任類型＋Position 節點完成配置，既有 Inspector 按需顯示完整內容。一般變更沿用 organization autosave／Undo，配置模式暫停衝突的組織 mutation；DEV-031 在 DEV-032 實作前仍是現行產品與歷史證據基線。本輪只更新 Brief，未修改產品程式。
-- 2026-08-23：套用專案最高產品原則與 DEV-033；DEV-032 的管理辦法、工作事項及責任配置只在桌面／筆電提供編輯，手機僅完整唯讀。本輪未修改產品程式。
-- 2026-08-23：Human-confirmed `Intentional replacement`：產品語意固定為「工作事項→責任配置→職位」，各職位工作職掌由關係投影；資料採兩層但在同一編輯面完成，不採角色文字各自成為獨立工作事項。AI 推薦／語意判斷降為 Future Phase 輔助；本輪維持 `Brief Ready`，不建立 spec／ADR、不進入 RD。
-- 2026-08-22：依使用者確認的三類資料整合、ISO 9001／創櫃板雙重架構與穩定文件編碼原則，建立 `Brief Ready`；未進入 RD。
-
 ## DEV-031：同頁待處理來源欄與全職位展開式職掌編輯器
 
 狀態：完成（`RD Implementation Complete / QA-QC Passed`）  
@@ -5251,16 +4769,6 @@ Current Phase 採最後一案；用固定職位排序、搜尋、部門filter、
 - 驗收方向：每次轉換都有明確來源、目標精確 lane、影響摘要與可復原結果；取消及無效轉換零變更。
 - Re-entry trigger：使用者明確要求跨責任群組拖放、點標籤改類型或批次轉換時，另行升級契約。
 
-### 變更紀錄
-
-- 2026-08-21：升級為 `RD Implementation Ready / RD Not Started`；建立 `ai-doc/specs/DEV-031-duty-master-detail-editor.md`，完成 route-specific component、position-row hit-test、release revalidation、keyboard／touch替代操作、RWD、file allowlist、S0–S4、QA／QC與runtime cleanup契約。程式盤點確認現有 order 無法跨 Duty 排序，因此移出 Current Phase。
-- 2026-08-21：完成 S0–S4 實作與 QA／QC；新增 route-specific master-detail components、long-text rows、placement menu、position hit-test、release revalidation、focus recovery與responsive CSS。`npm test` 35 files／200 tests、`npm run build`、Chromium三 viewport與compact/anomaly regression通過；未 deploy／release，測試 fixture 已清理。
-- 2026-08-21：依使用者提供的責任矩陣截圖與效用理論方向建立 `Brief Ready`；固定職位主清單、統一全寬執掌區、縱向責任群組、桌面專用拖拉把手、跨職位保留精確 lane、RWD替代操作與跨類型轉換 Future Phase。本輪未修改產品程式、資料、runtime、deploy或release。
-- 2026-08-21：Human-confirmed `Intentional replacement`：待處理來源移至最左並改為三類heading，右側全active positions攤開；刪除selected-position editor、獨立頁面、position／group counts與逐item異常label，新增position-section target與edge auto-scroll契約。DEV-031改為`RD Implementation Ready / Implementation Needs Correction`；舊`output/playwright/dev031/`降為歷史證據，本輪未修改產品程式。
-- 2026-08-22：完成 DEV-031 S0–S4：新增 unified workbench、分類來源列、全職位展開 sections、position target、rAF edge auto-scroll、keyboard／touch placement menu、三 route alias convergence；移除舊 `DutyMasterDetailEditor` 與 dead CSS。`npm test -- --run` 36 files／205 tests、`npm run build`、1440／1024／390 Chromium QC、drag smoke（含復原）與 console error sweep 通過；證據位於 `output/playwright/dev031-revision/`，未 deploy／release。
-- 2026-08-22：依使用者回報「拖曳功能遺失」補回 editable desktop 的原生 HTML `draggable` fallback。source handle 以 `dragstart`／`dragover`／`drop`／`dragend` 接回既有 position hit-test、validator、move／copy與Undo；Pointer／鍵盤／觸控路徑不改，readonly仍不建立寫入入口。Chromium `dragTo` smoke 成功後移除測試關係並確認來源恢復；`npm test -- --run` 36 files／205 tests、`npm run build`、console error 0 通過。證據位於 `output/playwright/dev031-drag-recovery/`，未 deploy／release。
-- 2026-08-22：依使用者要求將右側職位 editor 調整為桌面密集版：header／group／row／empty-state 垂直留白約減半，長文仍自然換行，390px 觸控版不壓縮。`npm test -- --run` 36 files／205 tests、`npm run build`、1440／1024／390 Chromium 截圖、compact drag smoke 與 console error 0 通過；證據位於 `output/playwright/dev031-compact-right/`，未 deploy／release。
-
 ## DEV-030：異常職掌卡片精簡與點擊／長按互動
 
 狀態：完成（`RD Implementation Complete / QA-QC Passed`）  
@@ -5395,24 +4903,6 @@ DEV-030 要把卡片本身變成唯一操作表面：規劃者先看見職掌與
 - Browser：重用既有 localhost:5000，1440px 完成單擊工作執掌明細、450ms 長按、ghost、候選 cell、有效放置與 plan count 還原；1279／1024／1023／390px 完成版面、唯讀邊界、overflow、visible error與console/network sweep。
 - Evidence：`output/playwright/dev-030/wide-1440.png`、`medium-1279.png`、`desktop-boundary-1024.png`、`readonly-boundary-1023.png`、`readonly-mobile-390.png`、`readonly-1440.png`、`anomaly-click-duty-detail.png`。
 - Runtime／資料：既有 OrgMaster localhost:5000（PID 42456，非本任務建立，未停止）；測試用 current plan intent 已透過 API 還原為原始4筆；未deploy／release。
-
-### 變更紀錄
-
-- 2026-08-19：完成 DEV-030 S1–S5 實作與驗證：新增純手勢狀態模組與測試、單一卡片／多異常呈現、單擊工作執掌明細、Pointer 長按拖放 bridge、ghost、rAF hit-test、release revalidation、拖曳後 move／copy 決策 focus recovery與回歸測試；39 files／207 tests、build與五viewport browser QC通過，未deploy／release。
-- 2026-08-19：依使用者指示移除矩陣／異常卡片級「配置」入口、目標職位欄位與其 Popover；保留單擊明細、長按拖曳及非主執行放置後必要的 move／copy 決策，不改資料模型或套用邊界。
-- 2026-08-19：依使用者後續指示，以異常佇列卡片為權威新增共用`DutyCard`；異常佇列、矩陣、完整異常頁與職位側欄不再各自繪製Duty卡片，只由容器提供Pointer長按、唯讀或導覽行為。完整異常頁單擊可開同一工作執掌明細；39 files／207 tests、build與localhost:5000 browser／console QC通過，未deploy／release。
-- 2026-08-19：依使用者後續指示，將異常卡片單擊入口改為與職掌矩陣一致的工作執掌明細；planned／readonly卡片同樣可點擊查看，長按移動流程維持不變，完成瀏覽器 snapshot驗證。
-- 2026-08-19：依使用者後續指示補上工作執掌明細 Escape 關閉；關閉後回復原觸發卡片焦點，完整測試、build與瀏覽器鍵盤驗證通過。
-- 2026-08-20：依使用者指示移除頁首「完整職掌矩陣」與「完整異常」兩個導覽入口；兩個完整 URL 明細頁保留直接網址與既有內容，不改工作台資料或規劃流程。
-- 2026-08-20：依使用者後續版面指示，連同頁首剩餘的「責任配置工作台」導覽按鈕與其佔位列一併移除；頁首改為品牌、工具列與返回操作的單行排列，完整明細頁仍保留直接網址。
-- 2026-08-20：依版面比對結果，矩陣搜尋與部門篩選固定收斂在左側矩陣標題列；移除編輯狀態下仍會出現的「新增工作執掌」入口，避免頁首／矩陣工具列出現額外操作區塊。
-- 2026-08-20：依最新左右圖方向校正版面：搜尋／部門篩選移至頁首，矩陣區移除標題工具列；刪除黃色唯讀提示與「職掌矩陣」標題佔位區，編輯模式的「新增工作執掌」入口改由頁首工具列承載。
-- 2026-08-20：依使用者要求移除工作台的框中框視覺；左右區塊改以單一分欄線、矩陣列／異常項目／同欄多職掌改以水平線分隔，常態DutyCard不再有外框、圓角、陰影或底色。輸入控制、Badge與拖曳／鍵盤暫態回饋保留；分類為DEV-030視覺契約的`Intentional replacement`，不改資料、API或業務流程。完整39 files／209 tests、build、1440×900／1024×768／390×844 browser QC與console error sweep通過。
-- 2026-08-20：依使用者要求將左側矩陣改為密集Y軸排版；資料列上下留白縮至4px、矩陣compact DutyCard最小高度縮至26px，右側異常佇列與文字尺寸不變。1280×720同畫面完整可見列由15增至22，1024×768／390×844無水平溢出、職掌文字裁切或可見錯誤；39 files／209 tests與build通過，不改資料、API與拖曳／明細互動。
-- 2026-08-20：依使用者後續要求移除同一責任欄內相鄰執掌的中間線，gap縮為0，compact DutyCard最小高度由26px降至24px；雙執掌列由61.6px降至56.8px，文字大小、右側異常佇列及拖曳／明細互動不變；39 files／209 tests與build通過。
-- 2026-08-19：依使用者後續指示開放職掌矩陣卡片拖曳；矩陣關係卡與異常卡共用 `DutyCardDragSurface`／`DutyCardDragPreview`，統一 Pointer 長按、非主執行 move／copy chooser與同一 release validator，並補上矩陣 pressed／picked-up 視覺回饋；未改資料模型、API或套用邊界。
-- 2026-08-19：依使用者回報「仍然無法拖曳」完成根因修正：移除矩陣對原生HTML5 drag啟動的依賴，矩陣卡與異常卡統一450ms Pointer長按；待套用關係來源可替換同一來源plan intent或拖回原位撤銷，異常卡與矩陣卡共用validator。
-- 2026-08-19：依使用者提供的左右參考圖建立 DEV-030 `Brief Ready`；固定單一卡片表面、刪除紅線控制項、單擊設定、長按移動、鍵盤替代與既有草案安全邊界。本輪未修改產品程式、runtime data、deploy或release。
 
 ## DEV-029：工作執掌責任配置工作台
 
@@ -5592,34 +5082,6 @@ P0／P1產品語意與Current Phase implementation contract均已確認，沒有
 ### 下一步與執行邊界
 
 已完成 `RD Implementation Complete / QA-QC Passed / Human Confirmed`。2026-08-21 依 `USER-2026-08-21-UNIFIED-SAVE-FLOW` 完成 Current Contract Replacement：保留左右合併工作台、完整 URL 明細、pointer drag 共用 validator 與 move／copy chooser；移除 plan V2 runtime、草案工具列、預覽／套用／捨棄、600ms plan autosave、plan API／store 與 responsive 唯讀邊界。現在所有職掌操作直接提交 organization command，與樹狀圖共用 Undo／Redo、500ms autosave、Ctrl+S、DocumentMenu 與 version CAS。本階段未部署、未 release，也未加入登入 principal、版本 ACL 或送審審核流程。
-
-### 變更紀錄
-
-- 2026-08-21：依使用者要求統整保存流程。移除 `useDutyPlan`、plan client API／mutation queue、`DutyPlanToolbar`、server plan API／store 掛載與其測試；拖放、move／copy 與異常修復改為單一 `COMMIT_DUTY_PLANNING_CHANGE` organization command，直接進入目前 state 與共用 Undo／Redo。執掌頁重用全域 `DocumentMenu`、500ms autosave、Ctrl+S 與 version CAS；移除預覽／套用／捨棄／待套用／已規劃 UI，並取消 `<1024 CSS px` 編輯控制的 CSS 停用。既有 `data/orgmaster-duty-plans.v1.json` 保留但不再讀寫。36 files／202 tests、production build、1440×900／1024×768／390×844 browser QC、舊 API 404 與 console sweep 通過；證據位於 `output/playwright/unified-save-flow/`。未部署或 release。
-- 2026-08-20：依使用者要求將矩陣職位列改為「部門＋主從關係」排序；部門沿用既有catalog階層／顯示順序，部門內由主管到直屬／下層前序排列，平行職位沿用member order，跨部門parent作局部根。完整39 files／213 tests、production build及localhost:5000全體／生產部篩選頁面QC通過；未部署或release。
-- 2026-08-20：依使用者要求移除頁首compact規劃工具列的「唯讀規劃」與待套用數量文字；唯讀頁面不再保留空白工具列，仍保留可編輯模式的捨棄／預覽套用動作及錯誤alert。未改plan資料、API或套用流程。
-- 2026-08-20：依使用者要求新增頁首「搜尋職位」；只篩選矩陣職位名稱，與「搜尋工作執掌」分開，並補上中型寬度的頁首堆疊避免水平溢出。未改資料、API、拖曳或套用流程。
-- 2026-08-20：依使用者要求移除矩陣底部的規劃說明與異常統計文字，避免與右側異常佇列重複；未改矩陣資料、篩選、拖曳或異常判定邏輯。
-- 2026-08-20：依使用者要求再移除完整異常頁副標說明、唯讀窄版的規劃草案工具列，以及員工清單的操作提示；保留必要的異常篩選、可編輯套用流程與資料列操作。
-- 2026-08-20：依使用者要求移除組織圖底部的 `canvas-tip` 操作提示膠囊（含無層級排版、拖曳與磁吸說明）；不改組織圖拖曳、定位、磁吸或其他控制項。首頁 Browser QC 確認提示不存在、React Flow／控制列／縮圖仍可用，無 alert 或水平溢出。
-- 2026-08-20：依使用者要求移除員工、職位與部門清單卡片上的「⋯」操作按鈕，避免與右鍵選單重複；保留滑鼠右鍵、ContextMenu 鍵與 Shift+F10 操作，並將職位／部門提示改為「右鍵查看操作」。清單卡片改為無多餘操作欄的緊湊兩欄版面。
-- 2026-08-20：修正員工、職位、部門與組織層級清單開啟右鍵選單時同步觸發左鍵選取／定位的副作用；滑鼠右鍵、ContextMenu 鍵與 Shift+F10 現在只開啟情境選單，左鍵選取與選單內明確命令維持原行為。完整 39 files／213 tests、production build，以及 1440×900、1024×768、390×844 真實瀏覽器互動與浮層邊界驗證通過；未部署或 release。
-- 2026-08-20：依使用者要求為職位清單的「部門名稱」標題加上獨立外框；移除整個部門章節的外框，同一部門跨 L2/L3/L4/L5 時仍只顯示一次標題框，層級內保留細分隔線。未改排序、搜尋、選取、右鍵選單或資料模型。
-- 2026-08-20：依使用者標註移除職位清單中層級群組之間的水平分隔線；保留部門名稱標題框與各層級標題底線，不改排序、搜尋、選取或右鍵操作。
-- 2026-08-20：依使用者紅線標註移除職位清單與部門清單標題下方的操作提示文字；保留新增、搜尋、清單操作與右鍵選單，不改資料與互動邏輯。
-- 2026-08-24：依使用者要求將左側清單抽屜內容寬度縮為原本約 2/3；桌面清單面板由 286px 調整為 190px，窄版由 190px 調整為 142px，保留 rail、清單內容與既有操作。
-- 2026-08-20：依紅線標註精簡組織層級清單：移除層級數量、說明提示、常駐新增列、職位使用數與卡片內上下移／刪除按鈕；保留頁首「新增」入口，並將重新命名、上下移與刪除集中至層級卡片右鍵選單。層級資料與預覽排序流程不變。
-- 2026-08-20：依使用者要求調整職位清單分組標題；同一部門跨多個組織層級時只顯示一次部門名稱，各層仍保留 L／層級標籤，避免重複文字與不必要的垂直佔位。搜尋、排序、選取與右鍵操作不變。
-- 2026-08-20：依使用者要求移除四個主資料清單的圖像化元素：側邊清單導覽圖示、員工／職位／部門卡片頭像與層級 L 編號徽章；保留清單文字、層級名稱、搜尋、選取、拖曳及右鍵操作，並同步收斂卡片欄位與導覽列高度。
-- 2026-08-20：依使用者修正要求復原層級清單卡片左側的 `L1／L2／L3…` 層級徽章；側邊導覽圖示、員工／職位／部門頭像仍維持移除，層級資料與右鍵操作不變。
-- 2026-08-20：依使用者要求統整矩陣欄位；可見欄改為「職位／執行／審核／協作」，卡片保留主責／共同與審核／會簽短標籤。正式relation資料與五個精確責任lane不變，拖放從source解析原lane，不新增預設值或責任轉換。完整39 files／211 tests、production build與localhost:5000主頁／矩陣明細頁QC通過；未部署或release。
-- 2026-08-19：使用者要求「補到 RD 可實作」；沿用DEV-029同一spec補齊workspace file allowlist、exact symbols、outer V1＋record V1／V2 parser、target-only lazy migration、現行API route、component wiring、native drag＋keyboard validator、S0–S5、targeted commands、browser evidence、runtime cleanup及rollback，升級為`RD Implementation Ready / RD Not Started`。Pre-implementation baseline為`npm test` 35 files／187 tests通過；本輪未修改產品程式、runtime data、deploy或release。
-- 2026-08-19：完成DEV-029 RD實作與QA／QC；`npm test -- --run` 38 files／201 tests、`npm run build`、五viewport browser QC與manifest證據通過，狀態升級為`RD Implementation Complete / QA-QC Passed / Human Confirmed`。未部署或release。
-- 2026-08-19：使用者確認`10A`；建立DEV-029 RD Handoff Contract，固定plan V2、V1相容、projector、route／UX、API／transaction沿用、QA／QC與stop conditions；ADR-006同步amendment。本輪未修改產品程式、runtime data、deploy或release。
-- 2026-08-19：Human Confirmed `7C 8A 9B`；固定中型異常區首次展開並記住狀態、目標旁移動／複製選擇框及已規劃區預設收合顯示數量。Brief 升級為 `Brief Ready / Human Confirmed`。
-- 2026-08-19：Human Confirmed `4B 5A 6B`；固定中型版面左右分欄且右側可收合、拖曳只進暫存草案並整批套用，以及待處理／已規劃分區規則。
-- 2026-08-19：Human Confirmed `1C 2A 3A`；固定主執行移動、其他責任關係放下後選擇移動／複製、第一階段同欄拖曳及個別異常項目拖曳。
-- 2026-08-19：依使用者提出的合併工作台與拖曳構想建立 DEV-029 Brief；保留已確認方向，將暫存套用、同欄移動、拖曳單位與窄版策略標示為待確認建議。
 
 ## DEV-028：工作執掌責任關係與永久移轉
 
@@ -5962,34 +5424,6 @@ DEV-028 的使用者價值是：
 - Entry baseline：2026-08-18 `npm test -- --run`通過28 files／167 tests；初次完成為33 files／183 tests；2026-08-19生命週期競賽回歸修正後為34 files／185 tests；URL page upgrade後為35 files／187 tests。既有Vite native config loader extension warnings與bundle chunk warning不納入DEV-028 scope。
 - 完成狀態：S1 Domain＋V6→S2 Commands＋projector→S3 Store＋API＋recovery→S4 Hook＋UI→S5 QA／QC均已通過；沒有產品決策、identity或version ACL blocker；未執行deploy/release。
 
-## 變更紀錄
-
-- 2026-08-19：依使用者要求將工作執掌規劃由 full-screen dialog 升級為固定 `/duty-planning` 完整 URL 頁面；App 保留同一 `useDutyPlan`、矩陣／異常規劃與保存路徑，新增 direct-load、reload、browser-back 與 `?position=` 聚焦驗證，未新增資料模型或 API。
-- 2026-08-19：徹查持續出現的 `PLAN_REVISION_CONFLICT`，以隔離 5001 runtime 及延遲 PUT 證實單一頁面切換 matrix／planner 時，`DutyPlanningView` 會卸載 `useDutyPlan`，但舊 PUT 繼續完成；新 hook 先讀到舊 CAS token，下一筆保存即 409。修正為 `App.tsx` 在中央 dialog 外持有 plan，並新增依 organization version 共用、可跨 hook instance 等待的 mutation queue；server-authoritative plan revision 不再被 React render 的舊 state 回寫，409 改顯示可理解的恢復訊息。相同延遲案例由 PUT 200→409 改為 PUT 200→200，最終顯示「已保存」；`npm test -- --run` 為 34 files／185 tests，`tsc --noEmit`、`npm run build` 及 browser regression 通過。
-- 2026-08-19：修正 DEV-028 Duty 本機草稿的同頁 autosave 競賽與過期 organization base revision 重算後未自動保存：PUT／DELETE 改為同一序列執行，reload 等待既有寫入完成，reconcile 後自動保存無衝突結果；另修正 governance unchanged-status command 不應因 `updatedAt` 變更而誤判為 applied。`npm test -- --run`、`tsc --noEmit`、`npm run build` 與 browser smoke 通過。
-- 2026-08-18：依使用者要求把DEV-028由`RD Contract Ready`補至`RD Implementation Ready`；補齊repo/file allowlist、domain symbols、V6 migration、deterministic projector、8個commands、shared root lock、plan store／routes／receipt、journal roll-forward、App／UI wiring、S1–S5與可執行驗證命令。Baseline為28 files／167 tests通過；本輪未修改產品程式、runtime data、deploy或release。
-- 2026-08-18：使用者確認`56A`；以`Intentional replacement`把第一階段收斂為本機單一workspace plan，保留autosave、reload restore、stale reconciliation、plan／version CAS、preview／atomic apply與discard；登入principal、版本ACL、每人私有、登出／登入、跨裝置及lease／接手移至Future Phase。ADR-006同步更新，風險由High降為Medium，移除identity P0；本輪未修改產品程式。
-- 2026-08-18：使用者確認`55A`；沿用同一DEV升級至`RD Contract Ready`，當時建立V6／private plan／lease／API／transaction／migration／UX／QA-QC契約及ADR-006，並識別identity＋version authorization依賴；Current Phase草稿／lease部分及該P0後由`56A`取代。本輪未修改產品程式。
-- 2026-08-18：使用者確認 `52A`、`53A`、`54A` 並完成 Brief 產品決策：有規劃變更即可預覽，但整批完整、成功保存、無衝突、具可編輯權與 active lease 才能套用；desktop／laptop 可完整規劃，tablet／mobile 唯讀；「捨棄草稿」位於工具列次要選單並以職掌數及變更數確認。
-- 2026-08-18：使用者確認 `49A`、`50A`、`51A`：同一私人草稿採單一跨裝置編輯權，可明確接手且舊工作階段立即停止保存／套用；重新進入頁面自動恢復並在工具列輕量顯示最後保存時間；正式 Undo 不重建已刪除草稿，redo 保持可用。
-- 2026-08-18：使用者確認 `46A`、`47A`、`48A`：整批套用成功或確認捨棄後刪除私人草稿且不保留草稿歷史；未完成草稿不因時間自動到期；草稿可見與可編輯狀態不高於所屬組織版本及使用者權限，版本永久刪除時一併清除草稿。
-- 2026-08-18：使用者確認 `43A`、`44A`、`45A`：每位規劃者在每個組織版本各有一份私人且可跨裝置續接的草稿；基準資料變動後保留不衝突輸入、標示衝突並在重新處理與預覽前禁止套用；每次修改短暫延遲自動保存，工具列顯示保存狀態，失敗時保留輸入、自動重試並在離開前警告。
-- 2026-08-18：使用者確認 `40A`、`41A`、`42B`：右側明細採不推擠中央表的 overlay drawer，切換或關閉不清除規劃；整批「預覽並套用」只有中央表工具列一個入口；未套用 batch plan 自動保存為跨重新整理及登出／重新登入可恢復的持久草稿，但不會自動套用。
-- 2026-08-18：使用者確認 `37B`、`38A`、`39A`：中央表異常欄只顯示全部異常短標籤，詳細資料與修復控制移至右側明細；職掌列依最高嚴重程度排序，同級按職掌名稱；篩選命中時保留同列全部異常並標出命中項，篩選統計只計命中異常及命中職掌。
-- 2026-08-18：使用者確認 `34A`、`35A`，並以 `36 自訂` 明確取代每異常一列：中央表採 severity-first、同層按職掌名稱排序，並同時顯示全體及篩選後的雙統計；每項工作職掌永遠只占一列，異常欄分項顯示全部異常，個別 identity、嚴重程度、修復及相依重算仍保留。
-- 2026-08-18：使用者確認 `31A`、`32A`、`33A`：嚴重程度固定為無執行職位高、缺少主執行中、待重新分配提醒；中央頁同時顯示異常筆數與去重後受影響職掌數；相依異常依完整規劃即時重算，已被相關規劃解除者仍顯示但停用衝突輸入，且結果不受顯示順序影響。原分列呈現後由 `36 自訂` 收斂為同一職掌列內分項。
-- 2026-08-18：使用者確認 `28B 自訂`、`29A`、`30A`：同一職掌的失效關係與責任缺口語意及嚴重程度分開顯示；無執行職位可直接選任一有效職位並原子建立執行及主執行；三種異常可混合進同一規劃表、整體預覽及原子套用。原不同表格列呈現後由 `36 自訂` 取代。
-- 2026-08-18：使用者確認 `25B`、`26A`、`27A`：新建或編輯職掌可在零個主執行時保存並產生非阻擋異常；依是否仍有其他有效執行職位區分「缺少主執行」與「無執行職位」；缺少主執行可提升既有其他執行或選任一有效職位新增為執行及主執行，未處理不得消除警示。
-- 2026-08-18：使用者確認 `22B 自訂`、`23A`、`24A`：所有失效關係都可選擇不再指派；若因此沒有主執行，保留職掌並顯示非阻擋異常（異常名稱後由 `26A` 細分）。修復表不預填目標；`24A` 原採每個異常一列，後由 `36 自訂` 取代為每個職掌一列、異常欄分項呈現。
-- 2026-08-18：使用者確認 `19B 自訂`、`20A 補充`、`21A`：多筆異常在同一張表分別指定目標；顯示同一職掌的其他承擔職位並可選擇不再指派；相同關係自動去重；完整預覽後整批原子套用及復原。
-- 2026-08-18：使用者確認 `16A`、`17A`、`18C`：待重新分配只警示不阻擋版本使用；保留原職位名稱、原部門與關係類型快照；中央異常集合支援跨職掌及跨關係類型多選批次改派。
-- 2026-08-18：使用者確認 `13A`、`14B 自訂`、`15A`：同一職掌為版本內共用資料；刪除關聯職位時不刪職掌或關係，改保留「待重新分配」並在中央頁集中顯示；編輯權限沿用組織版本既有狀態。
-- 2026-08-18：使用者確認 `10B`、`11A`、`12A`：全公司矩陣以職位為列並依五種責任群組列出職掌；各組可手動排序；永久移轉只轉移主執行，來源移出執行，其他關係保持不變。
-- 2026-08-18：使用者確認 `7B`、`8A 補充`、`9A`：提供全公司職掌清單／矩陣及職位細節雙入口；不建立獨立移轉紀錄且現階段不開發職掌比較；刪除只影響目前編輯版本，舊版本保留。
-- 2026-08-18：使用者確認 `4A`、`5A`、`6A`，並補充目前用途是協助總經理與主管規劃全員職掌：三種非執行關係皆允許零至多個職位；執掌採一行名稱加選填說明；各組織版本獨立保存。`6A` 原含比較假設，後由 `8A 補充` 排除於現階段。
-- 2026-08-18：使用者在 HCS 引導模式確認 `1A`、`2 自訂`、`3C`：多執行者但唯一主執行；其餘關係只設定與顯示，不串接送審；允許關係重疊並只提供非阻擋提醒。
-- 2026-08-18：依使用者確認建立 `Brief Ready`；固定無主管預設值、四種明確職位關係與第一階段只做永久移轉。本輪未修改產品程式、spec、ADR、migration、deploy 或 release。
-
 ## DEV-027：OrgMaster 權限與審核治理中心
 
 狀態：完成（`RD Implementation Complete / QA-QC Passed / Historical Local MVP / Target Boundary Superseded by ADR-007`）
@@ -6125,18 +5559,6 @@ DEV-027 的價值是讓管理者在 OrgMaster 用同一治理入口回答：
 - ADR-005 已 Accepted：治理store與organization V5分離，publish保存immutable organization snapshot。
 - 高影響 deferred scope 已以 Phase 2.5～4 capsule、re-entry trigger 與 release gate 收斂，沒有未登錄的跨系統實作授權。
 
-## 變更紀錄
-
-- 2026-08-27：建立 DEV-037 Brief 與 ADR-007，將外部角色／Permission／領域 Approval Policy authority 移回各外部系統；DEV-027／035 保留歷史 local V1 evidence，未修改產品程式或 AI-PDM。
-- 2026-08-27：DEV-037 升級為 `RD Contract Ready`；權威契約位於 `ai-doc/specs/DEV-037-external-role-catalog-assignment-governance.md`。DEV-027 仍為 historical local V1，未修改產品程式或 AI-PDM。
-- 2026-08-27：DEV-037 完成 RD Readiness Review並升級為 `RD Implementation Ready / RD Not Started`；V2 schema、catalog manifest／hash、V1 migration／recovery、API／UI、allowlist、S1～S4 與 High-risk QA／QC 已固定。未修改產品程式或 AI-PDM。
-- 2026-08-27：完成 DEV-037 S1～S4 implementation 與 QA/QC；`122 test files／553 tests`、build、normal Toolbar UI、1440×900／1024×768／390×844、stale catalog、legacy migration、API negative、forbidden scan、AI-PDM before／after unchanged 與 runtime cleanup 均通過；證據：`output/playwright/dev037/manifest.md`。升級為 `RD Implementation Complete / QA-QC Passed / Local Release Gate Pending / OrgMaster Only`，未 deploy／release。
-- 2026-08-26：DEV-035 完成治理角色指派與安全發布閉環；typecheck、governance 7 files／18 tests、full regression 60 files／271 tests、build、API smoke、two-session conflict recovery、1440×900／1024×768／390×844 browser QC 與 temporary runtime cleanup 通過。DEV-027 的 QA-QC 完成狀態恢復；AI-PDM 未修改。
-- 2026-08-18：依使用者要求建立 `Brief Ready`；固定本輪只修改 OrgMaster，AI-PDM 保持唯讀、不修改。
-- 2026-08-18：使用者在 `#引導模式` 確認 `1B 2A`；新增 DEV-027 spec 與 ADR-004，升級為 `RD Contract Ready / Human Confirmed / RD Not Started`。
-- 2026-08-18：完成 OrgMaster-only Phase 1／2 實作；targeted tests 9/9、full regression、build、API smoke、browser QC 與五項 evidence artifacts 通過，狀態更新為 `RD Implementation Complete / QA-QC Passed`。
-- 2026-08-18：完成RD Readiness Gate，新增ADR-005與High-risk QA／QC plan，補齊local V1 schema、API、file allowlist、migration／recovery、UI與evidence，升級為`RD Implementation Ready`；未修改產品程式或AI-PDM。
-
 ## DEV-016：部門刪除改為警示可執行
 
 狀態：完成  
@@ -6187,11 +5609,6 @@ DEV-027 的價值是讓管理者在 OrgMaster 用同一治理入口回答：
 - 若無替代部門時 CTA 仍 disabled、刪除後資料遺失／留下無效部門 ID、任職被關閉，或手機版對話框溢出，停止宣告完成並回送 RD。
 - 必要證據：部門刪除純函式測試、資料型別 build、警示 DOM snapshot、刪除後「未設定部門」與重新指定操作、390×844 尺寸與 console error 掃描。
 
-## 變更紀錄
-
-- 2026-08-12：依使用者指示將無替代部門的阻擋訊息改為 warning；刪除後關聯資料明確寫入 `null` 未設定狀態。
-- 2026-08-12：完成員工／職位重新指定入口、31 項測試與 production build；瀏覽器驗證警示可見、CTA 可用、資料可重新指定且手機版無水平溢出。
-
 ## DEV-012：既有職位手動改部門
 
 狀態：完成  
@@ -6241,11 +5658,6 @@ DEV-027 的價值是讓管理者在 OrgMaster 用同一治理入口回答：
 
 - 若職位改部門造成任職遺失、員工主檔被誤改、下拉可寫入不存在部門，或手機版出現水平溢出，停止宣告完成並回送 RD。
 - 必要證據：職位更新純函式單元測試、`npm run build`、右側屬性與編輯對話框 DOM snapshot、1280×720 與 390×844 尺寸檢查、console error 掃描。
-
-## 變更紀錄
-
-- 2026-08-11：補上既有職位的右側部門選擇與職位編輯對話框部門選擇，兩者共用 `updatePositionInDirectory`。
-- 2026-08-11：25 項測試、production build 通過；瀏覽器驗證右側切換、對話框保存、任職保留與 1280×720／390×844 無水平溢出。
 
 ## DEV-011：同一職位多人任職與任職細節層
 
@@ -6301,12 +5713,6 @@ DEV-027 的價值是讓管理者在 OrgMaster 用同一治理入口回答：
 - 若多人新增取代既有任職、解除操作一次關閉多人、任職類型遺失、節點高度造成連線／卡片重疊，停止宣告完成並回送 RD。
 - 必要證據：assignment 與 position view 單元測試、`npm run build`、多人切換／新增／解除的 DOM snapshot、1440×900 與 390×844 截圖／尺寸檢查、console／可見錯誤掃描。
 
-## 變更紀錄
-
-- 2026-08-11：使用者確認先不設容量限制，採 `allowMultipleAssignees` 二元規則；多人模式不限人數。
-- 2026-08-11：完成 `activeAssignments` 視圖、多人指派演算法、逐人解除、動態節點高度與右側多人任職細節；23 項測試與 build 通過，瀏覽器 targeted QC 證實多人新增、各自顯示與手機版無水平溢出。
-- 2026-08-11：QC 完成；1440×900 與 390×844 均無水平溢出、可見錯誤或 console error，標記 DEV-011 完成。
-
 ## DEV-010：三清單唯一主檔與關聯細節層
 
 狀態：完成  
@@ -6342,11 +5748,6 @@ DEV-027 的價值是讓管理者在 OrgMaster 用同一治理入口回答：
 - [x] 三類清單仍保留搜尋、選取、`⋯` 操作、員工拖曳指派與安全 CRUD。
 - [x] `npm test`（20 項）與 `npm run build` 通過；1440×900 與 390×844 真實瀏覽器畫面無水平溢出或可見錯誤。
 
-## 變更紀錄
-
-- 2026-08-11：將主清單由「名稱＋關聯摘要」收斂為唯一主檔名稱，關聯資料改由右側細節層呈現。
-- 2026-08-11：新增員工／部門細節面板，完成主檔與關聯資料的互相導覽，並通過桌機與手機 viewport 驗證。
-
 ## DEV-009：三清單 UI/UX 互動一致性
 
 狀態：完成  
@@ -6380,11 +5781,6 @@ DEV-027 的價值是讓管理者在 OrgMaster 用同一治理入口回答：
 - [x] 三類資料列均支援 Enter／Space 選取、F2 編輯、Delete 刪除與 ContextMenu／Shift+F10 開啟選單。
 - [x] 操作選單可用 Escape 關閉；員工拖曳指派、職位定位與既有安全刪除確認維持可用。
 - [x] `npm test`（20 項）與 `npm run build` 通過；1440×900 與 390×844 真實瀏覽器檢查無水平溢出或新增的可見錯誤。
-
-## 變更紀錄
-
-- 2026-08-11：將三清單由「右鍵才可發現操作」調整為標題列固定新增、資料列可見 `⋯`，並保留右鍵與鍵盤替代路徑。
-- 2026-08-11：完成共同選取狀態、部門階層搜尋、Enter／Space／F2／Delete／Escape 操作與 1440×900、390×844 瀏覽器驗證。
 
 ## DEV-008：員工、職位、部門資料模型收斂
 
@@ -6422,11 +5818,6 @@ DEV-027 的價值是讓管理者在 OrgMaster 用同一治理入口回答：
 - [x] 職位建立、複製、編輯與刪除不會留下無效職位或目前任職引用；刪除職位會標記 inactive 並關閉目前任職。
 - [x] UI 不提供新增主管或主管插入入口；程式資料型別沒有主管／直線匯報欄位。
 - [x] `npm test` 與 `npm run build` 通過；本機瀏覽器初始畫布、三清單與職位選取無可見 runtime/console error。
-
-## 變更紀錄
-
-- 2026-08-11：依使用者指示先不建立主管關係，將員工、職位、部門與任職配置拆成可追蹤的資料層；部門父子階層獨立於主管關係。
-- 2026-08-11：完成資料模型、任職有效期間演算法、部門循環防呆、三清單與畫布整合；20 項測試與 production build 通過，瀏覽器 smoke check 無可見錯誤。
 
 ## DEV-001：組織架構圖畫布 MVP
 
@@ -6519,24 +5910,6 @@ DEV-027 的價值是讓管理者在 OrgMaster 用同一治理入口回答：
 
 多人協作、資料持久化、匯入／匯出與列印只有在 MVP 編輯手感通過後重新進入規劃；屆時需另補資料所有權、版本衝突與權限契約。目前標記為 `Future Phase Captured / Not Requested`。
 
-## 變更紀錄
-
-- 2026-08-10：由原始需求建立 RD Implementation Ready 契約並開始實作。
-- 2026-08-10：完成 MVP；3 項版面測試、production build、兩個 viewport 與主要瀏覽器互動均通過，乾淨 console 為 0 error / 0 warning。
-- 2026-08-10：依參考圖修正向右展開拓撲；主管上移至子樹頂端，改用垂直幹線向下接水平分支，並補上雙模式截圖證據。
-- 2026-08-10：依使用者截圖收緊自動排版間距，將父子層／同層／根節點間距調整為 `48px`／`18px`／`48px`。
-- 2026-08-10：補強向右展開版面測試，固定驗證第一層子卡片必須接在父卡片下緣之後。
-- 2026-08-10：依最新參考圖調整向右展開，改為父卡片下方稍右移的子卡片堆疊，垂直幹線靠近父卡片左側。
-- 2026-08-10：拖曳改為即時預覽重排，移除卡片上的定位標籤，並以游標畫布座標判斷放開時的目標。
-- 2026-08-10：修正拖曳閃爍；改用同步版面提交並保留未變更節點實例，避免拖曳時整批節點被重建。
-- 2026-08-10：預覽啟動改為明確放置區加連續穩定命中；放開時沿用最後已確認的穩定候選，避免邊界抖動造成預覽與套用結果不一致。
-- 2026-08-10：拖曳預覽改為穩定版面磁吸；拖曳中的原始游標位置不再驅動連線與版面連續重算。
-- 2026-08-10：放置定位改採結構槽位候選；子階使用卡片中央區，同階使用兄弟卡片間隙的插入 index，並加入 120ms 穩定確認與 10px 候選遲滯。
-- 2026-08-10：拖曳未命中穩定槽位時改用游標卡片＋原位藍框雙層呈現；穩定預覽成立後移除藍框，切換至完整自動排版預覽。
-- 2026-08-10：將分支語意由空間方向改為下一階排列軸向，資料欄位改為 `childrenAxis`，UI 改為下層橫排／縱排並加入結構縮圖。
-- 2026-08-10：強化混合排列的非語言辨識；橫排採淺色細線，縱排採低飽和色略粗主幹並加入分支接點，維持畫布美觀與拓撲差異。
-- 2026-08-10：將畫布調整為高密度版；卡片縮至 `176×60px`，父子／同階／根節點間距縮至 `20px`／`6px`／`20px`，並同步縮小線路走道與背景網格。
-
 ## DEV-002：員工清單與多職指派
 
 狀態：完成  
@@ -6596,12 +5969,6 @@ DEV-027 的價值是讓管理者在 OrgMaster 用同一治理入口回答：
 - 若員工拖曳觸發組織節點搬移、同一員工無法多職、拖離造成員工從清單消失，停止宣告完成並回送 RD。
 - 必要證據：assignment 單元測試、既有測試、`npm run build`、本機 URL、兩個 viewport 與拖入／多職／移動／解除的互動截圖。
 
-## 變更紀錄
-
-- 2026-08-10：建立 RD Implementation Ready 契約並開始實作；Spec Impact Preflight 判定為使用者明示的 `Intentional replacement`。
-- 2026-08-10：RD 完成獨立員工資料、員工清單、拖入／移動／解除與快捷指派；3 個 assignment 測試與 6 個既有版面／拖曳測試通過。
-- 2026-08-10：targeted QC 通過；1440×900 與 1024×768 無文件溢出或可見錯誤，並以真實拖曳驗證一人多職、移動、拖離、Undo/redo 與組織節點拖曳回歸。Spec Drift / Convergence Check：`In sync`。
-
 ## DEV-003：職位右鍵選單與複製
 
 狀態：完成  
@@ -6652,13 +6019,6 @@ DEV-027 的價值是讓管理者在 OrgMaster 用同一治理入口回答：
 
 - 若複製帶入員工、下屬、重複 ID、非連續 order，或選單超出 viewport，停止宣告完成並回送 RD。
 - 必要證據：position duplication 單元測試、既有測試、`npm run build`、兩個 viewport、右鍵選單與複製後畫面截圖。
-
-## 變更紀錄
-
-- 2026-08-10：建立 RD Implementation Ready 契約；Spec Impact Preflight 判定 `No conflict`。
-- 2026-08-10：RD 完成職位 context menu、單一職位安全複製、同階 order 順延、鍵盤導覽與 Undo/redo；新增 2 個 duplication 單元測試，連同既有測試共 11 項通過。
-- 2026-08-10：修正複製後標題欄切換職位時的焦點競態，避免未完成的舊草稿誤寫到新選取職位。
-- 2026-08-10：targeted QC 通過；1440×900 與 1024×768 實測右鍵、鍵盤複製、Escape／外部點擊／捲動關閉、Undo/redo 與右下角 viewport 避讓，文件尺寸等於 viewport，console 0 error / 0 warning。Spec Drift / Convergence Check：`In sync`。
 
 ## DEV-004：三類主資料清單與獨立收合
 
@@ -6724,12 +6084,6 @@ DEV-027 的價值是讓管理者在 OrgMaster 用同一治理入口回答：
 - 若新增清單造成員工拖曳回歸、職位清單與組織圖資料分歧、部門計數錯誤、收起後無法重開，或關鍵 viewport 破版，停止宣告完成並回送 RD。
 - 必要證據：directory summary 單元測試、既有測試、`npm run build`、三清單切換／搜尋／收合操作、三個 viewport、DOM 尺寸與 console／可見錯誤掃描。
 
-## 變更紀錄
-
-- 2026-08-10：建立 RD Implementation Ready 契約；Spec Impact Preflight 判定為使用者明示的 `Intentional replacement`，將 DEV-002 的「固定可見員工清單」改為可收合的三類主資料入口。
-- 2026-08-10：RD 完成三類具名切換按鈕、共用清單骨架、職位定位、獨立部門資料與即時部門統計；新增 2 個 department summary 測試，連同既有測試共 13 項通過。
-- 2026-08-10：targeted QC 通過；實測三清單切換、各自搜尋狀態、職位定位、部門轉看員工、員工指派與 Undo 回歸。1440×900 收合後畫布由 846px 增至 1072px，390×844 由 152px 增至 342px；1440×900、1024×768、390×844 均無文件溢出、可見錯誤或 console error。Spec Drift / Convergence Check：`In sync`。
-
 ## DEV-005：三類主資料新增與安全刪除
 
 狀態：完成  
@@ -6778,12 +6132,6 @@ DEV-027 的價值是讓管理者在 OrgMaster 用同一治理入口回答：
 
 - 若刪除造成懸空引用、Undo/redo 無法原子還原關聯資料、三清單操作不一致，或關鍵 viewport 不可操作，停止宣告完成並回送 RD。
 - 必要證據：directory mutation 單元測試、全部既有測試、`npm run build`、三類新增與刪除操作、Undo/redo、三個 viewport、DOM 尺寸與 console／可見錯誤掃描。
-
-## 變更紀錄
-
-- 2026-08-11：建立 RD Implementation Ready 契約；Spec Impact Preflight 判定為使用者明示的 `Intentional replacement`，取代 DEV-004 將三類 CRUD 列為 out of scope 的階段邊界。
-- 2026-08-11：RD 完成三清單一致的標題列新增與資料列刪除；員工刪除原子解除所有任職，部門刪除先轉移員工或在無替代部門時改為未設定部門，職位刪除沿用分支防呆，並整合至統一 Undo/redo 歷史。
-- 2026-08-11：QA/QC 通過；5 個測試檔共 17 項通過，`npm run build` 成功。真實瀏覽器實測新增員工、員工解除任職式刪除、部門重名驗證、部門轉移刪除、職位新增／刪除與 Undo。1440×900、1024×768、390×844 均無文件溢出、可見 runtime error 或 console error；390px 對話框完整位於 viewport 內。Spec Drift / Convergence Check：`In sync`。
 
 ## DEV-006：三類主資料編輯
 
@@ -6837,14 +6185,6 @@ DEV-027 的價值是讓管理者在 OrgMaster 用同一治理入口回答：
 - 若部門改名留下舊名員工引用、任一編輯破壞 ID 或任職關係、Undo/redo 無法原子復原，或 mobile 無法辨識主要操作，停止宣告完成並回送 RD。
 - 必要證據：directory edit 單元測試、全部既有測試、`npm run build`、三類編輯流程與 Undo、三個 viewport 截圖、DOM 溢出、可見錯誤與 console 掃描。
 
-## 變更紀錄
-
-- 2026-08-11：建立 RD Implementation Ready 契約；Spec Impact Preflight 判定為使用者明示的 `Intentional replacement`，取代 DEV-005 將「編輯現有員工或部門」列為 out of scope 的階段邊界。
-- 2026-08-11：RD 完成三類預填編輯對話框與一致的資料列入口；員工編輯保留 ID／任職，職位名稱同步畫布／搜尋／屬性面板，部門改名原子更新全部員工引用，並納入統一 Undo/redo。
-- 2026-08-11：UI QC 修正桌機清單操作區擠壓資料名稱，以及輸入框聚焦時 Escape 無法關閉對話框的鍵盤事件優先序；mobile 保留編輯與刪除並隱藏可替代的次要操作。
-- 2026-08-11：QA/QC 通過；5 個測試檔共 20 項通過，`npm run build` 成功。真實瀏覽器實測三類預填、必填提示、職位搜尋／屬性面板同步、部門重名防呆與員工引用連動、Undo、Escape／背景關閉。1440×900、1024×768、390×844 均無文件水平溢出或可見錯誤，390px 對話框完整位於 viewport 內，console 0 error / 0 warning。Spec Drift / Convergence Check：`In sync`。
-- 2026-08-14：依使用者要求將 `Employee.departmentId` 替換為 `Employee.departmentIds`；新增／編輯員工改用可複選部門清單，員工細節逐項顯示部門，舊 V2 文件載入時自動升級單值欄位；73 項測試、前端 build 與 390×844／1024×768／1440×900 UI smoke 通過。Spec Impact：`Intentional replacement`；Spec Drift：`In sync`。
-
 ## DEV-007：三清單操作收進右鍵選單
 
 狀態：完成  
@@ -6895,12 +6235,6 @@ DEV-027 的價值是讓管理者在 OrgMaster 用同一治理入口回答：
 - 若任一清單失去新增、編輯或刪除可達入口，或鍵盤無法開啟／關閉選單，停止宣告完成並回送 RD。
 - 必要證據：完整測試、`npm run build`、三類右鍵流程、鍵盤開啟／Escape、三個 viewport 截圖、DOM 溢出與 console 掃描。
 
-## 變更紀錄
-
-- 2026-08-11：建立 RD Implementation Ready 契約；Spec Impact Preflight 判定為 `Intentional replacement`，將 DEV-006 的列內動作入口降層至右鍵選單。
-- 2026-08-11：RD 完成共用清單右鍵選單；三類清單的新增、指派／定位／查看、編輯與刪除從第一層列內操作移除，保留資料摘要、搜尋、拖曳與選取。
-- 2026-08-11：QA/QC 通過；5 個測試檔共 20 項通過，`npm run build` 成功。真實瀏覽器驗證空白區新增、三類資料列右鍵操作、Shift+F10、Escape、方向鍵導覽與 1440×900、1024×768、390×844；第一層動作按鈕數為 0、文件無水平溢出、console 0 error / 0 warning。Spec Drift / Convergence Check：`In sync`。
-
 ## DEV-013：樹狀圖節點寬度縮至 60%
 
 狀態：完成  
@@ -6922,12 +6256,6 @@ DEV-027 的價值是讓管理者在 OrgMaster 用同一治理入口回答：
 - 1440×900、1024×768、390×844 無節點重疊、連線斷裂、裁切、水平溢出或可見 runtime／console error。
 - 既有節點拖曳、員工拖入／拖離、收合與選取測試維持通過。
 
-## 變更紀錄
-
-- 2026-08-11：建立局部 UI 幾何調整契約；Spec Impact Preflight：`Compatible exception`，不改變既有資料與互動契約。
-- 2026-08-11：RD 將 `ORG_NODE_WIDTH` 由 176px 調整為 106px，並同步 React Flow wrapper、節點卡片與拖曳 placeholder。
-- 2026-08-11：QA/QC 通過；6 個測試檔共 25 項通過，`npm run build` 成功。1440×900、1024×768、390×844 實測所有節點 CSS 寬度 106px、無節點重疊、無文件水平溢出或可見錯誤，console 0 error / 0 warning。Spec Drift / Convergence Check：`In sync`。
-
 ## DEV-014：移除節點內下層方向圖示
 
 狀態：完成
@@ -6948,12 +6276,6 @@ DEV-027 的價值是讓管理者在 OrgMaster 用同一治理入口回答：
 - 節點改為單欄內容，既有職位／員工文字、收合、拖曳、連線與選取維持可用。
 - 其他工具列或預覽元件仍可使用共用 `ChildrenLayoutPreview`，不做全域刪除。
 - 1440×900、1024×768、390×844 無圖示殘留、節點重疊、文字裁切、水平溢出或可見 runtime／console error。
-
-## 變更紀錄
-
-- 2026-08-11：建立局部 UI 可見內容調整契約；Spec Impact Preflight：`Compatible exception`，保留方向設定資料與互動，只移除節點內非操作圖示。
-- 2026-08-11：RD 移除 `OrgNode` 內 `.org-node__direction` 及其 20px 版面欄位，節點改為單欄內容；工具列／預覽仍保留共用 `ChildrenLayoutPreview`。
-- 2026-08-11：QA/QC 通過；6 個測試檔共 25 項通過，`npm run build` 成功。1440×900、1024×768、390×844 實測 `directionIcons=0`、`directionTitles=0`、節點 CSS 寬度 106px、文字內容寬度 88.4px、無水平溢出或可見錯誤，console 0 error／0 warning。Spec Drift / Convergence Check：In sync。
 
 ## DEV-015：組織圖本機文件操作
 
@@ -7002,14 +6324,6 @@ DEV-027 的價值是讓管理者在 OrgMaster 用同一治理入口回答：
 - 若儲存後重新載入無法讀回、下載檔案缺少資料、或手機版文件入口與工具列重疊，停止宣告完成並回送 RD。
 - 必要證據：文件儲存單元測試、全部既有測試、`npm run build`、三尺寸文件選單截圖、本機文件 API round-trip、兩個 Chrome 視窗同步、兩種實際下載檔案與 console 掃描。
 
-## 變更紀錄
-
-- 2026-08-11：建立本機文件操作契約；Spec Impact Preflight：`Compatible exception`，沿用既有組織狀態與 Undo/redo，只增加持久化與輸出邊界。
-- 2026-08-11：RD 新增版本化 `documentStorage`、頂端 `DocumentMenu`、儲存狀態提示、`Ctrl+S`／`Ctrl+Shift+S` 與本機 JSON 副本／備份下載。
-- 2026-08-11：QA/QC 通過；7 個測試檔共 29 項通過，`npm run build` 成功。三尺寸實測文件選單皆有 3 個動作、選單可見、無水平溢出；儲存後 reload status 為「目前版本已儲存」、副本與備份下載事件成功，console 0 error／0 warning。Spec Drift / Convergence Check：`In sync`。
-- 2026-08-12：依使用者要求補上自動草稿保存；新增 draft key、以時間戳選取較新文件、頁面離開 flush、草稿 fail-closed recovery 與正式儲存後清除草稿；68 項測試與 build 通過。真實瀏覽器已驗證自動保存、重新載入保留、1440×900／390×844 選單與 console 0 error／0 warning。
-- 2026-08-15：DEV-019 將目前文件升為 V3，GET 僅在 V3 不存在時 fallback V2，PUT 只寫 V3 並保留 V2；同內容的跨視窗 revision 不再清空本視窗 Undo history。
-
 ## DEV-017：正式組織圖：職位樹與部門分組整合
 
 狀態：完成（RD 實作；待正式 QA/QC）  
@@ -7051,17 +6365,6 @@ DEV-027 的價值是讓管理者在 OrgMaster 用同一治理入口回答：
 - ADR：已建立，原因為此決策跨資料模型、畫布、drag/layout、文件 migration 與長期擴充邊界。
 - Deferred scope：複雜匯報保留於 RD Contract 的 Future Phase Capsule，不阻擋 V1。
 
-## 變更紀錄
-
-- 2026-08-12：彙整部門清單對齊、部門／職位／階層關係、共用編輯器、部門分組框與 V1 簡化邊界，建立 `Brief Ready` 開發文件。
-- 2026-08-12：Human Confirmed：V1 採單一部門單一連續職位子樹；`departmentId` 與 `parentPositionId` 保持獨立，非法分裂操作以驗證阻擋，不做隱性連動。
-- 2026-08-12：升級為 `RD Contract Ready`；建立 authoritative spec 與 ADR-001，收斂 parent authority、V2 migration、原子 command、UI/UX、QA/QC evidence 與 stop conditions。
-- 2026-08-12：通過 RD Readiness Review，升級為 `RD Implementation Ready`；補齊實際檔案、型別／函式簽章、command defaults、App wiring、group/render、migration recovery、unit/browser test matrix 與 slice gates。
-- 2026-08-12：RD 完成 DEV-017 Slice 1–3 實作；`Position.parentPositionId` 成為唯一主要階層來源，V2 migration、原子 command、Inspector 上級欄位、部門 group layer 與 recovery gate 已接入。
-- 2026-08-12：完成 recovery keyboard gate、legacy position write bypass 移除、MOVE order normalization、department replacement invariant 與 validator/command/storage/group 回歸案例；本地驗證通過 `npm test`（10 files／60 tests）與 `npm run build`。Playwright smoke 覆蓋三尺寸、Inspector 上級編輯、部門清單對齊、非法部門切換就地錯誤與無效文件 recovery gate；三尺寸均無水平溢出，console error 0。狀態維持 `RD Implementation Complete / QA-QC Handoff`。
-- 2026-08-13：Human Confirmed：所有非空部門只使用完整 frame，不採 band/badge fallback；frame 鬆散不能直接判定資料錯誤，資料合法性仍由 connected-subtree invariant 判斷。Spec Impact Preflight：`Intentional replacement`。
-- 2026-08-13：layout 加入跨部門 spacing 與 branch collision resolution，移除 `rendering` variant／band CSS；11 files／68 tests 與 build 通過，三 viewport 實測 frame overlap 0、水平 overflow 0、console error 0。Spec Drift / Convergence Check：`In sync`。
-
 ## DEV-018：部門轉移刪除按鈕可執行與錯誤回饋
 
 狀態：完成  
@@ -7088,10 +6391,6 @@ DEV-027 的價值是讓管理者在 OrgMaster 用同一治理入口回答：
 - [x] 明確轉移產生的部門多區塊狀態可以儲存與重新載入。
 - [x] 其他 command rejection 會在部門刪除對話框顯示可理解原因。
 - [x] `npm test`（64 項）與 `npm run build` 通過。
-
-## 變更紀錄
-
-- 2026-08-12：定位根因為 `DEPARTMENT_DISCONNECTED` 驗證拒絕未被部門刪除對話框呈現；明確轉移改為可套用，並補上錯誤回饋與文件 round-trip 測試。
 
 ## DEV-019：職務兼任風險視覺監控
 
@@ -7128,20 +6427,6 @@ DEV-027 的價值是讓管理者在 OrgMaster 用同一治理入口回答：
 - Spec Impact Preflight：`Intentional replacement`；依使用者本輪指示將二級風險改為低／中／高三級；不改 DEV-002／008／011 assignment 契約，也不改 DEV-017／ADR-001 hierarchy authority。
 - Spec Drift／Convergence Check：`In sync`；無高影響 deferred scope。
 - 2026-08-18 基準更新：`Intentional replacement`；使用者明確核准現行版改為 10 組（高 8／中 2），資料／API／偵測／UI 契約不變。QC 證實規則完整、現況命中 0、草稿隔離、API 200、22 files／158 tests、build 與三 viewport 均通過。
-
-## 變更紀錄
-
-- 2026-08-15：依使用者確認建立 `Brief Ready`；移除責任、期限、例外、狀態與歷程等管理機制，將產品收斂為規則設定、即時偵測與純視覺渲染。與 DEV-002、DEV-008、DEV-011、DEV-017 判定為相容擴充，未修改產品程式。
-- 2026-08-15：完成現況程式與文件契約檢查，建立 authoritative RD Contract；選定 Role pair、純衍生偵測、固定視覺語法與 V3 fail-closed migration，升級為 `RD Contract Ready`。
-- 2026-08-15：完成 implementation readiness review；補齊 repo／file boundary、domain API、App／UI wiring、V3 檔案演算法、S1–S4 gate、RISK-D／S／U executable test matrix 與 QA/QC runtime cleanup，升級為 `RD Implementation Ready`。未修改產品程式。
-- 2026-08-15：使用者要求完成 DEV-019，Spec Impact Preflight 判定 `No conflict`；進入 S1→S4 的 RD／QA／QC 本機開發，未授權 deploy／release。
-- 2026-08-15：完成 Role pair domain、V3 fail-closed migration／V2 preservation、規則設定 overlay、非文字二級外框與互動關係層；加入初始啟用規則作為實際 V3 資料。
-- 2026-08-15：QC 發現並修正「相同內容的多視窗 revision 清空 Undo history」與「取消內嵌表單後 Escape 焦點遺失」；重驗停用、編輯、刪除、拖入、解除、Undo、collapsed counterpart 與三 viewport。
-- 2026-08-15：原版 `npm test` 13 files／98 tests、`npm run build`、console Errors 0／Warnings 0、in-scope HTTP 全 200；5000 runtime 清理完成，protected 4173 HTTP 200。
-- 2026-08-16：依使用者指示將一般／高二級規則改為低／中／高三級；新增低、中、高視覺語法、舊 `warning` → `medium` 載入相容、初次載入自動保存競態修正，現有 16 組規則分類為高 7／中 8／低 1；本輪自動測試、建置與三 viewport QC 通過，DEV-019 恢復完成狀態。
-- 2026-08-16：依使用者要求為每組規則加入選填風險原因；設定介面允許留白，V3 保留既有原因，舊 V3 缺少原因時正規化為空字串；未改變組織圖純 UI 提示、不阻擋設定的邊界。
-- 2026-08-16：依鉦富機械 14 人規模與實際分工重新制定基準；刪除會把必要跨職能誤判為異常的 11 組規則，保留／新增 6 組涉及資金、薪資、採購入帳與最終品質放行的不相容職務（高 4／中 2／低 0）。
-- 2026-08-18：依使用者確認的兼任風險計畫，將現行版基準由 6 組調整為 10 組（高 8／中 2／低 0），新增採購與倉儲、財務覆核、存貨帳實及業務收款等重大不相容組合；未修改草稿、任職、階層或產品程式。
 
 ## DEV-020：組織架構多草稿與版本比較
 
@@ -7264,13 +6549,6 @@ DEV-027 的價值是讓管理者在 OrgMaster 用同一治理入口回答：
 - RD 執行順序已完成：S1 domain／store／migration／API／CAS → S2 hydration／版本切換／獨立 autosave／現行保護 → S3 摘要／差異引擎／比較 UI → S4 QA／QC。
 - 證據：`npm test -- --run`（19 files／126 tests）、`npm run build`、workspace API round-trip、草稿建立／切換／現行維護／2 版比較 browser flow，以及 `output/playwright/dev020-compare.png`；完整 matrix 與 stop conditions 以權威 spec 第 17–19 節為準。
 
-## 變更紀錄
-
-- 2026-08-16：依使用者指定範圍建立 `Brief Ready`；交付止於多草稿、獨立自動儲存、版本切換、現行版保護、多方案摘要、兩版本視覺差異與差異篩選，未修改產品程式。
-- 2026-08-16：Spec Governance 判定為對 DEV-015 的 `Compatible exception`，不改寫 DEV-017 的正式職位樹或 DEV-019 的風險規則契約；Brief 階段不建立額外 spec 或 ADR，發布／回復以 future capsule 保留擴充邊界。
-- 2026-08-16：依使用者要求補上 RD 可實作內容，建立 DEV-020 RD Implementation Contract 與 ADR-002，收斂 current-maintenance、封存／還原、manifest＋每版本獨立文件、CAS、migration、UI mutation gate、比較領域、S1–S4、QA／QC 與 stop conditions；成熟度升為 `RD Implementation Ready`。DEV-021 為 required predecessor，未修改產品程式。
-- 2026-08-16：DEV-021 V4 baseline 完成後執行 DEV-020 S1–S4；完成 workspace manifest／per-version files／CAS、V4 migration、版本 API、獨立 autosave 與跨視窗同步、現行版唯讀／維護 gate、封存／還原、2–5 版摘要與兩版差異 UI；19 files／126 tests、build、API 與 browser flow 通過，DEV-020 升為 `RD Implementation Complete / QA-QC Passed`。
-
 ## DEV-021：主職、兼任與直屬主管路徑（行政核准暫緩）
 
 狀態：已調整完成（直屬主管路徑；行政核准功能暫緩）  
@@ -7321,12 +6599,6 @@ DEV-027 的價值是讓管理者在 OrgMaster 用同一治理入口回答：
 
 實際請假／加班／出差申請、核准狀態、會簽／知會、代理、SLA、通知與稽核屬 `Future Phase Captured / Not Requested`；使用者要求交易功能時另建 DEV，先確認 Auth、資料所有權、法規規則與流程狀態機，不得直接擴張 DEV-021。
 
-## 變更紀錄
-
-- 2026-08-16：使用者以 `1B 2A 3A` 確認 current phase、主管推導與 legacy ambiguity 原則；完成 `RD Implementation Ready` spec。
-- 2026-08-16：完成 DEV-021 Slice 1–4 實作與驗證：V4 canonical model／migration、責任 validator、原子 mutation、行政核准 resolver、員工細節唯一維護入口與衍生標籤；19 個測試檔／126 項通過，build 成功，1440×900／1024×768／390×844 browser QC 通過，未授權 deploy／release。
-- 2026-08-17：依使用者要求暫緩行政核准功能，撤下行政流程路徑與例外核准人 UI／互動，改為唯讀「直屬主管路徑」；新增 direct supervisor resolver／測試，20 個測試檔／129 項通過，1440×900／390×844 browser QC 通過，未授權 deploy／release。
-
 ## DEV-022：左右側欄關閉與快捷鍵一致性
 
 狀態：執行中（RD Implementation Ready／Intentional replacement）  
@@ -7374,11 +6646,6 @@ DEV-027 的價值是讓管理者在 OrgMaster 用同一治理入口回答：
 - Deferred Scope Audit：直接左右欄 toggle shortcut、持久化 panel layout 與全產品 overlay manager 均不在本期，且不阻塞目前實作。
 - 執行邊界：本輪已完成本機 RD／QA／QC；未授權 deploy／release。
 
-## 變更紀錄
-
-- 2026-08-16：完成 `RD Implementation Ready` spec、DEV 索引、文件地圖與 QA/QC handoff；因既有 DEV-021 同步建立，依連續 ID 規則改編為 DEV-022，未覆蓋其他任務。
-- 2026-08-16：完成 DEV-022 S1→S4 實作與驗證；19 files／126 tests、resolver targeted 7／7、build 與 1440×900／1024×768／390×844 browser QC 通過。證據包含三尺寸 screenshot、active-element／DOM target size／overflow／fresh console 0 error／0 warning；temporary 5010 已清理，protected 4173 保持可用。
-
 ## DEV-023：取消組織圖職位 Delete 快捷鍵
 
 狀態：完成（RD Implementation Complete / QA-QC Passed；Intentional replacement 已完成）  
@@ -7419,10 +6686,6 @@ DEV-027 的價值是讓管理者在 OrgMaster 用同一治理入口回答：
 - Spec Impact Preflight：`Compatible exception`；延伸既有畫布快捷鍵契約，明確收窄高風險刪除入口，不改資料、API、權限或版本工作區。
 - ADR：不需要；局部可逆 UI 防誤觸修正。
 - 執行邊界：本輪完成本機 RD／QA／QC；未授權 deploy／release。
-
-## 變更紀錄
-
-- 2026-08-16：依使用者要求取消組織圖選取職位後的 `Delete`／`Backspace` 直接刪除行為；保留右鍵與 Inspector 明確刪除入口，19 files／126 tests、build 與 localhost:5000 畫布操作驗證通過。
 
 ## DEV-024：右上角版本模式狀態顯示
 
@@ -7466,10 +6729,6 @@ DEV-027 的價值是讓管理者在 OrgMaster 用同一治理入口回答：
 - ADR：不需要；局部可逆 UI 狀態呈現。
 - Deferred Scope Audit：未新增模式權限、流程鎖定、操作導覽或跨頁持久化偏好，均不在本期且不阻塞目前實作。
 - 執行邊界：本輪完成本機 RD／QA／QC；未授權 deploy／release。
-
-## 變更紀錄
-
-- 2026-08-16：完成右上角版本模式狀態 pill、響應式樣式與三尺寸瀏覽器 QC；19 files／126 tests、build 通過，未授權 deploy／release。
 
 ## DEV-025：組織層級與垂直層帶排版
 
@@ -7516,21 +6775,6 @@ DEV-027 的價值是讓管理者在 OrgMaster 用同一治理入口回答：
 - ADR：需要，已建立 ADR-003，規範 parent relation 與 vertical band authority 的長期邊界。
 - Deferred Scope Audit：薪資參考、Job Grade、Pay Grade、ReportingLine、多重匯報、發布與部署均不在本期，且不阻塞目前實作。
 - 執行邊界：未授權 deploy／release；protected ProJED 4173 不得停止、重啟或清除。
-
-## 變更紀錄
-
-- 2026-08-17：完成 1B–13B 需求決策、Spec Impact Preflight、ADR-003 與 RD Implementation Ready contract，進入本機實作。
-- 2026-08-17：完成 V5 domain／migration、command invariants、層級主檔與職位 UI、垂直層帶 layout、版本比較及 QA/QC；20 files／142 tests、build 與三 viewport 驗證通過。瀏覽器 QC 的測試改動採隔離回應；初次攔截造成的現行版 mode 變更已精確還原並驗證為 `tree`、4 層、26/26 指派，未 deploy／release。
-- 2026-08-17：依附圖回饋修正 levels layout：保留分支原始 Y 相對位置、同層加入錯落、重疊卡片採固定 20px 間距；新增同層錯落與全圖不重疊 layout 測試，完整回歸為 21 files／150 tests，browser QC 以新截圖通過。
-- 2026-08-17：補上 levels mode 全圖卡片不重疊回歸測試；完整回歸為 21 files／150 tests，build 與既有三 viewport QC 維持通過。
-- 2026-08-17：依使用者新定義調整 levels layout：同層卡片以該層 guide line 為共同 Y 軸起始基準，取消原始 tree Y 差異與刻意錯落；只有水平範圍實際重疊時才向下保留固定 20px 間距，並更新 baseline layout 測試與文件契約。
-- 2026-08-17：依使用者回饋縮小階層間 Y 軸留白：`ORGANIZATION_LEVEL_BAND_GAP` 由 48px 調整為 20px，新增固定層間距回歸驗證，並完成三 viewport compact layout QC。
-- 2026-08-17：依附圖修正橫向 reporting edge 的路徑：分支改在父卡片下緣附近產生，避免跨過同階主管卡片造成「倉儲物流作業員」誤看成連到工務組主管；資料關係仍由 `parentPositionId` 唯一決定，browser DOM 驗證 edge 指向生產部經理。
-- 2026-08-18：完成跨層直報線根因修正：不再由每條 edge 的 target Y 各自決定轉折點，改由父職位依最近直接下屬計算一次 shared branch offset；新增「同父職位的近層與降階直接下屬共用 bendY」回歸測試。完整回歸 21 files／151 tests、build 與三 viewport browser QC 通過。
-- 2026-08-18：依使用者 UI 回饋，將職位設定進度、tree／levels 排版與層級標籤／引導線控制集中移至頂部「顯示設定」入口；左側「層級」面板保留主檔 CRUD／排序。完成 build 與 1440×900／1024×768／390×844 browser QC，未 deploy／release。
-- 2026-08-18：依使用者回饋開放現行版唯讀模式切換顯示設定；唯讀採本次檢視覆寫，不改版本資料、不標記 dirty，編輯／維護模式仍沿用版本保存，完成 21 files／151 tests、build 與三 viewport browser QC。
-- 2026-08-18：依使用者 UI 回饋移除「顯示層級標籤與引導線」勾選入口；保留既有 `organizationLayout.showLevelGuides` 資料與渲染相容性，顯示設定改為僅保留排版模式切換。
-- 2026-08-18：依使用者 UI 回饋調整 levels mode Y 軸間距：跨層 `ORGANIZATION_LEVEL_BAND_GAP` 由 20px 增至 30px（+50%），同層重疊避讓 `ORGANIZATION_LEVEL_NODE_GAP` 由 20px 降至 10px（-50%），新增精確數值回歸測試。
 
 ## DEV-026：職位拖曳命中、磁吸退出與渲染穩定性
 
@@ -7594,21 +6838,10 @@ DEV-027 的價值是讓管理者在 OrgMaster 用同一治理入口回答：
 - Deferred Scope Audit：rAF／drop-zone cache 受量測 gate 控制；ReportingLine、多上級、部門自動搬移、層級自動改派、deploy／release 均不在本期。
 - Git boundary：工作目錄不是 Git repository；以規格檔案邊界、測試與 browser evidence 管制。
 
-## 變更紀錄
-
-- 2026-08-17：完成系統健檢與 RD 主管審查，建立 `RD Implementation Ready` contract；確認 command／candidate 基礎可用，P0 收斂為完整 candidate state、release revalidation、node data reference stability 與可測的 gesture threshold。
-- 2026-08-17：完成 DEV-026 P0 實作；新增 `src/positionDragInteraction.ts` pure state helpers、drag-start geometry snapshot、preview stability／exit hysteresis、strict release validation 與 memoized employee references；補 5 個 drag interaction／geometry regression tests。
-- 2026-08-17：依使用者明確要求執行 `Intentional replacement`，移除專用拖曳把手，改為卡片 pointer gesture／`nodeDragThreshold=6`；完成 21 files／148 tests、production build 與三 viewport browser QC，未 deploy／release。
-- 2026-08-21：依使用者要求調整職掌矩陣「職位」欄寬：workbench table 改用 auto layout，職位欄以 `width: 1%` 搭配 `white-space: nowrap` 依最長職位名稱與內距收斂；執行／審核／協作欄與水平溢出邊界維持不變，完成本機瀏覽器量測。
-- 2026-09-01：DEV-039 完成 paired Duty→ProcessNode strict native evidence 與正式 QA-QC。`ProcessDutyBridge` 只將 source `effectAllowed` 由`copy`對齊既有 target `link`；全新 fixture `draft-4af67fa3-4e33-4644-8768-cb65d4642396`完成完整 native event chain、strict MIME、UI成功結果、API `200`／revision變化／canonical readback與cleanup，artifact=`output/playwright/dev039/F039-S7-E1-duty-process-native-strict.json`。E1四個 minimum directions、E2五案`historyEvidence`與E3兩案均通過正式 QA-QC；full regression `160 files／664 tests passed／1 skipped`、typecheck、build、source scan與文件一致性均通過。DEV-039現為`QA-QC Passed / E4 Candidate Freeze Ready / Authorization Pending`；未取得使用者／PM明確授權前，不commit、merge、deploy或release。
-
 ### DEV-057 / JENFU DEV-014 lifecycle quiescence correction — 2026-10-06
 
 Cloud Run successfully entered MANUAL zero but omitted the previous automatic scaling ceiling. The current candidate fixes only that provider normalization; source/CI/UID/template/traffic/zero-instance checks stay in force. Focused regression 32/32 is local evidence, not L4. Scheduler usage fees and creation/enablement were explicitly accepted; the fixed job is provider-read-back PAUSED. Native 031/011 release, worker enablement, resume and positive lifecycle/session evidence remain OPEN. See [controlled correction](qa/DEV-057-lifecycle-quiescence-normalization-2026-10-06.md). No new main task or approval gate is introduced.
 
-
 ### 2026-10-06 原工作樹草稿本地保存（HISTORY_ONLY）
 
 [DEV-057 草稿收斂／歷史保存](qa/DEV-057-preserved-workspace-drafts-2026-10-06.md)：RECONCILED_HISTORY_ONLY。原 WIP 程式／測試已排除並對齊 protected master；保存時原稿及 SHA manifest 不改，沒有新的產品修正／migration／部署，不改變正式結案或 DEV-122 延期判定。必要 CI 與 review 由本次文件 PR 精確來源證明。
-
-[DEV-075 固定帳號驗收](specs/DEV-075-identity-acceptance.md#固定測試帳號驗收待驗) · Platform DEV-026，P0 並行，尚待實測。
