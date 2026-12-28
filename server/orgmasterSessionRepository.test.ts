@@ -4,23 +4,31 @@ import { createOrgmasterSessionRepository } from './orgmasterSessionRepository'
 
 describe('OrgMaster Principal session authenticatedAt persistence', () => {
   it('reads the local admission proof and live Principal epoch together and rejects partial or malformed data',async()=>{
-    const query=vi.fn().mockResolvedValue({rows:[{admission_valid:true,principal_id:'principal-1',auth_epoch:'7',revoked_before:null}]})
+    const query=vi.fn().mockResolvedValue({rows:[{admission_valid:true,login_active:true,principal_id:'principal-1',auth_epoch:'7',revoked_before:null}]})
     const repository=createOrgmasterSessionRepository({query,end:vi.fn()} as any)
     expect(await repository.readAdmissionState!('session-1')).toEqual({admissionValid:true,principalId:'principal-1',authEpoch:7,revokedBefore:null})
-    expect(query).toHaveBeenCalledExactlyOnceWith('SELECT * FROM orgmaster_core.read_session_admission_snapshot_v1($1::uuid)',['session-1'])
-    for(const rows of [[],[{admission_valid:true,principal_id:'principal-1',auth_epoch:null,revoked_before:null}],[{admission_valid:true,principal_id:'principal-1',auth_epoch:'9007199254740992',revoked_before:null}]]) {
+    expect(query).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("platform_contract.login_active_v1(a.principal_id,a.principal_auth_epoch,'portal')"),['session-1'])
+    const proof={admission_valid:true,principal_id:'principal-1',auth_epoch:'7',revoked_before:null}
+    query.mockResolvedValueOnce({rows:[{...proof,login_active:false}]})
+    await expect(repository.readAdmissionState!('session-1')).resolves.toMatchObject({admissionValid:false})
+    for(const login_active of [null,undefined,'true',1]) {
+      query.mockResolvedValueOnce({rows:[{...proof,login_active}]})
+      await expect(repository.readAdmissionState!('session-1')).rejects.toThrow('invalid session admission state')
+    }
+    for(const rows of [[],[{admission_valid:true,login_active:true,principal_id:'principal-1',auth_epoch:null,revoked_before:null}],[{admission_valid:true,login_active:true,principal_id:'principal-1',auth_epoch:'9007199254740992',revoked_before:null}]]) {
       query.mockResolvedValueOnce({rows});await expect(repository.readAdmissionState!('session-1')).rejects.toThrow('invalid session admission state')
     }
   })
   it.each([
+    [true, 7, null, 'ROLLBACK', false],
     [true, 7, null, 'COMMIT'], [false, 7, null, 'ROLLBACK'],
     [true, 8, null, 'ROLLBACK'], [true, 7, '2026-09-02T12:00:00Z', 'ROLLBACK'],
-  ] as const)('issues the callback and proof atomically, admitted %s epoch %s revoked %s', async (valid, epoch, revoked, finish) => {
+  ] as const)('issues the callback and proof atomically, admitted %s epoch %s revoked %s', async (valid, epoch, revoked, finish, active=true) => {
     const issuedAt = '2026-09-02T12:00:00.000Z', expiresAt = new Date(Date.now() + 60000).toISOString()
     const client = {
       release: vi.fn(),
       query: vi.fn(async (sql: string) => ({ rowCount: 1, rows: [sql.includes('read_session_admission') ?
-        { admission_valid: valid, principal_id: 'principal-1', auth_epoch: epoch, revoked_before: revoked } :
+        { admission_valid: valid, login_active: active, principal_id: 'principal-1', auth_epoch: epoch, revoked_before: revoked } :
         { id: 'session-1', principal_id: 'principal-1', employee_id: 'employee-1', identity_issuer: 'issuer', identity_subject: 'subject',
           session_schema_version: 2, epoch_kind: 'principal', principal_auth_epoch: 7, auth_epoch: 0,
           issued_at: issuedAt, authenticated_at: issuedAt, expires_at: expiresAt, revoked_at: null, assurance_level: 'aal2' }] })),
