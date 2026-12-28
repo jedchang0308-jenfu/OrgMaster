@@ -7,6 +7,8 @@ import {createHash} from 'node:crypto'
 export async function verifySessionAdmissionSnapshots({admin,runtime,connect,handle,actor,check,adapter,platform}) {
   assert.equal(handle.targetClass,'task-owned-local');assert.equal(handle.host,'127.0.0.1')
   await admin.query(await readFile(new URL('../../db/migrations/101_dev057_session_admission_snapshot.sql',import.meta.url),'utf8'))
+  const ai=await readFile(new URL('../../db/migrations/122_dev074_ai_native_sessions.sql',import.meta.url),'utf8')
+  await admin.query('SET ROLE jenfu_orgmaster_migrator;'+ai.slice(ai.indexOf('CREATE TABLE orgmaster_core.ai_connection_barriers_v1'),ai.indexOf('CREATE OR REPLACE FUNCTION orgmaster_core.assert_administration_session_v1'))+'RESET ROLE;')
   const {createOrgmasterSessionRepository,readSessionAdmissionState}=await import('../../server/orgmasterSessionRepository.ts')
   const {createOrgmasterAuthMiddleware}=await import('../../server/orgmasterAuthApi.ts')
   const {createPrincipalAdmissionRepository}=await import('../../server/orgmasterPrincipalAdmissionRepository.ts')
@@ -32,6 +34,20 @@ export async function verifySessionAdmissionSnapshots({admin,runtime,connect,han
     assert.equal(state.authEpoch,created.principalAuthEpoch)
     assert.equal((await admin.query('SELECT * FROM orgmaster_core.session_admission_snapshots_v1 WHERE session_id=$1',[created.id])).rows.length,1)
     await assert.rejects(runtime.query('UPDATE orgmaster_core.session_admission_snapshots_v1 SET generation=0'),{code:'42501'})
+  })
+  await check('DEV-075 only the guarded transaction may use the original AI login source',async()=>{
+    const hash=hashSessionToken(pepper,token),connection='00000000-0000-4000-a000-000000000002'
+    for(const source of ['portal','projed','legacy']) {
+      await runtime.query('BEGIN')
+      try {
+        await runtime.query("INSERT INTO orgmaster_core.ai_app_sessions_v1(token_hash,native_session_id,connection_id,generation,environment,authorization_version) VALUES($1,$2,$3,1,'test',$4)",[hash,created.id,connection,source+':v1'])
+        const admitted=async()=>(await readSessionAdmissionState(runtime,created.id)).admissionValid
+        assert.equal(await admitted(),false)
+        await runtime.query("SELECT orgmaster_core.begin_ai_connection_guard_v1($1,$2,1,'test')",[hash,connection])
+        assert.equal(await admitted(),source==='portal')
+        if(source==='portal')await duringLogout(async()=>assert.equal(await admitted(),false))
+      } finally {await runtime.query('ROLLBACK')}
+    }
   })
   // Probe only the existing canonical projection. Functions are restored by the
   // outer task-owned cluster cleanup, and the probe table is not an auth source.

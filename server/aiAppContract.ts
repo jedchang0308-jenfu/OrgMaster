@@ -11,6 +11,7 @@ export const invokeSchema = z.object({ contractVersion: z.literal(AI_CONTRACT), 
 export const handoffSchema = z.object({ contractVersion: z.literal(AI_CONTRACT), appKey: z.literal(AI_APP), environment: z.string().min(1),
   connectionId: uuid, connectionGeneration:z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   principal: z.object({ principalId: z.string().min(1), employeeId: z.string().min(1), identityIssuer: z.string().min(1), identitySubject: z.string().min(1) }).strict(),
+  loginSource: z.enum(['portal','projed']),
   authEpoch: z.number().int().nonnegative(), authentication: z.object({ authenticatedAt: z.string().datetime(), assuranceLevel: z.enum(['aal1','aal2']), context: z.unknown() }),
   expiresAt: z.string().datetime(),
 }).strict()

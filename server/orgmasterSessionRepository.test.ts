@@ -7,7 +7,7 @@ describe('OrgMaster Principal session authenticatedAt persistence', () => {
     const query=vi.fn().mockResolvedValue({rows:[{admission_valid:true,login_active:true,principal_id:'principal-1',auth_epoch:'7',revoked_before:null}]})
     const repository=createOrgmasterSessionRepository({query,end:vi.fn()} as any)
     expect(await repository.readAdmissionState!('session-1')).toEqual({admissionValid:true,principalId:'principal-1',authEpoch:7,revokedBefore:null})
-    expect(query).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("platform_contract.login_active_v1(a.principal_id,a.principal_auth_epoch,'portal')"),['session-1'])
+    expect(query).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("platform_contract.login_active_v1(a.principal_id,a.principal_auth_epoch,"),['session-1'])
     const proof={admission_valid:true,principal_id:'principal-1',auth_epoch:'7',revoked_before:null}
     query.mockResolvedValueOnce({rows:[{...proof,login_active:false}]})
     await expect(repository.readAdmissionState!('session-1')).resolves.toMatchObject({admissionValid:false})

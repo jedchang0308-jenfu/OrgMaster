@@ -19,7 +19,7 @@ export function isolatedStore():AiAppStore {
     async create(proof,authorizationVersion){return locked(async()=>{if(barriers.has(key(proof.connectionId,proof.connectionGeneration)))throw new AiAppError(401,'connection_revoked')
       const sessionToken=Buffer.from(randomUUID()+randomUUID()).toString('base64url').slice(0,43)
       const native={id:randomUUID(),...proof.principal,authEpoch:0,sessionSchemaVersion:2 as const,epochKind:'principal' as const,principalAuthEpoch:proof.authEpoch,issuedAt:now(),authenticatedAt:proof.authentication.authenticatedAt,expiresAt:proof.expiresAt,revokedAt:null,assuranceLevel:proof.authentication.assuranceLevel}
-      sessions.set(sessionToken,{tokenHash:sessionToken,connectionId:proof.connectionId,generation:proof.connectionGeneration,authorizationVersion,native})
+      sessions.set(sessionToken,{loginSource:proof.loginSource,tokenHash:sessionToken,connectionId:proof.connectionId,generation:proof.connectionGeneration,authorizationVersion,native})
       return {sessionToken,expiresAt:proof.expiresAt,authorizationVersion}})},
     async session(token){const session=sessions.get(token);if(!session)throw new AiAppError(401,'unauthenticated');return session},
     async guard(session,run){return locked(async()=>{if(barriers.has(key(session.connectionId,session.generation)))throw new AiAppError(401,'connection_revoked');if(Date.parse(session.native.expiresAt)<=Date.now())throw new AiAppError(401,'session_expired');return run()})},

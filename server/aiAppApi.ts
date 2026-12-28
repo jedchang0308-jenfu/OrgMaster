@@ -133,7 +133,9 @@ export function createAiAppMiddleware(runtime:AiAppRuntime|undefined):Connect.Ne
       if(url.pathname==='/api/ai/v1/sessions'&&request.method==='POST'){
         const parsed=validated(establish,input)
         timing?.mark('exchange')
-        const handoff=validated(handoffSchema,await runtime.exchange(parsed.handoffCode))
+        const proof=handoffSchema.safeParse(await runtime.exchange(parsed.handoffCode))
+        if(!proof.success)throw new AiAppError(503,'source_unavailable')
+        const handoff=proof.data
         if(handoff.environment!==runtime.environment)throw new AiAppError(409,'contract_mismatch')
         if(Date.parse(handoff.expiresAt)<=Date.now()||Date.parse(handoff.authentication.authenticatedAt)>Date.now()+3000)throw new AiAppError(401,'session_expired')
         timing?.mark('authority')
