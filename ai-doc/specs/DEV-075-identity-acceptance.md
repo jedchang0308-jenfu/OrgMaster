@@ -8,7 +8,7 @@
 
 **唯一任用入口**　接來源站生效角色及範圍查詢，批次輸入形成獨立任用，普通任用預覽確認即生效。驗職位不自授、跨範圍不串權、限時代理不可轉授且隨來源縮減。子站失聯仍能發起撤銷，禁止擴權。保留管理與財務控制，不同步資源清單或逐筆業務明細。
 
-一般登入不依賴專站。提供精確本人資格與任用版本，驗停復職及先撤後發。相容期保留 PDM、FMS 的 STG 開關、Platform OIDC 傳輸及必要回執，財務 AI 不隨之開通。
+**本站登入**　[原生入口](../../server/orgmasterAuthApi.ts)與[治理寫入](../../server/orgmasterGovernanceWriteActor.ts)共用 [readSessionAdmissionState](../../server/orgmasterSessionRepository.ts)。原查詢增驗工作階段綁定的本人及世代，呼叫 `login_active_v1`（`portal`），再驗本站資格、撤銷時間及任用版本。治理異動在原交易內重驗，失聯不寫入。相容期保留 PDM、FMS 的 OIDC 派送及必要回執。
 
 [七站分工與順序](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#autonomy-p0) · [共同規則與授權決策](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#operating-decisions)
 
@@ -18,14 +18,14 @@
 
 | 核對項目 | 本站條件 |
 | --- | --- |
-| 環境 | 依 [DEV-040](DEV-040-jenfu-platform-entitlement-user-integration.md#dev075-scoped-login) 比對登入資格、現行角色、任用範圍、代理、期限與派送。017 與 145 的函式及讀權一致，只涵蓋該入口。另核對實際使用的帳號映射、現行治理讀取及相容回退。生效角色可直接任用，必要撤權缺證時不能以任用寫入結案。 |
+| 環境 | 依 [DEV-040](DEV-040-jenfu-platform-entitlement-user-integration.md#dev075-scoped-login) 比對資格、角色、任用、代理、期限與派送。017／145 只涵蓋登入資格，另核對生效資料、身分映射與目標站查詢。任用寫入不代替撤銷回執。 |
 | 續用與拒絕 | TEST-05 暫停時阻斷舊登入及 AI。復職後須重新核身，僅恢復有效任用及原同意，已解除、撤銷或到期者不恢復。另驗離職終止、延遲與重送。 |
 | 身分 | 沿用 TEST-01，驗一個身分只綁一個 Google 帳號，換綁保留永久識別，工作與個人不併帳，核對非管理資格。外部核准不建立員工。P1 TEST-05 停用與復職後舊交接仍拒絕。正式名單隔離須含財務可任用與代理候選。 |
 | 原生權限 | 一般 PDM 角色移除手動採用。顯示、推薦、預檢、任用、恢復、代理均以 PDM 有效版判定。有效任用直接適用已發布角色，原任用保留歷史版本，代理另核現版可代理資格。驗跨版新角色、舊任用代理、過時畫面拒絕、來源故障可撤權。不得跳過損壞任用或發布無關草稿。 |
 
 [TEST-02、03 職掌實測與回收](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#parity-p0)只涵蓋指定任用。主管頭銜不授予其他人員的資料權。
 
-**授權查詢**　按本人及目標站讀有效資料。一般登入不展開各站角色，工作區同步未變時不重載完整治理文件。現行讀取與原讀法在同一快照下須得出相同資格、任用版本及拒絕結果，碰到權限不足或資料矛盾不得改走較寬鬆的路。重現逾時時對照原查詢、鎖等待及同時開啟工作區的影響，發布通知缺表另查。
+**查詢與切換**　一般登入不展開各站角色。Portal 清單只取本人，支援限定目標的 SSO 只取該站，PDM 以生效任用解析範圍。工作區版本未變不重載治理文件。STG 生效資料對照 019，映射、入口與 PDM 讀取對照 020。在同一快照比較現行及候選結果，包含無權、多人映射、代理到期、撤權與版本不符。舊讀法限相容版，禁止查詢失敗後降級。切換後以同時開啟工作區及 PDM 重登重現原逾時，分辨查詢耗時、鎖等待與通知缺件。
 
 ## DEV-075 正式登入與撤權遷移
 
