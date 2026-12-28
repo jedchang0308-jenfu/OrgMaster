@@ -92,6 +92,17 @@ export async function installLoginEligibilityFixture(admin) {
   assert.equal(staging.slice(staging.indexOf(reader)).trim(),scoped.slice(scoped.indexOf(reader),scoped.indexOf('COMMIT;')).trim())
   // Exercise the exact ledger extension on our disposable database. Leave
   // the actual staging target guard intact for the deployment runner.
+  const plans=(await migration('staging/018_dev075_staging_login_plans')).replaceAll('\r\n','\n')
+  for (const [file,start,end] of [
+    ['109_dev057_accounts_function_plan_cache','DO $accounts_plan$','$accounts_plan$;'],
+    ['121_dev057_login_publication_inputs','ALTER FUNCTION orgmaster_core.read_employee_mapping_candidates_v1',';'],
+    ['142_release_notice_v1','CREATE TABLE orgmaster_core.release_notice_v1','TO jenfu_orgmaster_runtime;'],
+  ]) {
+    assert.ok(plans.includes(fragment((await migration(file)).replaceAll('\r\n','\n'),start,end)),file)
+  }
+  const exercise=plans.slice(plans.indexOf('-- Ledger extension'))
+  // The account evaluator is a stub; the mapping reader is real. Verify
+  // rollback on drift before applying the same ledger and owner DDL.
   const constraint=previous.match(/ALTER TABLE orgmaster_core\.staging_schema_migrations ADD CONSTRAINT staging_migration_name_pair_v16 CHECK [^;]+;/)[0]
   await admin.query(`BEGIN;
     CREATE TABLE orgmaster_core.staging_schema_migrations(version text,name text);
@@ -99,7 +110,30 @@ export async function installLoginEligibilityFixture(admin) {
     INSERT INTO orgmaster_core.staging_schema_migrations VALUES ('dev023-staging-release-016','016_dev023_staging_release_jfs9001.sql');
     ${staging.slice(staging.indexOf('-- Ledger extension'),staging.indexOf(reader))}
     INSERT INTO orgmaster_core.staging_schema_migrations VALUES ('dev023-staging-scoped-login-017','017_dev023_staging_scoped_login.sql');
-    ROLLBACK;`)
+    SET LOCAL ROLE jenfu_orgmaster_migrator;
+    CREATE FUNCTION orgmaster_core.evaluate_pdm_accounts_v1(text,text,text,boolean,timestamptz,boolean)
+      RETURNS int LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS 'SELECT 1';
+    RESET ROLE;
+    SAVEPOINT before_plans;
+    ALTER FUNCTION orgmaster_core.read_employee_mapping_candidates_v1(text,timestamptz,boolean)
+      SET join_collapse_limit=5;`)
+  await assert.rejects(admin.query(exercise),/STAGING_MAPPING_PLAN_PREDECESSOR_DRIFT/)
+  await admin.query(`ROLLBACK TO before_plans;
+    ALTER TABLE orgmaster_core.staging_schema_migrations OWNER TO jenfu_orgmaster_migrator;
+    SET LOCAL ROLE jenfu_orgmaster_migrator;
+    ${exercise}
+    INSERT INTO orgmaster_core.staging_schema_migrations VALUES
+      ('dev075-staging-login-plans-018','018_dev075_staging_login_plans.sql');`)
+  const {rows}=await admin.query(`SELECT generation::int, event_id IS NULL AS inactive,
+    has_column_privilege('jenfu_orgmaster_runtime','orgmaster_core.release_notice_v1','scope','SELECT') AS readable,
+    has_table_privilege('jenfu_orgmaster_runtime','orgmaster_core.release_notice_v1','UPDATE') AS writable,
+    (SELECT 'plan_cache_mode=force_custom_plan'=ANY(proconfig) FROM pg_proc WHERE oid=
+      'orgmaster_core.evaluate_pdm_accounts_v1(text,text,text,boolean,timestamptz,boolean)'::regprocedure) AS custom,
+    (SELECT 'join_collapse_limit=4'=ANY(proconfig) FROM pg_proc WHERE oid=
+      'orgmaster_core.read_employee_mapping_candidates_v1(text,timestamptz,boolean)'::regprocedure) AS bounded
+    FROM orgmaster_core.release_notice_v1`)
+  assert.deepEqual(rows,[{generation:0,inactive:true,readable:true,writable:false,custom:true,bounded:true}])
+  await admin.query('ROLLBACK')
   await admin.query(scoped)
 }
 

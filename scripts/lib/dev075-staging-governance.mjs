@@ -1,0 +1,151 @@
+import {readFileSync} from 'node:fs'
+import {createHash} from 'node:crypto'
+
+const root=new URL('../../db/migrations/',import.meta.url)
+const read=path=>readFileSync(new URL(path+'.sql',root),'utf8').replaceAll('\r\n','\n')
+function section(source,first,last) {
+  const start=source.indexOf(first),end=source.indexOf(last,start+first.length)
+  if(start<0||end<0||source.lastIndexOf(first)!==start) throw Error('Governance migration drift: '+first)
+  return source.slice(start,end+last.length)
+}
+
+// Keep the source DDL in the owner migrations. Never replay unrelated
+// directory, ERP, finance, visibility or assignment policy changes in STG.
+export function stagingGovernance() {
+  const name='019_dev075_staging_current_governance'
+  const guard=read('staging/'+name)
+  const inputs=read('115_dev057_current_governance_inputs')
+  const compact=read('117_dev057_current_governance_read')
+  const login=read('121_dev057_login_publication_inputs')
+  const ddl=[
+    section(inputs,'LOCK TABLE orgmaster_core.persistence_authority','$full$;'),
+    section(compact,'ALTER TABLE orgmaster_core.current_governance_input_v1','GRANT EXECUTE ON FUNCTION orgmaster_core.read_current_governance_document_v1() TO jenfu_orgmaster_runtime;'),
+    section(login,'DO $metadata$','REVOKE ALL ON FUNCTION orgmaster_core.login_publication_v1() FROM PUBLIC;'),
+    section(inputs,'CREATE OR REPLACE FUNCTION orgmaster_core.evaluate_pdm_accounts_v1','$function$;')
+  ].join('\n')
+  const marker="DO $$ BEGIN RAISE EXCEPTION 'STAGING_GOVERNANCE_REQUIRES_OWNER_BUNDLE'; END $$;"
+  if(guard.split(marker).length!==2)throw Error('Invalid STG governance guard')
+  const sql=guard.replace(marker,()=>ddl)
+  return {sql,checksum:createHash('sha256').update(sql).digest('hex'),name:name+'.sql',version:'dev075-staging-governance-019'}
+}
+
+// Called by the existing scoped STG job. Compare multisets inside PostgreSQL.
+// The job receives only digests and reports no identity, document or grant.
+export async function applyStagingGovernance(client,bundle,revision,action='rehearse') {
+  const {sql,checksum,name,version}=bundle
+  if(!['apply','rehearse'].includes(action)||!/^[0-9a-f]{40}$/.test(revision)
+    ||(await import('node:crypto')).createHash('sha256').update(sql).digest('hex')!==checksum)throw Error('INPUT')
+  const fingerprint=async()=> (await client.query(`
+    SELECT encode(sha256(convert_to(jsonb_build_array(
+      orgmaster_core.read_administration_publication_v1(),
+      (SELECT jsonb_agg(to_jsonb(a) ORDER BY to_jsonb(a)) FROM orgmaster_contract.v_active_principal_accounts_v1 a),
+      (SELECT jsonb_agg(to_jsonb(g) ORDER BY to_jsonb(g)) FROM orgmaster_contract.read_ai_pdm_principal_effective_grants_v6() g)
+    )::text,'UTF8')),'hex') AS value`)).rows[0].value
+  await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE')
+  try {
+    const cut=sql.indexOf('-- Ledger extension')
+    if(cut<0)throw Error('LEDGER')
+    await client.query(sql.slice(0,cut))
+    const before=await fingerprint()
+    await client.query(sql.slice(cut))
+    if(!before||before!==await fingerprint())throw Error('AUTHORITY_DRIFT')
+    const result=await client.query(`SELECT document IS NOT NULL AND revision ~ '^[0-9a-f]{64}$' AS compact
+      FROM orgmaster_core.read_current_governance_document_v1()`)
+    if(result.rowCount!==1||!result.rows[0].compact)throw Error('MISSING_PROJECTION')
+    await client.query('INSERT INTO orgmaster_core.staging_schema_migrations(version,name,source_sha256,source_revision) VALUES($1,$2,$3,$4)',[version,name,checksum,revision])
+    await client.query(action==='apply'?'COMMIT':'ROLLBACK')
+    return {action,compact:true,sameAuthority:true}
+  } catch(error) {
+    await client.query('ROLLBACK').catch(()=>{})
+    throw error
+  }
+}
+
+// Production SQL only. 009 already installed the private administration reader.
+// 113's session and PDM rewrites are independent of the two portal readers.
+export function stagingPortal() {
+  const name='020_dev075_staging_portal_readers'
+  const guard=read('staging/'+name)
+  const scope=read('092_dev057_projet_scoped_principal_admission')
+  const reuse=read('113_dev057_login_statement_reuse')
+  // Adapt 092 on the private copy only. The STG administration view and
+  // existing publication/account evaluators must not be replaced.
+  const native=section(scope,'scoped_native text := $native$','$native$;')
+  const adapt=section(scope,'prior := grants;',"RAISE EXCEPTION 'PROJET_ADMIN_GRANTS_PREDECESSOR_DRIFT';")
+  const portal=section(read('104_dev057_principal_portal_visibility'),'DO $ordinary$','TO jenfu_platform_runtime;')
+  const anchor='original_name text; reader text;'
+  if(portal.split(anchor).length!==2)throw Error('Unexpected admin source')
+  const session="    'orgmaster_core.read_session_principals_for_principal_v1(text)'::regprocedure,\n"
+  const shared=section(reuse,'DO $shared$','$shared$;')
+  if(shared.split(session).length!==2)throw Error('Unexpected session dependency')
+  const ddl=[
+    section(scope,'DO $scope$','$mapping$;'),
+    section(read('096_dev057_target_login_readers'),'CREATE FUNCTION orgmaster_contract.read_portal_target_visibility_v1','TO jenfu_platform_runtime;'),
+    section(read('097_dev057_scoped_user_directory'),'DO $batch$','orgmaster_core.read_user_directory_profiles_batch_v1(text[]) FROM PUBLIC;'),
+    portal.replace(anchor,()=>anchor+' prior text; grants text:=body; '+native)
+      .replace('BEGIN\n  IF strpos(body,source)=0',()=>`BEGIN
+  ${adapt}
+  END IF;
+  body:=replace(grants,'JOIN native ON',scoped_native);
+  IF strpos(body,source)=0`),
+    // The private 092 fragment hasn't been round-tripped through pg_get_viewdef.
+    section(reuse,'DO $admin$','$admin$;').replace(
+      "grants.grant_payload ->> 'principalId'::text, NULL::text, NULL::text, false",
+      "grants.grant_payload->>'principalId',NULL,NULL,false"),
+    shared.replace(session,''),
+    section(reuse,'DO $target$','$target$;')
+  ].join('\n')
+  const marker="DO $$ BEGIN RAISE EXCEPTION 'STAGING_PORTAL_REQUIRES_OWNER_BUNDLE'; END $$;"
+  if(guard.split(marker).length!==2)throw Error('Invalid STG portal guard')
+  const sql=guard.replace(marker,()=>ddl)
+  return {sql,checksum:createHash('sha256').update(sql).digest('hex'),name:name+'.sql',version:'dev075-staging-portal-020'}
+}
+
+// No application can see these names before a coordinated cutover.
+// Compare both directions including duplicates, returning no identity or grants.
+export async function applyStagingPortal(client,bundle,revision,action='rehearse') {
+  if(!['rehearse','apply'].includes(action)||!/^[0-9a-f]{40}$/.test(revision))throw Error('INPUT')
+  const {sql,checksum}=bundle
+  if((await import('node:crypto')).createHash('sha256').update(sql).digest('hex')!==checksum)throw Error('INPUT')
+  const snapshot=async()=> (await client.query(`
+    SELECT encode(sha256(convert_to(jsonb_build_array(
+      (SELECT jsonb_agg(to_jsonb(m) ORDER BY to_jsonb(m)) FROM orgmaster_contract.v_active_principal_mappings_v1 m),
+      (SELECT jsonb_agg(to_jsonb(v) ORDER BY to_jsonb(v)) FROM orgmaster_contract.v_portal_app_visibility_v1 v),
+      (SELECT jsonb_agg(to_jsonb(g) ORDER BY to_jsonb(g)) FROM orgmaster_contract.read_ai_pdm_principal_effective_grants_v6() g)
+    )::text,'UTF8')),'hex') AS value`)).rows[0].value
+  await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE')
+  try {
+    const cut=sql.indexOf('-- Ledger extension')
+    if(cut<0)throw Error('LEDGER')
+    await client.query(sql.slice(0,cut))
+    const before=await snapshot()
+    await client.query(sql.slice(cut))
+    if(!before||before!==await snapshot())throw Error('AUTHORITY_DRIFT')
+    const result=await client.query(`
+      WITH ids AS MATERIALIZED (
+        SELECT DISTINCT principal_id,principal_issuer,principal_subject
+        FROM orgmaster_contract.v_active_principal_mappings_v1
+      ), old AS MATERIALIZED (
+        SELECT i.principal_id,v.application_id,v.principal_issuer,v.principal_subject,v.assignment_version,v.visibility_state
+        FROM ids i JOIN orgmaster_contract.v_portal_app_visibility_v1 v USING(principal_issuer,principal_subject)
+      ), scoped AS MATERIALIZED (
+        SELECT i.principal_id,v.* FROM ids i CROSS JOIN LATERAL
+          orgmaster_contract.read_portal_principal_visibility_v1(i.principal_id,i.principal_issuer,i.principal_subject) v
+      )
+      SELECT EXISTS(SELECT FROM old) AND NOT EXISTS(
+        (TABLE old EXCEPT ALL TABLE scoped) UNION ALL (TABLE scoped EXCEPT ALL TABLE old)
+      ) AS equivalent,
+      NOT EXISTS(SELECT FROM (SELECT DISTINCT principal_id FROM ids) i
+        CROSS JOIN (VALUES ('ai-pdm'),('financial-management-system'),('grease-trap')) app(id)
+        CROSS JOIN LATERAL orgmaster_contract.read_portal_target_visibility_v1(i.principal_id,app.id) t
+        WHERE t.application_id IS DISTINCT FROM app.id OR t.authorization_version IS NULL
+          OR t.authorization_version !~ '^[0-9a-f]{64}$' OR t.visibility_state IS DISTINCT FROM 'visible') AS valid`)
+    if(!result.rows[0].equivalent||!result.rows[0].valid)throw Error('AUTHORITY_DRIFT')
+    await client.query('INSERT INTO orgmaster_core.staging_schema_migrations(version,name,source_sha256,source_revision) VALUES($1,$2,$3,$4)',[bundle.version,bundle.name,checksum,revision])
+    await client.query(action==='apply'?'COMMIT':'ROLLBACK')
+    return {action,...result.rows[0],sameAuthority:true}
+  } catch(error) {
+    await client.query('ROLLBACK').catch(()=>{})
+    throw error
+  }
+}
