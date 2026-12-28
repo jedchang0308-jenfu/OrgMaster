@@ -30,6 +30,12 @@ export async function verifyStagingDirectory(fixture){
     assert.ok(directory.users.length)
     return JSON.stringify(directory,(k,v)=>k==='observed_at'?null:v)
   }
+  // ProJet-only principals use a separate runtime call outside the directory definer.
+  const readBatch=async()=> (await runtime.query(
+    'SELECT principal_id FROM orgmaster_contract.read_principal_employee_relationships_v1($1::text[]) ORDER BY principal_id',
+    [[targetUser.principalId]])).rows
+  const expectedBatch=await readBatch()
+  assert.deepEqual(expectedBatch,[{principal_id:targetUser.principalId}])
   const before=new Map()
   for(const app of [null,'orgmaster','ai-pdm','financial-management-system','projed'])before.set(app,await read(app))
   const {sql}=stagingDirectory()
@@ -40,7 +46,9 @@ export async function verifyStagingDirectory(fixture){
     readers.reverse().map(fn=>'DROP FUNCTION '+fn+';').join('\n')+
     'REVOKE EXECUTE ON FUNCTION orgmaster_contract.read_principal_employee_relationships_v1(text[]) FROM jenfu_orgmaster_runtime; COMMIT')
   await assert.rejects(runtime.query(q,[actor,null]),{code:'42883'})
+  await assert.rejects(readBatch(),{code:'42501'})
   await admin.query('BEGIN; SET LOCAL ROLE jenfu_orgmaster_migrator;'+ddl+'COMMIT')
+  assert.deepEqual(await readBatch(),expectedBatch)
   for(const [app,expected] of before)assert.ok(expected===await read(app),'Directory drift: '+app)
   await assert.rejects(runtime.query(q,[{},null]),/IDENTITY_CONTEXT_REQUIRED/)
   await assert.rejects(runtime.query('SELECT orgmaster_core.current_directory_fms_v4()'),{code:'42501'})
