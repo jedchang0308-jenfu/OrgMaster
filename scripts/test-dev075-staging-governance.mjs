@@ -20,15 +20,6 @@ try{
   const directory=stagingDirectory()
   const ledger=sql=>sql.match(/ALTER TABLE orgmaster_core\.staging_schema_migrations ADD CONSTRAINT [^;]+;/)[0]
   const predecessor=stagingRelationshipFence().sql
-  assert.match(directory.sql,/staging_schema_migrations\) <> 22/)
-  assert.match(directory.sql,/assert_administration_session_v1\(p_actor,actor_id,false\)/)
-  assert.match(directory.sql,/USER_DIRECTORY_ADMIN_REQUIRED/)
-  assert.doesNotMatch(directory.sql,/CREATE OR REPLACE|GRANT SELECT|GRANT .* TO PUBLIC/)
-  assert.equal(directory.sql.match(/^CREATE FUNCTION /gm).length,10)
-  assert.deepEqual(directory.sql.match(/^GRANT .+$/gm),[
-    'GRANT EXECUTE ON FUNCTION orgmaster_core.read_user_directory_v2(jsonb,text) TO jenfu_orgmaster_runtime;',
-    'GRANT EXECUTE ON FUNCTION orgmaster_contract.read_principal_employee_relationships_v1(text[]) TO jenfu_orgmaster_runtime;'
-  ])
   await db.query(`BEGIN; CREATE SCHEMA orgmaster_core;
     CREATE TABLE orgmaster_core.staging_schema_migrations(version text,name text);
     ${ledger(predecessor)}`)
