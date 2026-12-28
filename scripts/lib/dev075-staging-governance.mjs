@@ -228,3 +228,15 @@ export function stagingDirectory() {
   const sql=guard.replace(marker,()=>ddl)
   return {sql,checksum:createHash('sha256').update(sql).digest('hex'),name:name+'.sql',version:'dev075-staging-directory-023'}
 }
+
+export function stagingPortalAdmin(){
+  const name='024_dev075_staging_portal_admin'
+  const guard=read('staging/'+name)
+  const marker="DO $$ BEGIN RAISE EXCEPTION 'STAGING_PORTAL_ADMIN_REQUIRES_OWNER_BUNDLE'; END $$;"
+  const portal=section(read('138_dev070_unified_platform_super_admin'),'DO $portal$','END $portal$;')
+  const anchor="  body:=rtrim(old_sql,"
+  if(guard.split(marker).length!==2||portal.split(anchor).length!==2)throw Error('Unexpected portal source')
+  const rejectRepeat="  IF strpos(old_sql,'super_admin_for_app_v1')>0 THEN RAISE EXCEPTION 'STAGING_PORTAL_ADMIN_ALREADY_PRESENT'; END IF;"
+  const sql=guard.replace(marker,()=>portal.replace(anchor,()=>rejectRepeat+'\n'+anchor))
+  return {sql,checksum:createHash('sha256').update(sql).digest('hex'),name:name+'.sql',version:'dev075-staging-portal-admin-024'}
+}

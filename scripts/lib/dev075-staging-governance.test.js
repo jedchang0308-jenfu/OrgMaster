@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {test} from 'vitest'
-import {stagingDirectory} from './dev075-staging-governance.mjs'
+import {stagingDirectory,stagingPortalAdmin} from './dev075-staging-governance.mjs'
 
 // Required source QC runs without sibling checkouts or a managed database.
 test('STG directory keeps the admin check and exposes only the two runtime readers',()=>{
@@ -17,4 +17,12 @@ test('STG directory keeps the admin check and exposes only the two runtime reade
   const readers=[...directory.sql.matchAll(/^CREATE FUNCTION (orgmaster_core\.\w+)\(/gm)].map(m=>m[1])
   const privateReaders=[...directory.sql.matchAll(/^REVOKE ALL ON FUNCTION (orgmaster_core\.\w+)\([^)]*\) FROM PUBLIC,jenfu_orgmaster_runtime;$/gm)].map(m=>m[1])
   assert.deepEqual(privateReaders,readers)
+})
+
+test('Portal inherits the owner 138 projection without adding roles or grants',()=>{
+  const {sql}=stagingPortalAdmin()
+  assert.match(sql,/staging_schema_migrations\) <> 23/)
+  assert.match(sql,/g.grant_payload->>'applicationId'<>'erp-hcm'/)
+  assert.match(sql,/a.employee_status='active'/)
+  assert.doesNotMatch(sql,/\b(?:GRANT|INSERT|UPDATE|DELETE)\b/i)
 })

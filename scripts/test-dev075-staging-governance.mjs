@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {stagingDirectory,stagingGovernance,stagingRelationshipFence} from './lib/dev075-staging-governance.mjs'
+import {stagingPortalAdmin,stagingDirectory,stagingGovernance,stagingRelationshipFence} from './lib/dev075-staging-governance.mjs'
 import {startDisposablePostgres} from './lib/dev014-disposable-postgres.mjs'
 
 const read=p=>readFileSync(new URL('../db/migrations/staging/'+p,import.meta.url),'utf8')
@@ -28,7 +28,10 @@ try{
   for(const [,v,n] of prior)await db.query('INSERT INTO orgmaster_core.staging_schema_migrations VALUES($1,$2)',[v,n])
   await db.query(directory.sql.slice(directory.sql.indexOf('-- Ledger extension'),directory.sql.indexOf('CREATE FUNCTION')))
   await db.query('INSERT INTO orgmaster_core.staging_schema_migrations VALUES($1,$2)',[directory.version,directory.name])
-  await assert.rejects(db.query("INSERT INTO orgmaster_core.staging_schema_migrations VALUES('wrong',$1)",[directory.name]),{code:'23514'})
+  const portalAdmin=stagingPortalAdmin()
+  await db.query(portalAdmin.sql.slice(portalAdmin.sql.indexOf('-- Ledger extension'),portalAdmin.sql.indexOf('DO $portal$')))
+  await db.query('INSERT INTO orgmaster_core.staging_schema_migrations VALUES($1,$2)',[portalAdmin.version,portalAdmin.name])
+  await assert.rejects(db.query("INSERT INTO orgmaster_core.staging_schema_migrations VALUES('wrong',$1)",[portalAdmin.name]),{code:'23514'})
   await db.query('ROLLBACK')
   await db.query(`BEGIN;
     CREATE ROLE jenfu_orgmaster_migrator;

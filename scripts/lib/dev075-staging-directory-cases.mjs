@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {readdir,readFile} from 'node:fs/promises'
 import {createAdministrativeHumanFixture,createAdditionalAdministrationTargetFixture,drainAdministrationFixtureEvents} from './dev070-administration-postgres-fixture.mjs'
-import {stagingDirectory} from './dev075-staging-governance.mjs'
+import {stagingDirectory,stagingPortalAdmin} from './dev075-staging-governance.mjs'
 
 // Extend the synthetic governance fixture only. Its owner inputs include 100.
 // Compare the same runtime login and data before/after the STG repair.
@@ -53,4 +53,29 @@ export async function verifyStagingDirectory(fixture){
   await assert.rejects(runtime.query(q,[{},null]),/IDENTITY_CONTEXT_REQUIRED/)
   await assert.rejects(runtime.query('SELECT orgmaster_core.current_directory_fms_v4()'),{code:'42501'})
   await assert.rejects(runtime.query(q,[{...ordinary.actor,principalId:ordinary.principalId},null]),/USER_DIRECTORY_ADMIN_REQUIRED/)
+
+  // Reconstruct STG 009 and the pre-ERP reader name in this disposable fixture only.
+  const points=await readFile(new URL('staging/009_dev023_staging_app_readers.sql',root),'utf8')
+  const start=points.indexOf('CREATE FUNCTION orgmaster_core.super_admin_apps_v1')
+  const end='REVOKE ALL ON FUNCTION orgmaster_core.super_admin_for_app_v1(text,text) FROM PUBLIC;'
+  assert.ok(start>=0 && points.indexOf(end)>start)
+  const old=(await admin.query("SELECT pg_get_functiondef('orgmaster_contract.read_portal_app_visibility_administration_v1()'::regprocedure) ddl")).rows[0].ddl
+  await admin.query('BEGIN; SET LOCAL ROLE jenfu_orgmaster_migrator;'+points.slice(start,points.indexOf(end)+end.length)+
+    old.replace('read_portal_app_visibility_administration_v1','read_portal_app_visibility_before_erp_v1')+
+    '; REVOKE ALL ON FUNCTION orgmaster_contract.read_portal_app_visibility_before_erp_v1() FROM PUBLIC; COMMIT')
+  const visible=async(who,wrong=false)=>{
+    const {principal_id,identity_issuer,identity_subject}=(await runtime.query(
+      'SELECT principal_id,identity_issuer,identity_subject FROM orgmaster_core.app_sessions WHERE id=$1',[who.sessionId])).rows[0]
+    return (await platform.query("SELECT 1 FROM orgmaster_contract.read_portal_principal_visibility_v1($1,$2,$3) WHERE application_id='financial-management-system'",
+      [principal_id,identity_issuer,wrong?'wrong-subject':identity_subject])).rowCount
+  }
+  assert.equal(await visible(actor),0)
+  const portal=stagingPortalAdmin().sql
+  const apply=portal.slice(portal.indexOf('DO $portal$'))
+  await admin.query('BEGIN; SET LOCAL ROLE jenfu_orgmaster_migrator;'+apply+'COMMIT')
+  assert.equal(await visible(actor),1)
+  assert.equal(await visible(actor,true),0)
+  assert.equal(await visible(ordinary.actor),0)
+  await assert.rejects(admin.query('BEGIN; SET LOCAL ROLE jenfu_orgmaster_migrator;'+apply),/STAGING_PORTAL_ADMIN_ALREADY_PRESENT/)
+  await admin.query('ROLLBACK')
 }
