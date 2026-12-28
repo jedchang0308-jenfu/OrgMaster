@@ -66,15 +66,28 @@ export async function applyStagingGovernance(client,bundle,revision,action='rehe
 export function stagingPortal() {
   const name='020_dev075_staging_portal_readers'
   const guard=read('staging/'+name)
+  const scope=read('092_dev057_projet_scoped_principal_admission')
   const reuse=read('113_dev057_login_statement_reuse')
+  // Adapt 092 on the private copy only. The STG administration view and
+  // existing publication/account evaluators must not be replaced.
+  const native=section(scope,'scoped_native text := $native$','$native$;')
+  const adapt=section(scope,'prior := grants;',"RAISE EXCEPTION 'PROJET_ADMIN_GRANTS_PREDECESSOR_DRIFT';")
+  const portal=section(read('104_dev057_principal_portal_visibility'),'DO $ordinary$','TO jenfu_platform_runtime;')
+  const anchor='original_name text; reader text;'
+  if(portal.split(anchor).length!==2)throw Error('Unexpected admin source')
   const session="    'orgmaster_core.read_session_principals_for_principal_v1(text)'::regprocedure,\n"
   const shared=section(reuse,'DO $shared$','$shared$;')
   if(shared.split(session).length!==2)throw Error('Unexpected session dependency')
   const ddl=[
-    section(read('092_dev057_projet_scoped_principal_admission'),'DO $scope$','$mapping$;'),
+    section(scope,'DO $scope$','$mapping$;'),
     section(read('096_dev057_target_login_readers'),'CREATE FUNCTION orgmaster_contract.read_portal_target_visibility_v1','TO jenfu_platform_runtime;'),
     section(read('097_dev057_scoped_user_directory'),'DO $batch$','orgmaster_core.read_user_directory_profiles_batch_v1(text[]) FROM PUBLIC;'),
-    section(read('104_dev057_principal_portal_visibility'),'DO $ordinary$','TO jenfu_platform_runtime;'),
+    portal.replace(anchor,()=>anchor+' prior text; grants text:=body; '+native)
+      .replace('BEGIN\n  IF strpos(body,source)=0',()=>`BEGIN
+  ${adapt}
+  END IF;
+  body:=replace(grants,'JOIN native ON',scoped_native);
+  IF strpos(body,source)=0`),
     section(reuse,'DO $admin$','$admin$;'),
     shared.replace(session,''),
     section(reuse,'DO $target$','$target$;')
