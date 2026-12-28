@@ -27,6 +27,7 @@ interface ToolbarProps {
   autoSavePending: boolean
   autoSaveError: boolean
   saveTracking?: string
+  onStopTracking?: () => void
   onSave: () => void
   onSaveCopy: () => void
   onBackup: () => void
@@ -66,6 +67,7 @@ export function Toolbar({
   autoSavePending,
   autoSaveError,
   saveTracking,
+  onStopTracking,
   onSave,
   onSaveCopy,
   onBackup,
@@ -142,6 +144,7 @@ export function Toolbar({
           autoSavePending={autoSavePending}
           autoSaveError={autoSaveError}
           saveTracking={saveTracking}
+          onStopTracking={onStopTracking}
           mutationAllowed={workspaceMutationAllowed}
           onSave={onSave}
           onSaveCopy={onSaveCopy}

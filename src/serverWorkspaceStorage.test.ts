@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { checkPendingWorkspaceSave, workspaceSaveTracking, loadWorkspaceIndex, loadWorkspaceVersion, saveWorkspaceDocument } from './serverWorkspaceStorage'
+import { checkPendingWorkspaceSave, workspaceSaveTracking, stopSaveTracking, loadWorkspaceIndex, loadWorkspaceVersion, saveWorkspaceDocument } from './serverWorkspaceStorage'
 import { sections, type SectionTags } from './workspace/sections'
 import { createWorkspaceManifest } from './versionWorkspace'
 import { createOrgDocumentFile, orgStateSignature } from './documentStorage'
@@ -73,6 +73,27 @@ describe('first workspace read', () => {
     expect(storage.size).toBe(0)
     expect(await save()).toMatchObject({status:'loaded'})
     expect(request.mock.calls.map(([,init])=>init.method)).toEqual(['PUT','PUT'])
+  })
+  it('allows explicit local release only after a matching read, with no write replay', async () => {
+    const storage = new Map<string,string>()
+    vi.stubGlobal('sessionStorage', { getItem: storage.get.bind(storage), setItem: storage.set.bind(storage), removeItem: storage.delete.bind(storage) })
+    vi.stubGlobal('navigator', { locks: { request: (_key: string, _opt: unknown, fn: (lock: object) => unknown) => fn({}) } })
+    const methods: string[] = []
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      methods.push(init.method ?? 'GET')
+      if (init.method === 'PUT') throw Error('lost')
+      return Response.json({version, document})
+    })
+    await saveWorkspaceDocument(version.id,document,'rev-0','current-maintenance',undefined,'actor-a')
+    const msg = await workspaceSaveTracking(version.id,'actor-a')
+    const stop = (actor: string, rev: string, clean = true) => stopSaveTracking(version.id,actor,rev,msg,()=>clean)
+    expect(await stop('actor-b',version.revision)).toBe(false)
+    expect(await stop('actor-a',version.revision,false)).toBe(false)
+    expect(await stop('actor-a','different')).toBe(false)
+    expect(storage.size).toBe(1)
+    expect(await stop('actor-a',version.revision)).toBe(true)
+    expect(storage.size).toBe(0)
+    expect(methods).toEqual(['PUT','GET','GET','GET'])
   })
   it('checks a lost acknowledgement without submitting new input or replaying the write', async () => {
     const storage = new Map<string, string>()

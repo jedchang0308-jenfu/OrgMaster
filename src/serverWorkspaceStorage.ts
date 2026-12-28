@@ -159,6 +159,28 @@ export async function workspaceSaveTracking(id: string, actor: string) {
   } catch { return '' }
 }
 
+// An absent receipt never proves failure. Only a clean, explicitly reviewed,
+// same-revision page can stop local tracking. Never replay a PUT or infer success.
+export async function stopSaveTracking(id: string, actor: string, revision: string, message: string, stillClean: () => boolean) {
+  try {
+    const key = await receiptKey(actor, id)
+    const digest = pendingDigest(key)
+    if (!digest || !/^[a-f0-9]{64}$/.test(digest) || pendingSave(digest).message !== message || !globalThis.navigator?.locks) return false
+    return await navigator.locks.request(key, { ifAvailable: true }, async lock => {
+      if (!lock || !stillClean() || writesBlocked()) return false
+      const response = await orgMasterPermissionFetch(`${SERVER_WORKSPACE_API}/versions/${encodeURIComponent(id)}`, {
+        cache: 'no-store', headers: { 'X-OrgMaster-Save-Check': digest, 'X-OrgMaster-Expected-Actor': encodeURIComponent(actor) }, signal: AbortSignal.timeout(30000),
+      })
+      if (!response.ok || response.headers.has('X-OrgMaster-Save-Confirmed') || response.headers.has('X-OrgMaster-Save-Superseded')) return false
+      const result = versionResponse(await readJson(response), id)
+      if (result.status !== 'loaded' || result.value.version.revision !== revision || !stillClean() ||
+          writesBlocked() || pendingDigest(key) !== digest) return false
+      clearReceipt(key, digest)
+      return !pendingDigest(key)
+    })
+  } catch { return false }
+}
+
 export async function checkPendingWorkspaceSave(id: string, actor: string) {
   try {
     const key = await receiptKey(actor, id)
