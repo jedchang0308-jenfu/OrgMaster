@@ -103,12 +103,24 @@ export function stagingPortal() {
 
 // No application can see these names before a coordinated cutover.
 // Compare both directions including duplicates, returning no identity or grants.
-export async function rehearseStagingPortal(client,bundle) {
+export async function applyStagingPortal(client,bundle,revision,action='rehearse') {
+  if(!['rehearse','apply'].includes(action)||!/^[0-9a-f]{40}$/.test(revision))throw Error('INPUT')
   const {sql,checksum}=bundle
   if((await import('node:crypto')).createHash('sha256').update(sql).digest('hex')!==checksum)throw Error('INPUT')
-  await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ')
+  const snapshot=async()=> (await client.query(`
+    SELECT encode(sha256(convert_to(jsonb_build_array(
+      (SELECT jsonb_agg(to_jsonb(m) ORDER BY to_jsonb(m)) FROM orgmaster_contract.v_active_principal_mappings_v1 m),
+      (SELECT jsonb_agg(to_jsonb(v) ORDER BY to_jsonb(v)) FROM orgmaster_contract.v_portal_app_visibility_v1 v),
+      (SELECT jsonb_agg(to_jsonb(g) ORDER BY to_jsonb(g)) FROM orgmaster_contract.read_ai_pdm_principal_effective_grants_v6() g)
+    )::text,'UTF8')),'hex') AS value`)).rows[0].value
+  await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE')
   try {
-    await client.query(sql)
+    const cut=sql.indexOf('-- Ledger extension')
+    if(cut<0)throw Error('LEDGER')
+    await client.query(sql.slice(0,cut))
+    const before=await snapshot()
+    await client.query(sql.slice(cut))
+    if(!before||before!==await snapshot())throw Error('AUTHORITY_DRIFT')
     const result=await client.query(`
       WITH ids AS MATERIALIZED (
         SELECT DISTINCT principal_id,principal_issuer,principal_subject
@@ -129,6 +141,11 @@ export async function rehearseStagingPortal(client,bundle) {
         WHERE t.application_id IS DISTINCT FROM app.id OR t.authorization_version IS NULL
           OR t.authorization_version !~ '^[0-9a-f]{64}$' OR t.visibility_state IS DISTINCT FROM 'visible') AS valid`)
     if(!result.rows[0].equivalent||!result.rows[0].valid)throw Error('AUTHORITY_DRIFT')
-    return {action:'rehearse',...result.rows[0]}
-  } finally {await client.query('ROLLBACK')}
+    await client.query('INSERT INTO orgmaster_core.staging_schema_migrations(version,name,source_sha256,source_revision) VALUES($1,$2,$3,$4)',[bundle.version,bundle.name,checksum,revision])
+    await client.query(action==='apply'?'COMMIT':'ROLLBACK')
+    return {action,...result.rows[0],sameAuthority:true}
+  } catch(error) {
+    await client.query('ROLLBACK').catch(()=>{})
+    throw error
+  }
 }
