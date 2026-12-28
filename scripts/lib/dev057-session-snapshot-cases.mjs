@@ -4,7 +4,7 @@ import {createServer} from 'node:http'
 import {performance} from 'node:perf_hooks'
 import {createHash} from 'node:crypto'
 
-export async function verifySessionAdmissionSnapshots({admin,runtime,connect,handle,actor,check}) {
+export async function verifySessionAdmissionSnapshots({admin,runtime,connect,handle,actor,check,adapter,platform}) {
   assert.equal(handle.targetClass,'task-owned-local');assert.equal(handle.host,'127.0.0.1')
   await admin.query(await readFile(new URL('../../db/migrations/101_dev057_session_admission_snapshot.sql',import.meta.url),'utf8'))
   const {createOrgmasterSessionRepository,readSessionAdmissionState}=await import('../../server/orgmasterSessionRepository.ts')
@@ -14,6 +14,7 @@ export async function verifySessionAdmissionSnapshots({admin,runtime,connect,han
   const {assertCurrentGovernanceWriteActor}=await import('../../server/orgmasterGovernanceWriteActor.ts')
   const {hashSessionToken}=await import('../../server/orgmasterAuthCookies.ts')
   const session=(await runtime.query('SELECT * FROM orgmaster_core.app_sessions WHERE id=$1',[actor.sessionId])).rows[0]
+  const duringLogout=await adapter.installPortalLoginFixture({handle,platform,session})
   const token='isolated-session-snapshot-token',pepper='isolated-session-snapshot-pepper'
   let apiQueries=[]
   const counted={query(sql,args){apiQueries.push(sql);return runtime.query(sql,args)}}
@@ -59,6 +60,14 @@ export async function verifySessionAdmissionSnapshots({admin,runtime,connect,han
       assert.equal(apiQueries.filter(sql=>sql.includes('read_session_admission_snapshot_v1')).length,5)
       assert.equal(apiQueries.filter(sql=>sql.includes('v_orgmaster_session_principals_v2')).length,0)
       console.log(JSON.stringify({check:'DEV057-normal-api',samples:5,elapsedMs:performance.now()-started,queryCount:apiQueries.length,canonicalExpansions:await probe(),expected:'two reads per request; heartbeat UPDATE may add one per minute'}))
+      await duringLogout(async()=>{
+        assert.equal((await fetch(base+'/api/protected',{headers:{cookie:'orgmaster_session='+token}})).status,401)
+        assert.equal(businessReads,5)
+        await runtime.query('BEGIN')
+        try {
+          await assert.rejects(assertCurrentGovernanceWriteActor(counted,writerActor,true),{code:'IDENTITY_CONTEXT_REQUIRED'})
+        } finally {await runtime.query('ROLLBACK')}
+      })
     } finally {server.closeAllConnections();await new Promise(done=>server.close(done))}
   })
   await check('DEV-057 writer helper retains exact session locking and reuses the same transaction snapshot/epoch',async()=>{

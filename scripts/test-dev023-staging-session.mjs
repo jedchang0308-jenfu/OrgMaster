@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readSessionAdmissionState } from '../server/orgmasterSessionRepository.ts'
 import { readFile } from 'node:fs/promises'
 import { createDisposablePostgresManager } from './lib/dev014-disposable-postgres.mjs'
 
@@ -56,6 +57,22 @@ try {
     return identity.rowCount
   }
   assert.equal(await check('',true),1)
+  // Keep the native snapshot valid while the independent Portal proof changes.
+  const readAdmission=()=>readSessionAdmissionState(db,'00000000-0000-4000-a000-000000000001')
+  await db.query(`GRANT USAGE ON SCHEMA platform_contract TO jenfu_orgmaster_runtime;
+    CREATE FUNCTION platform_contract.login_active_v1(text,bigint,text)
+      RETURNS boolean LANGUAGE sql AS 'SELECT $1=''p'' AND $2=1 AND $3=''portal'' AND current_setting(''test.portal_active'')=''yes''';
+    REVOKE ALL ON FUNCTION platform_contract.login_active_v1(text,bigint,text) FROM PUBLIC;
+    SET ROLE jenfu_orgmaster_runtime`)
+  await assert.rejects(readAdmission(),{code:'42501'})
+  await db.query(`SET ROLE jenfu_orgmaster_migrator;
+    GRANT EXECUTE ON FUNCTION platform_contract.login_active_v1(text,bigint,text) TO jenfu_orgmaster_runtime;
+    SET ROLE jenfu_orgmaster_runtime; SET test.portal_active='yes'`)
+  assert.equal((await readAdmission()).admissionValid,true)
+  await db.query("SET test.portal_active='no'")
+  assert.equal((await readAdmission()).admissionValid,false)
+  await db.query('SET ROLE jenfu_orgmaster_migrator')
+  console.log('DEV075_PORTAL_PASS missing execute denied, active allowed, inactive denied at unchanged epoch')
   assert.equal(await check("INSERT INTO orgmaster_core.accounts SELECT principal_issuer,principal_subject,'other','other',employee_status,contract_version,mapping_version,published_at FROM orgmaster_core.accounts",false),2)
   await check("DELETE FROM orgmaster_core.accounts WHERE principal_id='other'",true)
   await check("UPDATE orgmaster_core.accounts SET employee_status='inactive'",false)
