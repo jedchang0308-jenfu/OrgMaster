@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -384,6 +385,21 @@ export async function createWorkspaceDraft(
   }))
 }
 
+// Use only the two server-validated CAS snapshots. Mixed changes retain full invalidation.
+export function workspaceSaveReason(previous: OrgDocumentFile, next: OrgDocumentFile) {
+  const fallback = 'workspace_version_save'
+  if (previous.kind !== 'document' || next.kind !== 'document') return fallback
+  const before = previous.state.employees
+  const after = next.state.employees
+  if (before.length !== after.length) return fallback
+  const index = before.findIndex((employee, i) => employee.status !== after[i].status)
+  if (index < 0 || before[index].id !== after[index].id) return fallback
+  const restored = after.slice()
+  restored[index] = { ...after[index], status: before[index].status }
+  if (!isDeepStrictEqual(previous.state, { ...next.state, employees: restored })) return fallback
+  return after[index].status === 'inactive' ? 'employee_suspended_v1' : 'employee_reinstated_v1'
+}
+
 type WorkspaceSaveInput = OrgDocumentFile | ((current: WorkspaceDocumentResult) => Promise<OrgDocumentFile>)
 
 // Stored inside the same CAS artifact, stripped by parseOrgDocument before projection.
@@ -467,7 +483,7 @@ export async function saveWorkspaceVersionUnlocked(
       await writePersistenceArtifacts([{
         artifactKey: `orgmaster-versions/${versionId}.json`, artifactKind: 'workspace-version', localPath: versionPath(rootDirectory, versionId),
         payload: payload as unknown as Record<string, unknown>, raw: `${JSON.stringify(payload, null, 2)}\n`, expectedRevision: current.version.revision,
-      }], { updatedBy, reasonCode: 'workspace_version_save' })
+      }], { updatedBy, reasonCode: workspaceSaveReason(current.document, parsed.document) })
     } catch (error) {
       if (error instanceof OrgmasterPersistenceError && error.code === 'PERSISTENCE_REVISION_CONFLICT') throw new WorkspaceStoreError('VERSION_CONFLICT')
       throw error
