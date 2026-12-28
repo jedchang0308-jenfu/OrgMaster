@@ -11,6 +11,7 @@ interface DocumentMenuProps {
   autoSavePending: boolean
   autoSaveError: boolean
   saveTracking?: string
+  onStopTracking?: () => void
   onSave: () => void
   onSaveCopy: () => void
   onBackup: () => void
@@ -31,6 +32,7 @@ export function DocumentMenu({
   autoSavePending,
   autoSaveError,
   saveTracking,
+  onStopTracking,
   onSave,
   onSaveCopy,
   onBackup,
@@ -100,6 +102,9 @@ export function DocumentMenu({
             <button type="button" role="menuitem" disabled={paused} onClick={() => run(onSave)}>
               <Save size={15} /><span>{saveTracking ? '查詢儲存結果' : autoSaveError ? '重試儲存' : '儲存'}</span><kbd>Ctrl+S</kbd>
             </button>
+            {saveTracking && !isDirty && onStopTracking && <button type="button" role="menuitem" disabled={paused} onClick={() => run(onStopTracking)}>
+              <span>停止追蹤這筆儲存</span>
+            </button>}
             <button type="button" role="menuitem" disabled={paused} onClick={() => run(onSaveCopy)}>
               <Copy size={15} /><span>存副本</span>
             </button>

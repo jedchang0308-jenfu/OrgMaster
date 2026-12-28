@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {stagingGovernance} from './lib/dev075-staging-governance.mjs'
+import {stagingGovernance,stagingRelationshipFence} from './lib/dev075-staging-governance.mjs'
 import {startDisposablePostgres} from './lib/dev014-disposable-postgres.mjs'
 
 const read=p=>readFileSync(new URL('../db/migrations/staging/'+p,import.meta.url),'utf8')
@@ -53,6 +53,48 @@ try{
   assert.deepEqual((await one('SELECT orgmaster_core.read_administration_publication_v1() p')).p,active)
   assert.deepEqual((await one('SELECT document FROM orgmaster_core.read_current_governance_document_v1()')).document.publishedVersions,[active])
   assert.equal((await one("SELECT orgmaster_core.login_publication_v1()#>'{policy,identityLinks}' links")).links,null)
+  const bundle=stagingRelationshipFence()
+  const original=read('../088_dev057_central_employee_relationship.sql').replaceAll('\r\n','\n')
+  const nested=read('../103_dev057_managed_refresh_relationship_fence.sql')
+  const ddl=bundle.sql.slice(bundle.sql.indexOf('CREATE FUNCTION orgmaster_contract.read_principal_employee_relationships_v1'))
+  await db.query(`
+    RESET ROLE;
+    CREATE SCHEMA projed_contract AUTHORIZATION jenfu_orgmaster_migrator;
+    SET LOCAL ROLE jenfu_orgmaster_migrator;
+    CREATE TABLE orgmaster_core.projed_principal_admissions(google_subject text PRIMARY KEY,principal_id text,status text);
+    CREATE TABLE orgmaster_core.mapping(pid text PRIMARY KEY,eid text);
+    CREATE TABLE orgmaster_core.revoked(subject text);
+    CREATE FUNCTION projed_contract.invalidate_google_sessions_v1(text) RETURNS void LANGUAGE sql AS
+      'INSERT INTO orgmaster_core.revoked VALUES($1)';
+    CREATE FUNCTION orgmaster_core.read_employee_mapping_candidates_batch_v1(text[],timestamptz,boolean)
+      RETURNS TABLE(principal_id text,employee_id text,mapping_version bigint,relationship_source text)
+      LANGUAGE sql STABLE AS $$SELECT pid,eid,1::bigint,'CENTRAL' FROM orgmaster_core.mapping WHERE pid=ANY($1)$$;
+    ${original.slice(original.indexOf('CREATE FUNCTION orgmaster_core.fence_projed_employee_relationships_v1()'),original.indexOf('DO $triggers$'))}
+    ${nested.slice(nested.indexOf('DO $fence$'),nested.indexOf('COMMIT;'))}
+    ${ddl}
+    CREATE TRIGGER check_before BEFORE INSERT OR UPDATE OR DELETE ON orgmaster_core.mapping
+      FOR EACH STATEMENT EXECUTE FUNCTION orgmaster_core.fence_projed_employee_relationships_v1();
+    CREATE TRIGGER check_after AFTER INSERT OR UPDATE OR DELETE ON orgmaster_core.mapping
+      FOR EACH STATEMENT EXECUTE FUNCTION orgmaster_core.fence_projed_employee_relationships_v1();
+    INSERT INTO orgmaster_core.mapping SELECT 'p'||i,'e'||i FROM generate_series(1,8)i;
+    INSERT INTO orgmaster_core.projed_principal_admissions SELECT 'g'||i,'p'||i,CASE WHEN i=8 THEN 'inactive' ELSE 'active' END FROM generate_series(1,8)i;
+    UPDATE orgmaster_core.mapping SET eid=eid;
+    DELETE FROM orgmaster_core.mapping WHERE pid IN ('p5','p8');
+  `)
+  const revoked=async()=> (await db.query('SELECT subject FROM orgmaster_core.revoked')).rows.map(x=>x.subject)
+  assert.deepEqual(await revoked(),['g5'])
+  await db.query("INSERT INTO orgmaster_core.mapping VALUES('p2','different') ON CONFLICT(pid) DO UPDATE SET eid=excluded.eid")
+  assert.deepEqual(await revoked(),['g5','g2','g2'])
+  await db.query('SAVEPOINT guarded')
+  await db.query('DROP FUNCTION projed_contract.invalidate_google_sessions_v1(text)')
+  await assert.rejects(db.query("DELETE FROM orgmaster_core.mapping WHERE pid='p1'"),/PROJED_REVOCATION_CONTRACT_UNAVAILABLE/)
+  await db.query('ROLLBACK TO guarded')
+  await db.query("UPDATE orgmaster_core.projed_principal_admissions SET principal_id='' WHERE google_subject='g3'")
+  await assert.rejects(db.query('UPDATE orgmaster_core.mapping SET eid=eid'),/PROJED_EMPLOYEE_RELATIONSHIP_BATCH_INCOMPLETE/)
+  await db.query('ROLLBACK TO guarded')
+  await assert.rejects(db.query(ddl.slice(ddl.indexOf('DO $fence$'))),/PREDECESSOR_DRIFT/)
+  await db.query('ROLLBACK TO guarded')
+  console.log('PASS batch fence, upsert, inactive exclusion, missing contract, incomplete proof and predecessor drift')
   await db.query('SAVEPOINT original')
   await db.query("UPDATE orgmaster_core.persistence_artifacts SET payload=jsonb_set(payload,'{publishedVersions,1,policy,identityLinks,0,status}','\"disabled\"')")
   assert.deepEqual(await accounts(),[])
