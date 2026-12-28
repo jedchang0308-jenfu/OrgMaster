@@ -39,6 +39,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.resetAllMocks()
   visibility = 'visible'
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true)
   vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility as DocumentVisibilityState)
   loadIndex.mockResolvedValue({ status: 'loaded', value: index })
   loadVersion.mockResolvedValue({ status: 'loaded', value: incoming })
@@ -81,6 +82,21 @@ describe('workspace server synchronization', () => {
     expect(loadIndex).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(1)
     expect(loadIndex).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not poll if the window lost focus before hydration finished', async () => {
+    vi.mocked(document.hasFocus).mockReturnValue(false)
+    start()
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(loadIndex).not.toHaveBeenCalled()
+    vi.mocked(document.hasFocus).mockReturnValue(true)
+    window.dispatchEvent(new Event('focus'))
+    window.dispatchEvent(new Event('focus'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(loadIndex).toHaveBeenCalledTimes(1)
+    window.dispatchEvent(new Event('blur'))
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(loadIndex).toHaveBeenCalledTimes(1)
   })
 
   it('starts hidden without reads and resumes once despite repeated visible events', async () => {
