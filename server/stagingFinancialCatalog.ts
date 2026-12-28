@@ -71,7 +71,8 @@ async function verifyTarget(actor:GovernanceActorContext) {
 function publish(document:GovernanceDocumentV3,source:GovernanceOrgSource,actor:GovernanceActorContext,receipt:Receipt,previewHash:string) {
   const before=initial(document)
   const at=new Date().toISOString()
-  const policy={...before.policy,applications:[...before.policy.applications,app]}
+  // Register the catalog only. Activating an app changes managed-login invalidation targets.
+  const policy=before.policy
   const catalogs=[...before.externalRoleCatalogs,receipt.catalog]
   const payload={kind:'assignment-governance-v3' as const,policy,externalRoleCatalogs:catalogs,
     organizationSnapshot:buildOrganizationSnapshot(source,at),effectState:'not-synchronized' as const}
@@ -79,7 +80,7 @@ function publish(document:GovernanceDocumentV3,source:GovernanceOrgSource,actor:
     publishedByPrincipalId:actor.principalId,publishReason:reason,hashFormat:GOVERNANCE_PUBLICATION_HASH_FORMAT,snapshotHash:publicationSnapshotHash(payload)}
   const draft=document.draft
   let next:GovernanceDocumentV3={...document,activePolicyVersionId:version.id,publishedVersions:[...document.publishedVersions,version],
-    draft:{...draft,basePolicyVersionId:version.id,updatedAt:at,applications:draft.applications.some(entry=>entry.id===FMS)?draft.applications:[...draft.applications,app]}}
+    draft:{...draft,basePolicyVersionId:version.id,updatedAt:at}}
   next=appendGovernanceAudit(next,{commandId:receipt.operationId,reason,type:action},actor,{
     action,entityType:'financialCatalogRelease',entityId:receipt.catalog.catalogVersion,beforeHash:before.snapshotHash,
     afterHash:publicationSnapshotHash({previewHash,receipt,published:version.snapshotHash})},at)
