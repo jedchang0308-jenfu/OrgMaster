@@ -166,7 +166,8 @@ test('STG only, same revalidated Google root, CAS and one baseline without chang
     const active=observed.document.publishedVersions.at(-1)!
     if(active.kind!=='assignment-governance-v3') throw Error()
     expect(active.externalRoleCatalogs).toEqual([...previous.externalRoleCatalogs,catalog])
-    expect(active.policy).toEqual({...previous.policy,applications:[...previous.policy.applications,expect.objectContaining({id:fms})]})
+    expect(active.policy).toEqual(previous.policy)
+    expect(observed.document.draft.applications).toEqual(beforeFailure.draft.applications)
     expect(observed.document.draft.permissions).toEqual(pendingPermissions)
     expect(validateDocumentV3(observed.document,undefined,active.externalRoleCatalogs)).toEqual([])
     await expect(preview()).rejects.toThrow()
