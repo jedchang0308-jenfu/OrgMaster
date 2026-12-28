@@ -50,12 +50,16 @@ export const AI_ACCESS_BASE_ENTRIES = Object.freeze([
     path: 'db/migrations/144_dev075_projed_withdrawal_receipt.sql',
     sourceSha256: '683cfeccf71ad7adb4ed5c2dc264029d035f6dfc309456061bf165da8f7ab74f',
     appliedSha256: '488330249d8aa43e7f96538af068a434d9f7f3146fc20751d0d843bacefe348b' }),
-])
-export const AI_ACCESS_PENDING = Object.freeze([
   Object.freeze({ order: 143, version: 'dev075-orgmaster-145', name: 'dev075_scoped_login_eligibility',
     path: 'db/migrations/145_dev075_scoped_login_eligibility.sql',
     sourceSha256: 'cdfadcca1297ffc58394dc7ebf7987b3e66a8e908a43e86c133ee4693f1ffdc0',
     appliedSha256: '00363d7db8d60c3c924ba9fe7b0ab35f22f9251d5a94b723d8f60bd1236bd9f3' }),
+])
+export const AI_ACCESS_PENDING = Object.freeze([
+  Object.freeze({ order: 144, version: 'dev075-orgmaster-146', name: 'dev075_batch_relationship_fence',
+    path: 'db/migrations/146_dev075_batch_relationship_fence.sql',
+    sourceSha256: 'ba15eecda691becf0ea6b45fbd934d55360a7cb465fbfeeedc08b616ecb83a58',
+    appliedSha256: 'ff32861dcf8eaab3ad2c82ee4f98adedd3f4161358b6f8dd80ab0fa3019d8ee7' }),
 ])
 export const AI_ACCESS_ENTRIES = Object.freeze([...AI_ACCESS_BASE_ENTRIES,...AI_ACCESS_PENDING])
 export const AI_ACCESS_REMEDIATION = Object.freeze({ kind: 'AI_ACCESS', migrationEntries: AI_ACCESS_PENDING })

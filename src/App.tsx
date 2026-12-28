@@ -106,7 +106,7 @@ import {
   type OrgDocumentKind,
 } from './documentStorage'
 import { initialCharts, type Opening } from './workspace/opening'
-import { loadWorkspaceIndex, loadWorkspaceVersion, saveWorkspaceDocument, checkPendingWorkspaceSave, workspaceSaveTracking, createWorkspaceDraft as createWorkspaceDraftRequest, updateWorkspaceEntryClient } from './serverWorkspaceStorage'
+import { loadWorkspaceIndex, loadWorkspaceVersion, saveWorkspaceDocument, stopSaveTracking, checkPendingWorkspaceSave, workspaceSaveTracking, createWorkspaceDraft as createWorkspaceDraftRequest, updateWorkspaceEntryClient } from './serverWorkspaceStorage'
 import { startWorkspaceSynchronization } from './workspace/serverSynchronization'
 import { readDutyConfigurationLocation, type DutyConfigurationExactLane, type DutyConfigurationLocation } from './dutyConfigurationRoute'
 import { canMutateDutyConfiguration } from './dutyConfigurationCapability'
@@ -1404,6 +1404,22 @@ function ProtectedApp() {
   const [saveTracking, setSaveTracking] = useState('')
   const tracking = useRef('')
   const reviewedSignature = useRef<string | null>(null)
+  async function stopPendingTracking() {
+    const id = activeVersionIdRef.current
+    const revision = serverRevisionRef.current
+    const clean = () => activeVersionIdRef.current === id && serverRevisionRef.current === revision &&
+      workspaceIndexRef.current?.actorPrincipalId === actorId && serverReadyRef.current &&
+      workspaceMutationAllowedRef.current && !serverHydrationPendingRef.current && !recoveryOpenRef.current &&
+      !pendingWorkspaceSave.current && tracking.current === saveTracking && currentSignatureRef.current === savedSignatureRef.current
+    if (!id || !actorId || !revision || !clean() ||
+      !window.confirm('已重新核對伺服器版本，確定停止追蹤這筆儲存？原請求仍可能完成。這不會重送或取消原請求，請勿重複操作。')) return
+    if (await stopSaveTracking(id, actorId, revision, saveTracking, clean) && clean()) {
+      setSaveTracking(tracking.current = '')
+      setAutoSaveError(false)
+      setAssignmentNotice('已停止追蹤，原儲存結果仍未知。')
+    } else setAssignmentNotice('無法停止追蹤，請重新查詢儲存結果。')
+  }
+
   const actorId = workspaceIndex?.actorPrincipalId
   useEffect(() => {
     let active = true
@@ -3406,6 +3422,7 @@ function ProtectedApp() {
           autoSavePending={autoSavePending}
           autoSaveError={autoSaveError}
           saveTracking={saveTracking}
+          onStopTracking={stopPendingTracking}
            onSave={saveDocument}
            onSaveCopy={saveDocumentCopy}
            onBackup={backupDocument}
