@@ -15,7 +15,7 @@ const session = { principal_id: 'P', employee_id: 'E', identity_issuer: 'issuer'
 const principal = { contract_version: 'orgmaster.session-principal.v2', principal_issuer: 'issuer',
   principal_subject: 'subject', principal_id: 'P', employee_id: 'E', employee_status: 'active',
   mapping_version: 1, published_at: actor.authenticatedAt }
-const admission = {admission_valid:true,principal_id:'P',auth_epoch:3,revoked_before:null}
+const admission = {admission_valid:true,login_active:true,principal_id:'P',auth_epoch:3,revoked_before:null}
 function database(rows = [[session], [admission]]) {
   const query = vi.fn(async (_sql: string, _params?: unknown[]) => ({ rows: rows.shift() ?? [] }))
   return { query, db: { query } as unknown as Pick<OrgmasterDatabase, 'query'> }
@@ -67,12 +67,12 @@ describe('governance native write actor recheck', () => {
     const { db } = database([[session], [{ ...admission, principal_id: 'other' }]])
     await expect(assertCurrentGovernanceWriteActor(db, actor, true)).rejects.toMatchObject({ code: 'IDENTITY_CONTEXT_REQUIRED' })
   })
-  it('rejects a withdrawn native mapping, even with an unchanged session', async () => {
-    const { db } = database([[session], [{...admission,admission_valid:false}]])
+  it.each([{admission_valid:false},{login_active:false}])('rejects withdrawal with an unchanged session (%j)', async mutation => {
+    const { db } = database([[session], [{...admission,...mutation}]])
     await expect(assertCurrentGovernanceWriteActor(db, actor, true)).rejects.toMatchObject({ code: 'IDENTITY_CONTEXT_REQUIRED' })
   })
   it('fails closed on ambiguous mappings or contract faults', async () => {
-    for (const rows of [[admission, admission], [{ ...admission, admission_valid: undefined }]]) {
+    for (const rows of [[admission, admission], [{...admission,login_active:undefined}], [{ ...admission, admission_valid: undefined }]]) {
       const { db } = database([[session], rows])
       await expect(assertCurrentGovernanceWriteActor(db, actor, true)).rejects.toMatchObject({ code: 'IDENTITY_AUTHORITY_UNAVAILABLE' })
     }
