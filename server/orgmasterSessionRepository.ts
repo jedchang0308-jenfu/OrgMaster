@@ -77,8 +77,9 @@ function mapSession(row: SessionRow): OrgmasterSession {
 
 export async function readSessionAdmissionState(database: Pick<OrgmasterDatabase, 'query'>, sessionId: string) {
   const result = await database.query<{admission_valid:boolean;login_active:boolean;principal_id:string;auth_epoch:string|number;revoked_before:Date|string|null}>(
-    `SELECT s.*, platform_contract.login_active_v1(s.principal_id,s.auth_epoch,'portal') AS login_active
-       FROM orgmaster_core.read_session_admission_snapshot_v1($1::uuid) s`, [sessionId])
+    `SELECT s.*, platform_contract.login_active_v1(a.principal_id,a.principal_auth_epoch,'portal') AS login_active
+       FROM orgmaster_core.read_session_admission_snapshot_v1($1::uuid) s
+       JOIN orgmaster_core.app_sessions a ON a.id=$1::uuid AND a.app_id='orgmaster' AND a.principal_id=s.principal_id`, [sessionId])
   const row=result.rows[0], authEpoch=Number(row?.auth_epoch)
   if(result.rows.length!==1 || typeof row?.admission_valid!=='boolean' || typeof row.login_active!=='boolean' || !row.principal_id
     || row.auth_epoch==null || !Number.isSafeInteger(authEpoch) || authEpoch<0) throw new Error('invalid session admission state')
