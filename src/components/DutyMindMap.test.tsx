@@ -384,9 +384,9 @@ describe('DutyMindMap RD UI checks', () => {
     const { host } = await mount(fixture())
     flushFrames()
     const viewport = host.querySelector('.duty-mind-map__viewport') as HTMLElement
-    const company = host.querySelector('.duty-mind-map__company') as HTMLElement
+    const company = host.querySelector('.company-spirit-card') as HTMLElement
     const companyX = parseFloat(company.style.left) + parseFloat(company.style.width) / 2
-    const companyY = parseFloat(company.style.top) + parseFloat(company.style.minHeight) / 2
+    const companyY = parseFloat(company.style.top) + 21
     expect(viewport.scrollTop).toBe(0)
     width = 600; height = 360
     act(() => observers.forEach(notify => notify())); flushFrames()
@@ -429,9 +429,9 @@ describe('DutyMindMap RD UI checks', () => {
     const viewport = host.querySelector('.duty-mind-map__viewport') as HTMLElement
     const centered = () => {
       flushFrames()
-      const company = host.querySelector('.duty-mind-map__company') as HTMLElement
+      const company = host.querySelector('.company-spirit-card') as HTMLElement
       expect(viewport.scrollLeft + 94).toBeCloseTo(parseFloat(company.style.left) + parseFloat(company.style.width) / 2 + Number((viewport.querySelector<HTMLElement>('.duty-mind-map__scene')!.style.transform.match(/matrix\(([^)]+)\)/)?.[1].split(',') ?? [])[4] ?? 0))
-      expect(viewport.scrollTop + 200).toBeCloseTo(parseFloat(company.style.top) + parseFloat(company.style.minHeight) / 2 + Number((viewport.querySelector<HTMLElement>('.duty-mind-map__scene')!.style.transform.match(/matrix\(([^)]+)\)/)?.[1].split(',') ?? [])[5] ?? 0))
+      expect(viewport.scrollTop + 200).toBeCloseTo(parseFloat(company.style.top) + 21 + Number((viewport.querySelector<HTMLElement>('.duty-mind-map__scene')!.style.transform.match(/matrix\(([^)]+)\)/)?.[1].split(',') ?? [])[5] ?? 0))
     }
     const filters = host.querySelector('details')!
     act(() => { filters.open = true; filters.dispatchEvent(new Event('toggle')) })

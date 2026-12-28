@@ -6,6 +6,7 @@ export type DutyMapNodeRef = { kind: 'department' | 'group' | 'duty'; id: string
 export interface DutyMapPoint { x: number; y: number }
 export interface DutyMapData {
   schemaVersion: 1
+  collaborationGrowth?: Array<{ target: DutyMapTarget; support: string; needs: string; improvement: string }>
   companyName: string
   groups: Array<{ id: string; departmentId: string; title: string; order: number }>
   memberships: Array<{ dutyId: string; groupId: string; order: number; planningStage: 'long-term' | null }>
@@ -102,6 +103,7 @@ const targetSchema = z.object({ kind: z.enum(['group', 'duty']), id: identifier 
 const pointSchema = z.object({ x: z.number().finite(), y: z.number().finite() }).strict()
 export const dutyMapDataSchema = z.object({
   schemaVersion: z.literal(1),
+  collaborationGrowth: z.array(z.object({ target: targetSchema, support: z.string().max(2000), needs: z.string().max(2000), improvement: z.string().max(2000) }).strict()).optional(),
   companyName: z.string().trim().min(1).max(300),
   groups: z.array(z.object({ id: identifier, departmentId: identifier, title: z.string().trim().min(1).max(500), order: z.number().int().nonnegative() }).strict()),
   memberships: z.array(z.object({ dutyId: identifier, groupId: identifier, order: z.number().int().nonnegative(), planningStage: z.enum(['long-term']).nullable() }).strict()),
@@ -131,6 +133,7 @@ export function validateDutyMap(state: Pick<OrgDirectoryState, 'dutyMap' | 'depa
   const targetExists = (target: DutyMapNodeRef) => target.kind === 'department' ? departments.has(target.id) : target.kind === 'group' ? groups.has(target.id) : duties.has(target.id)
   const idCollections = [map.groups, map.chapterLinks, map.methodLinks, map.flywheels, map.relationships]
   if (idCollections.some(values => !unique(values.map(value => value.id)))) return invalid('職掌圖有重複識別碼')
+  if (map.collaborationGrowth?.some(value => !targetExists(value.target)) || !unique((map.collaborationGrowth ?? []).map(value => dutyMapTargetKey(value.target)))) return invalid('協作與成長職掌參照無效或重複')
   if (map.groups.some(value => !departments.has(value.departmentId))) return invalid('職掌大項的部門不存在')
   if (!unique(map.memberships.map(value => value.dutyId)) || map.memberships.some(value => !groups.has(value.groupId) || !duties.has(value.dutyId))) return invalid('細部職掌隸屬無效或重複')
   if (map.chapterLinks.some(value => !targetExists(value.target) || !chapters.has(value.chapterId))) return invalid('章節連結的端點或章號不存在')
@@ -171,6 +174,7 @@ export function reconcileDutyMap(previous: OrgDirectoryState, next: OrgDirectory
     ...map,
     groups: map.groups.filter(value => !removedGroups.has(value.id)),
     memberships: map.memberships.filter(value => !removedDuties.has(value.dutyId) && !removedGroups.has(value.groupId)),
+    collaborationGrowth: map.collaborationGrowth?.filter(value => retainedTarget(value.target)),
     chapterLinks: map.chapterLinks.filter(value => retainedTarget(value.target)),
     methodLinks: map.methodLinks.filter(value => retainedTarget(value.target)),
     flywheels: map.flywheels.filter(value => !removedFlywheels.has(value.id)),

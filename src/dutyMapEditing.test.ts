@@ -492,3 +492,25 @@ describe('duty map persisted business contracts', () => {
     }
   })
 })
+
+describe('協作與成長', () => {
+  it('persists additions, edits and deletions with the duty document', () => {
+    const target = { kind: 'duty' as const, id: 'duty-a' }
+    const content = { support: '分享資訊', needs: '確認需求', improvement: '記錄改善' }
+    const added = apply(fixture(), { type: 'collaboration-growth', target, content })
+    const document = createOrgDocumentFile(added, 'draft')
+    const restored = parseOrgDocument(JSON.parse(JSON.stringify(document)))
+    expect(JSON.stringify(restored)).toContain('分享資訊')
+    const edited = apply(added, { type: 'collaboration-growth', target, content: { ...content, support: '協助同仁' } })
+    expect(edited.dutyMap!.collaborationGrowth).toEqual([{ target, ...content, support: '協助同仁' }])
+    const deleted = apply(edited, { type: 'collaboration-growth', target, content: null })
+    expect(deleted.dutyMap!.collaborationGrowth).toEqual([])
+  })
+  it('rejects missing targets and prunes deleted targets', () => {
+    const content = { support: '分享', needs: '', improvement: '' }
+    expect(() => editDutyMap(fixture(), { type: 'collaboration-growth', target: { kind: 'duty', id: 'missing' }, content })).toThrow()
+    const added = apply(fixture(), { type: 'collaboration-growth', target: { kind: 'duty', id: 'duty-a' }, content })
+    const deleted = apply(added, { type: 'delete', target: { kind: 'duty', id: 'duty-a' } })
+    expect(deleted.dutyMap!.collaborationGrowth).toEqual([])
+  })
+})
