@@ -29,7 +29,7 @@ const closes:Array<()=>Promise<void>>=[]
 afterEach(async()=>{for(const close of closes.splice(0).reverse())await close();vi.unstubAllEnvs();vi.clearAllMocks()})
 const principal={principalId:'principal-employee',employeeId:'employee-one',identityIssuer:'urn:test:verified',identitySubject:'subject-one'}
 const now=()=>new Date().toISOString()
-const handoff=(connectionId=randomUUID()):AiHandoff=>({contractVersion:AI_CONTRACT,appKey:'orgmaster',environment:'local',connectionId,connectionGeneration:1,principal,authEpoch:7,authentication:{authenticatedAt:now(),assuranceLevel:'aal1',context:'isolated-fixture'},expiresAt:new Date(Date.now()+3600000).toISOString()})
+const handoff=(connectionId=randomUUID()):AiHandoff=>({contractVersion:AI_CONTRACT,appKey:'orgmaster',environment:'local',connectionId,connectionGeneration:1,principal,loginSource:'portal',authEpoch:7,authentication:{authenticatedAt:now(),assuranceLevel:'aal1',context:'isolated-fixture'},expiresAt:new Date(Date.now()+3600000).toISOString()})
 
 async function listen(runtime:AiAppRuntime) {
   const middleware=createAiAppMiddleware(runtime)
@@ -54,6 +54,13 @@ async function setup() {
 }
 
 describe('DEV-074 AI owner / native projections',()=>{
+  it('fails closed against a producer that does not bind a login source',async()=>{
+    const f=await setup()
+    vi.mocked(f.runtime.exchange).mockResolvedValueOnce({...f.proof,loginSource:undefined})
+    const create=vi.spyOn(f.store,'create')
+    expect((await f.call('sessions',{contractVersion:AI_CONTRACT,requestId:randomUUID(),handoffCode:'test'})).status).toBe(503)
+    expect(create).not.toHaveBeenCalled()
+  })
   it('reports reached phases only and isolates diagnostics from admission',async()=>{
     const f=await setup()
     const log=vi.spyOn(console,'info').mockImplementation(()=>{})

@@ -77,9 +77,13 @@ function mapSession(row: SessionRow): OrgmasterSession {
 
 export async function readSessionAdmissionState(database: Pick<OrgmasterDatabase, 'query'>, sessionId: string) {
   const result = await database.query<{admission_valid:boolean;login_active:boolean;principal_id:string;auth_epoch:string|number;revoked_before:Date|string|null}>(
-    `SELECT s.*, platform_contract.login_active_v1(a.principal_id,a.principal_auth_epoch,'portal') AS login_active
+    `SELECT s.*, platform_contract.login_active_v1(a.principal_id,a.principal_auth_epoch,
+       CASE WHEN ai.token_hash IS NULL THEN 'portal'
+            WHEN ai.native_session_id=a.id AND ai.guard_transaction_id=pg_current_xact_id_if_assigned()
+            THEN split_part(ai.authorization_version,':',1) END) AS login_active
        FROM orgmaster_core.read_session_admission_snapshot_v1($1::uuid) s
-       JOIN orgmaster_core.app_sessions a ON a.id=$1::uuid AND a.app_id='orgmaster' AND a.principal_id=s.principal_id`, [sessionId])
+       JOIN orgmaster_core.app_sessions a ON a.id=$1::uuid AND a.app_id='orgmaster' AND a.principal_id=s.principal_id
+       LEFT JOIN orgmaster_core.ai_app_sessions_v1 ai ON ai.token_hash=a.session_id_hash::text`, [sessionId])
   const row=result.rows[0], authEpoch=Number(row?.auth_epoch)
   if(result.rows.length!==1 || typeof row?.admission_valid!=='boolean' || typeof row.login_active!=='boolean' || !row.principal_id
     || row.auth_epoch==null || !Number.isSafeInteger(authEpoch) || authEpoch<0) throw new Error('invalid session admission state')

@@ -26,7 +26,9 @@ try {
     CREATE TABLE orgmaster_core.app_sessions(id uuid PRIMARY KEY,app_id text, identity_issuer text,identity_subject text,
       principal_id text, employee_id text, revoked_at timestamptz, expires_at timestamptz, session_schema_version integer, epoch_kind text);
     INSERT INTO orgmaster_core.app_sessions VALUES ('00000000-0000-4000-a000-000000000001','orgmaster','issuer','sub','p','e',NULL,now()+interval '1 hour',2,'principal');
-    ALTER TABLE orgmaster_core.app_sessions ADD COLUMN principal_auth_epoch bigint DEFAULT 1;
+    ALTER TABLE orgmaster_core.app_sessions ADD COLUMN principal_auth_epoch bigint DEFAULT 1, ADD COLUMN session_id_hash text;
+    CREATE TABLE orgmaster_core.ai_app_sessions_v1(token_hash text PRIMARY KEY,native_session_id uuid,guard_transaction_id xid8,authorization_version text);
+    GRANT SELECT ON orgmaster_core.ai_app_sessions_v1 TO jenfu_orgmaster_runtime;
     GRANT SELECT ON orgmaster_core.app_sessions TO jenfu_orgmaster_runtime;
     CREATE TABLE orgmaster_core.accounts(principal_issuer text,principal_subject text,principal_id text,
       employee_id text,employee_status text,contract_version text,mapping_version bigint,published_at timestamptz);

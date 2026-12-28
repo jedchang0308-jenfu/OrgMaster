@@ -24,7 +24,7 @@ it('binds staging handoff and site status to the same verified portal and employ
   verify.mockResolvedValueOnce({getPayload:()=>({...claims,sub:'0'})} as never)
   await expect(runtime.verifyWorkload(request,'')).rejects.toMatchObject({status:401})
   const principal={principalId:'test',employeeId:'employee',identityIssuer:'https://accounts.google.com',identitySubject:'synthetic'}
-  const grant={contractVersion:'jenfu.ai-app.v1',appKey,environment:'staging',principal,authEpoch:1,
+  const grant={contractVersion:'jenfu.ai-app.v1',appKey,environment:'staging',principal,authEpoch:1,loginSource:'portal',
     connectionId:crypto.randomUUID(),connectionGeneration:1,expiresAt:new Date(Date.now()+60000).toISOString(),
     authentication:{authenticatedAt:new Date().toISOString(),assuranceLevel:'aal1',context:{}}}
   const send=vi.fn().mockResolvedValueOnce(Response.json(grant)).mockResolvedValueOnce(Response.json({status:'recent'}))
@@ -41,7 +41,7 @@ it('binds staging handoff and site status to the same verified portal and employ
     expect(init.redirect).toBe('error')
     expect(new Headers(init.headers).get('authorization')).toBe('Bearer synthetic')
   }
-  expect(JSON.parse(a[1].body)).toEqual({contractVersion:'jenfu.ai-app.v1',appKey,handoffCode:'opaque'})
+  expect(JSON.parse(a[1].body)).toEqual({contractVersion:'jenfu.ai-app.v1',appKey,handoffCode:'opaque',loginSourceVersion:1})
   expect(JSON.parse(b[1].body)).toEqual({appKey,principalId:'test',employeeId:'employee'})
   await expect(agentStatus('test',null)).rejects.toThrow()
   expect(send).toHaveBeenCalledTimes(2)

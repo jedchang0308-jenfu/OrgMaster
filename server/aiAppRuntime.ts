@@ -136,7 +136,7 @@ export function createAiAppRuntime(root:string,auth:OrgmasterAuthRuntime,environ
       }catch{throw new AiAppError(401,'unauthenticated')}
     },
     async exchange(handoffCode){
-      const url=platformOrigin+'/api/ai/v1/handoffs/exchange',body=JSON.stringify({contractVersion:AI_CONTRACT,appKey:AI_APP,handoffCode})
+      const url=platformOrigin+'/api/ai/v1/handoffs/exchange',body=JSON.stringify({contractVersion:AI_CONTRACT,appKey:AI_APP,handoffCode,loginSourceVersion:1})
       const proof=local?'JenfuLocal '+signLocalAiRequest({privateKey:privateKey!,subject:AI_APP,audience:platformOrigin,method:'POST',url,body}):
         'Bearer '+await (await new GoogleAuth().getIdTokenClient(platformOrigin)).idTokenProvider.fetchIdToken(platformOrigin)
       const response=await fetch(url,{method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),headers:{authorization:proof,'content-type':'application/json','x-request-id':randomUUID()},body})
