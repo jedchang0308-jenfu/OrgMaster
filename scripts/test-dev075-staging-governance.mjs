@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {stagingGovernance,stagingRelationshipFence} from './lib/dev075-staging-governance.mjs'
+import {stagingDirectory,stagingGovernance,stagingRelationshipFence} from './lib/dev075-staging-governance.mjs'
 import {startDisposablePostgres} from './lib/dev014-disposable-postgres.mjs'
 
 const read=p=>readFileSync(new URL('../db/migrations/staging/'+p,import.meta.url),'utf8')
@@ -15,6 +15,30 @@ try{
   assert.equal(handle.targetClass,'task-owned-local')
   assert.equal(handle.host,'127.0.0.1')
   assert.match(handle.databaseName,/^dev014_[a-f0-9]{20}$/)
+  // The directory is a separate dependency of the user list. The existing
+  // trigger alone must not count as an installed directory reader.
+  const directory=stagingDirectory()
+  const ledger=sql=>sql.match(/ALTER TABLE orgmaster_core\.staging_schema_migrations ADD CONSTRAINT [^;]+;/)[0]
+  const predecessor=stagingRelationshipFence().sql
+  assert.match(directory.sql,/staging_schema_migrations\) <> 22/)
+  assert.match(directory.sql,/assert_administration_session_v1\(p_actor,actor_id,false\)/)
+  assert.match(directory.sql,/USER_DIRECTORY_ADMIN_REQUIRED/)
+  assert.doesNotMatch(directory.sql,/CREATE OR REPLACE|GRANT SELECT|GRANT .* TO PUBLIC/)
+  assert.equal(directory.sql.match(/^CREATE FUNCTION /gm).length,10)
+  assert.deepEqual(directory.sql.match(/^GRANT .+$/gm),[
+    'GRANT EXECUTE ON FUNCTION orgmaster_core.read_user_directory_v2(jsonb,text) TO jenfu_orgmaster_runtime;',
+    'GRANT EXECUTE ON FUNCTION orgmaster_contract.read_principal_employee_relationships_v1(text[]) TO jenfu_orgmaster_runtime;'
+  ])
+  await db.query(`BEGIN; CREATE SCHEMA orgmaster_core;
+    CREATE TABLE orgmaster_core.staging_schema_migrations(version text,name text);
+    ${ledger(predecessor)}`)
+  const prior=[...ledger(predecessor).matchAll(/version='([^']+)' AND name='([^']+)'/g)]
+  assert.equal(prior.length,22)
+  for(const [,v,n] of prior)await db.query('INSERT INTO orgmaster_core.staging_schema_migrations VALUES($1,$2)',[v,n])
+  await db.query(directory.sql.slice(directory.sql.indexOf('-- Ledger extension'),directory.sql.indexOf('CREATE FUNCTION')))
+  await db.query('INSERT INTO orgmaster_core.staging_schema_migrations VALUES($1,$2)',[directory.version,directory.name])
+  await assert.rejects(db.query("INSERT INTO orgmaster_core.staging_schema_migrations VALUES('wrong',$1)",[directory.name]),{code:'23514'})
+  await db.query('ROLLBACK')
   await db.query(`BEGIN;
     CREATE ROLE jenfu_orgmaster_migrator;
     CREATE ROLE jenfu_orgmaster_runtime;
