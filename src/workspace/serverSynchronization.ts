@@ -58,7 +58,7 @@ export function startWorkspaceSynchronization(options: WorkspaceSynchronizationO
   let timer: ReturnType<typeof setTimeout> | undefined
   let inFlight: AbortController | undefined
   let nextDelay = POLL_DELAY_MS
-  let focused = true
+  let focused = document.hasFocus()
   const visible = () => focused && document.visibilityState !== 'hidden'
   let wasVisible = visible()
   const clearTimer = () => {
