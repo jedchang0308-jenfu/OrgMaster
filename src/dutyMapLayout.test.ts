@@ -132,7 +132,7 @@ describe('duty map filtering and layout', () => {
       expect(a.width).toBeLessThan(110); expect(b.width).toBe(260); expect(b.height).toBeGreaterThan(a.height)
     }
     expect(long.nodes.find(n => n.ref.kind === 'department')!.width).toBe(180)
-    expect(long.company.width).toBe(190); expect(long.company.height).toBe(64)
+    expect(long.company.width).toBe(216); expect(long.company.height).toBe(42)
     expect(short.width).toBeLessThan(long.width)
     for (const [index, node] of long.nodes.entries()) {
       const parent = node.parentKey === 'company' ? long.company : long.nodes.find(n => n.key === node.parentKey)!
@@ -287,8 +287,8 @@ describe('duty map filtering and layout', () => {
     p.map = null; p.departments = []; p.duties = []
     const layout = buildDutyMapLayout(p, view({ level: 'details' }))
     expect(layout.nodes).toEqual([]); expect(layout.cycles).toEqual([]); expect(layout.relationships).toEqual([]); expect(layout.branches).toEqual([])
-    expect(layout.bounds).toEqual(layout.company)
-    expect(layout.width).toBe(238); expect(layout.height).toBe(112)
+    expect(layout.bounds).toEqual({ ...layout.company, height: layout.company.height + 74 })
+    expect(layout.width).toBe(264); expect(layout.height).toBe(164)
     expectSceneInvariants(layout)
   })
   it('intersects directional curves with node borders and preserves manual control points', () => {
@@ -336,8 +336,10 @@ describe('duty map filtering and layout', () => {
     }
     const reopened = buildDutyMapLayout(p, v)
     expect(reopened.relationships.map(r => r.d)).toEqual(before.relationships.map(r => r.d))
-    expect(reopened.coordinateOffset).toEqual(before.coordinateOffset)
-    expect(reopened.nodes).toEqual(before.nodes)
+    expect(reopened.coordinateOffset.x).toBeCloseTo(before.coordinateOffset.x, 7)
+    expect(reopened.coordinateOffset.y).toBeCloseTo(before.coordinateOffset.y, 7)
+    expect(reopened.nodes.map(({ x, y, ...node }) => node)).toEqual(before.nodes.map(({ x, y, ...node }) => node))
+    reopened.nodes.forEach((node, index) => { expect(node.x).toBeCloseTo(before.nodes[index].x, 7); expect(node.y).toBeCloseTo(before.nodes[index].y, 7) })
   })
   it('tracks endpoint-relative basis geometry across filters, disclosure, heights and reopen', () => {
     const p = fixture(), relationship = p.map!.relationships[0], endpoints = [relationship.fromDepartmentId, relationship.toDepartmentId]

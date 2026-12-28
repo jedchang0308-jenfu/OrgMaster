@@ -189,7 +189,7 @@ function curveBounds(curve: ReturnType<typeof relationshipCurve>): DutyMapRect {
 export function buildDutyMapLayout(projection: DutyMapProjection, view: DutyMapViewState, options: { collapsedDepartmentIds?: readonly string[]; nodeHeights?: ReadonlyMap<string, number> } = {}): DutyMapLayout {
   const filtered = filterDutyMap(projection, view), map = projection.map
   const nodes: DutyMapLayoutNode[] = [], cycles: DutyMapLayout['cycles'] = []
-  const hub: DutyMapRect = { x: -95, y: -32, width: 190, height: 64 }
+  const hub: DutyMapRect = { x: -108, y: -21, width: 216, height: 42 }
   const collapsed = new Set(options.collapsedDepartmentIds), dutiesById = new Map(projection.duties.map(d => [d.id, d]))
   const sides = new Map(projection.departments.map((d, index) => [d.id, map?.departmentLayout.find(l => l.departmentId === d.id) ?? { side: index % 2 ? 'right' as const : 'left' as const, order: index }]))
   type Tree = { node: DutyMapLayoutNode; children: Tree[]; contentHeight: number; height: number; cycles?: DutyMapLayout['cycles'] }
@@ -238,7 +238,8 @@ export function buildDutyMapLayout(projection: DutyMapProjection, view: DutyMapV
   }
   const moveRect = (rect: DutyMapRect, dx: number, dy: number) => { rect.x += dx; rect.y += dy }
   // Establish the same tree coordinate frame used by stored/manual relationship geometry.
-  const treeBounds = unionRects([hub, ...nodes, ...cycles])
+  const companyCard = () => ({ ...hub, height: hub.height + 74 })
+  const treeBounds = unionRects([companyCard(), ...nodes, ...cycles])
   for (const rect of [hub, ...nodes, ...cycles]) moveRect(rect, SCENE_PADDING - treeBounds.x, SCENE_PADDING - treeBounds.y)
   const baselineNodes = (view.departmentIds.length || view.chapterIds.length || view.methodIds.length) && filtered.relationships.some(r => r.geometry && !r.geometry.basis)
     ? buildDutyMapLayout(projection, { ...view, departmentIds: [], chapterIds: [], methodIds: [], flywheelIds: [] }, options).nodes : nodes
@@ -270,7 +271,7 @@ export function buildDutyMapLayout(projection: DutyMapProjection, view: DutyMapV
       // allowing for the full wrapped text. A same-side reverse curve must
       // not hide behind the department's topic branches or orphan its label.
       const a = center(from), b = center(to), x = center(hub).x, preferredY = (a.y + b.y) / 2
-      const obstacles = [hub, ...nodes, ...cycles, ...labelRects].filter(o => o.x < x + labelWidth / 2 + 10 && o.x + o.width > x - labelWidth / 2 - 10)
+      const obstacles = [companyCard(), ...nodes, ...cycles, ...labelRects].filter(o => o.x < x + labelWidth / 2 + 10 && o.x + o.width > x - labelWidth / 2 - 10)
       const intervals = obstacles.map(o => ({ top: o.y - labelHeight / 2 - 10, bottom: o.y + o.height + labelHeight / 2 + 10 }))
       const y = [preferredY, ...intervals.flatMap(i => [i.top, i.bottom])].sort((a, b) => Math.abs(a - preferredY) - Math.abs(b - preferredY))
         .find(y => intervals.every(i => y <= i.top || y >= i.bottom))!
@@ -281,7 +282,7 @@ export function buildDutyMapLayout(projection: DutyMapProjection, view: DutyMapV
     labelRects.push(labelRect(curve.label))
     curves.push({ relationship, curve, labelWidth })
   }
-  const rawBounds = unionRects([hub, ...nodes, ...cycles, ...labelRects, ...curves.map(c => curveBounds(c.curve))])
+  const rawBounds = unionRects([companyCard(), ...nodes, ...cycles, ...labelRects, ...curves.map(c => curveBounds(c.curve))])
   const dx = SCENE_PADDING - rawBounds.x, dy = SCENE_PADDING - rawBounds.y
   for (const rect of [hub, ...nodes, ...cycles]) moveRect(rect, dx, dy)
   const relationships = curves.map(({ relationship, curve, labelWidth }) => {

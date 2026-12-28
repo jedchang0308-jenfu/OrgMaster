@@ -48,3 +48,16 @@ describe('workbench preference repository', () => {
     } finally { await rm(root, { recursive: true, force: true }) }
   })
 })
+
+it('keeps detail width separate from list width and isolates principals', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'orgmaster-detail-width-'))
+  try {
+    const repository = createWorkbenchPreferenceRepository(root)
+    await Promise.all([repository.upsert('one', 'duties', 320), repository.upsertDetailWidth('one', 'duties', 480)])
+    await repository.upsert('one', 'employees', 300)
+    const stored = await repository.read('one')
+    expect(stored.listWidths.duties?.preferredPx).toBe(320)
+    expect(stored.detailWidths?.duties?.preferredPx).toBe(480)
+    expect((await repository.read('two')).detailWidths?.duties).toBeUndefined()
+  } finally { await rm(root, { recursive: true, force: true }) }
+})

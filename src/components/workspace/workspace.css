@@ -288,3 +288,23 @@
 .workspace-list-detail-surface[data-width-mode="detail-only"] > .workspace-list-detail-surface__list,
 .workspace-list-detail-surface[data-width-mode="list-only"] > .workspace-list-detail-surface__separator,
 .workspace-list-detail-surface[data-width-mode="detail-only"] > .workspace-list-detail-surface__separator { display: none; }
+
+.company-spirit-card { position: absolute; z-index: 5; overflow: hidden; border-radius: 12px; background: #fff1a8; box-shadow: 0 3px 12px #68400825; }
+.duty-mind-map .company-spirit-card > button.duty-mind-map__company { position: relative; width: 100%; padding: 6px 10px; border-radius: 0; border: 0; background-color: #ffe283; color: #54340f; }
+.company-spirit-card:has(> button:is(.is-selected, :focus-visible)) { outline: 2px solid #4c80e6; outline-offset: 3px; }
+.company-spirit { position: relative; padding: 7px 9px; color: #5f3b13; }
+.company-spirit-card .company-spirit > button { position: absolute; right: 3px; bottom: 3px; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; background: transparent; color: #80551a; }
+.company-spirit-card .company-spirit button:hover { background: #ffe184; }
+.company-spirit-quote { display: flex; align-items: flex-start; gap: 5px; font: 600 14px/20px "Noto Serif TC", "PMingLiU", serif; }
+.company-spirit-quote svg { flex: none; color: #d97706; }
+.company-spirit button, .company-spirit-dialog button { border: 0; background: transparent; color: inherit; cursor: pointer; padding: 4px; }
+.company-spirit-dialog { width: min(460px, 90vw); max-height: 85vh; overflow: auto; border: 1px solid #e7c780; border-radius: 14px; padding: 22px; background: #fff9dc; color: #513918; box-shadow: 0 12px 45px #35230740; }
+.company-spirit-dialog::backdrop { background: #17251e55; }
+.company-spirit-dialog header { display: flex; justify-content: space-between; align-items: center; }
+.company-spirit-dialog h3 { font-size: 15px; margin: 16px 0 6px; }
+.company-spirit-dialog dt { font-weight: 650; }
+.company-spirit-dialog dd { margin: 0 0 6px; }
+
+.company-spirit-lines { display: flex; flex-direction: column; min-width: 0; }
+.company-spirit-lines > span:nth-child(2) { padding-inline-start: 3px; }
+.company-spirit-lines > span:nth-child(3) { padding-inline-start: 7px; }

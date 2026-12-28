@@ -143,7 +143,7 @@ import { GovernanceModuleAdapter } from './components/workspace/adapters/Governa
 import { useWorkspaceController } from './workspace/useWorkspaceController'
 import { sameRelationPlacementTarget, type RelationPlacementOutcome } from './workspace/relationDragInteraction'
 import { classifyIndexFailure, classifyVersionFailure } from './workspace/hydration'
-import { loadWorkbenchPreferences, saveWorkbenchListWidth } from './workspace/workbenchPreferenceClient'
+import { loadWorkbenchPreferences, saveWorkbenchDetailWidth, saveWorkbenchListWidth } from './workspace/workbenchPreferenceClient'
 import type { WorkbenchModuleId } from './workspace/workbenchWidthPolicy'
 import { isDesktopMutationEnvironment, observeWorkspaceEnvironment, resolveModuleCapability, resolveWorkspaceCompositionCapability } from './workspace/capability'
 import { describeRegisteredDropEffect, readWorkspaceEntityDrag, resolveRegisteredDrop, type DomainMutationIntent, type RegisteredDropTarget, type WorkspaceEntityDragPayloadV1 } from './workspace/entityDrag'
@@ -452,6 +452,7 @@ function ProtectedApp() {
     onLayoutPersistenceFailure: reportWorkspaceLayoutPersistenceFailure,
   })
   const [workbenchListWidths, setWorkbenchListWidths] = useState<Partial<Record<'employees' | 'positions' | 'departments' | 'levels' | 'duties' | 'processes' | 'management-methods' | 'role-risks', number>>>({})
+  const [dutyDetailWidth, setDutyDetailWidth] = useState(310)
   const workbenchPreferenceFailureRef = useRef(false)
   useEffect(() => {
     if (workspaceHydration.kind !== 'ready') return
@@ -463,6 +464,7 @@ function ProtectedApp() {
         if (projection && Number.isInteger(projection.preferredPx)) values[moduleId as keyof typeof values] = projection.preferredPx
       }
       setWorkbenchListWidths(values)
+      if (document.detailWidths?.duties?.preferredPx) setDutyDetailWidth(document.detailWidths.duties.preferredPx)
     }).catch(() => {
       if (!cancelled && !workbenchPreferenceFailureRef.current) {
         workbenchPreferenceFailureRef.current = true
@@ -483,6 +485,10 @@ function ProtectedApp() {
       }
     })
   }, [updateWorkbenchListWidth])
+  const commitDutyDetailWidth = useCallback((width: number) => {
+    setDutyDetailWidth(width)
+    void saveWorkbenchDetailWidth('duties', width).catch(() => setWorkspaceLayoutNotice('職掌明細寬度偏好尚未保存；本次寬度仍會保留'))
+  }, [])
   const [workspaceModuleQueries, setWorkspaceModuleQueries] = useState({ employees: '', positions: '', duties: '', managementMethods: '' })
   const [governanceRefreshToken, setGovernanceRefreshToken] = useState(0)
   const [organizationIssue, setOrganizationIssue] = useState<string | null>(null)
@@ -3150,6 +3156,8 @@ function ProtectedApp() {
       }
       if (view === 'map') return <section className="duty-planning-workspace" data-visibility={visibility}>
         <DutyMindMap
+          detailWidthPx={dutyDetailWidth}
+          onDetailWidthCommit={commitDutyDetailWidth}
           key={activeVersionId}
           {...dutyMapNavigationProps}
           versionId={activeVersionId}

@@ -7,6 +7,7 @@ import { canSetDepartmentParent } from './organization'
 import type { OrgDirectoryState } from './types'
 
 export type DutyMapEdit =
+  | { type: 'collaboration-growth'; target: import('./dutyMap').DutyMapTarget; content: { support: string; needs: string; improvement: string } | null }
   | { type: 'rename'; target: DutyMapNodeRef; title: string }
   | { type: 'describe-duty'; dutyId: string; description: string }
   | { type: 'insert'; parent: DutyMapNodeRef; id: string; title: string; afterId?: string }
@@ -163,6 +164,7 @@ function applyDutyMapEdit(state: OrgDirectoryState, edit: DutyMapEdit): OrgDirec
     map.groups = map.groups.filter(g => !groups.has(g.id))
     map.memberships = map.memberships.filter(m => !duties.has(m.dutyId) && !groups.has(m.groupId))
     const retained = (ref: DutyMapNodeRef) => !(ref.kind === 'group' && groups.has(ref.id) || ref.kind === 'duty' && duties.has(ref.id))
+    map.collaborationGrowth = map.collaborationGrowth?.filter(l => retained(l.target))
     map.chapterLinks = map.chapterLinks.filter(l => retained(l.target))
     map.methodLinks = map.methodLinks.filter(l => retained(l.target))
     map.sourceBindings = map.sourceBindings.filter(l => retained(l.target))
@@ -176,6 +178,16 @@ function applyDutyMapEdit(state: OrgDirectoryState, edit: DutyMapEdit): OrgDirec
     if (edit.target.kind === 'department') next = { ...next, departments: state.departments.map(d => d.id === edit.target.id ? { ...d, name: title } : d) }
     else if (edit.target.kind === 'group') map.groups = map.groups.map(g => g.id === edit.target.id ? { ...g, title } : g)
     else next = { ...next, duties: state.duties.map(d => d.id === edit.target.id ? { ...d, title } : d) }
+  } else if (edit.type === 'collaboration-growth') {
+    const exists = edit.target.kind === 'group' ? map.groups.some(g => g.id === edit.target.id) : state.duties.some(d => d.id === edit.target.id)
+    if (!exists) throw new Error('職掌不存在')
+    const entries = (map.collaborationGrowth ?? []).filter(entry => entry.target.kind !== edit.target.kind || entry.target.id !== edit.target.id)
+    if (edit.content) {
+      const content = { support: edit.content.support.trim(), needs: edit.content.needs.trim(), improvement: edit.content.improvement.trim() }
+      if (Object.values(content).some(value => value.length > 2000)) throw new Error('欄位最多 2000 個字')
+      entries.push({ target: edit.target, ...content })
+    }
+    map.collaborationGrowth = entries
   } else if (edit.type === 'describe-duty') {
     const duty = state.duties.find(item => item.id === edit.dutyId)
     // Placement is optional: search/details also expose existing unplaced duties.
@@ -236,6 +248,7 @@ function applyDutyMapEdit(state: OrgDirectoryState, edit: DutyMapEdit): OrgDirec
     if (edit.target.kind === 'department') throw new Error('請由部門設定維護部門')
     if (edit.target.kind === 'group') {
       if (map.memberships.some(m => m.groupId === edit.target.id)) throw new Error('此大項仍有細部職掌，請先移動或刪除細項')
+      map.collaborationGrowth = map.collaborationGrowth?.filter(l => l.target.kind !== 'group' || l.target.id !== edit.target.id)
       map.groups = map.groups.filter(g => g.id !== edit.target.id)
       map.chapterLinks = map.chapterLinks.filter(l => l.target.kind !== 'group' || l.target.id !== edit.target.id)
       map.methodLinks = map.methodLinks.filter(l => l.target.kind !== 'group' || l.target.id !== edit.target.id)

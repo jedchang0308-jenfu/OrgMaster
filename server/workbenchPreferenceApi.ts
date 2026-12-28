@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Connect, Plugin, PreviewServer, ViteDevServer } from 'vite'
 import { readVerifiedRequestIdentity } from './orgmasterRequestIdentity'
-import { createWorkbenchPreferenceRepository, isValidWorkbenchListWidth, isWorkbenchPreferenceModuleId, isPreferenceCommandId, WorkbenchPreferenceCommandError, WORKBENCH_PREFERENCE_MODULES, type WorkbenchPreferenceRepository } from './workbenchPreferenceRepository'
+import { createWorkbenchPreferenceRepository, isValidWorkbenchListWidth, isValidWorkbenchDetailWidth, isWorkbenchPreferenceModuleId, isPreferenceCommandId, WorkbenchPreferenceCommandError, WORKBENCH_PREFERENCE_MODULES, type WorkbenchPreferenceRepository } from './workbenchPreferenceRepository'
 
 export const WORKBENCH_PREFERENCE_API_PATH = '/api/orgmaster/preferences/workbench'
 const MAX_BODY_BYTES = 4 * 1024
@@ -30,6 +30,15 @@ async function handle(request: IncomingMessage, response: ServerResponse, reposi
       const document = await repository.read(identity.principalId)
       sendJson(response, 200, document)
       return true
+    }
+    if (url.pathname.startsWith(base + '/details/')) {
+      const moduleId = url.pathname.slice((base + '/details/').length)
+      if (!isWorkbenchPreferenceModuleId(moduleId)) throw new WorkbenchPreferenceApiError(404, 'PREFERENCE_MODULE_NOT_FOUND')
+      if (request.method !== 'PUT') { sendJson(response, 405, { error: 'METHOD_NOT_ALLOWED' }); return true }
+      const body = await readJsonBody(request)
+      if (body.version !== 1 || !isValidWorkbenchDetailWidth(body.detailWidthPx)) throw new WorkbenchPreferenceApiError(400, 'PREFERENCE_VALUE_INVALID')
+      const detailWidth = await repository.upsertDetailWidth(identity.principalId, moduleId, body.detailWidthPx)
+      sendJson(response, 200, { version: 1, moduleId, detailWidth }); return true
     }
     const moduleId = url.pathname.slice(`${base}/`.length)
     if (moduleId.startsWith('commands/') && request.method === 'GET') {
