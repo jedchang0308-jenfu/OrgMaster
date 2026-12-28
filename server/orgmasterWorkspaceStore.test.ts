@@ -2,13 +2,29 @@ import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promise
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { saveReceiptState, openWorkspace, getCurrentWorkspaceSource, getWorkspacePaths, getWorkspaceVersionPath, getWorkspaceIndex, getWorkspaceVersion, readExistingWorkspaceVersion, createWorkspaceDraft, saveWorkspaceVersion, saveWorkspaceVersionUnlocked, updateWorkspaceEntry, WorkspaceStoreError } from './orgmasterWorkspaceStore'
+import { workspaceSaveReason, saveReceiptState, openWorkspace, getCurrentWorkspaceSource, getWorkspacePaths, getWorkspaceVersionPath, getWorkspaceIndex, getWorkspaceVersion, readExistingWorkspaceVersion, createWorkspaceDraft, saveWorkspaceVersion, saveWorkspaceVersionUnlocked, updateWorkspaceEntry, WorkspaceStoreError } from './orgmasterWorkspaceStore'
 import * as migrationGate from './orgmasterMigrationGate'
 import * as persistenceRepository from './orgmasterPersistenceRepository'
 import { createOrgDocumentFile } from '../src/documentStorage'
 import { createDutyMapSeed } from '../src/dutyMapSeed'
 import { screenshotOrganizationState } from '../src/screenshotData'
 import { validateWorkspaceIndex, validateWorkspaceVersionSummary } from '../src/versionWorkspace'
+
+it('classifies only a single verified status transition without other edits', () => {
+  const before = createOrgDocumentFile(screenshotOrganizationState, 'document')
+  const next = structuredClone(before)
+  const employee = next.state.employees[0]
+  before.state.employees[0].status = 'active'
+  employee.status = 'inactive'
+  expect(workspaceSaveReason(before, next)).toBe('employee_suspended_v1')
+  expect(workspaceSaveReason(next, before)).toBe('employee_reinstated_v1')
+  expect(workspaceSaveReason(before, before)).toBe('workspace_version_save')
+  expect(workspaceSaveReason(before, {...next, kind:'draft'})).toBe('workspace_version_save')
+  employee.name += ' edited'
+  expect(workspaceSaveReason(before, next)).toBe('workspace_version_save')
+  next.state.employees.splice(0,1)
+  expect(workspaceSaveReason(before, next)).toBe('workspace_version_save')
+})
 
 const roots: string[] = []
 async function root() {
