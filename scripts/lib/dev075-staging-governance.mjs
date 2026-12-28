@@ -174,3 +174,21 @@ export function stagingPdmReaders() {
   const sql=guard.replace(marker,()=>ddl)
   return {sql,checksum:createHash('sha256').update(sql).digest('hex'),name:name+'.sql',version:'dev075-staging-pdm-021'}
 }
+
+// STG has the batch candidates but lacked the versioned relationship reader.
+// Keep this dependency private to the owner's trigger. No new runtime grants.
+export function stagingRelationshipFence() {
+  const name='022_dev075_staging_relationship_fence'
+  const guard=read('staging/'+name)
+  const marker="DO $$ BEGIN RAISE EXCEPTION 'STAGING_RELATIONSHIP_REQUIRES_OWNER_BUNDLE'; END $$;"
+  if(guard.split(marker).length!==2)throw Error('Invalid STG relationship guard')
+  const reader=section(read('115_dev057_current_governance_inputs'),
+    'CREATE OR REPLACE FUNCTION orgmaster_contract.read_principal_employee_relationships_v1(', '$function$;')
+  const fence=section(read('146_dev075_batch_relationship_fence'),'DO $fence$', '$fence$;')
+  const sql=guard.replace(marker,()=>[
+    reader.replace('CREATE OR REPLACE FUNCTION','CREATE FUNCTION'),
+    'REVOKE ALL ON FUNCTION orgmaster_contract.read_principal_employee_relationships_v1(text[]) FROM PUBLIC,jenfu_orgmaster_runtime;',
+    fence,
+  ].join('\n'))
+  return {sql,checksum:createHash('sha256').update(sql).digest('hex'),name:name+'.sql',version:'dev075-staging-relationship-022'}
+}

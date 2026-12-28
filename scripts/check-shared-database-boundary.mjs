@@ -84,7 +84,7 @@ function validateGovernedMigration(sql, filePath, config) {
     }
 
     const executableSql = stripSqlComments(sql)
-    const dev023Staging = ['009_dev023_staging_app_readers.sql','010_dev023_staging_ai_login.sql','011_dev023_staging_session.sql','012_dev023_staging_workspace.sql','013_dev023_staging_notification.sql','014_dev023_staging_fms_projection.sql','015_dev023_staging_withdrawal_receipt.sql','016_dev023_staging_release_jfs9001.sql','017_dev023_staging_scoped_login.sql','018_dev075_staging_login_plans.sql','019_dev075_staging_current_governance.sql','020_dev075_staging_portal_readers.sql','021_dev075_staging_pdm_readers.sql']
+    const dev023Staging = ['009_dev023_staging_app_readers.sql','010_dev023_staging_ai_login.sql','011_dev023_staging_session.sql','012_dev023_staging_workspace.sql','013_dev023_staging_notification.sql','014_dev023_staging_fms_projection.sql','015_dev023_staging_withdrawal_receipt.sql','016_dev023_staging_release_jfs9001.sql','017_dev023_staging_scoped_login.sql','018_dev075_staging_login_plans.sql','019_dev075_staging_current_governance.sql','020_dev075_staging_portal_readers.sql','021_dev075_staging_pdm_readers.sql','022_dev075_staging_relationship_fence.sql']
       .some(file => label === config.stagingMigrationDir + '/' + file)
     const stagingTargetChecks = [
       [/\bcurrent_database\s*\(\s*\)[\s\S]{0,120}'jenfu_stg'/iu, 'current_database() must be pinned to jenfu_stg'],
