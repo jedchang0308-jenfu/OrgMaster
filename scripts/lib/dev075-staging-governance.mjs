@@ -149,3 +149,28 @@ export async function applyStagingPortal(client,bundle,revision,action='rehearse
     throw error
   }
 }
+
+// Keep STG's lifecycle and special-grant policy. Reuse only the owner
+// employee projection, statement-local native checks and compact input.
+export function stagingPdmReaders() {
+  const name='021_dev075_staging_pdm_readers'
+  const guard=read('staging/'+name)
+  const inputs=read('115_dev057_current_governance_inputs')
+  const reuse=read('113_dev057_login_statement_reuse')
+  const login=read('121_dev057_login_publication_inputs')
+  const readers=section(login,'DO $readers$','END LOOP;')
+  const prefix=readers.indexOf('  FOREACH reader')
+  const suffix=readers.indexOf('    body:=pg_get_functiondef(reader);')
+  if(prefix<0||suffix<=prefix)throw Error('PDM reader source drift')
+  const ddl=[
+    section(inputs,'LOCK TABLE orgmaster_core.persistence_authority','LOCK TABLE orgmaster_core.persistence_artifacts IN SHARE ROW EXCLUSIVE MODE;'),
+    section(inputs,'CREATE TABLE orgmaster_core.current_employee_status_v1','$point$;'),
+    section(reuse,'DO $pdm$','$pdm$;'),
+    readers.slice(0,prefix)+"  reader:='orgmaster_core.evaluate_pdm_grants_v1(text,text,boolean,timestamptz,boolean)'::regprocedure;\n"+
+      readers.slice(suffix,readers.indexOf('END LOOP;'))+'END;\n$readers$;'
+  ].join('\n')
+  const marker="DO $$ BEGIN RAISE EXCEPTION 'STAGING_PDM_REQUIRES_OWNER_BUNDLE'; END $$;"
+  if(guard.split(marker).length!==2)throw Error('Invalid STG PDM guard')
+  const sql=guard.replace(marker,()=>ddl)
+  return {sql,checksum:createHash('sha256').update(sql).digest('hex'),name:name+'.sql',version:'dev075-staging-pdm-021'}
+}
