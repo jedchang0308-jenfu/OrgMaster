@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, it } from 'vitest'
 import { CompanySpirit } from './CompanySpirit'
+import { GlobalOverlayHost, WorkspaceOverlayProvider } from './workspace/WorkspaceOverlayHosts'
 
 it('opens the company spirit details and closes them', () => {
   const proto = HTMLDialogElement.prototype
@@ -14,7 +15,7 @@ it('opens the company spirit details and closes them', () => {
   document.body.append(host)
   const root = createRoot(host)
   try {
-    act(() => root.render(<CompanySpirit companyName="測試公司" />))
+    act(() => root.render(<WorkspaceOverlayProvider><GlobalOverlayHost /><CompanySpirit companyName="測試公司" /></WorkspaceOverlayProvider>))
     act(() => host.querySelector('button')!.click())
     expect(document.querySelector('dialog')?.textContent).toContain('主管對同仁的三項承諾')
     act(() => document.querySelector<HTMLButtonElement>('dialog button')!.click())
