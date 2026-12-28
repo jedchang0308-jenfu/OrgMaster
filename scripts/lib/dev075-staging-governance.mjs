@@ -60,3 +60,58 @@ export async function applyStagingGovernance(client,bundle,revision,action='rehe
     throw error
   }
 }
+
+// Production SQL only. 009 already installed the private administration reader.
+// 113's session and PDM rewrites are independent of the two portal readers.
+export function stagingPortal() {
+  const name='020_dev075_staging_portal_readers'
+  const guard=read('staging/'+name)
+  const reuse=read('113_dev057_login_statement_reuse')
+  const session="    'orgmaster_core.read_session_principals_for_principal_v1(text)'::regprocedure,\n"
+  const shared=section(reuse,'DO $shared$','$shared$;')
+  if(shared.split(session).length!==2)throw Error('Unexpected session dependency')
+  const ddl=[
+    section(read('096_dev057_target_login_readers'),'CREATE FUNCTION orgmaster_contract.read_portal_target_visibility_v1','TO jenfu_platform_runtime;'),
+    section(read('097_dev057_scoped_user_directory'),'DO $batch$','orgmaster_core.read_user_directory_profiles_batch_v1(text[]) FROM PUBLIC;'),
+    section(read('104_dev057_principal_portal_visibility'),'DO $ordinary$','TO jenfu_platform_runtime;'),
+    section(reuse,'DO $admin$','$admin$;'),
+    shared.replace(session,''),
+    section(reuse,'DO $target$','$target$;')
+  ].join('\n')
+  const marker="DO $$ BEGIN RAISE EXCEPTION 'STAGING_PORTAL_REQUIRES_OWNER_BUNDLE'; END $$;"
+  if(guard.split(marker).length!==2)throw Error('Invalid STG portal guard')
+  const sql=guard.replace(marker,()=>ddl)
+  return {sql,checksum:createHash('sha256').update(sql).digest('hex'),name:name+'.sql',version:'dev075-staging-portal-020'}
+}
+
+// No application can see these names before a coordinated cutover.
+// Compare both directions including duplicates, returning no identity or grants.
+export async function rehearseStagingPortal(client,bundle) {
+  const {sql,checksum}=bundle
+  if((await import('node:crypto')).createHash('sha256').update(sql).digest('hex')!==checksum)throw Error('INPUT')
+  await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ')
+  try {
+    await client.query(sql)
+    const result=await client.query(`
+      WITH ids AS MATERIALIZED (
+        SELECT DISTINCT principal_id,principal_issuer,principal_subject
+        FROM orgmaster_contract.v_active_principal_mappings_v1
+      ), old AS MATERIALIZED (
+        SELECT i.principal_id,v.application_id,v.principal_issuer,v.principal_subject,v.assignment_version,v.visibility_state
+        FROM ids i JOIN orgmaster_contract.v_portal_app_visibility_v1 v USING(principal_issuer,principal_subject)
+      ), scoped AS MATERIALIZED (
+        SELECT i.principal_id,v.* FROM ids i CROSS JOIN LATERAL
+          orgmaster_contract.read_portal_principal_visibility_v1(i.principal_id,i.principal_issuer,i.principal_subject) v
+      )
+      SELECT EXISTS(SELECT FROM old) AND NOT EXISTS(
+        (TABLE old EXCEPT ALL TABLE scoped) UNION ALL (TABLE scoped EXCEPT ALL TABLE old)
+      ) AS equivalent,
+      NOT EXISTS(SELECT FROM (SELECT DISTINCT principal_id FROM ids) i
+        CROSS JOIN (VALUES ('ai-pdm'),('financial-management-system'),('grease-trap')) app(id)
+        CROSS JOIN LATERAL orgmaster_contract.read_portal_target_visibility_v1(i.principal_id,app.id) t
+        WHERE t.application_id IS DISTINCT FROM app.id OR t.authorization_version IS NULL
+          OR t.authorization_version !~ '^[0-9a-f]{64}$' OR t.visibility_state IS DISTINCT FROM 'visible') AS valid`)
+    if(!result.rows[0].equivalent||!result.rows[0].valid)throw Error('AUTHORITY_DRIFT')
+    return {action:'rehearse',...result.rows[0]}
+  } finally {await client.query('ROLLBACK')}
+}
