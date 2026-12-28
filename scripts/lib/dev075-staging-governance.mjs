@@ -88,7 +88,10 @@ export function stagingPortal() {
   END IF;
   body:=replace(grants,'JOIN native ON',scoped_native);
   IF strpos(body,source)=0`),
-    section(reuse,'DO $admin$','$admin$;'),
+    // The private 092 fragment hasn't been round-tripped through pg_get_viewdef.
+    section(reuse,'DO $admin$','$admin$;').replace(
+      "grants.grant_payload ->> 'principalId'::text, NULL::text, NULL::text, false",
+      "grants.grant_payload->>'principalId',NULL,NULL,false"),
     shared.replace(session,''),
     section(reuse,'DO $target$','$target$;')
   ].join('\n')
