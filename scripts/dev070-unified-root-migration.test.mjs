@@ -212,7 +212,7 @@ test('incident readback is read-only, matches both receipts and never projects p
 import { AI_ACCESS_BASE_MODE, AI_ACCESS_BASE_ENTRIES, AI_ACCESS_ENTRIES, AI_ACCESS_MODE, AI_ACCESS_REMEDIATION, AI_ACCESS_SLICE, EFFECTIVE_MODE, EFFECTIVE_ENTRY, EFFECTIVE_SLICE, EFFECTIVE_REMEDIATION, NOTICE_MODE, NOTICE_SLICE, NOTICE_REMEDIATION, noticeAuthority } from './lib/dev025-release-notice-contract.mjs'
 for (const [flag,mode,slice,remediation,target,count] of [
   ['--dev025-notice-append', NOTICE_MODE, NOTICE_SLICE, NOTICE_REMEDIATION, NOTICE_TARGET, 139],
-  ['--dev075-ai-access-append', AI_ACCESS_MODE, AI_ACCESS_SLICE, AI_ACCESS_REMEDIATION, AI_ACCESS_TARGET, 143],
+  ['--dev075-ai-access-append', AI_ACCESS_MODE, AI_ACCESS_SLICE, AI_ACCESS_REMEDIATION, AI_ACCESS_TARGET, AI_ACCESS_ENTRIES.at(-1).order],
   ['--dev025-effective-append', EFFECTIVE_MODE, EFFECTIVE_SLICE, EFFECTIVE_REMEDIATION, EFFECTIVE_TARGET, 140],
 ]) test(flag + ' must bind its exact tool, full release, new generation, and receipt including denials', () => {
   const source = new Map(files).set(RELEASE_NOTICE_ENTRY.path,readFileSync(RELEASE_NOTICE_ENTRY.path))
@@ -239,7 +239,7 @@ for (const [flag,mode,slice,remediation,target,count] of [
     assert.equal(selectDeployMigrationMode({},profile,previous),AI_ACCESS_BASE_MODE)
     assert.deepEqual(remediation.migrationEntries,[AI_ACCESS_ENTRIES.at(-1)])
     assert.equal(previous.entries.at(-1).version,AI_ACCESS_BASE_ENTRIES.at(-1).version)
-    for (const count of [140,141,143]) {
+    for (const count of [140,141,142,AI_ACCESS_ENTRIES.at(-1).order]) {
       const other={entries:next.entries.slice(0,count)}
       assert.throws(()=>selectDeployMigrationMode(parseDeployProductionArgs(args),profile,other),/AI_ACCESS_BASELINE_INVALID/)
       assert.throws(()=>assertReleaseNoticeAppend(other,next,revision,undefined,mode))
