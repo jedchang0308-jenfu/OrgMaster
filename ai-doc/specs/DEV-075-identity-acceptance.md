@@ -10,7 +10,7 @@
 
 一般登入不依賴專站。提供精確本人資格與任用版本，驗停復職及先撤後發。相容期保留 PDM、FMS 的 STG 開關、Platform OIDC 傳輸及必要回執，財務 AI 不隨之開通。
 
-STG 017 後接 [018](../../db/migrations/staging/018_dev075_staging_login_plans.sql)，比對主線 109 的帳號計畫、121 的映射查詢設定與 142 的發布通知。仍須另驗現行治理投影、多人並行下 PDM 重登與附件撤權，不能以設定一致代替。
+STG 017 後接 [018](../../db/migrations/staging/018_dev075_staging_login_plans.sql)，比對主線 109 的帳號計畫、121 的映射查詢設定與 142 的發布通知。[019](../../scripts/lib/dev075-staging-governance.mjs) 由主線 115、117、121 組成，先演練回滾並比較同一快照的現行發布、帳號與授權，再套用。另驗多人並行下 PDM 重登與附件撤權。
 
 [七站分工與順序](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#autonomy-p0) · [共同規則與授權決策](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#operating-decisions)
 
