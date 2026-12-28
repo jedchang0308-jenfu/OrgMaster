@@ -71,6 +71,7 @@ export function stagingPortal() {
   const shared=section(reuse,'DO $shared$','$shared$;')
   if(shared.split(session).length!==2)throw Error('Unexpected session dependency')
   const ddl=[
+    section(read('092_dev057_projet_scoped_principal_admission'),'DO $scope$','$mapping$;'),
     section(read('096_dev057_target_login_readers'),'CREATE FUNCTION orgmaster_contract.read_portal_target_visibility_v1','TO jenfu_platform_runtime;'),
     section(read('097_dev057_scoped_user_directory'),'DO $batch$','orgmaster_core.read_user_directory_profiles_batch_v1(text[]) FROM PUBLIC;'),
     section(read('104_dev057_principal_portal_visibility'),'DO $ordinary$','TO jenfu_platform_runtime;'),
