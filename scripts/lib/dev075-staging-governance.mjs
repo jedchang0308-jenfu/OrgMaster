@@ -240,3 +240,14 @@ export function stagingPortalAdmin(){
   const sql=guard.replace(marker,()=>portal.replace(anchor,()=>rejectRepeat+'\n'+anchor))
   return {sql,checksum:createHash('sha256').update(sql).digest('hex'),name:name+'.sql',version:'dev075-staging-portal-admin-024'}
 }
+
+export function stagingAdminReader(){
+  const name='025_dev075_staging_admin_reader'
+  const guard=read('staging/'+name)
+  const marker="DO $$ BEGIN RAISE EXCEPTION 'STAGING_ADMIN_READER_REQUIRES_OWNER_BUNDLE'; END $$;"
+  const grant=section(read('106_dev070_scoped_administration_identity'),
+    'GRANT EXECUTE ON FUNCTION orgmaster_contract.read_ai_pdm_active_principal_accounts_v1(text)','TO jenfu_orgmaster_runtime;')
+  if(guard.split(marker).length!==2)throw Error('Unexpected administration reader guard')
+  const sql=guard.replace(marker,()=>grant)
+  return {sql,checksum:createHash('sha256').update(sql).digest('hex'),name:name+'.sql',version:'dev075-staging-admin-reader-025'}
+}

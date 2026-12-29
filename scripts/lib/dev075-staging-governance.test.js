@@ -26,3 +26,13 @@ test('Portal inherits the owner 138 projection without adding roles or grants',(
   assert.match(sql,/a.employee_status='active'/)
   assert.doesNotMatch(sql,/\b(?:GRANT|INSERT|UPDATE|DELETE)\b/i)
 })
+
+test('STG 025 restores only the scoped target reader from 106',async()=>{
+  const {stagingAdminReader}=await import('./dev075-staging-governance.mjs')
+  const {sql}=stagingAdminReader()
+  assert.match(sql,/staging_schema_migrations\) <> 24/)
+  assert.match(sql,/staging_migration_name_pair_v24;/)
+  assert.equal(sql.match(/version='/g).length,26)
+  assert.equal(sql.slice(sql.indexOf('GRANT')).trim().replace(/\s+/g,' '),
+    'GRANT EXECUTE ON FUNCTION orgmaster_contract.read_ai_pdm_active_principal_accounts_v1(text) TO jenfu_orgmaster_runtime;')
+})
