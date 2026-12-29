@@ -192,3 +192,51 @@ export function stagingRelationshipFence() {
   ].join('\n'))
   return {sql,checksum:createHash('sha256').update(sql).digest('hex'),name:name+'.sql',version:'dev075-staging-relationship-022'}
 }
+
+// Assemble only missing directory readers. Do not change assignments or replace
+// STG's existing account, session, projection and revocation functions.
+export function stagingDirectory() {
+  const name='023_dev075_staging_user_directory'
+  const guard=read('staging/'+name)
+  const inputs=read('115_dev057_current_governance_inputs')
+  const reuse=read('120_dev057_directory_relationship_reuse')
+  const migration=read('097_dev057_scoped_user_directory')
+  function privateReader(source,signature,end) {
+    const fn='orgmaster_core.'+signature.split('(')[0]
+    const start=source.includes('CREATE FUNCTION '+fn+'(')?'CREATE FUNCTION ':'CREATE OR REPLACE FUNCTION '
+    const body=section(source,start+fn+'(',end).replace(start,'CREATE FUNCTION ')
+    return body+'\nREVOKE ALL ON FUNCTION orgmaster_core.'+signature+' FROM PUBLIC,jenfu_orgmaster_runtime;'
+  }
+  const ddl=[
+    privateReader(read('110_dev057_directory_display_metadata'),'read_user_directory_metadata_batch_v1(text[])','$metadata$;'),
+    privateReader(inputs,'current_session_admin_v1(text)','$function$;')
+      .replace('orgmaster_core.v_current_workspace_employees_v1 employee','orgmaster_core.current_employee_status_v1 employee'),
+    privateReader(inputs,'current_session_employees_v1(text[])','$employees$;'),
+    privateReader(inputs,'read_user_directory_orgmaster_principals_v1()','$all$;'),
+    privateReader(inputs,'current_fms_authority_v2(text,boolean)','$function$;'),
+    privateReader(inputs,'current_directory_fms_v4()','$directory_fms$;'),
+    privateReader(reuse,'directory_active_profiles_v1()','$profiles$;'),
+    privateReader(reuse,'directory_pdm_eligibility_v1(jsonb)','$function$;')
+      .replace('orgmaster_core.read_administration_publication_v1()','orgmaster_core.login_publication_v1()'),
+    privateReader(reuse,'read_directory_pdm_principals_v1()','$pdm$;'),
+    privateReader(reuse,'read_user_directory_v2(jsonb,text)','$function$;'),
+    ...['orgmaster_core.read_user_directory_v2(jsonb,text)','orgmaster_contract.read_principal_employee_relationships_v1(text[])']
+      .map(fn=>section(migration,'GRANT EXECUTE ON FUNCTION '+fn,' TO jenfu_orgmaster_runtime;'))
+  ].join('\n')
+  const marker="DO $$ BEGIN RAISE EXCEPTION 'STAGING_DIRECTORY_REQUIRES_OWNER_BUNDLE'; END $$;"
+  if(guard.split(marker).length!==2)throw Error('Invalid STG directory guard')
+  const sql=guard.replace(marker,()=>ddl)
+  return {sql,checksum:createHash('sha256').update(sql).digest('hex'),name:name+'.sql',version:'dev075-staging-directory-023'}
+}
+
+export function stagingPortalAdmin(){
+  const name='024_dev075_staging_portal_admin'
+  const guard=read('staging/'+name)
+  const marker="DO $$ BEGIN RAISE EXCEPTION 'STAGING_PORTAL_ADMIN_REQUIRES_OWNER_BUNDLE'; END $$;"
+  const portal=section(read('138_dev070_unified_platform_super_admin'),'DO $portal$','END $portal$;')
+  const anchor="  body:=rtrim(old_sql,"
+  if(guard.split(marker).length!==2||portal.split(anchor).length!==2)throw Error('Unexpected portal source')
+  const rejectRepeat="  IF strpos(old_sql,'super_admin_for_app_v1')>0 THEN RAISE EXCEPTION 'STAGING_PORTAL_ADMIN_ALREADY_PRESENT'; END IF;"
+  const sql=guard.replace(marker,()=>portal.replace(anchor,()=>rejectRepeat+'\n'+anchor))
+  return {sql,checksum:createHash('sha256').update(sql).digest('hex'),name:name+'.sql',version:'dev075-staging-portal-admin-024'}
+}

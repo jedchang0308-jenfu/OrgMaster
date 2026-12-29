@@ -44,6 +44,10 @@ export async function verifyGovernanceReaders(fixture) {
     await admin.query((await readFile(new URL('../../db/migrations/' + name, import.meta.url), 'utf8')).replaceAll('\r\n','\n'))
   }
   const principal = human.principalId
+  if(process.argv.includes('--staging-directory')) {
+    const {verifyStagingDirectory}=await import('./dev075-staging-directory-cases.mjs')
+    return check('STG directory reader parity and denials',()=>verifyStagingDirectory(fixture))
+  }
   if(process.argv.includes('--directory-qualification-only'))return verifyDirectoryQualificationInNativeFixture(fixture)
   if (process.argv.includes('--scaled-directory-only') || process.argv.includes('--directory-metadata-only')) {
     for (const name of [
