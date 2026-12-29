@@ -718,8 +718,13 @@ await withAdministrationPostgresFixture(async fixture => {
   const impact = async (database = orgRuntime, ids = null) => (await database.query(sessionImpactSql, [impactAt, ids])).rows
   const baselineImpact = await impact()
   assert.deepEqual(new Set(baselineImpact.map(row => row.principal_id)), assigned)
-  assert.deepEqual(await impact(orgRuntime, [allowed.principal_id, denied.principal_id]),
-    baselineImpact.filter(row => row.principal_id === allowed.principal_id))
+  // Compare the same two employees and one revoked account across each transaction boundary.
+  const scopedIds = [allowed.principal_id, eligible[1].principal_id, denied.principal_id]
+  const assertScopedImpact = async (database, full) => {
+    assert.deepEqual(await impact(database, scopedIds), full.filter(row => scopedIds.includes(row.principal_id)))
+  }
+  await assertScopedImpact(orgRuntime, baselineImpact)
+  assert.deepEqual(await impact(orgRuntime, []), [])
   await assert.rejects(impact(fms), { code: '42501' })
   await admin.query('BEGIN')
   try {
@@ -728,13 +733,17 @@ await withAdministrationPostgresFixture(async fixture => {
     })
     assert.equal((await admin.query(pointSql, [allowed.principal_id, applicationId])).rowCount, 0)
     assert.equal((await fms.query(pointSql, [allowed.principal_id, applicationId])).rowCount, 1)
-    assert.deepEqual(await impact(admin), baselineImpact.filter(row => row.principal_id !== allowed.principal_id))
+    const revokedImpact = baselineImpact.filter(row => row.principal_id !== allowed.principal_id)
+    assert.deepEqual(await impact(admin), revokedImpact)
+    await assertScopedImpact(admin, revokedImpact)
+    await assertScopedImpact(orgRuntime, baselineImpact)
     assert.deepEqual(await impact(), baselineImpact)
   } finally {
     await admin.query('ROLLBACK')
   }
   assert.equal((await fms.query(pointSql, [allowed.principal_id, applicationId])).rowCount, 1)
 
+  await assertScopedImpact(orgRuntime, baselineImpact)
   const { rows: [unbounded] } = await fms.query(pointSql, [allowed.principal_id, applicationId])
   assert.deepEqual((await fms.query(sessionBoundarySql, boundaryInput(unbounded))).rows, [{
     contract_version: 'jenfu.orgmaster.fms-authority-session-boundary.v1',
@@ -765,6 +774,7 @@ await withAdministrationPostgresFixture(async fixture => {
   const { rows: [bound] } = await fms.query(sessionBoundarySql, boundaryInput(bounded))
   assert.equal(bound.next_transition_at.toISOString(), futureFrom)
   const scheduledImpact = await impact()
+  await assertScopedImpact(orgRuntime, scheduledImpact)
   const changedPrincipalIds = scheduledImpact.filter((row, index) => JSON.stringify(row) !== JSON.stringify(baselineImpact[index]))
     .map(row => row.principal_id)
   assert.deepEqual(changedPrincipalIds, [allowed.principal_id])
