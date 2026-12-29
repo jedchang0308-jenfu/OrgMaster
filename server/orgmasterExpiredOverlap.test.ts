@@ -49,3 +49,16 @@ it('keeps recovery opt-in', async () => {
   await expect(f.run()).rejects.toThrow('PDM_PUBLICATION_PENDING')
   expect(f.events).toEqual(['plan'])
 })
+
+it('rechecks only the original published receipt after lifecycle delivery', async () => {
+  const {finishPublishedPdmCommand} = await import('../scripts/lib/orgmaster-pdm-publication.mts')
+  const query = vi.fn().mockResolvedValueOnce({rows:[{decision:'published',principal_ids:['p']}]})
+    .mockResolvedValueOnce({rows:[{clear:false}]})
+  const dispatch = vi.fn()
+  await expect(finishPublishedPdmCommand({query} as never, {dispatch,readback:vi.fn()}, 'owner', 'operation'))
+    .rejects.toThrow('PDM_PUBLICATION_PENDING')
+  expect(query.mock.calls[0][0]).toContain("command_key=$2 AND decision='published'")
+  expect(query.mock.calls[0][1]).toEqual(['owner','operation'])
+  expect(query.mock.calls[1][0]).toContain('pdm_reviewer_delivery_clear_v1')
+  expect(dispatch).not.toHaveBeenCalled()
+})

@@ -388,3 +388,13 @@ async function cancel(database: Database, operationId: string) {
   await database.query(`UPDATE ${table} SET decision='cancelled', decided_at=clock_timestamp()
     WHERE operation_id=$1 AND decision IS NULL`, [operationId])
 }
+
+// Administration lifecycle delivery can clear the reviewer fence only after
+// the original transaction. Complete that exact publication, never the write.
+export async function finishPublishedPdmCommand(database: Database, client: Client, actor: string, key: string) {
+  const { rows } = await database.query<Operation>(`SELECT ${columns} FROM ${table}
+    WHERE actor_principal_id=$1 AND command_key=$2 AND decision='published'
+      AND NOT owner_delivery AND ${pdmPendingReceipt}`, [actor, key])
+  if (rows.length > 1) throw pending()
+  if (rows.length && !rows[0].preserve_sessions) await finish(database, client, rows[0])
+}

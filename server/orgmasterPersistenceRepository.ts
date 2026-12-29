@@ -483,3 +483,10 @@ export async function closeOrgmasterPersistencePool() {
   await closeOrgmasterDatabase()
   await closeOrgmasterLocalSandboxDatabase()
 }
+
+export async function finishStagingAdministrationPublication(actor: string, commandId: string) {
+  if (process.env.ORGMASTER_DEPLOYMENT_ENV !== 'staging' || !orgmasterPdmPublicationEnabled()) return
+  const { finishPublishedPdmCommand } = await import('../scripts/lib/orgmaster-pdm-publication.mts')
+  const { createOrgmasterPdmRevocationClient } = await import('./orgmasterPdmRevocationClient')
+  await finishPublishedPdmCommand(poolForRuntime(), createOrgmasterPdmRevocationClient(), actor, commandId)
+}
