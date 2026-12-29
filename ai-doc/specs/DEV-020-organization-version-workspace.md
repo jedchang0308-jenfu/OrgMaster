@@ -337,7 +337,7 @@ type WorkspaceVersionActionRequest =
 
 ### 9.5 Cross-window sync
 
-- 僅可見且有焦點時同步工作區索引。初始化讀取實際焦點，恢復焦點立即核對一次，成功後間隔 1500ms，比較 manifestRevision 與每版本 revision。
+- 僅可見且有焦點時同步工作區索引。初始化讀取實際焦點，恢復焦點立即核對一次，成功後依本輪耗時等待 1.5 至 10 秒，快速回應即恢復 1.5 秒間隔，比較 manifestRevision 與每版本 revision。
 - active version revision 改變且本機 clean：重新載入該 version，replace state 並清空 history。
 - active version revision 改變且本機 dirty：不覆寫，顯示 conflict recovery。
 - 其他版本 revision 改變：只更新版本清單的 updatedAt／revision，不影響 active editor。

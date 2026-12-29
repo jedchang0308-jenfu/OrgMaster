@@ -61,6 +61,20 @@ describe('workspace server synchronization', () => {
     expect(callbacks.onIncoming).not.toHaveBeenCalled()
   })
 
+  it('paces slow success and resumes the normal cadence on recovery', async () => {
+    const first = deferred<Awaited<ReturnType<typeof loadWorkspaceIndex>>>()
+    loadIndex.mockReturnValueOnce(first.promise)
+    start()
+    await vi.advanceTimersByTimeAsync(1500 + 4200)
+    first.resolve({ status: 'loaded', value: index })
+    await vi.advanceTimersByTimeAsync(4199)
+    expect(loadIndex).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(loadIndex).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(loadIndex).toHaveBeenCalledTimes(3)
+  })
+
   it('keeps the entire slow index/version cycle single-flight and waits after completion', async () => {
     const firstIndex = deferred<Awaited<ReturnType<typeof loadWorkspaceIndex>>>()
     const firstVersion = deferred<Awaited<ReturnType<typeof loadWorkspaceVersion>>>()
@@ -78,7 +92,7 @@ describe('workspace server synchronization', () => {
     firstVersion.resolve({ status: 'loaded', value: incoming })
     await vi.advanceTimersByTimeAsync(0)
     expect(callbacks.onIncoming).toHaveBeenCalledWith(incoming, orgStateSignature(incoming.document.state), true)
-    await vi.advanceTimersByTimeAsync(1499)
+    await vi.advanceTimersByTimeAsync(9999)
     expect(loadIndex).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(1)
     expect(loadIndex).toHaveBeenCalledTimes(2)
