@@ -19,6 +19,7 @@ interface WorkspaceSynchronizationOptions {
 }
 
 const POLL_DELAY_MS = 1500
+const MAX_SUCCESS_DELAY_MS = 10000
 const MAX_FAILURE_DELAY_MS = 30000
 
 async function synchronize(options: WorkspaceSynchronizationOptions, signal: AbortSignal) {
@@ -74,6 +75,7 @@ export function startWorkspaceSynchronization(options: WorkspaceSynchronizationO
     if (!active || !visible() || inFlight) return
     const controller = new AbortController()
     inFlight = controller
+    const started = performance.now()
     let succeeded = false
     try {
       succeeded = await synchronize(options, controller.signal)
@@ -87,7 +89,9 @@ export function startWorkspaceSynchronization(options: WorkspaceSynchronizationO
           schedule(0)
         } else {
           nextDelay = succeeded ? POLL_DELAY_MS : Math.min(nextDelay * 2, MAX_FAILURE_DELAY_MS)
-          schedule(nextDelay)
+          // Leave a busy server one cycle to recover without changing failure backoff.
+          const elapsed = Math.min(MAX_SUCCESS_DELAY_MS, Math.ceil(performance.now() - started))
+          schedule(succeeded ? Math.max(POLL_DELAY_MS, elapsed) : nextDelay)
         }
       }
     }
