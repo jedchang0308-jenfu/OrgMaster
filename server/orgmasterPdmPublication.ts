@@ -46,7 +46,7 @@ export async function publishAfterOrgmasterPdmRevocation<T>(options: PdmPublicat
   } : undefined)
   if (client) client = await withLocalPdmPublicationPause(options.commandKey, client)
   if (fms?.client) fms = { ...fms, client: await withLocalPublicationPause(options.commandKey, fms.client) }
-  return publish({ ...options, client, fms })
+  return publish({ ...options, client, fms, recoverExpiredOverlap: staging && !options.ownerDelivery })
 }
 
 export function reconcileOrgmasterPdmPublications(database: Database, client = configuredClient.getStore() ?? createOrgmasterPdmRevocationClient(),

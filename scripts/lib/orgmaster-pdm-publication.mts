@@ -192,6 +192,7 @@ export type PdmPublicationOptions<T> = {
   replay?: () => Promise<T>
   assignmentPublication?: boolean
   advanceLifecycleVersion?: boolean
+  recoverExpiredOverlap?: boolean
   ownerDelivery?: boolean
   // Resolve only from owner data under the publication locks. Null preserves
   // the complete scan when an operation's affected identities cannot be proved.
@@ -226,7 +227,7 @@ export async function publishAfterOrgmasterPdmRevocation<T>(options: PdmPublicat
     if (row && (row.request_hash !== requestHash || row.owner_delivery !== Boolean(options.ownerDelivery))) throw conflict()
     return row
   }
-  const prepare = await inTransaction<{ result: T } | { row: Operation }>(async database => {
+  const plan = (recover: boolean) => inTransaction<{ result: T } | { row: Operation } | { recover: Operation }>(async database => {
     const baseline = await lockVersion(database)
     const active = await activeAt(database)
     if (!active.pdm && !active.financial) {
@@ -263,10 +264,17 @@ export async function publishAfterOrgmasterPdmRevocation<T>(options: PdmPublicat
     if (principalIds.length > 4096 || fmsPrincipalIds.length > 4096) throw conflict()
     // Serializing preparation under the existing authority row lock prevents
     // an overlapping operation from acquiring a second barrier.
-    if ((await database.query(`SELECT 1 FROM ${table}
+    const blocked = await database.query<Operation>(`SELECT ${recover ? appColumns : '1'} FROM ${table}
         WHERE (${pdmPendingReceipt} AND principal_ids && $1::text[])
-        ${fms ? `OR (${fmsPublicationPendingReceipt} AND fms_principal_ids && $2::text[])` : ''} LIMIT 1`,
-      [principalIds, ...(fms ? [fmsPrincipalIds] : [])])).rowCount) throw pending()
+        ${fms ? `OR (${fmsPublicationPendingReceipt} AND fms_principal_ids && $2::text[])` : ''} ${recover ? 'ORDER BY prepared_at, operation_id LIMIT 1 FOR UPDATE' : 'LIMIT 1'}`,
+      [principalIds, ...(fms ? [fmsPrincipalIds] : [])])
+    if (blocked.rowCount) {
+      const prior = blocked.rows[0]
+      if (!recover || !prior.expired || prior.owner_delivery || prior.preserve_sessions ||
+          (prior.decision && prior.decision !== 'cancelled') || !client) throw pending()
+      if (!prior.decision) await cancel(database, prior.operation_id)
+      return { recover: { ...prior, decision: 'cancelled' as const } }
+    }
     const preserve = Boolean(client?.isolatedPublication && options.assignmentPublication && !options.advanceLifecycleVersion
       && !options.ownerDelivery && ordinaryPdmImpact(impact))
     const inserted = await database.query<Operation>(`INSERT INTO ${table}
@@ -284,6 +292,13 @@ export async function publishAfterOrgmasterPdmRevocation<T>(options: PdmPublicat
     if (fmsPrincipalIds.length) fmsPublicationCommand(inserted.rows[0], 'prepare', null)
     return { row: inserted.rows[0] } as const
   })
+  // Only the rolled-back plan may run again. Never replay a submitted write.
+  let prepare = await plan(options.recoverExpiredOverlap === true)
+  if ('recover' in prepare) {
+    try { await finish(prepare.recover) } catch { throw pending() }
+    prepare = await plan(false)
+    if ('recover' in prepare) throw pending()
+  }
   if ('result' in prepare) return prepare.result
   const row = prepare.row
   if (row.decision) {
