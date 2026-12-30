@@ -291,6 +291,8 @@ END $isolation$;`,
     body('131_dev057_erp_ratification_immutable'),
     body('133_dev057_erp_appointment_binding'),
     section(read('138_dev070_unified_platform_super_admin'),'DO $erp$','END $erp$;'),
+    // ERP authoritySql checks an existing platform grant even for ordinary logins.
+    'GRANT EXECUTE ON FUNCTION orgmaster_contract.read_platform_super_admin_v1(text,text,text) TO jenfu_erp_authority_reader;',
     boundary[1],
   ].join('\n')
   const sql=guard.replace(marker,()=>bundle)

@@ -47,6 +47,7 @@ test('ERP staging preserves pilot v1 and isolates v2/v3 with sealed appointment 
   assert.match(sql,/ERP reader privilege boundary invalid/)
   assert.ok(sql.indexOf('isolated ERP authority role required')<sql.indexOf('GRANT USAGE'))
   assert.deepEqual(sql.match(/^GRANT EXECUTE .*$/gm)?.map(line=>line.split('(')[0]),[
+    'GRANT EXECUTE ON FUNCTION orgmaster_contract.read_platform_super_admin_v1',
     'GRANT EXECUTE ON FUNCTION orgmaster_contract.read_erp_session_authority_v2',
     'GRANT EXECUTE ON FUNCTION orgmaster_contract.read_erp_claim_supervisor_v3'])
   assert.doesNotMatch(sql,/^COMMIT;|^BEGIN;|REQUIRES_OWNER_BUNDLE|REVOKE USAGE|CREATE ROLE|CREATE OR REPLACE VIEW|REVOKE .*read_erp_session_authority_v1/im)
