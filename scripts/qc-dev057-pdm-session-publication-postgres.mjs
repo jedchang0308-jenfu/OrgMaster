@@ -233,6 +233,9 @@ await withAdministrationPostgresFixture(async fixture => {
     catalogBindings: { 'ai-pdm': administrativeDefinitionBindings['ai-pdm'] },
   })
   const session = (await admin.query('SELECT * FROM orgmaster_core.app_sessions WHERE id=$1', [human.sessionId])).rows[0]
+  const { installSessionAdmissionAiTables } = await import('./lib/dev057-session-snapshot-cases.mjs')
+  await installSessionAdmissionAiTables(admin,handle)
+  await platformFixture.installPortalLoginFixture({handle,platform,session})
   const handler = createAdministrationRequestHandler(undefined, { lifecycle: { async runOnce() {} } })
   const server = createHttpServer(async (request, response) => {
     setVerifiedRequestIdentity(request, {
@@ -254,8 +257,8 @@ await withAdministrationPostgresFixture(async fixture => {
     ORGMASTER_POSTGRES_URL:`postgresql://${encodeURIComponent('orgmaster-prod-runtime@jenfu-platform-prod.iam')}@127.0.0.1:${handle.port}/${handle.databaseName}?sslmode=disable`,
     ORGMASTER_PDM_SESSION_REVOCATION_ENABLED:'true',
   }
-  const priorEnv = Object.fromEntries(Object.keys(settings).map(key => [key, process.env[key]]))
-  Object.assign(process.env, settings)
+  const priorEnv = Object.fromEntries([...Object.keys(settings),'ORGMASTER_DEPLOYMENT_ENV'].map(key => [key, process.env[key]]))
+  Object.assign(process.env, settings, { ORGMASTER_DEPLOYMENT_ENV:'staging' })
   try {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
     const origin = `http://127.0.0.1:${server.address().port}`
@@ -293,6 +296,15 @@ await withAdministrationPostgresFixture(async fixture => {
     assert.equal((await pdmReviewer.query(`SELECT * FROM orgmaster_contract.read_ai_pdm_reviewer_snapshot_v1(NULL,NULL,NULL,128)`)).rowCount, 0)
     assert.equal((await httpCommit()).status, 200)
     assert.equal(await countCommands(), 1)
+    // Once the lifecycle receipt arrives, a retry must finish on the request's own client.
+    await drainAdministrationFixtureEvents(fixture, dispatchLifecycle)
+    const beforeTerminal = calls.length
+    assert.equal((await httpCommit()).status, 200)
+    assert.equal(calls.length, beforeTerminal + 1)
+    assert.equal(calls.at(-1).phase, 'published')
+    assert.equal((await httpCommit()).status, 200)
+    assert.equal(calls.length, beforeTerminal + 1)
+    assert.equal(await countCommands(), 1)
   } finally {
     await new Promise(resolve => server.close(resolve))
     await closeOrgmasterPersistencePool()
@@ -301,8 +313,7 @@ await withAdministrationPostgresFixture(async fixture => {
       else process.env[key] = value
     }
   }
-  await drainAdministrationFixtureEvents(fixture, dispatchLifecycle)
-  assert.deepEqual(await reconcileOrgmasterPdmPublications(org, client), { selected:1, completed:1 })
+  assert.deepEqual(await reconcileOrgmasterPdmPublications(org, client), { selected:0, completed:0 })
   assert.equal(calls.at(-1).phase, 'published')
   assert.ok((await reviewerPublication(calls.at(-1))).rows[0].principals[0].intervals[0].grants.some(grant =>
     grant.role_code === 'application_system_admin'))

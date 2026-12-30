@@ -4,6 +4,7 @@ import { createOrgmasterFmsRevocationClient } from './orgmasterFmsRevocationClie
 import { withLocalPublicationPause, withLocalPdmPublicationPause } from './orgmasterLocalPublicationPause'
 import { localAiRevocationOrigin } from './orgmasterRevocationTransport'
 import {
+  finishPublishedPdmCommand,
   PdmPublicationError,
   publishAfterOrgmasterPdmRevocation as publish,
   reconcileOrgmasterPdmPublications as reconcile,
@@ -47,6 +48,10 @@ export async function publishAfterOrgmasterPdmRevocation<T>(options: PdmPublicat
   if (client) client = await withLocalPdmPublicationPause(options.commandKey, client)
   if (fms?.client) fms = { ...fms, client: await withLocalPublicationPause(options.commandKey, fms.client) }
   return publish({ ...options, client, fms, recoverExpiredOverlap: staging && !options.ownerDelivery })
+}
+
+export function finishPdmPublication(database: Database, actor: string, commandId: string) {
+  return finishPublishedPdmCommand(database, configuredClient.getStore() ?? createOrgmasterPdmRevocationClient(), actor, commandId)
 }
 
 export function reconcileOrgmasterPdmPublications(database: Database, client = configuredClient.getStore() ?? createOrgmasterPdmRevocationClient(),

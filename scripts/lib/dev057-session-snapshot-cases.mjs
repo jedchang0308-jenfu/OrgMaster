@@ -4,11 +4,16 @@ import {createServer} from 'node:http'
 import {performance} from 'node:perf_hooks'
 import {createHash} from 'node:crypto'
 
+export async function installSessionAdmissionAiTables(admin,handle) {
+  assert.equal(handle.targetClass,'task-owned-local');assert.equal(handle.host,'127.0.0.1')
+  const ai=await readFile(new URL('../../db/migrations/122_dev074_ai_native_sessions.sql',import.meta.url),'utf8')
+  await admin.query('SET ROLE jenfu_orgmaster_migrator;'+ai.slice(ai.indexOf('CREATE TABLE orgmaster_core.ai_connection_barriers_v1'),ai.indexOf('CREATE OR REPLACE FUNCTION orgmaster_core.assert_administration_session_v1'))+'RESET ROLE;')
+}
+
 export async function verifySessionAdmissionSnapshots({admin,runtime,connect,handle,actor,check,adapter,platform}) {
   assert.equal(handle.targetClass,'task-owned-local');assert.equal(handle.host,'127.0.0.1')
   await admin.query(await readFile(new URL('../../db/migrations/101_dev057_session_admission_snapshot.sql',import.meta.url),'utf8'))
-  const ai=await readFile(new URL('../../db/migrations/122_dev074_ai_native_sessions.sql',import.meta.url),'utf8')
-  await admin.query('SET ROLE jenfu_orgmaster_migrator;'+ai.slice(ai.indexOf('CREATE TABLE orgmaster_core.ai_connection_barriers_v1'),ai.indexOf('CREATE OR REPLACE FUNCTION orgmaster_core.assert_administration_session_v1'))+'RESET ROLE;')
+  await installSessionAdmissionAiTables(admin,handle)
   const {createOrgmasterSessionRepository,readSessionAdmissionState}=await import('../../server/orgmasterSessionRepository.ts')
   const {createOrgmasterAuthMiddleware}=await import('../../server/orgmasterAuthApi.ts')
   const {createPrincipalAdmissionRepository}=await import('../../server/orgmasterPrincipalAdmissionRepository.ts')

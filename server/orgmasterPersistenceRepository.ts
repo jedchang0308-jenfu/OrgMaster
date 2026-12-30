@@ -1,4 +1,4 @@
-import { orgmasterFmsPublicationConfigured, publishAfterOrgmasterPdmRevocation } from './orgmasterPdmPublication'
+import { finishPdmPublication, orgmasterFmsPublicationConfigured, publishAfterOrgmasterPdmRevocation } from './orgmasterPdmPublication'
 import { warnStagingArtifactWriteFailure } from './orgmasterStagingWriteDiagnostic'
 import { createHash } from 'node:crypto'
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -486,7 +486,5 @@ export async function closeOrgmasterPersistencePool() {
 
 export async function finishStagingAdministrationPublication(actor: string, commandId: string) {
   if (process.env.ORGMASTER_DEPLOYMENT_ENV !== 'staging' || !orgmasterPdmPublicationEnabled()) return
-  const { finishPublishedPdmCommand } = await import('../scripts/lib/orgmaster-pdm-publication.mts')
-  const { createOrgmasterPdmRevocationClient } = await import('./orgmasterPdmRevocationClient')
-  await finishPublishedPdmCommand(poolForRuntime(), createOrgmasterPdmRevocationClient(), actor, commandId)
+  await finishPdmPublication(poolForRuntime(), actor, commandId)
 }
