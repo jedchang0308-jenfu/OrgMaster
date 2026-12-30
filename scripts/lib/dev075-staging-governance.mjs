@@ -251,3 +251,32 @@ export function stagingAdminReader(){
   const sql=guard.replace(marker,()=>grant)
   return {sql,checksum:createHash('sha256').update(sql).digest('hex'),name:name+'.sql',version:'dev075-staging-admin-reader-025'}
 }
+
+// Additive pilot preparation. Leave v1 ACLs and role publication unchanged
+// until the old writer is drained. Never replay 126, 127 or 134 here.
+export function stagingErpReaders(){
+  const name='026_dev075_staging_erp_readers'
+  const guard=read('staging/'+name)
+  const marker="DO $$ BEGIN RAISE EXCEPTION 'STAGING_ERP_READERS_REQUIRES_OWNER_BUNDLE'; END $$;"
+  if(guard.split(marker).length!==2)throw Error('Unexpected ERP reader guard')
+  const body=path=>{
+    const parts=read(path).split("SET LOCAL statement_timeout='30s';")
+    if(parts.length!==2||!parts[1].trimEnd().endsWith('COMMIT;'))throw Error('ERP transaction drift: '+path)
+    return parts[1].trimEnd().slice(0,-7)
+  }
+  const acl=body('136_dev057_erp_r32_reader')
+  const boundary=acl.split('$guard$;')
+  if(boundary.length!==2)throw Error('ERP role guard drift')
+  const bundle=[
+    boundary[0]+'$guard$;',
+    'GRANT USAGE ON SCHEMA orgmaster_contract TO jenfu_erp_authority_reader;',
+    body('128_dev057_erp_admin_authority'),
+    body('130_dev057_erp_sensitive_definition'),
+    body('131_dev057_erp_ratification_immutable'),
+    body('133_dev057_erp_appointment_binding'),
+    section(read('138_dev070_unified_platform_super_admin'),'DO $erp$','END $erp$;'),
+    boundary[1],
+  ].join('\n')
+  const sql=guard.replace(marker,()=>bundle)
+  return {sql,checksum:createHash('sha256').update(sql).digest('hex'),name:name+'.sql',version:'dev075-staging-erp-readers-026'}
+}
