@@ -269,6 +269,22 @@ export function stagingErpReaders(){
   if(boundary.length!==2)throw Error('ERP role guard drift')
   const bundle=[
     boundary[0]+'$guard$;',
+    `-- USAGE must not unlock inherited or PUBLIC access to unrelated contracts.
+DO $isolation$
+DECLARE reader constant name := 'jenfu_erp_authority_reader';
+BEGIN
+  IF has_schema_privilege(reader,'orgmaster_core','USAGE')
+    OR has_schema_privilege(reader,'orgmaster_contract','CREATE')
+    OR EXISTS (SELECT FROM pg_proc p WHERE p.pronamespace='orgmaster_contract'::regnamespace
+               AND has_function_privilege(reader,p.oid,'EXECUTE'))
+    OR EXISTS (SELECT FROM pg_class c WHERE c.relnamespace='orgmaster_contract'::regnamespace
+               AND c.relkind IN ('r','p','v','m','f')
+               AND (has_table_privilege(reader,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                    OR has_any_column_privilege(reader,c.oid,'SELECT,INSERT,UPDATE,REFERENCES')))
+    OR EXISTS (SELECT FROM pg_class c WHERE c.relnamespace='orgmaster_contract'::regnamespace
+               AND CASE WHEN c.relkind='S' THEN has_sequence_privilege(reader,c.oid,'USAGE,SELECT,UPDATE') ELSE false END)
+  THEN RAISE EXCEPTION 'STAGING_ERP_READERS_UNEXPECTED_ACCESS'; END IF;
+END $isolation$;`,
     'GRANT USAGE ON SCHEMA orgmaster_contract TO jenfu_erp_authority_reader;',
     body('128_dev057_erp_admin_authority'),
     body('130_dev057_erp_sensitive_definition'),

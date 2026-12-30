@@ -51,3 +51,11 @@ test('ERP staging preserves pilot v1 and isolates v2/v3 with sealed appointment 
     'GRANT EXECUTE ON FUNCTION orgmaster_contract.read_erp_claim_supervisor_v3'])
   assert.doesNotMatch(sql,/^COMMIT;|^BEGIN;|REQUIRES_OWNER_BUNDLE|REVOKE USAGE|CREATE ROLE|CREATE OR REPLACE VIEW|REVOKE .*read_erp_session_authority_v1/im)
 })
+
+test('ERP schema usage cannot expose unrelated contracts through inherited privileges',async()=>{
+  const {stagingErpReaders}=await import('./dev075-staging-governance.mjs')
+  const {sql}=stagingErpReaders()
+  const before=sql.slice(0,sql.indexOf('GRANT USAGE ON SCHEMA orgmaster_contract'))
+  for(const check of ['has_function_privilege','has_table_privilege','has_any_column_privilege','has_sequence_privilege','STAGING_ERP_READERS_UNEXPECTED_ACCESS'])
+    assert.ok(before.includes(check),check)
+})
