@@ -158,23 +158,24 @@ export function deriveRoleCombinationRiskMatches({
   if (enabledRuleByPair.size === 0) return []
 
   const validRoleIds = new Set(roles.map((role) => role.id))
-  const activePositionById = new Map(
-    positions
-      .filter((position) => position.status === 'active' && validRoleIds.has(position.roleId))
-      .map((position) => [position.id, position]),
-  )
-  const positionsByEmployee = new Map<string, Map<string, Position>>()
+  const activePositionById = new Map<string, Position>()
+  for (const position of positions) {
+    if (position.status === 'active' && validRoleIds.has(position.roleId)) activePositionById.set(position.id, position)
+  }
+  const positionsByEmployee = new Map<string, Position[]>()
   for (const assignment of getActiveAssignments(assignments, asOf)) {
     const position = activePositionById.get(assignment.positionId)
     if (!position) continue
-    const employeePositions = positionsByEmployee.get(assignment.employeeId) ?? new Map<string, Position>()
-    employeePositions.set(position.id, position)
-    positionsByEmployee.set(assignment.employeeId, employeePositions)
+    const group = positionsByEmployee.get(assignment.employeeId)
+    if (group) group.push(position)
+    else positionsByEmployee.set(assignment.employeeId, [position])
   }
 
   const matches = new Map<string, RoleCombinationRiskMatch>()
-  for (const [employeeId, positionMap] of positionsByEmployee) {
-    const employeePositions = [...positionMap.values()].sort((a, b) => a.id.localeCompare(b.id))
+  for (const [employeeId, group] of positionsByEmployee) {
+    if (group.length < 2) continue
+    // Repeated assignments resolve to the same position object in activePositionById.
+    const employeePositions = [...new Set(group)].sort((a, b) => a.id.localeCompare(b.id))
     for (let firstIndex = 0; firstIndex < employeePositions.length; firstIndex += 1) {
       for (let secondIndex = firstIndex + 1; secondIndex < employeePositions.length; secondIndex += 1) {
         const first = employeePositions[firstIndex]

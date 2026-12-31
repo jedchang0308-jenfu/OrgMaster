@@ -392,6 +392,9 @@ describe('duty map filtering and layout', () => {
     const visible = (methodIds: string[], chapterIds: string[]) => filterDutyMap(p, view({ methodIds, chapterIds })).groups.flatMap(g => g.memberships.map(m => m.dutyId))
     expect(visible(['A','B'], ['02','03'])).toEqual([members[1].dutyId])
     expect(visible(['A','B'], ['01','02'])).toEqual(members.slice(0,2).map(m => m.dutyId))
+    expect(visible(['unreadable'], ['02'])).toEqual(visible([], ['02']))
+    map.chapterLinks[0].target = { kind: 'group', id: group.id }
+    expect(visible(['C'], ['01'])).toEqual([members[2].dutyId])
   })
   it('filters by common and direct methods, intersects chapters and reclaims hidden label width', () => {
     const p = fixture(), map = p.map!, group = map.groups[0]

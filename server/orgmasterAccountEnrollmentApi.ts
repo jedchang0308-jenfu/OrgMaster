@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { sendJson } from './responseBody'
 import type { Connect, Plugin, PreviewServer, ViteDevServer } from 'vite'
 import { resolveDevelopmentIdentity } from './orgmasterGovernanceIdentity'
 import { readVerifiedRequestIdentity, verifiedGovernanceActor } from './orgmasterRequestIdentity'
@@ -10,7 +11,6 @@ import { AccountEnrollmentStoreError } from './orgmasterAccountEnrollmentStore'
 export const ACCOUNT_ENROLLMENT_API_PATH = '/api/orgmaster/account-enrollments'
 const MAX_BODY = 64 * 1024
 
-function sendJson(response: ServerResponse, status: number, payload: unknown) { response.statusCode = status; response.setHeader('Content-Type', 'application/json; charset=utf-8'); response.setHeader('Cache-Control', 'no-store'); response.end(JSON.stringify(payload)) }
 function statusFor(code: string) {
   if (code === 'IDENTITY_CONTEXT_REQUIRED') return 401
   if (['IDENTITY_VIEW_REQUIRED', 'IDENTITY_INVITE_REQUIRED', 'IDENTITY_LINK_REQUIRED', 'IDENTITY_INVITATION_MANAGE_REQUIRED', 'GOVERNANCE_ADMIN_REQUIRED'].includes(code)) return 403

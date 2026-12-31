@@ -1,3 +1,4 @@
+import { firstById, groupBy } from './collections'
 import { dutyMapTargetKey } from './dutyMap'
 import type { DutyMapData, DutyMapNodeRef, DutyMapPoint, DutyMapProjection, DutyMapTarget, DutyMapViewState, DutyMethodSummary } from './dutyMap'
 
@@ -29,20 +30,21 @@ export function filterDutyMap(projection: DutyMapProjection, view: DutyMapViewSt
     if (selectedDepartments.has(r.fromDepartmentId)) departmentIds.add(r.toDepartmentId)
     if (selectedDepartments.has(r.toDepartmentId)) departmentIds.add(r.fromDepartmentId)
   }
+  const membershipsByGroup = groupBy(map?.memberships ?? [], m => m.groupId)
+  const chapters = view.chapterIds.length
+    ? new Set(map?.chapterLinks.filter(l => view.chapterIds.includes(l.chapterId)).map(l => dutyMapTargetKey(l.target)))
+    : null
+  const methods = methodIds.size
+    ? new Set(map?.methodLinks.filter(l => methodIds.has(l.methodId)).map(l => dutyMapTargetKey(l.target)))
+    : null
   const groups = (map?.groups ?? []).filter(group => departmentIds.has(group.departmentId)).flatMap(group => {
-    const groupTarget = { kind: 'group' as const, id: group.id }
-    const groupHasChapter = !view.chapterIds.length || dutyMapChapterLinks(projection, groupTarget).some(l => view.chapterIds.includes(l.chapterId))
-    const groupHasMethod = !methodIds.size || Boolean(map?.methodLinks.some(link => link.target.kind === 'group' && link.target.id === group.id && methodIds.has(link.methodId)))
-    const groupMatches = groupHasChapter && groupHasMethod
-    const memberships = (map?.memberships ?? []).filter(m => m.groupId === group.id)
-      .filter(m => {
-        const dutyTarget = { kind: 'duty' as const, id: m.dutyId }
-        const dutyHasChapter = !view.chapterIds.length || groupHasChapter || dutyMapChapterLinks(projection, dutyTarget).some(l => view.chapterIds.includes(l.chapterId))
-        const dutyHasMethod = !methodIds.size || groupHasMethod || Boolean(map?.methodLinks.some(link => link.target.kind === 'duty' && link.target.id === m.dutyId && methodIds.has(link.methodId)))
-        return groupMatches || dutyHasChapter && dutyHasMethod
-      })
+    const groupHasChapter = !chapters || chapters.has('group:' + group.id)
+    const groupHasMethod = !methods || methods.has('group:' + group.id)
+    const memberships = (membershipsByGroup.get(group.id) ?? [])
+      .filter(m => (groupHasChapter || chapters.has('duty:' + m.dutyId))
+        && (groupHasMethod || methods.has('duty:' + m.dutyId)))
       .sort((a, b) => a.order - b.order)
-    return groupMatches || memberships.length ? [{ ...group, memberships }] : []
+    return (groupHasChapter && groupHasMethod) || memberships.length ? [{ ...group, memberships }] : []
   }).sort((a, b) => a.order - b.order)
   const hasDutyFilter = Boolean(view.chapterIds.length || methodIds.size)
   const departments = projection.departments.filter(d => departmentIds.has(d.id) && (!hasDutyFilter || groups.some(g => g.departmentId === d.id)))
@@ -147,7 +149,7 @@ export function getFlywheelLabelSize(text: string) {
   return { width: contentWidth + 16, height: 8 + 18 * textLines(text, contentWidth, 12) }
 }
 
-function nodeSize(projection: DutyMapProjection, view: DutyMapViewState, ref: DutyMapNodeRef, title: string) {
+function nodeSize(projection: DutyMapProjection, view: DutyMapViewState, ref: DutyMapNodeRef, title: string, hasDescription: boolean) {
   const department = ref.kind === 'department'
   const tags = !department && view.showChapters ? dutyMapChapterLinks(projection, ref as DutyMapTarget, ref.kind === 'group')
     .filter((link, index, links) => links.findIndex(l => l.chapterId === link.chapterId && l.kind === link.kind) === index)
@@ -158,7 +160,6 @@ function nodeSize(projection: DutyMapProjection, view: DutyMapViewState, ref: Du
   // Annotations follow the title in one horizontal row. Reserve their complete
   // width so branches, adjacent topics and fit-to-view include readable methods.
   const labels = [...tags, ...(!department && view.showMethods ? getDutyMapMethods(projection, ref as DutyMapTarget).map(dutyMapMethodLabel) : [])]
-  const hasDescription = ref.kind === 'duty' && !!projection.duties.find(duty => duty.id === ref.id)?.description?.trim()
   const titleWidth = Math.ceil(Math.max(18, Math.min(department ? 166 : 246, Math.max(...title.split('\n').map(line => textWidth(line, 14))))))
   const labelWidths = labels.map(label => Math.ceil(Math.min(246, textWidth(label, 11) + 10)))
   const annotationsWidth = labelWidths.reduce((sum, width) => sum + width, 0) + Math.max(0, labels.length - 1) * 2
@@ -191,16 +192,20 @@ export function buildDutyMapLayout(projection: DutyMapProjection, view: DutyMapV
   const nodes: DutyMapLayoutNode[] = [], cycles: DutyMapLayout['cycles'] = []
   const hub: DutyMapRect = { x: -108, y: -21, width: 216, height: 42 }
   const collapsed = new Set(options.collapsedDepartmentIds), dutiesById = new Map(projection.duties.map(d => [d.id, d]))
+  // Legacy duplicate IDs use the first description but the last title.
+  const descriptions = dutiesById.size === projection.duties.length ? dutiesById : firstById(projection.duties)
   const sides = new Map(projection.departments.map((d, index) => [d.id, map?.departmentLayout.find(l => l.departmentId === d.id) ?? { side: index % 2 ? 'right' as const : 'left' as const, order: index }]))
   type Tree = { node: DutyMapLayoutNode; children: Tree[]; contentHeight: number; height: number; cycles?: DutyMapLayout['cycles'] }
   const tree = (ref: DutyMapNodeRef, title: string, side: 'left' | 'right', parentKey: string, children: Tree[], childCount: number, expanded?: boolean): Tree => {
-    const node = { key: dutyMapTargetKey(ref), ref, title, side, parentKey, expanded, childCount, x: 0, y: 0, ...nodeSize(projection, view, ref, title) }
+    const hasDescription = ref.kind === 'duty' && !!descriptions.get(ref.id)?.description?.trim()
+    const node = { key: dutyMapTargetKey(ref), ref, title, side, parentKey, expanded, childCount, x: 0, y: 0, ...nodeSize(projection, view, ref, title, hasDescription) }
     node.height = Math.max(30, options.nodeHeights?.get(node.key) ?? node.height)
     const contentHeight = Math.max(node.height, stackHeight(children.map(c => c.height), CHILD_GAP))
     return { node, children, contentHeight, height: contentHeight }
   }
+  const groupsByDepartment = groupBy(filtered.groups, group => group.departmentId)
   const departments = filtered.departments.map(dept => {
-    const side = sides.get(dept.id)!.side, groups = filtered.groups.filter(g => g.departmentId === dept.id)
+    const side = sides.get(dept.id)!.side, groups = groupsByDepartment.get(dept.id) ?? []
     const expanded = view.level !== 'departments' && !collapsed.has(dept.id)
     const children = expanded ? groups.flatMap(group => {
       const groupExpanded = view.level === 'details' || view.expandedGroupIds.includes(group.id)

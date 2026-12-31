@@ -24,7 +24,11 @@ function stateWithPlanning(overrides: Partial<typeof screenshotOrganizationState
 
 describe('process planning domain', () => {
   it('normalizes titles and deterministic sibling ordering without changing relationships', () => {
-    const normalized = normalizeProcessPlanningState(stateWithPlanning())
+    const state = stateWithPlanning()
+    const before = structuredClone(state)
+    const normalized = normalizeProcessPlanningState(state)
+    expect(state).toEqual(before)
+    expect(normalized.processNodeDutyLinks[0]).not.toBe(state.processNodeDutyLinks[0])
     expect(normalized.processes[0]).toMatchObject({ title: '出貨流程', description: '依訂單出貨', order: 0 })
     expect(normalized.processNodes.find((node) => node.id === 'n1')?.order).toBe(0)
     expect(normalized.processNodes.find((node) => node.id === 'n2')?.parentNodeId).toBe('n1')

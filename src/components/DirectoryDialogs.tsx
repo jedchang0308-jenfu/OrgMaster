@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { AlertTriangle, BriefcaseBusiness, Building2, Pencil, Plus, Trash2, UserRoundPlus } from 'lucide-react'
+import { AlertTriangle, Building2, Pencil, Plus, Trash2, UserRoundPlus } from 'lucide-react'
 import { getDepartmentDescendantIds } from '../organization'
 import type { Department, Employee } from '../types'
 
@@ -197,72 +197,6 @@ export function EditEmployeeDialog({ employee, departments, onClose, onSubmit }:
             }}
           />
           <label className="dialog-field"><span>員工狀態</span><select value={status} onChange={(event) => { setStatus(event.target.value as Employee['status']); setError('') }}><option value="active">在職</option><option value="inactive">停用／離職</option></select></label>
-          {error && <p className="dialog-field__help is-error" role="alert">{error}</p>}
-        </div>
-        <div className="dialog__actions">
-          <button type="button" className="button-secondary" onClick={onClose}>取消</button>
-          <button type="submit" className="button-primary"><Pencil size={15} />儲存變更</button>
-        </div>
-      </form>
-    </DialogBackdrop>
-  )
-}
-
-interface EditPositionDialogProps extends BaseDialogProps {
-  title: string
-  departmentId: string | null
-  departments: Department[]
-  onSubmit: (title: string, departmentId: string | null) => void
-}
-
-export function EditPositionDialog({ title, departmentId, departments, onClose, onSubmit }: EditPositionDialogProps) {
-  const [nextTitle, setNextTitle] = useState(title)
-  const [nextDepartmentId, setNextDepartmentId] = useState(departmentId ?? '')
-  const [error, setError] = useState('')
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault()
-    const normalizedTitle = nextTitle.trim()
-    if (!normalizedTitle) {
-      setError('請輸入職位名稱。')
-      return
-    }
-    if (nextDepartmentId && !departments.some((department) => department.id === nextDepartmentId)) {
-      setError('請選擇所屬部門。')
-      return
-    }
-    onSubmit(normalizedTitle, nextDepartmentId || null)
-  }
-
-  return (
-    <DialogBackdrop onClose={onClose}>
-      <form className="dialog directory-dialog" role="dialog" aria-modal="true" aria-labelledby="edit-position-title" onSubmit={submit}>
-        <div className="dialog__icon"><BriefcaseBusiness size={22} /></div>
-        <div className="dialog__content">
-          <h2 id="edit-position-title">編輯職位</h2>
-          <p>儲存後會同步組織圖、清單與搜尋結果。</p>
-        </div>
-        <div className="dialog__form">
-          <label className="dialog-field">
-            <span>職位名稱</span>
-            <input autoFocus value={nextTitle} onChange={(event) => {
-              setNextTitle(event.target.value)
-              setError('')
-            }} />
-          </label>
-          <label className="dialog-field">
-            <span>所屬部門</span>
-            <select value={nextDepartmentId} onChange={(event) => {
-              setNextDepartmentId(event.target.value)
-              setError('')
-            }}>
-              <option value="">未設定部門</option>
-              {departments.map((department) => (
-                <option key={department.id} value={department.id}>{department.name}</option>
-              ))}
-            </select>
-          </label>
-          {departments.length === 0 && <p className="dialog-field__help is-warning">目前沒有可選部門；可先保存為未設定部門，之後再重新指定。</p>}
           {error && <p className="dialog-field__help is-error" role="alert">{error}</p>}
         </div>
         <div className="dialog__actions">

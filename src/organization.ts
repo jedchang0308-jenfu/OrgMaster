@@ -13,10 +13,11 @@ export function buildPositionViews(
   const positionById = new Map(positions.map((position) => [position.id, position]))
   const assignmentsByPosition = groupBy(getActiveAssignments(assignments, asOf), a => a.positionId)
 
-  return members.flatMap((member) => {
+  const views: PositionView[] = []
+  for (const member of members) {
     const position = positionById.get(member.id)
-    if (!position || position.status !== 'active') return []
-    return [{
+    if (!position || position.status !== 'active') continue
+    views.push({
       ...member,
       parentPositionId: position.parentPositionId,
       organizationLevelId: position.organizationLevelId,
@@ -25,8 +26,9 @@ export function buildPositionViews(
       departmentId: position.departmentId,
       allowMultipleAssignees: position.allowMultipleAssignees,
       activeAssignments: assignmentsByPosition.get(position.id) ?? [],
-    }]
-  })
+    })
+  }
+  return views
 }
 
 export function getDepartmentName(departments: Department[], departmentId: string | null) {

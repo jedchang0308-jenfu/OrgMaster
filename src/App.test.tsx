@@ -25,9 +25,10 @@ vi.mock('./auth/OrgMasterPermissionProvider', () => ({
 }))
 vi.mock('./workspace/serverSynchronization', () => ({ startWorkspaceSynchronization: () => () => undefined }))
 vi.mock('./workspace/workbenchPreferenceClient', () => ({ loadWorkbenchPreferences: async () => ({ listWidths: {} }), saveWorkbenchListWidth: vi.fn() }))
+let panel: 'duties' | 'positions' = 'duties'
 vi.mock('./components/workspace/WorkspaceShell', () => ({
   WorkspaceShell: ({ header, hydration, renderPanel }: ComponentProps<typeof WorkspaceShell>) =>
-    <>{header}{hydration.kind === 'ready' && renderPanel('duties', 'active')}<GlobalOverlayHost /></>,
+    <>{header}{hydration.kind === 'ready' && renderPanel(panel, 'active')}<GlobalOverlayHost /></>,
 }))
 
 const groupId = 'purchase'
@@ -62,14 +63,16 @@ beforeEach(() => {
 })
 afterEach(async () => {
   await act(async () => root.unmount())
+  panel = 'duties'
   host.remove()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   vi.useRealTimers()
 })
 
-async function mount() {
+async function mount(initialState?: OrgDirectoryState) {
   const records: Record<string, WorkspaceDocumentResult> = { current: stored('current', '現行採購'), draft: stored('draft', '方案採購') }
+  if (initialState) records.current.document = createOrgDocumentFile(initialState, 'document')
   vi.spyOn(storage, 'loadWorkspaceIndex').mockResolvedValue({ status: 'loaded', value: {
     app: 'OrgMaster', workspaceVersion: 1, currentVersionId: 'current', manifestRevision: 'm1', versions: Object.values(records).map(r => r.version),
   } })
@@ -116,6 +119,25 @@ async function rename(title: string) {
   expect(group().textContent).toBe(title)
 }
 const failure = { status: 'failed' as const, statusCode: 503, message: '暫時無法儲存' }
+
+it('未選職位時，名錄只在可編輯狀態新增根職位，沿用首個部門與最高層級且不自動任用', async () => {
+  panel = 'positions'
+  window.history.replaceState({}, '', '/?panels=positions&focus=positions')
+  const initial = { ...state('職位'), employees: [], assignments: [], positions: [], members: [] }
+  const { records } = await mount(initial)
+  expect(host.querySelector('[aria-label="新增職位"]')).toBeNull()
+  await click('修改現行版：現行版')
+  await click('新增職位')
+  await click('完成編輯：現行版')
+  const saved = records.current.document.state
+  expect(saved.positions).toHaveLength(1)
+  expect(saved.positions[0]).toMatchObject({
+    parentPositionId: null, title: '新職位', departmentId: initial.departments[0].id,
+    organizationLevelId: [...initial.organizationLevels].sort((a, b) => a.order - b.order)[0].id,
+  })
+  expect(saved.roles.find(role => role.id === saved.positions[0].roleId)?.name).toBe('新職位')
+  expect(saved.assignments).toEqual([])
+})
 
 it('現行版完成編輯須等候保存，失敗保留輸入，重試成功後返回唯讀', async () => {
   const { save, records } = await mount()

@@ -70,8 +70,10 @@ describe('position drag interaction state', () => {
     const nodes = [
       { id: 'moving', position: { x: 0, y: 100 } },
       { id: 'near', position: { x: 140, y: 180 } },
+      { id: 'below', position: { x: 210, y: 208 } },
       { id: 'far', position: { x: 280, y: 260 } },
     ]
+    expect(snapPositionY(194, nodes, 'moving')).toEqual({ y: 208, targetId: 'below' })
     expect(snapPositionY(180 - POSITION_Y_SNAP_RADIUS + 1, nodes, 'moving')).toEqual({ y: 180, targetId: 'near' })
     expect(snapPositionY(180 - POSITION_Y_SNAP_RADIUS - 1, nodes, 'moving')).toEqual({ y: 165, targetId: null })
   })

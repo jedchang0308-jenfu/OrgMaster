@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { sendJson } from './responseBody'
 import type { Connect, Plugin, PreviewServer, ViteDevServer } from 'vite'
 import { readVerifiedRequestIdentity } from './orgmasterRequestIdentity'
 import { createWorkbenchPreferenceRepository, isValidWorkbenchListWidth, isValidWorkbenchDetailWidth, isWorkbenchPreferenceModuleId, isPreferenceCommandId, WorkbenchPreferenceCommandError, WORKBENCH_PREFERENCE_MODULES, type WorkbenchPreferenceRepository } from './workbenchPreferenceRepository'
@@ -7,7 +8,6 @@ export const WORKBENCH_PREFERENCE_API_PATH = '/api/orgmaster/preferences/workben
 const MAX_BODY_BYTES = 4 * 1024
 
 class WorkbenchPreferenceApiError extends Error { constructor(public status: number, public code: string) { super(code) } }
-function sendJson(response: ServerResponse, status: number, payload: unknown) { response.statusCode = status; response.setHeader('Content-Type', 'application/json; charset=utf-8'); response.setHeader('Cache-Control', 'no-store'); response.end(JSON.stringify(payload)) }
 async function readJsonBody(request: IncomingMessage) {
   const contentLength = Number(request.headers['content-length'] ?? 0)
   if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) throw new WorkbenchPreferenceApiError(413, 'PREFERENCE_REQUEST_TOO_LARGE')

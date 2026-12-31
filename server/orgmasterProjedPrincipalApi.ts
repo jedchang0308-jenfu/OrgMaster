@@ -1,5 +1,6 @@
 import { PROJET_PRINCIPAL_VERSION, projetPublication } from './projetCompatibility'
 import { randomUUID } from 'node:crypto'
+import { sendJson } from './responseBody'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Connect, Plugin, PreviewServer, ViteDevServer } from 'vite'
 import type { ManagedLoginCallerVerifier } from './orgmasterManagedLoginApi'
@@ -28,13 +29,6 @@ class ApiError extends Error {
   constructor(readonly status: number, readonly code: ApiErrorCode) {
     super(code)
   }
-}
-
-function sendJson(response: ServerResponse, status: number, payload: unknown) {
-  response.statusCode = status
-  response.setHeader('Content-Type', 'application/json; charset=utf-8')
-  response.setHeader('Cache-Control', 'no-store')
-  response.end(JSON.stringify(payload))
 }
 
 function errorResponse(response: ServerResponse, error: ApiError, requestId: string, contractVersion: string) {

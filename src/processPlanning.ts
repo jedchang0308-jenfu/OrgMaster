@@ -1,8 +1,8 @@
+import { firstById, groupBy } from './collections'
 import type {
   DutyPositionRelation,
   OrgDirectoryState,
   ProcessDefinition,
-  ProcessEdge,
   ProcessNode,
   ProcessNodeDutyLink,
 } from './types'
@@ -88,36 +88,31 @@ function byOrderAndId<T extends { order: number; id: string }>(first: T, second:
   return first.order - second.order || first.id.localeCompare(second.id)
 }
 
-function sortAndReindex<T extends { order: number; id: string }>(items: T[]): T[] {
-  return [...items].sort(byOrderAndId).map((item, index) => ({ ...item, order: index }))
-}
-
 function siblingKey(processId: string, parentNodeId: string | null) {
   return `${processId}\u0000${parentNodeId ?? ''}`
 }
 
 export function normalizeProcessPlanningState(state: OrgDirectoryState): OrgDirectoryState {
-  const processes: ProcessDefinition[] = sortAndReindex(state.processes.map((process) => ({
+  const processes: ProcessDefinition[] = [...state.processes].sort(byOrderAndId).map((process, order) => ({
     ...process,
     title: canonicalText(process.title),
     description: canonicalDescription(process.description),
-  })))
-  const nodes = state.processNodes.map((node) => ({ ...node, title: canonicalText(node.title) }))
-  const groups = new Map<string, ProcessNode[]>()
-  for (const node of nodes) {
-    const key = siblingKey(node.processId, node.parentNodeId)
-    const group = groups.get(key) ?? []
-    group.push(node)
-    groups.set(key, group)
+    order,
+  }))
+  const groups = groupBy(state.processNodes, node => siblingKey(node.processId, node.parentNodeId))
+  const processNodes: ProcessNode[] = []
+  for (const siblings of groups.values()) {
+    siblings.sort(byOrderAndId).forEach((node, order) => {
+      processNodes.push({ ...node, title: canonicalText(node.title), order })
+    })
   }
-  const processNodes = [...groups.values()].flatMap((group) => sortAndReindex(group))
-  const linksByNode = new Map<string, ProcessNodeDutyLink[]>()
-  for (const link of state.processNodeDutyLinks) {
-    const links = linksByNode.get(link.processNodeId) ?? []
-    links.push({ ...link })
-    linksByNode.set(link.processNodeId, links)
+  const linksByNode = groupBy(state.processNodeDutyLinks, link => link.processNodeId)
+  const processNodeDutyLinks: ProcessNodeDutyLink[] = []
+  for (const links of linksByNode.values()) {
+    links.sort(byOrderAndId).forEach((link, order) => {
+      processNodeDutyLinks.push({ ...link, order })
+    })
   }
-  const processNodeDutyLinks = [...linksByNode.values()].flatMap((links) => sortAndReindex(links))
   return {
     ...state,
     processes,
@@ -141,8 +136,7 @@ function checkOrders<T extends { order: number; id: string }>(items: T[]) {
   return ordered.every((item, index) => item.order === index)
 }
 
-function parentCycle(nodes: ProcessNode[], start: ProcessNode) {
-  const byId = new Map(nodes.map((node) => [node.id, node]))
+function parentCycle(byId: ReadonlyMap<string, ProcessNode>, start: ProcessNode) {
   const seen = new Set<string>()
   let cursor: ProcessNode | undefined = start
   while (cursor?.parentNodeId) {
@@ -164,32 +158,21 @@ export function validateProcessPlanningState(state: OrgDirectoryState): ProcessP
   }
   if (!checkOrders(state.processes)) return { ok: false, issue: emptyIssue('PROCESS_NODE_ORDER_INVALID', { processIds: state.processes.map((process) => process.id) }) }
 
-  const nodeIds = new Set<string>()
-  const nodesByProcess = new Map<string, ProcessNode[]>()
+  const nodeById = new Map<string, ProcessNode>()
   for (const node of state.processNodes) {
-    if (nodeIds.has(node.id)) return { ok: false, issue: emptyIssue('PROCESS_NODE_ID_DUPLICATE', { processNodeIds: [node.id] }) }
-    nodeIds.add(node.id)
+    if (nodeById.has(node.id)) return { ok: false, issue: emptyIssue('PROCESS_NODE_ID_DUPLICATE', { processNodeIds: [node.id] }) }
+    nodeById.set(node.id, node)
     if (!processIds.has(node.processId)) return { ok: false, issue: emptyIssue('PROCESS_NOT_FOUND', { processIds: [node.processId], processNodeIds: [node.id] }) }
     if (!isValidTitle(node.title)) return { ok: false, issue: emptyIssue('PROCESS_NODE_TITLE_INVALID', { processIds: [node.processId], processNodeIds: [node.id] }) }
-    const list = nodesByProcess.get(node.processId) ?? []
-    list.push(node)
-    nodesByProcess.set(node.processId, list)
   }
-  const nodeById = new Map(state.processNodes.map((node) => [node.id, node]))
   for (const node of state.processNodes) {
     if (node.parentNodeId !== null) {
       const parent = nodeById.get(node.parentNodeId)
       if (!parent || parent.processId !== node.processId) return { ok: false, issue: emptyIssue('PROCESS_NODE_PARENT_INVALID', { processIds: [node.processId], processNodeIds: [node.id, node.parentNodeId] }) }
-      if (parentCycle(state.processNodes, node)) return { ok: false, issue: emptyIssue('PROCESS_NODE_CYCLE', { processIds: [node.processId], processNodeIds: [node.id, parent.id] }) }
+      if (parentCycle(nodeById, node)) return { ok: false, issue: emptyIssue('PROCESS_NODE_CYCLE', { processIds: [node.processId], processNodeIds: [node.id, parent.id] }) }
     }
   }
-  const siblingGroups = new Map<string, ProcessNode[]>()
-  for (const node of state.processNodes) {
-    const key = siblingKey(node.processId, node.parentNodeId)
-    const group = siblingGroups.get(key) ?? []
-    group.push(node)
-    siblingGroups.set(key, group)
-  }
+  const siblingGroups = groupBy(state.processNodes, node => siblingKey(node.processId, node.parentNodeId))
   for (const [key, group] of siblingGroups) {
     if (!checkOrders(group)) {
       const [processId] = key.split('\u0000')
@@ -255,11 +238,18 @@ export function resolveProcessPlanningHighlights(state: OrgDirectoryState, selec
   }
   if (selection.dutyId) dutyIds.add(selection.dutyId)
   if (selection.positionId) positionIds.add(selection.positionId)
-  if (dutyIds.size) {
+  if (!dutyIds.size && !selection.positionId) return { processNodeIds, dutyIds, positionIds }
+
+  const nodes = firstById(state.processNodes)
+  const includeNodes = (ids: Set<string>) => {
     for (const link of state.processNodeDutyLinks) {
-      const node = state.processNodes.find((candidate) => candidate.id === link.processNodeId)
-      if (dutyIds.has(link.dutyId) && node && (!selection.processId || node.processId === selection.processId)) processNodeIds.add(node.id)
+      if (!ids.has(link.dutyId)) continue
+      const node = nodes.get(link.processNodeId)
+      if (node && (!selection.processId || node.processId === selection.processId)) processNodeIds.add(node.id)
     }
+  }
+  if (dutyIds.size) {
+    includeNodes(dutyIds)
     for (const positionId of relationPositionIds(state.dutyPositionRelations, dutyIds)) positionIds.add(positionId)
   }
   if (selection.positionId) {
@@ -267,13 +257,7 @@ export function resolveProcessPlanningHighlights(state: OrgDirectoryState, selec
       .filter((relation) => relation.target.kind === 'position' && relation.target.positionId === selection.positionId)
       .map((relation) => relation.dutyId))
     for (const dutyId of positionDutyIds) dutyIds.add(dutyId)
-    for (const link of state.processNodeDutyLinks) {
-      const node = state.processNodes.find((candidate) => candidate.id === link.processNodeId)
-      if (positionDutyIds.has(link.dutyId) && node && (!selection.processId || node.processId === selection.processId)) processNodeIds.add(node.id)
-    }
-  }
-  if (selection.processId) {
-    for (const node of state.processNodes) if (node.processId === selection.processId && processNodeIds.has(node.id)) processNodeIds.add(node.id)
+    includeNodes(positionDutyIds)
   }
   return { processNodeIds, dutyIds, positionIds }
 }

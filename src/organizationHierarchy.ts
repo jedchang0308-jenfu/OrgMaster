@@ -103,38 +103,33 @@ function validateHierarchy(nodes: HierarchyNode[]): OrganizationValidationResult
   return { ok: true }
 }
 
-function validateDepartmentConnectivity(nodes: HierarchyNode[]): OrganizationValidationResult {
-  const byId = new Map(nodes.map((node) => [node.id, node]))
-  const adjacency = new Map<string, Set<string>>()
-  for (const node of nodes) adjacency.set(node.id, new Set())
-  for (const node of nodes) {
-    if (node.parentId === null) continue
-    const parent = byId.get(node.parentId)
-    if (parent?.departmentId && parent.departmentId === node.departmentId && node.departmentId) {
-      adjacency.get(node.id)?.add(parent.id)
-      adjacency.get(parent.id)?.add(node.id)
-    }
-  }
-
+function validateDepartmentConnectivity(
+  positions: Position[],
+  positionById: ReadonlyMap<string, Position>,
+): OrganizationValidationResult {
   const groups = new Map<string, string[]>()
-  for (const node of nodes) {
-    if (!node.departmentId) continue
-    const group = groups.get(node.departmentId) ?? []
-    group.push(node.id)
-    groups.set(node.departmentId, group)
+  const adjacent = new Map<string, string[]>()
+  const connect = (id: string, other: string) => {
+    const neighbors = adjacent.get(id)
+    if (neighbors) neighbors.push(other)
+    else adjacent.set(id, [other])
+  }
+  for (const { id, departmentId, parentPositionId } of positions) {
+    if (!departmentId) continue
+    const ids = groups.get(departmentId)
+    if (ids) ids.push(id)
+    else groups.set(departmentId, [id])
+    if (parentPositionId !== null && positionById.get(parentPositionId)?.departmentId === departmentId) {
+      connect(parentPositionId, id)
+      connect(id, parentPositionId)
+    }
   }
   for (const [departmentId, ids] of groups) {
     if (ids.length <= 1) continue
-    const seen = new Set<string>([ids[0]])
-    const queue = [ids[0]]
-    while (queue.length) {
-      const current = queue.shift()!
-      for (const adjacent of adjacency.get(current) ?? []) {
-        if (!seen.has(adjacent)) {
-          seen.add(adjacent)
-          queue.push(adjacent)
-        }
-      }
+    // Set iteration visits newly added neighbors in discovery order.
+    const seen = new Set([ids[0]])
+    for (const id of seen) {
+      for (const neighbor of adjacent.get(id) ?? []) seen.add(neighbor)
     }
     if (seen.size !== ids.length) return issue('DEPARTMENT_DISCONNECTED', ids, [departmentId])
   }
@@ -199,7 +194,7 @@ export function validateOrganizationState(
     if (incompleteIds.length) return issue('INCOMPLETE_LEVEL_ASSIGNMENT', incompleteIds)
   }
   if (options.allowDisconnectedDepartments) return { ok: true }
-  return validateDepartmentConnectivity(nodes)
+  return validateDepartmentConnectivity(activePositions, positionById)
 }
 
 export function collectActiveBranchIds(state: OrgDirectoryState, rootId: string) {
@@ -218,28 +213,37 @@ export function collectActiveBranchIds(state: OrgDirectoryState, rootId: string)
   return ids
 }
 
-export function getHierarchyDepth(nodes: HierarchyNode[], id: string) {
-  const byId = new Map(nodes.map((node) => [node.id, node]))
-  let depth = 1
-  let cursor = byId.get(id)
+type HierarchyInput = HierarchyNode | OrgMember
+
+export function parentOf(member: HierarchyInput) {
+  return 'parentId' in member ? member.parentId ?? null : null
+}
+
+function ancestorIds(byId: ReadonlyMap<string, HierarchyInput>, id: string, stopAt?: string) {
+  let node = byId.get(id)
   const visited = new Set<string>()
-  while (cursor?.parentId && !visited.has(cursor.parentId)) {
-    visited.add(cursor.parentId)
-    cursor = byId.get(cursor.parentId)
-    depth += 1
+  while (node) {
+    const parentId = parentOf(node)
+    if (!parentId || visited.has(parentId)) break
+    visited.add(parentId)
+    if (parentId === stopAt) break
+    node = byId.get(parentId)
   }
-  return depth
+  return visited
+}
+
+export function getAncestorCount(byId: ReadonlyMap<string, HierarchyInput>, id: string) {
+  return ancestorIds(byId, id).size
+}
+
+export function getHierarchyDepth(nodes: HierarchyNode[], id: string) {
+  return 1 + getAncestorCount(new Map(nodes.map(node => [node.id, node])), id)
+}
+
+export function isDescendantById(byId: ReadonlyMap<string, HierarchyInput>, id: string, ancestorId: string) {
+  return ancestorIds(byId, id, ancestorId).has(ancestorId)
 }
 
 export function isHierarchyDescendant(nodes: HierarchyNode[], possibleDescendantId: string, ancestorId: string) {
-  const byId = new Map(nodes.map((node) => [node.id, node]))
-  let cursor = byId.get(possibleDescendantId)
-  const visited = new Set<string>()
-  while (cursor?.parentId) {
-    if (cursor.parentId === ancestorId) return true
-    if (visited.has(cursor.parentId)) return false
-    visited.add(cursor.parentId)
-    cursor = byId.get(cursor.parentId)
-  }
-  return false
+  return isDescendantById(new Map(nodes.map(node => [node.id, node])), possibleDescendantId, ancestorId)
 }

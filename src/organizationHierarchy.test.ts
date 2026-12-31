@@ -33,6 +33,17 @@ const state: OrgDirectoryState = {
 }
 
 describe('organization hierarchy adapter and invariants', () => {
+  it('stops at repeated or missing parents while retaining known ancestor links', () => {
+    const nodes = buildHierarchyNodes(state).map(node =>
+      node.id === 'root-a' ? { ...node, parentId: 'child-a' } : { ...node, parentId: node.parentId ?? 'missing' })
+    expect(isHierarchyDescendant(nodes, 'root-a', 'child-a')).toBe(true)
+    expect(isHierarchyDescendant(nodes, 'child-a', 'root-b')).toBe(false)
+    expect(isHierarchyDescendant(nodes, 'root-b', 'missing')).toBe(true)
+    expect(isHierarchyDescendant(nodes, 'root-b', 'root-a')).toBe(false)
+    expect(getHierarchyDepth(nodes, 'child-a')).toBe(3)
+    expect(getHierarchyDepth(nodes, 'root-b')).toBe(2)
+  })
+
   it('derives parentId from Position and exposes depth/descendant helpers', () => {
     const nodes = buildHierarchyNodes(state)
     expect(nodes.find((node) => node.id === 'child-a')?.parentId).toBe('root-a')

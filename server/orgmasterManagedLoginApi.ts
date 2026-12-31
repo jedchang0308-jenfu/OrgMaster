@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { sendJson } from './responseBody'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { OAuth2Client } from 'google-auth-library'
 import type { Connect, Plugin, PreviewServer, ViteDevServer } from 'vite'
@@ -32,13 +33,6 @@ export function createGoogleManagedLoginCallerVerifier(input: { audience: string
       return { email, subject }
     },
   }
-}
-
-function sendJson(response: ServerResponse, status: number, payload: unknown) {
-  response.statusCode = status
-  response.setHeader('Content-Type', 'application/json; charset=utf-8')
-  response.setHeader('Cache-Control', 'no-store')
-  response.end(JSON.stringify(payload))
 }
 
 function errorResponse(response: ServerResponse, error: ManagedLoginOwnerError, requestId: string) {
