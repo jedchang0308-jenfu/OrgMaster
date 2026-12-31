@@ -107,20 +107,31 @@ function validateDepartmentConnectivity(
   positions: Position[],
   positionById: ReadonlyMap<string, Position>,
 ): OrganizationValidationResult {
-  // validateHierarchy established a forest. Each connected part of a department
-  // has exactly one position without a parent in that same department.
-  const groups = new Map<string, { ids: string[]; roots: number }>()
+  const groups = new Map<string, string[]>()
+  const adjacent = new Map<string, string[]>()
+  const connect = (id: string, other: string) => {
+    const neighbors = adjacent.get(id)
+    if (neighbors) neighbors.push(other)
+    else adjacent.set(id, [other])
+  }
   for (const { id, departmentId, parentPositionId } of positions) {
     if (!departmentId) continue
-    const group = groups.get(departmentId) ?? { ids: [], roots: 0 }
-    group.ids.push(id)
-    if (parentPositionId === null || positionById.get(parentPositionId)?.departmentId !== departmentId) {
-      group.roots += 1
+    const ids = groups.get(departmentId)
+    if (ids) ids.push(id)
+    else groups.set(departmentId, [id])
+    if (parentPositionId !== null && positionById.get(parentPositionId)?.departmentId === departmentId) {
+      connect(parentPositionId, id)
+      connect(id, parentPositionId)
     }
-    groups.set(departmentId, group)
   }
-  for (const [departmentId, { ids, roots }] of groups) {
-    if (roots !== 1) return issue('DEPARTMENT_DISCONNECTED', ids, [departmentId])
+  for (const [departmentId, ids] of groups) {
+    if (ids.length <= 1) continue
+    // Set iteration visits newly added neighbors in discovery order.
+    const seen = new Set([ids[0]])
+    for (const id of seen) {
+      for (const neighbor of adjacent.get(id) ?? []) seen.add(neighbor)
+    }
+    if (seen.size !== ids.length) return issue('DEPARTMENT_DISCONNECTED', ids, [departmentId])
   }
   return { ok: true }
 }
