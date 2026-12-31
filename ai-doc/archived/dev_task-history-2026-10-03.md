@@ -271,7 +271,7 @@ L4 執行準備：沿用 JFS9014／JFS9015，先讀回 OrgMaster 已發布 typed
   - 來源 ID：`JENFU/DEV-015#identity-grants`；本地 owner `ORGMASTER/DEV-057`。
   - 進度：forward-only migration 021 與既有 contract/PostgreSQL 驗證保留。AI-PDM R15 migration-only completed/SUCCESS（applied=4／replayed=20／ledger=24）；R16 run 36819278385 verify 已失敗，failure closure／底層錯誤診斷待 readback，根因不預設。R16 dispatch 確認 R14 0/28 receipt、無後續 Org migration、service baseline MANUAL0 generation196；AI v5 producer migration receipt PASS，但 Org catalog 逐值 readback待 R16 governance verify。
   - 下一步：取得 R16 verify failure 的精確錯誤與 failure closure readback，依證據診斷／必要修正並完成 Org owner；cohort 尚未 apply/replay，之後才 fresh effective fence cohort、AI full owner 與 F01–F10 Production L4。不得由 R14 或 catalog 假設 R16 根因。
-  - 證據：[DEV-057 contract](../specs/DEV-057-identity-and-grant-contract-boundary.md)、`C:\VIBE CODING\Jenfu-Platform\.task-dev014\orgmaster\dev057-postgres-qc-r2.json`。
+  - 證據：[DEV-057 contract](../specs/DEV-057-identity-and-grant-contract-boundary.md)、`【Jenfu-Platform 專案根目錄】\.task-dev014\orgmaster\dev057-postgres-qc-r2.json`。
   - 計入交付：否；不回寫 DEV-055／056 的完成狀態或歷史驗證。
 
 - ◐ DEV-056 [修復點] [P0] [Architecture Finalized／RD Implementation Complete／Local QA-QC Passed／Release In Progress] System permission catalog compatible sync
@@ -400,7 +400,7 @@ L4 執行準備：沿用 JFS9014／JFS9015，先讀回 OrgMaster 已發布 typed
   - 下一步：保留ID1A／ID1B、JMS-PLATFORM-005 `005-S0～S4B`與`005-S5` local／isolated evidence；DEV-009 local cross-repo四案已PASS，下一步為`009-R1` production release gate。之後仍須owner提供3筆human exact link、1筆legacy shared退場與active policy產生production IAR，另經DEV-006 S4B／DEV-001 release gate才可apply migration或切production authority。
   - 阻塞 / 恢復條件：ID1A／ID1B皆無文件blocker；舊`ready=0 / missing_employee=4`只是歷史快照。production仍需owner-approved`human ready=3／3`、`legacy shared=1／login enabled=0`、`unresolved=0`、production issuer aligned與active policy，並另進release gate。
   - 證據：`contracts/jenfu-platform-auth/v1/contract-lock.json`；Platform S0=`output/dev-004/DEV004-S0-20260831T011207701Z-feb3f724/`、S1 fresh=`output/dev-004/DEV004-S1-20260831T044053020Z-b4c799d6/`、S4=`output/playwright/dev004-s4/manifest.md`；AI-PDM S2=`../AI_PDM/output/qa/dev-004/DEV004-S2-20260831T030530606Z/`；OrgMaster S3=`output/playwright/dev004-s3/manifest.md`；S5=`../../Jenfu-Management-system/output/dev-004/DEV004-S5-20260831T054317661Z-75bb1fcc/manifest.json`；DEV-006 activation=`../../Jenfu-Management-system/output/dev-006/releases/DEV006-R1-c617c6cf9e0d/`；JMS-PLATFORM-005 S1=`../../Jenfu-Management-system/ai-doc/qc/qc-dev-005-s1-publication-acl-2026-09-02.md`、S3=`../../Jenfu-Management-system/ai-doc/qc/qc-dev-005-s3-projection-authority-invalidation-2026-09-02.md`、S4B=`../../Jenfu-Management-system/ai-doc/qc/qc-dev-005-s4b-route-boundary-2026-09-02.md`、S5=`../../Jenfu-Management-system/ai-doc/qc/qc-dev-005-s5-change-feed-cross-repo-2026-09-02.md`；JMS-PLATFORM-009 S2 frozen=`output/qa/dev-009/browser-real/DEV009-S2-2026-09-02T18-09-45-579Z/report.json`
-  - 規格：`ai-doc/specs/DEV-040-jenfu-platform-entitlement-user-integration.md`；跨系統主契約與QA／QC位於`C:\VIBE CODING\Jenfu-Management-system\ai-doc\specs`／`qa`
+  - 規格：`ai-doc/specs/DEV-040-jenfu-platform-entitlement-user-integration.md`；跨系統主契約與QA／QC位於`【Jenfu-Platform 專案根目錄】\ai-doc\specs`／`qa`
   - ADR：`ai-doc/decisions/ADR-007-external-role-catalog-assignment-boundary.md` 2026-08-30 amendment
   - 計入交付：否（跨 repository 交付由 Jenfu Management System DEV-001 計算）
 
@@ -2727,7 +2727,7 @@ QA／QC：`ai-doc/qa/DEV-037-external-role-assignment-validation-plan.md`
 
 ### Out of scope
 
-- 修改 `C:\VIBE CODING\AI_PDM`、建立 live catalog API、讓 assignment 在 AI-PDM 實際生效或切換正式權威。
+- 修改 `【AI_PDM 專案根目錄】`、建立 live catalog API、讓 assignment 在 AI-PDM 實際生效或切換正式權威。
 - 在 OrgMaster 新增／編輯／刪除 AI-PDM 角色、Permission、Role-Permission mapping 或領域 Approval Policy。
 - 直接刪除既有 local V1 role／permission／grant／approval policy 欄位、commands、published version 或 audit。
 - production IAM／DB／credential、遠端 migration、deploy、release 或 production smoke。
@@ -5579,7 +5579,7 @@ DEV-027 的價值是讓管理者在 OrgMaster 用同一治理入口回答：
 
 ## Out of Scope
 
-- 本 phase 不修改 `C:\VIBE CODING\AI_PDM` 下任何程式、schema、migration、設定、資料或文件。
+- 本 phase 不修改 `【AI_PDM 專案根目錄】` 下任何程式、schema、migration、設定、資料或文件。
 - 不將 AI-PDM 現有審核資料移除、搬移或切換權威，不建立雙寫或直接資料庫存取。
 - 不在 OrgMaster 直接執行 PDM 圖面、BOM、檔案、發布或狀態機副作用。
 - 不以 OrgMaster 現有 `Role`、部門、職稱、姓名或 email 自動授予外部系統高風險權限。

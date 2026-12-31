@@ -92,7 +92,7 @@
 於乾淨候選工作樹使用 Node 24、PG18 及已安裝的專案依賴。唯讀引用 Platform 38a4 的固定雜湊備份和 73d8 候選的原生模組、依賴。執行一輪即可，無需啟動瀏覽器、既有服務或耐久測試。
 
 ```powershell
-node scripts/test-dev057-health.mjs C:/Users/user/.codex/worktrees/38a4/Jenfu-Platform concurrent 0 C:/Users/user/.codex/worktrees/73d8/Jenfu-Platform
+node scripts/test-dev057-health.mjs 【Jenfu-Platform 任務根目錄】 concurrent 0 【Jenfu-Platform 任務根目錄】
 ```
 
 [驗證入口](../../scripts/lib/dev057-concurrent-login.mts)獨立還原拋棄 PG，現行腳本套用 111–118。原 510 筆是治理清單筆數，現行工作區有 506 筆員工紀錄。備份中 500 個容量帳號使用專用 issuer，符合隔離 Firebase issuer 的 managed identity 只有 3 個。沿[成長樣本](../../scripts/test-dev057-current-governance.mjs)另建 10 組員工、Principal 與 provider pair，保留原有綁定。測試前置加一般 OrgMaster 任用，沒有管理權。以版本化帳號、Portal 身分和可見性、授權世代與 OrgMaster 登入資格逐一核對。前置不符時標記 `BLOCKED`，不縮小分母。
@@ -142,8 +142,8 @@ SQL 是單次配對。瀏覽器為 `health-1797199905777/after-journey-check/res
 **供獨立驗證的入口。** 兩工作樹須乾淨且前後版本不變。Node 24、已裝專案依賴、PG18、無視窗 Edge。38a4 僅提供原備份及 binding，73d8 提供實際載入的候選與相依。使用相同建置時沿用，前端來源有變更才在本站執行 `npm run build`。依序單獨執行，各自清理。下列為 118 指令。117 與 118 的完整計時均已執行，開發自查的 `journey-check` 單獨記錄。舊版 `growth/direct/platform` 只用於追溯早期 115。
 
 ```powershell
-$backup = 'C:/Users/user/.codex/worktrees/38a4/Jenfu-Platform'
-$candidate = 'C:/Users/user/.codex/worktrees/73d8/Jenfu-Platform'
+$backup = '【Jenfu-Platform 任務根目錄】'
+$candidate = '【Jenfu-Platform 任務根目錄】'
 node scripts/test-dev057-health.mjs $backup sparse 0 $candidate
 node scripts/test-dev057-health.mjs $backup profile
 node scripts/test-dev057-health.mjs $backup journeys 0 $candidate
@@ -292,8 +292,8 @@ node scripts/test-dev057-health.mjs $backup journeys 0 $candidate
 **交給 Luna。** 需 OrgMaster 及 73d8 Platform 均乾淨，Platform 已提交 119 消費端，38a4 僅提供原合成備份與綁定。交接時 73d8 的 `a862d3db` 另有未提交檔，故尚未執行 120 的跨站資格對照與完整登入。沿用 1b98 已建置的 `dist/index.html`（SHA-256 前綴 `3b749ee3dab4ec6c`），如更換建置輸入才重建。使用單一拋棄式 PG18、單一無視窗 Edge，依序執行。identity 與 profile 自查已完成，可沿用。後三項依主控安排，在同機低負載且輸入固定時執行，預留約 30 分鐘，屬安排估計。
 
 ```powershell
-$backup = 'C:/Users/user/.codex/worktrees/38a4/Jenfu-Platform'
-$candidate = 'C:/Users/user/.codex/worktrees/73d8/Jenfu-Platform'
+$backup = '【Jenfu-Platform 任務根目錄】'
+$candidate = '【Jenfu-Platform 任務根目錄】'
 node scripts/test-dev057-health.mjs $backup identity
 node scripts/test-dev057-health.mjs $backup profile
 node scripts/test-dev057-health.mjs $backup sparse 0 $candidate
@@ -373,8 +373,8 @@ node scripts/test-dev057-health.mjs $backup journeys 0 $candidate
 
 ```powershell
 $env:Path = "C:\Program Files\PostgreSQL\18\bin;$env:Path"
-$backup = 'C:/Users/user/.codex/worktrees/38a4/Jenfu-Platform'
-$candidate = 'C:/Users/user/.codex/worktrees/73d8/Jenfu-Platform'
+$backup = '【Jenfu-Platform 任務根目錄】'
+$candidate = '【Jenfu-Platform 任務根目錄】'
 node scripts/test-dev057-health.mjs $backup sparse 0 $candidate
 node scripts/test-dev057-health.mjs $backup journeys 0 $candidate
 ```
@@ -467,7 +467,7 @@ node scripts/test-dev057-health.mjs $backup journeys 0 $candidate
 ```powershell
 $env:Path = "C:\Program Files\PostgreSQL\18\bin;$env:Path"
 node scripts/test-dev057-pool-capacity.mjs
-node scripts/test-dev057-health.mjs C:/Users/user/.codex/worktrees/38a4/Jenfu-Platform concurrent 0 C:/Users/user/.codex/worktrees/73d8/Jenfu-Platform
+node scripts/test-dev057-health.mjs 【Jenfu-Platform 任務根目錄】 concurrent 0 【Jenfu-Platform 任務根目錄】
 ```
 
 **跨站與回復限制。** Platform #304 的 `verifyReleasedOwnerPoolBinding` 仍綁定較早的工廠。即使使用本次變更前的 `c5f7d5c4`，其本機 Principal 與 standalone 兩檔也與 `bdb5f5a5` 不同。主控須依實際生效修訂和候選各自審查來源、映像及下列 Git 原始位元 SHA-256。本站的舊 DEV-038 owner 工具只接受六站收據，無法證明七站。七站正式容量與無重疊切換仍待主控和 owner 驗證。禁止以舊收據、僅有最大實例 1 或 0% 流量標籤作為無重疊證明。
@@ -546,7 +546,7 @@ node scripts/test-dev057-health.mjs C:/Users/user/.codex/worktrees/38a4/Jenfu-Pl
 - **失效來源與一般存檔：** Principal、provider pair、員工關係、Directory／admission、lifecycle 與有效發布改動會在同交易使快照失效。零筆 UPDATE 或相同列不失效。非 current 草稿、治理 draft-only、current 文件非員工內容，以及實際 copy-batch writer 切換到相同登入來源的批次，不使所有登入重新解析；current 員工、發布或來源完整性變動仍會失效。首次讀取、相關來源變動、有效邊界到達時會重新讀 canonical，不能將暖機零展開解讀為永久不查權威來源。
 - **例外分支：** 只有能另以本地普通角色、Platform root 或 OrgMaster direct-admin 證明入站的身分會快取。若唯一入站依據是外部 AI-PDM 管理員 catalog，仍逐請求讀 canonical，避免未受 OrgMaster trigger 管理的外部 catalog 變動被快照遮蔽。本機持續登入與 synthetic development profile 沿既有保護及驗證路徑；正式環境不採用本機旗標。這一版沒有合併 PDM 普通發布 v2。
 - **針對性測試：** `node node_modules/vitest/vitest.mjs run --configLoader runner --no-cache --maxWorkers=1 server/orgmasterAuthApi.test.ts server/orgmasterSessionRepository.test.ts server/orgmasterGovernanceWriteActor.test.ts`，三檔 **57/57** 通過。涵蓋快照路徑不再呼叫 JS Principal／epoch reader、即時 epoch 與 revoked-before 拒絕、失效／到期 session、不符 Principal、來源中斷及 writer 原綁定／本機限制。`tsc --noEmit` 與 DB boundary 通過，僅保留既有 036 warning。
-- **真實隔離 PG／HTTP 八案：** 設定 `ORGMASTER_DEV057_PROJED_ROOT=C:/Users/user/.codex/worktrees/a04f/ProJED`、`ORGMASTER_DEV057_PDM_ROOT=C:/VIBE CODING/AI_PDM`，執行 `C:/VIBE CODING/ProJED/ProJED/node_modules/.bin/tsx.cmd scripts/test-dev057-projed-employee-links-postgres.mjs --governance-readers --session-snapshot-only`。八案全部通過：正式 schema 無本機欄位、五次實際 HTTP（**10 SQL、0 次 canonical 展開、合計 50.680 ms**）、writer helper（**2 SQL、0 次 canonical 展開**）、來源改動只重驗一次、草稿／current 非身分內容、到期邊界重驗、真 copy-batch 一般存檔、已提交登出／到期與 writer 拒絕。runtime 直接改私有快照 table 被 42501 拒絕，資料庫／HTTP 資源由 fixture 清理。heartbeat 每分鐘若需寫入，該次仍可多一條活動時間 UPDATE，不包含在上述暖機樣本。
+- **真實隔離 PG／HTTP 八案：** 設定 `ORGMASTER_DEV057_PROJED_ROOT=【ProJED 任務根目錄】`、`ORGMASTER_DEV057_PDM_ROOT=【AI_PDM 專案根目錄】`，執行 `【ProJED 專案根目錄】/node_modules/.bin/tsx.cmd scripts/test-dev057-projed-employee-links-postgres.mjs --governance-readers --session-snapshot-only`。八案全部通過：正式 schema 無本機欄位、五次實際 HTTP（**10 SQL、0 次 canonical 展開、合計 50.680 ms**）、writer helper（**2 SQL、0 次 canonical 展開**）、來源改動只重驗一次、草稿／current 非身分內容、到期邊界重驗、真 copy-batch 一般存檔、已提交登出／到期與 writer 拒絕。runtime 直接改私有快照 table 被 42501 拒絕，資料庫／HTTP 資源由 fixture 清理。heartbeat 每分鐘若需寫入，該次仍可多一條活動時間 UPDATE，不包含在上述暖機樣本。
 
 以上是 task-owned PostgreSQL 與合成 verified session 的 RD 自查。首次 SSO、跨站真人入口、正式一般流量與寫入整鏈的實測不由此八案代替；正式自然樣本仍須發布後依相同操作讀回。
 
@@ -561,7 +561,7 @@ OrgMaster 負責分類發布意圖及提供可讀的新版本。普通 PDM 任�
 
 ## 2026-12-11 隔離開發與配對紀錄
 
-候選工作樹為 `C:\Users\user\.codex\worktrees\6d2b\OrgMaster`，分支 `codex/orgmaster-governance-read-performance`，受保護遠端基底 b66120f。此節隨驗證進展更新。
+候選工作樹為 `【OrgMaster 任務根目錄】`，分支 `codex/orgmaster-governance-read-performance`，受保護遠端基底 b66120f。此節隨驗證進展更新。
 
 - 096 提供 Platform `read_portal_target_visibility_v1(text,text)`，欄位為 application_id、assignment_version bigint、authorization_version text、visibility_state。authorization_version 為本人目標有效資格摘要，供發碼與換碼比較。assignment_version 維持既有 assertion 數值相容。未知人／不支援 App／無資格回零列，依賴失敗拋錯。
 - 096 提供 ProJED `read_projed_application_administrators_v1(text,text)`，第二參數可 NULL，回傳原 v1 tuple，保留舊無參數與列舉 view。已與 ProJED 0eac33bd 的實際 consumer 在一次性 PostgreSQL 18.4 驗證有效一列、Employee 不符零列、原 view 等價及 ACL。同一有效管理員的原view實際計畫33.892 ms，point reader8.947 ms，皆1列、temp讀寫0；資料量仍須與Platform505人及ProJED正常入口配對。
@@ -666,7 +666,7 @@ FMS owner 以真 verified actor 正常發布的原生 artifact 已由 OrgMaster 
 
 同資料、同時點的實際 source 計畫：原 **501 loops／6392.714ms**，批次 **1 loop／2311.202ms**。完整 plans 與結果位於 `output/dev057-scaled-directory/before-mapping-plan.json`、`after-mapping-plan.json`、`result.json`。此數字僅支持所測環境，不推定正式耗時。109 另處理共享實測的 point-warmed generic plan 問題；本次500人合成樣本 baseline auto 944.480ms，未重現共享的30秒取消，如實記錄，未強制把 PostgreSQL 自動選計畫必慢當成產品 oracle。兩輪先前 `Missing expected rejection` 保留在該次執行結果，改為紀錄實際成功且核完整 tuple或精確57014後才完成同資料驗證；未第三次調資料求慢。109後預設auto的混用、完整名單、局部設定覆蓋／還原、continuity及ACL另由對應五案通過。
 
-命令：設定 `ORGMASTER_DEV057_PLATFORM_ROOT=C:/Users/user/.codex/worktrees/38a4/Jenfu-Platform`、`ORGMASTER_DEV057_PROJED_ROOT=C:/Users/user/.codex/worktrees/a04f/ProJED`、`ORGMASTER_DEV057_PDM_ROOT=C:/Users/user/.codex/worktrees/57bd/AI_PDM`，執行 `C:/VIBE CODING/ProJED/ProJED/node_modules/.bin/tsx.cmd scripts/test-dev057-projed-employee-links-postgres.mjs --governance-readers --scaled-directory-only`。成功程序 exit0，隔離 fixture 沿既有 finally 收尾；未向共享或正式業務來源寫入。108 source 為 `db/migrations/108_dev057_bulk_pdm_mapping_cardinality.sql`，案例為 `scripts/lib/dev057-scaled-directory-cases.mjs`；主流程接線、109與正式 metadata 由各 owner 維護。DB boundary 通過，僅既有036警告。
+命令：設定 `ORGMASTER_DEV057_PLATFORM_ROOT=【Jenfu-Platform 任務根目錄】`、`ORGMASTER_DEV057_PROJED_ROOT=【ProJED 任務根目錄】`、`ORGMASTER_DEV057_PDM_ROOT=【AI_PDM 任務根目錄】`，執行 `【ProJED 專案根目錄】/node_modules/.bin/tsx.cmd scripts/test-dev057-projed-employee-links-postgres.mjs --governance-readers --scaled-directory-only`。成功程序 exit0，隔離 fixture 沿既有 finally 收尾；未向共享或正式業務來源寫入。108 source 為 `db/migrations/108_dev057_bulk_pdm_mapping_cardinality.sql`，案例為 `scripts/lib/dev057-scaled-directory-cases.mjs`；主流程接線、109與正式 metadata 由各 owner 維護。DB boundary 通過，僅既有036警告。
 
 
 ### 混合本人／全部帳號查詢的函式計畫快取（109）

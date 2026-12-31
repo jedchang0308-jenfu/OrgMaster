@@ -87,7 +87,7 @@ types from `useMindMapViewport` or `index`: `MindMapViewportOptions`,
 ## Source provenance
 
 Direct source directory (read only during this task):
-`C:/Users/user/.codex/worktrees/projed-independent-dev/ProJED/src/components/MindMap`.
+`【ProJED 任務根目錄】/src/components/MindMap`.
 The source checkout reported HEAD `edd88b1da2457d4cc353862518508b37346d4639`.
 The seven modules below originate from the local source snapshot. Coordinate, pan,
 frame, keyboard, selection and marquee modules are unchanged apart from attribution. The zoom module extends

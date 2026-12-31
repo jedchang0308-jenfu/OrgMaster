@@ -226,7 +226,7 @@ interface DepartmentGroupView {
 
 ### 9.1 Repo / runtime baseline
 
-- Canonical workspace：`C:\VIBE CODING\OrgMaster`；目前不是 Git repository，本 DEV 以明確檔案範圍保護，不建立 commit／branch／PR 邊界。
+- Canonical workspace：`【OrgMaster 專案根目錄】`；目前不是 Git repository，本 DEV 以明確檔案範圍保護，不建立 commit／branch／PR 邊界。
 - Runtime：React 19、TypeScript 7、Vite 8、Vitest 4、`@xyflow/react` 12；畫面使用 local state，透過 Vite 本機 middleware API 將共用 V2 文件寫入 `data/orgmaster-document.v2.json`，沒有外部 API、Auth、database、環境變數或 provider migration。
 - `@xyflow/react` 本機型別已確認匯出 `ViewportPortal`，部門 group layer 不需新增套件。
 - 改前基線（2026-08-12）：`npm test` 為 7 files / 31 tests passed；`npm run build` 成功。

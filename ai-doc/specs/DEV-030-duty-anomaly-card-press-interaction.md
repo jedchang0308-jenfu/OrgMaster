@@ -298,7 +298,7 @@ Pointer move以`document.elementFromPoint(clientX, clientY)`取得最近的`[dat
 
 ## 12. RD File Boundary
 
-目前workspace `C:\VIBE CODING\OrgMaster`沒有`.git` metadata；以本節allowlist作為實作邊界。不得清理或覆寫其他既有修改。
+目前workspace `【OrgMaster 專案根目錄】`沒有`.git` metadata；以本節allowlist作為實作邊界。不得清理或覆寫其他既有修改。
 
 ### 12.1 Required new files
 

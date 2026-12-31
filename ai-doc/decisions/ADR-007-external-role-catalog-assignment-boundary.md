@@ -12,7 +12,7 @@
 
 ## 2026-11-05／11-06 平台管理權威與相容窗口
 
-本目標沿 [ORGMASTER/DEV-070](../specs/DEV-070-platform-super-admin-authority-contract.md)，總控權威為 clean Platform root `C:/VIBE CODING/.worktrees/Jenfu-Platform/dev022-platform-super-admin-20261105` 的 JENFU/DEV-022，原 `C:/VIBE CODING/Jenfu-Platform` 僅協調鏡本。使用者已明示指定 jedchang0308@jenfu.com.tw／張仕杰／JFS0005，於正式與真實地端沿同一 Google personal、最低真 AAL1（接受 AAL2）、中文姓名，完整實作至部署發布。原 Documents Only 階段不是產品已實作證明，也不限制該完整目標；前次回合聚焦開發文件，完整成果授權延續；目前已恢復同一目標的source、隔離驗證與draft PR工程，不把文件聚焦當作人類取消或持續禁止完整交付。
+本目標沿 [ORGMASTER/DEV-070](../specs/DEV-070-platform-super-admin-authority-contract.md)，總控權威為 clean Platform root `【Jenfu-Platform 任務根目錄】` 的 JENFU/DEV-022，原 `【Jenfu-Platform 專案根目錄】` 僅協調鏡本。使用者已明示指定 jedchang0308@jenfu.com.tw／張仕杰／JFS0005，於正式與真實地端沿同一 Google personal、最低真 AAL1（接受 AAL2）、中文姓名，完整實作至部署發布。原 Documents Only 階段不是產品已實作證明，也不限制該完整目標；前次回合聚焦開發文件，完整成果授權延續；目前已恢復同一目標的source、隔離驗證與draft PR工程，不把文件聚焦當作人類取消或持續禁止完整交付。
 
 OrgMaster 已發布 administration 是新 exact-Principal root/app-admin 任免的唯一權威；root 不從 Employee/email/domain 或既有 Org/PDM system-admin 推導，沒有 public first-login 自授入口，亦不要求指定人員另建 privileged persona。各 app 保留其能力定義與最終 server 判權；root 不取得 Cloud IAM、DB owner、Secret 或自動業務免驗權。
 

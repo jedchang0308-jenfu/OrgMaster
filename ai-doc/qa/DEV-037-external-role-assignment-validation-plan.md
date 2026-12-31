@@ -27,7 +27,7 @@
 
 QC manifest 必須記錄：
 
-- canonical repo：`C:\VIBE CODING\OrgMaster`；branch、HEAD與 `git status --short`。
+- canonical repo：`【OrgMaster 專案根目錄】`；branch、HEAD與 `git status --short`。
 - source state：HEAD加當次 DEV-037 dirty changes；列出 allowlist內實際修改檔。
 - AI-PDM before／after `git status --short`與兩個 source file diff comparison。
 - Node／npm版本、test／build command、exit code、passed files／tests與 warnings。
@@ -244,8 +244,8 @@ RD完成後執行並將實際結果記manifest：
 ```powershell
 rg -n "GovernanceSimulator|evaluateGovernancePermission|resolveGovernanceReviewers|approvalPolicies|Permission Matrix|審核規則" src/components/GovernanceCenter.tsx src/governance/apiClient.ts
 rg -n "AI_PDM_PERMISSIONS|AI_PDM_PAGE_PERMISSION_CODES|AI_PDM_ACTION_PERMISSION_CODES" server/orgmasterGovernanceStore.ts src/components/GovernanceCenter.tsx
-git -C "C:\VIBE CODING\AI_PDM" status --short
-git -C "C:\VIBE CODING\AI_PDM" diff -- db/schema.sql src/lib/repositories/numbering-repository.ts
+git -C "$env:ORGMASTER_DEV057_PDM_ROOT" status --short
+git -C "【AI_PDM 專案根目錄】" diff -- db/schema.sql src/lib/repositories/numbering-repository.ts
 ```
 
 前兩個 scan在normal V2 UI／store path預期 no match；legacy source可保留但不得被import。AI-PDM status／diff必須與RD前baseline完全相同；不是要求AI-PDM clean，而是要求本 DEV未新增差異。

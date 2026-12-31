@@ -178,7 +178,7 @@ OrgMaster runtime 只使用 disposable／task-owned data；不得把 production 
 
 ## 10. RD 驗證與證據
 
-2026-10-28 RD 自查；工作樹 `C:\VIBE CODING\.worktrees\OrgMaster\dev060-app-permission-provider-20261028`、branch `codex/dev060-app-permission-provider`。原 source checkpoint `da5ee08f2e7b90e8cb1619619bbc97c315447343`，文件修正 HEAD `d1919a70d29ed78dd58deefb057386a62c14ae7e`；其後 browser 發現提示推動工作區高度，已以單一 positioned feedback 修正，並在兩埠驗證 app top=0、無 document-height overflow。最後產品修改僅 provider feedback／CSS；之後的 test、runner 與文件不改產品行為。
+2026-10-28 RD 自查；工作樹 `【OrgMaster 任務根目錄】`、branch `codex/dev060-app-permission-provider`。原 source checkpoint `da5ee08f2e7b90e8cb1619619bbc97c315447343`，文件修正 HEAD `d1919a70d29ed78dd58deefb057386a62c14ae7e`；其後 browser 發現提示推動工作區高度，已以單一 positioned feedback 修正，並在兩埠驗證 app top=0、無 document-height overflow。最後產品修改僅 provider feedback／CSS；之後的 test、runner 與文件不改產品行為。
 
 已實作 canonical versioned projection、唯一 authenticated-shell provider、global consumers、publish／active-version 與 resource API 401／403 invalidation；保留 `management.crossAppOverride`、AuthGate actor、resource response 及 server 當下授權，沒有新增產品 fake login。
 
@@ -290,7 +290,7 @@ fixture importer／bootstrap僅寫task-owned OrgMaster資料，維持typed Princ
 
 現行（2026-10-30）：O60-A已建立獨立writer並核對官方基線。O60-B／D仍為`IN_PROGRESS`：native materializer已加入可驗hash-chain的publication audit event；主責回報真 PostgreSQL forward batch=`5425902e-efca-4e9f-b8ec-f3a8d1364963`、source revision=`99682eed…35a458`、fixture hash不變、舊批次保留為retired、`audit_bound=true`。`/api/orgmaster/governance/session` 回應200；Chrome組織圖、員工、職位各僅發出一次permission projection request且均回應200、無permission error。OrgMaster source範圍50項focused tests與strict TypeScript通過；另一child的7項fake-SQL測試屬合成證據，與主責真PG證據分開。
 
-本輪補充的隔離合成profile lifecycle證據見[Platform DEV-021 R1 JSON](<C:/VIBE CODING/.worktrees/Jenfu-Platform/dev021-local-principal-sandbox-20261029/ai-doc/qa/evidence/DEV021-LOCAL-PROFILE-LIFECYCLE-20261030-R1.json>)：`profile_changed` event=`5f7a9290-7ae1-42ea-8a62-ed6d594e5d75`，lifecycle version 1→2，central auth epoch=3；錯 generation／fixture hash、stale／future version及foreign Principal投影均被拒絕，完全相同的native projection／event重播未再次變更或增加epoch。四個舊App session均401；首輪fresh PDM login的401失敗保留，修復後四個App readback均200。這只證明該isolated synthetic profile、source及runtime；不證明reset／generation完整一致、真實managed Principal、production、IAM或Secret。O60-C lifecycle因此仍為部分進行中；reset與generation案例待驗，真實managed-identity lifecycle撤權沿§12既有決定維持`DEFERRED / NOT_RUN`。
+本輪補充的隔離合成profile lifecycle證據見[Platform DEV-021 R1 JSON](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/99f37e82ee1c72a6c7b8525d4567c50d8b8785c0/ai-doc/qa/evidence/DEV021-LOCAL-PROFILE-LIFECYCLE-20261030-R1.json)：`profile_changed` event=`5f7a9290-7ae1-42ea-8a62-ed6d594e5d75`，lifecycle version 1→2，central auth epoch=3；錯 generation／fixture hash、stale／future version及foreign Principal投影均被拒絕，完全相同的native projection／event重播未再次變更或增加epoch。四個舊App session均401；首輪fresh PDM login的401失敗保留，修復後四個App readback均200。這只證明該isolated synthetic profile、source及runtime；不證明reset／generation完整一致、真實managed Principal、production、IAM或Secret。O60-C lifecycle因此仍為部分進行中；reset與generation案例待驗，真實managed-identity lifecycle撤權沿§12既有決定維持`DEFERRED / NOT_RUN`。
 
 External-specialist來源修正採新增`orgmaster.local-principal-fixtures.2026-10-30.v2`，common envelope仍是`jenfu.local-principal-fixtures.v1`。V2 factory以同一個`createdAt`產生90天project grant；native materializer將有效的內部active sponsor寫入`sponsorEmployeeId`，並設`reviewDueAt = validUntil - 30 days`，同時保留external Employee無department／position／assignment anchor。原v1 builder與既有hash `a4d2ab8fa27246339d8bed2a7a5bc5cd5b27fcb8fc4f4007248f55d87905505f`固定不變；本輪未改寫immutable envelope、既有manifest或generated data。未來若需更新sandbox，應以單一新`createdAt`呼叫`buildLocalPrincipalSandboxFixtureV2({ createdAt })`，將同一時間交給native materializer，並建立新的sandboxId、generation及profile；只發布新的versioned fixture/hash，不覆寫舊生成物。Fixture／native／profile及OrgMaster callback focused tests共27項通過；callback測試使用mock client／pool，只證明v2 fixtureVersion/hash傳入token-proof API，不是live API或DB驗證。本輪未執行build、DB、runtime／cloud或production操作。
 
@@ -348,7 +348,7 @@ DEV-060 runner mode 只接受 production ledger 已完整驗證的 38 筆（040�
 
 沿 `JENFU/DEV-021#daily-local-test-binding`，由本次 Platform Codex session 主控四系統整合，本任務負責 OrgMaster 啟動、虛構 Principal／Employee 與任用 fixture，以及自有 DB schema 和版本化 contracts。
 
-- 2026-11-17 日常綁定收斂為 Jenfu 共用地端測試環境。Platform 的 `npm run dev:local` 固定啟動 `C:\VIBE CODING\Jenfu-Platform`、`C:\VIBE CODING\OrgMaster`、`C:\VIBE CODING\AI_PDM`、`C:\VIBE CODING\JF-FMS-daily`，四個應用共用 `jenfu_local_shared_daily`。OrgMaster 僅使用 `orgmaster_core`／`orgmaster_contract` 與自己的 runtime role，migration、資料與回復責任仍由本專案持有。原 1030 內容作為一般地端測試資料，日常重啟保留共用測試狀態；重建時依各 owner 的 fixture／migration 重新產生。
+- 2026-11-17 日常綁定收斂為 Jenfu 共用地端測試環境。Platform 的 `npm run dev:local` 固定啟動 `【Jenfu-Platform 專案根目錄】`、`【OrgMaster 專案根目錄】`、`【AI_PDM 專案根目錄】`、`【JF-FMS 日常開發目錄】`，四個應用共用 `jenfu_local_shared_daily`。OrgMaster 僅使用 `orgmaster_core`／`orgmaster_contract` 與自己的 runtime role，migration、資料與回復責任仍由本專案持有。原 1030 內容作為一般地端測試資料，日常重啟保留共用測試狀態；重建時依各 owner 的 fixture／migration 重新產生。
 
 - `scripts/dev-local.mjs` 的整合模式使用主控一次保存的工作樹、1010 loopback origin 與 OrgMaster runtime DB 設定。啟動後核對綁定的本機 PostgreSQL 與 role，沿現有 sandbox adapter／native session 入口。日常整合不以 JSON 工作區作替代來源；獨立 JSON 預覽仍由明確入口使用既有工作區。
 - 四系統整合啟動與重開讀同一 PG target，OrgMaster 自有 schema 及 runtime 最小權限不變。一次初始化由 owner 流程準備虛構身分與任用，日常重開從已保存狀態讀回。
@@ -407,7 +407,7 @@ OrgMaster → Platform 的 PDM／FMS 撤權沿原 dispatch/readback/reconcile �
 
 ### 本輪 RD 自查
 
-受測工作樹為 `C:/Users/user/.codex/worktrees/eab6/OrgMaster`，分支 `codex/dev021-orgmaster-local-host`，基線 `754dcae`。隔離 DB 是日常已關閉 PG 的本任務副本，data directory 為本工作樹 `.codex-tmp/dev021-pg`，port 53461；API／UI 用 12111，沒有占用 1000～1065 或 51870。業務資料只在此副本寫入。
+受測工作樹為 `【OrgMaster 任務根目錄】`，分支 `codex/dev021-orgmaster-local-host`，基線 `754dcae`。隔離 DB 是日常已關閉 PG 的本任務副本，data directory 為本工作樹 `.codex-tmp/dev021-pg`，port 53461；API／UI 用 12111，沒有占用 1000～1065 或 51870。業務資料只在此副本寫入。
 
 - auth／Google SSO／central callback／relay／native fixture／permission 六檔 103／103 PASS；lifecycle sender 15／15 PASS；Node fixture／native bootstrap 22／22 PASS。TypeScript 與 client/server build PASS，build 保留既有大 bundle 提示。
 - `node scripts/qc-dev060-standalone-http.mjs --config <absolute standalone config> --last-admin-employee <isolated last-admin employee ID>` 已由正常 HTTP 登入、儲存及讀回測試職掌，舊 cookie 切換後 401、唯讀讀取 200／寫入 403、登出後 401。中央 root 任用仍 pending 時純職掌更新 200，嘗試停用最後 root 所屬員工仍被 native continuity 拒絕，revision／員工狀態完整回復。

@@ -518,7 +518,7 @@ Gate：所有 final acceptance 有 auto 或 manual evidence；任何資料覆寫
 - DEV-020 相容：未來版本工作區包覆完整 V4 state；DEV-021 不實作或阻塞多草稿功能。
 - ADR：不另建。主職／route authority 由本 feature spec 管理；主要職位 parent 已由 ADR-001 覆蓋，且目前沒有第二個跨產品 reporting model。
 - Deferred Scope Audit：行政核准、實際行政申請與簽核屬高影響 future phase，已由第 17 節保存目的、依賴、驗收方向與 re-entry trigger；不阻擋本輪直屬主管交付。
-- Repo boundary：`C:\VIBE CODING\OrgMaster` 目前不是 Git repository；本輪已依第 11 節檔案範圍完成產品程式、測試與 `ai-doc` 更新，未執行 Git commit。
+- Repo boundary：`【OrgMaster 專案根目錄】` 目前不是 Git repository；本輪已依第 11 節檔案範圍完成產品程式、測試與 `ai-doc` 更新，未執行 Git commit。
 - Release boundary：不在本 DEV。完成本機 RD／QA／QC 不等於授權 deploy 或 release。
 
 ## 19. Change log

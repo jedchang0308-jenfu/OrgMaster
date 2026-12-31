@@ -513,7 +513,7 @@ Recovery barrier在`orgmasterDutyPlanApiPlugin`註冊時建立，workspace與dut
 - `Intentional replacement`：除36自訂（Duty-row取代anomaly-row）外，`56A`將42B／43A／48A／49A／50A／52A中依賴登入身分、版本ACL、跨裝置與lease的部分移至Future Phase；本機autosave、reload restore、stale reconciliation、CAS、preview／atomic apply、discard及Undo邊界保留。
 - ADR updated：ADR-006改為版本化正式資料與本機workspace plan分離；future private／shared plan需另行supersede。
 - Readiness：目前達`RD Implementation Complete / QA-QC Passed / Human Confirmed`；第21–26節的repo級symbols、檔案allowlist、migration、recovery、切片及verification commands均已實作並驗證，沒有待確認產品決策或identity／version-access P0依賴。
-- Repo boundary：`C:\VIBE CODING\OrgMaster`目前不是Git repository；本輪修改限於DEV-028 allowlist及實際載入的`vite.config.js`，未修改production data、deploy或release。
+- Repo boundary：`【OrgMaster 專案根目錄】`目前不是Git repository；本輪修改限於DEV-028 allowlist及實際載入的`vite.config.js`，未修改production data、deploy或release。
 
 ## 21. RD Symbol and Domain Implementation Contract
 
