@@ -59,19 +59,19 @@ export function buildHierarchyNodesFromParts(
   members: OrgMember[],
 ): HierarchyNode[] {
   const memberById = new Map(members.map((member) => [member.id, member]))
-  return positions
-    .filter((position) => position.status === 'active')
-    .flatMap((position) => {
-      const member = memberById.get(position.id)
-      if (!member) return []
-      return [{
-        ...member,
-        parentId: position.parentPositionId,
-        organizationLevelId: position.organizationLevelId,
-        departmentId: position.departmentId,
-        title: position.title,
-      }]
+  const nodes: HierarchyNode[] = []
+  for (const position of positions) {
+    if (position.status !== 'active') continue
+    const member = memberById.get(position.id)
+    if (member) nodes.push({
+      ...member,
+      parentId: position.parentPositionId,
+      organizationLevelId: position.organizationLevelId,
+      departmentId: position.departmentId,
+      title: position.title,
     })
+  }
+  return nodes
 }
 
 function validateHierarchy(nodes: Position[], byId: ReadonlyMap<string, Position>): OrganizationValidationResult {
@@ -106,31 +106,18 @@ function validateDepartmentConnectivity(
   positions: Position[],
   positionById: ReadonlyMap<string, Position>,
 ): OrganizationValidationResult {
-  const groups = new Map<string, string[]>()
-  const adjacent = new Map<string, string[]>()
-  const connect = (id: string, other: string) => {
-    const neighbors = adjacent.get(id)
-    if (neighbors) neighbors.push(other)
-    else adjacent.set(id, [other])
-  }
-  for (const { id, departmentId, parentPositionId } of positions) {
+  // After cycle and parent validation each department induces a forest.
+  // Every component has exactly one position without a parent in that department.
+  const roots = new Map<string, number>()
+  for (const { departmentId, parentPositionId } of positions) {
     if (!departmentId) continue
-    const ids = groups.get(departmentId)
-    if (ids) ids.push(id)
-    else groups.set(departmentId, [id])
-    if (parentPositionId !== null && positionById.get(parentPositionId)?.departmentId === departmentId) {
-      connect(parentPositionId, id)
-      connect(id, parentPositionId)
-    }
+    const internal = parentPositionId !== null && positionById.get(parentPositionId)?.departmentId === departmentId
+    roots.set(departmentId, (roots.get(departmentId) ?? 0) + (internal ? 0 : 1))
   }
-  for (const [departmentId, ids] of groups) {
-    if (ids.length <= 1) continue
-    // Set iteration visits newly added neighbors in discovery order.
-    const seen = new Set([ids[0]])
-    for (const id of seen) {
-      for (const neighbor of adjacent.get(id) ?? []) seen.add(neighbor)
-    }
-    if (seen.size !== ids.length) return issue('DEPARTMENT_DISCONNECTED', ids, [departmentId])
+  for (const [departmentId, count] of roots) {
+    if (count <= 1) continue
+    const ids = positions.filter(p => p.departmentId === departmentId).map(p => p.id)
+    return issue('DEPARTMENT_DISCONNECTED', ids, [departmentId])
   }
   return { ok: true }
 }
@@ -149,18 +136,18 @@ export function validateOrganizationState(
   const layoutIds = new Set(state.members.map((member) => member.id))
   const missingLayoutIds = activePositions.filter((position) => !layoutIds.has(position.id)).map((position) => position.id)
   if (missingLayoutIds.length) return issue('MISSING_LAYOUT', missingLayoutIds)
-  const orphanLayoutIds = state.members.filter((member) => !positionById.has(member.id)).map((member) => member.id)
-  if (orphanLayoutIds.length) return issue('ORPHAN_LAYOUT', orphanLayoutIds)
+  if (layoutIds.size !== positionById.size) {
+    return issue('ORPHAN_LAYOUT', state.members.filter(m => !positionById.has(m.id)).map(m => m.id))
+  }
 
   if (state.organizationLevels.length === 0) return issue('EMPTY_LEVEL_CATALOG')
-  const levelIdDuplicates = duplicateIds(state.organizationLevels)
-  if (levelIdDuplicates.length) return issue('DUPLICATE_LEVEL_ID')
+  const levelById = new Map(state.organizationLevels.map(level => [level.id, level]))
+  if (levelById.size !== state.organizationLevels.length) return issue('DUPLICATE_LEVEL_ID')
   const levelOrders = state.organizationLevels.map((level) => level.order)
   if (new Set(levelOrders).size !== levelOrders.length) return issue('DUPLICATE_LEVEL_ORDER')
   if (levelOrders.some(order => !Number.isInteger(order) || order < 0 || order >= levelOrders.length)) return issue('INVALID_LEVEL_ORDER')
   const levelNames = state.organizationLevels.map((level) => level.name.trim())
   if (levelNames.some((name) => !name) || new Set(levelNames).size !== levelNames.length) return issue('DUPLICATE_LEVEL_NAME')
-  const levelById = new Map(state.organizationLevels.map((level) => [level.id, level]))
   const unknownLevelPositionIds = state.positions
     .filter((position) => position.organizationLevelId !== null && !levelById.has(position.organizationLevelId))
     .map((position) => position.id)
@@ -174,17 +161,19 @@ export function validateOrganizationState(
 
   const hierarchyResult = validateHierarchy(activePositions, positionById)
   if (!hierarchyResult.ok) return hierarchyResult
-  const invalidLevelOrderIds = activePositions.flatMap((position) => {
-    if (!position.parentPositionId || !position.organizationLevelId) return []
+  const invalidLevelOrderIds = new Set<string>()
+  for (const position of activePositions) {
+    if (!position.parentPositionId || !position.organizationLevelId) continue
     const parent = positionById.get(position.parentPositionId)
-    if (!parent?.organizationLevelId) return []
+    if (!parent?.organizationLevelId) continue
     const parentOrder = levelById.get(parent.organizationLevelId)?.order
     const childOrder = levelById.get(position.organizationLevelId)?.order
-    return parentOrder === undefined || childOrder === undefined || parentOrder >= childOrder
-      ? [parent.id, position.id]
-      : []
-  })
-  if (invalidLevelOrderIds.length) return issue('INVALID_PARENT_LEVEL_ORDER', [...new Set(invalidLevelOrderIds)])
+    if (parentOrder === undefined || childOrder === undefined || parentOrder >= childOrder) {
+      invalidLevelOrderIds.add(parent.id)
+      invalidLevelOrderIds.add(position.id)
+    }
+  }
+  if (invalidLevelOrderIds.size) return issue('INVALID_PARENT_LEVEL_ORDER', [...invalidLevelOrderIds])
   if (state.organizationLayout.mode === 'levels') {
     const incompleteIds = activePositions.filter((position) => position.organizationLevelId === null).map((position) => position.id)
     if (incompleteIds.length) return issue('INCOMPLETE_LEVEL_ASSIGNMENT', incompleteIds)
