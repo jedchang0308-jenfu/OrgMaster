@@ -1,3 +1,4 @@
+import { groupBy } from '../collections'
 import { createHash } from 'node:crypto'
 import { aiPdmRoleSelectable } from './assignmentSurface'
 import type { ExternalRoleCatalogRoleV1, GovernanceOrganizationSnapshotV1, PositionRolePolicyV1, PositionRoleRecommendationStateV1, RecommendationDecisionV1 } from './types'
@@ -44,11 +45,6 @@ function hash(value: string) {
   return createHash('sha256').update(value, 'utf8').digest('hex')
 }
 
-function isActive(validFrom: string, validTo: string | null, now: string) {
-  const at = Date.parse(now)
-  return Date.parse(validFrom) <= at && (validTo === null || at < Date.parse(validTo))
-}
-
 function policyScope(policy: PositionRolePolicyV1, workspaceKey: string) {
   if (policy.defaultScopeSource === 'jenfu_workspace') return { kind: 'workspace' as const, value: workspaceKey }
   if (!policy.fixedScopeKey?.trim()) return null
@@ -56,22 +52,22 @@ function policyScope(policy: PositionRolePolicyV1, workspaceKey: string) {
 }
 
 export function buildPositionRoleRecommendations(input: RecommendationInput): PositionRoleRecommendationV1[] {
-  const now = input.now ?? new Date().toISOString()
-  const activeAssignments = input.organization.assignments.filter((assignment) => assignment.employeeId === input.employeeId && isActive(assignment.validFrom, assignment.validTo, now))
-  const activePositionIds = new Set(input.organization.positions.filter((position) => position.status === 'active').map((position) => position.id))
-  const employeePositionAssignments = activeAssignments.filter((assignment) => activePositionIds.has(assignment.positionId))
-  const byRoleAndScope = new Map<string, PositionRoleRecommendationV1[]>()
+  const at = Date.parse(input.now ?? new Date().toISOString())
+  const active = new Set(input.organization.positions.filter(p => p.status === 'active').map(p => p.id))
+  const matches = input.organization.assignments.filter(a => a.employeeId === input.employeeId && active.has(a.positionId)
+    && Date.parse(a.validFrom) <= at && (a.validTo === null || at < Date.parse(a.validTo)))
+  const byPosition = groupBy(matches, a => a.positionId)
+  const results: PositionRoleRecommendationV1[] = []
 
-  for (const policy of input.policies.filter((candidate) => candidate.applicationId === 'ai-pdm' && candidate.status === 'active')) {
-    const matchingAssignments = employeePositionAssignments.filter((assignment) => assignment.positionId === policy.positionId)
-    if (!matchingAssignments.length) continue
+  for (const policy of input.policies) {
+    if (policy.applicationId !== 'ai-pdm' || policy.status !== 'active') continue
+    const matchingAssignments = byPosition.get(policy.positionId)
+    if (!matchingAssignments) continue
     const role = input.catalog.roles.find((candidate) => candidate.stableRoleId === policy.stableRoleId)
-    if (!role || !aiPdmRoleSelectable(role) || role.recommendationAllowed === false) continue
+    if (!role?.roleDefinitionHash?.trim() || !aiPdmRoleSelectable(role) || role.recommendationAllowed === false) continue
     const scope = policyScope(policy, input.workspaceKey)
     if (!scope || !role.allowedScopeKinds.includes(scope.kind)) continue
-    const sourcePositionIds = [...new Set(matchingAssignments.map((assignment) => assignment.positionId))].sort()
     const sourcePositionAssignmentIds = [...new Set(matchingAssignments.map((assignment) => assignment.id))].sort()
-    if (!role.roleDefinitionHash?.trim()) continue
     const recommendationId = hash([
       'ai-pdm', input.employeeId, sourcePositionAssignmentIds.join(','), policy.id,
       policy.version, role.stableRoleId, `${scope.kind}:${scope.value}`,
@@ -79,7 +75,7 @@ export function buildPositionRoleRecommendations(input: RecommendationInput): Po
     ].join('|'))
     const existing = input.existingRoleAssignments?.some((assignment) => assignment.employeeId === input.employeeId && assignment.roleId === role.stableRoleId && assignment.scope.kind === scope.kind && assignment.scope.value === scope.value)
     const decision = input.decisions?.find((candidate) => candidate.recommendationId === recommendationId)
-    const recommendation: PositionRoleRecommendationV1 = {
+    results.push({
       recommendationId,
       employeeId: input.employeeId,
       applicationId: 'ai-pdm',
@@ -89,28 +85,18 @@ export function buildPositionRoleRecommendations(input: RecommendationInput): Po
       catalogVersion: input.catalog.catalogVersion,
       state: decision?.decision === 'dismissed' ? 'dismissed' : existing ? 'already_assigned' : 'ready',
       scope,
-      sourcePositionIds,
+      sourcePositionIds: [policy.positionId],
       sourcePositionAssignmentIds,
       policyId: policy.id,
       policyVersion: policy.version,
       reason: 'active Position assignment matched active Position-to-Role policy',
+    })
+  }
+  for (const list of groupBy(results, r => r.stableRoleId).values()) {
+    const first = list[0].scope
+    if (list.some(({ scope }) => scope.kind !== first.kind || scope.value !== first.value)) {
+      for (const recommendation of list) recommendation.state = 'scope_conflict'
     }
-    const key = `${role.stableRoleId}|${scope.kind}|${scope.value}`
-    const list = byRoleAndScope.get(key) ?? []
-    list.push(recommendation)
-    byRoleAndScope.set(key, list)
   }
-
-  const byRole = new Map<string, PositionRoleRecommendationV1[]>()
-  for (const recommendation of [...byRoleAndScope.values()].flat()) {
-    const key = recommendation.stableRoleId
-    const list = byRole.get(key) ?? []
-    list.push(recommendation)
-    byRole.set(key, list)
-  }
-  for (const list of byRole.values()) {
-    const scopeKeys = new Set(list.map((recommendation) => `${recommendation.scope.kind}:${recommendation.scope.value}`))
-    if (scopeKeys.size > 1) for (const recommendation of list) recommendation.state = 'scope_conflict'
-  }
-  return [...byRoleAndScope.values()].flat().sort((a, b) => a.recommendationId.localeCompare(b.recommendationId))
+  return results.sort((a, b) => a.recommendationId.localeCompare(b.recommendationId))
 }
