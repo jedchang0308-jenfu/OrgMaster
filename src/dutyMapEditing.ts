@@ -1,5 +1,5 @@
 import type { DutyMapData, DutyMapNodeRef } from './dutyMap'
-import { dutyMapTargetKey, reconcileDutyMap, validateDutyMap } from './dutyMap'
+import { dutyMapTargetKey, pruneDutyMap, reconcileDutyMap, validateDutyMap } from './dutyMap'
 import { dutyMapClipboardRootKind, getDutyMapCutStructureFingerprint, normalizeDutyMapForestRoots } from './dutyMapClipboard'
 import type { DutyMapClipboard, DutyMapPasteTarget } from './dutyMapClipboard'
 import { validateDutyState } from './duties'
@@ -124,20 +124,19 @@ function pasteDutyMap(state: OrgDirectoryState, edit: Extract<DutyMapEdit, { typ
 
 /** Canvas commands stay within department -> group -> duty, preserving stable IDs and links. */
 export function editDutyMap(state: OrgDirectoryState, edit: DutyMapEdit): OrgDirectoryState {
-  // Validate both sides of every public return, including paste, batch and
-  // intentional no-ops. Invalid sources are rejected rather than silently fixed.
   assertBusinessState(state)
+  return applyChecked(state, edit)
+}
+
+function applyChecked(state: OrgDirectoryState, edit: DutyMapEdit): OrgDirectoryState {
+  // Each validated result is the next command's input. No intermediate state escapes.
+  if (edit.type === 'batch') return edit.edits.reduce(applyChecked, state)
   const next = applyDutyMapEdit(state, edit)
   assertBusinessState(next)
   return next
 }
 
-function applyDutyMapEdit(state: OrgDirectoryState, edit: DutyMapEdit): OrgDirectoryState {
-  if (edit.type === 'batch') {
-    // Intermediate states are local only. Throwing abandons the entire batch;
-    // the caller commits this one returned state as one undo/history action.
-    return edit.edits.reduce((next, command) => editDutyMap(next, command), state)
-  }
+function applyDutyMapEdit(state: OrgDirectoryState, edit: Exclude<DutyMapEdit, { type: 'batch' }>): OrgDirectoryState {
   if (edit.type === 'paste') return pasteDutyMap(state, edit)
   const map = structuredClone(state.dutyMap!)
   let next = { ...state, dutyMap: map }
@@ -154,20 +153,18 @@ function applyDutyMapEdit(state: OrgDirectoryState, edit: DutyMapEdit): OrgDirec
   } else if (edit.type === 'delete-relationship') {
     if (!map.relationships.some(r => r.id === edit.id)) throw new Error('交接關係不存在')
     map.relationships = map.relationships.filter(r => r.id !== edit.id)
-  } else if (edit.type === 'delete-forest') {
-    const roots = normalizeDutyMapForestRoots(clipboardSource(state), edit.targets)
+  } else if (edit.type === 'delete-forest' || edit.type === 'delete') {
+    const roots = edit.type === 'delete' ? [edit.target] : normalizeDutyMapForestRoots(clipboardSource(state), edit.targets)
     if (roots.some(ref => ref.kind === 'department')) throw new Error('請由部門設定維護部門')
     const groups = new Set(roots.filter(ref => ref.kind === 'group').map(ref => ref.id))
-    const duties = new Set([...roots.filter(ref => ref.kind === 'duty').map(ref => ref.id), ...map.memberships.filter(m => groups.has(m.groupId)).map(m => m.dutyId)])
+    const duties = new Set(roots.filter(ref => ref.kind === 'duty').map(ref => ref.id))
+    const children = groups.size ? map.memberships.filter(m => groups.has(m.groupId)) : []
+    if (edit.type === 'delete' && children.length) throw new Error('此大項仍有細部職掌，請先移動或刪除細項')
+    for (const child of children) duties.add(child.dutyId)
     if (state.dutyPositionRelations.some(l => duties.has(l.dutyId)) || state.processNodeDutyLinks.some(l => duties.has(l.dutyId))) throw new Error('此職掌已有流程或職位關聯，請先在職掌配置中處理關聯')
-    next = { ...next, duties: state.duties.filter(d => !duties.has(d.id)) }
-    map.groups = map.groups.filter(g => !groups.has(g.id))
-    map.memberships = map.memberships.filter(m => !duties.has(m.dutyId) && !groups.has(m.groupId))
-    const retained = (ref: DutyMapNodeRef) => !(ref.kind === 'group' && groups.has(ref.id) || ref.kind === 'duty' && duties.has(ref.id))
-    map.collaborationGrowth = map.collaborationGrowth?.filter(l => retained(l.target))
-    map.chapterLinks = map.chapterLinks.filter(l => retained(l.target))
-    map.methodLinks = map.methodLinks.filter(l => retained(l.target))
-    map.sourceBindings = map.sourceBindings.filter(l => retained(l.target))
+    if (duties.size || edit.type === 'delete-forest') next.duties = state.duties.filter(d => !duties.has(d.id))
+    if (edit.type === 'delete' && !groups.size) return reconcileDutyMap(state, next)
+    return { ...next, dutyMap: pruneDutyMap(map, duties, groups) }
   } else if (edit.type === 'rename') {
     const title = edit.title.trim()
     const maxLength = edit.target.kind === 'duty' ? 120 : edit.target.kind === 'group' ? 500 : 300
@@ -244,20 +241,6 @@ function applyDutyMapEdit(state: OrgDirectoryState, edit: DutyMapEdit): OrgDirec
       siblings.splice(index < 0 ? siblings.length : index, 0, { ...item, groupId: edit.parent.id })
       map.memberships = [...map.memberships.filter(m => m.groupId !== edit.parent.id && m.dutyId !== item.dutyId), ...siblings.map((m,i) => ({ ...m, order: i * 10 }))]
     } else throw new Error('大項可移到部門；細部職掌可移到大項')
-  } else {
-    if (edit.target.kind === 'department') throw new Error('請由部門設定維護部門')
-    if (edit.target.kind === 'group') {
-      if (map.memberships.some(m => m.groupId === edit.target.id)) throw new Error('此大項仍有細部職掌，請先移動或刪除細項')
-      map.collaborationGrowth = map.collaborationGrowth?.filter(l => l.target.kind !== 'group' || l.target.id !== edit.target.id)
-      map.groups = map.groups.filter(g => g.id !== edit.target.id)
-      map.chapterLinks = map.chapterLinks.filter(l => l.target.kind !== 'group' || l.target.id !== edit.target.id)
-      map.methodLinks = map.methodLinks.filter(l => l.target.kind !== 'group' || l.target.id !== edit.target.id)
-      map.sourceBindings = map.sourceBindings.filter(l => l.target.kind !== 'group' || l.target.id !== edit.target.id)
-    } else {
-      if (state.processNodeDutyLinks.some(l => l.dutyId === edit.target.id) || state.dutyPositionRelations.some(l => l.dutyId === edit.target.id)) throw new Error('此職掌已有流程或職位關聯，請先在職掌配置中處理關聯')
-      next = { ...next, duties: state.duties.filter(d => d.id !== edit.target.id) }
-    }
   }
-  next = reconcileDutyMap(state, next) as typeof next
-  return next
+  return reconcileDutyMap(state, next)
 }

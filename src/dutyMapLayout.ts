@@ -23,7 +23,7 @@ export const dutyMapMethodLabel = (method: DutyMethodSummary) => (method.code ? 
 export function filterDutyMap(projection: DutyMapProjection, view: DutyMapViewState) {
   const map = projection.map
   const selectedRelationships = map?.relationships.filter(r => view.flywheelIds.includes(r.flywheelId)) ?? []
-  const methodIds = new Set(projection.methods.filter(m => view.methodIds.includes(m.id)).map(m => m.id))
+  const methodIds = new Set(view.methodIds.length ? projection.methods.filter(m => view.methodIds.includes(m.id)).map(m => m.id) : [])
   const selectedDepartments = new Set(view.departmentIds)
   const departmentIds = new Set(selectedDepartments.size ? selectedDepartments : projection.departments.map(d => d.id))
   for (const r of selectedRelationships) {
@@ -46,8 +46,8 @@ export function filterDutyMap(projection: DutyMapProjection, view: DutyMapViewSt
       .sort((a, b) => a.order - b.order)
     return (groupHasChapter && groupHasMethod) || memberships.length ? [{ ...group, memberships }] : []
   }).sort((a, b) => a.order - b.order)
-  const hasDutyFilter = Boolean(view.chapterIds.length || methodIds.size)
-  const departments = projection.departments.filter(d => departmentIds.has(d.id) && (!hasDutyFilter || groups.some(g => g.departmentId === d.id)))
+  const matching = view.chapterIds.length || methodIds.size ? new Set(groups.map(g => g.departmentId)) : null
+  const departments = projection.departments.filter(d => departmentIds.has(d.id) && (!matching || matching.has(d.id)))
   const visibleIds = new Set(departments.map(d => d.id))
   return { departments, groups, relationships: selectedRelationships.filter(r => visibleIds.has(r.fromDepartmentId) && visibleIds.has(r.toDepartmentId)) }
 }
@@ -126,17 +126,18 @@ export function makeDutyMapRelationship(from: DutyMapRect, to: DutyMapRect, lane
 // levels and 12px between children. Topic padding is compacted to 3px/6px.
 // No DOM or persisted layout state.
 const SCENE_PADDING = 24, CHILD_GAP = 12, DEPARTMENT_GAP = 16, NODE_GAP = 20
-const textWidth = (text: string, font: number) => [...text].reduce((sum, char) => sum + (/\p{Mark}/u.test(char) ? 0 : char === '\t' ? font * 2.4 : char.codePointAt(0)! > 255 ? font : font * .6), 0)
+const charWidth = (char: string, font: number) => /\p{Mark}/u.test(char) ? 0 : char === '\t' ? font * 2.4 : char.codePointAt(0)! > 255 ? font : font * .6
+const textWidth = (text: string, font: number) => [...text].reduce((sum, char) => sum + charWidth(char, font), 0)
 function textLines(text: string, width: number, font: number) {
   let lines = 1, used = 0
   // Keep Latin words together when possible, with overflow-wrap:anywhere for long tokens.
   for (const token of text.replace(/\r\n?/g, '\n').match(/\n|[!-~]+|[^\S\n]+|[^\x00-\x7f]/gu) ?? []) {
     if (token === '\n') { lines++; used = 0; continue }
-    const size = textWidth(token, font)
+    const size = token.length === 1 ? charWidth(token, font) : textWidth(token, font)
     if (used && used + size > width) { lines++; used = 0 }
     if (/^\s+$/.test(token) && !used) continue
     for (const char of token) {
-      const next = textWidth(char, font)
+      const next = charWidth(char, font)
       if (used && used + next > width) { lines++; used = 0 }
       used += next
     }
@@ -166,7 +167,7 @@ function nodeSize(projection: DutyMapProjection, view: DutyMapViewState, ref: Du
   const annotationsHeight = Math.max(0, ...labels.map((label, i) => textLines(label, labelWidths[i] - 10, 11) * 18))
   return { titleWidth, width: titleWidth + 14 + (hasDescription ? 20 : 0) + (labels.length ? annotationsWidth + 6 : 0), height: Math.max(30, 8 + Math.max(textLines(title, titleWidth, 14) * 22, annotationsHeight)) }
 }
-const stackHeight = (heights: number[], gap: number) => heights.reduce((sum, height) => sum + height, 0) + Math.max(0, heights.length - 1) * gap
+const stackHeight = (items: { height: number }[], gap: number) => items.reduce((sum, item) => sum + item.height, 0) + Math.max(0, items.length - 1) * gap
 function unionRects(rects: DutyMapRect[]): DutyMapRect {
   const x = Math.min(...rects.map(r => r.x)), y = Math.min(...rects.map(r => r.y))
   return { x, y, width: Math.max(...rects.map(r => r.x + r.width)) - x, height: Math.max(...rects.map(r => r.y + r.height)) - y }
@@ -195,15 +196,18 @@ export function buildDutyMapLayout(projection: DutyMapProjection, view: DutyMapV
   // Legacy duplicate IDs use the first description but the last title.
   const descriptions = dutiesById.size === projection.duties.length ? dutiesById : firstById(projection.duties)
   const sides = new Map(projection.departments.map((d, index) => [d.id, map?.departmentLayout.find(l => l.departmentId === d.id) ?? { side: index % 2 ? 'right' as const : 'left' as const, order: index }]))
-  type Tree = { node: DutyMapLayoutNode; children: Tree[]; contentHeight: number; height: number; cycles?: DutyMapLayout['cycles'] }
+  type Tree = { node: DutyMapLayoutNode; children: Tree[]; childHeight: number; contentHeight: number; height: number; cycles?: DutyMapLayout['cycles'] }
   const tree = (ref: DutyMapNodeRef, title: string, side: 'left' | 'right', parentKey: string, children: Tree[], childCount: number, expanded?: boolean): Tree => {
     const hasDescription = ref.kind === 'duty' && !!descriptions.get(ref.id)?.description?.trim()
     const node = { key: dutyMapTargetKey(ref), ref, title, side, parentKey, expanded, childCount, x: 0, y: 0, ...nodeSize(projection, view, ref, title, hasDescription) }
     node.height = Math.max(30, options.nodeHeights?.get(node.key) ?? node.height)
-    const contentHeight = Math.max(node.height, stackHeight(children.map(c => c.height), CHILD_GAP))
-    return { node, children, contentHeight, height: contentHeight }
+    const childHeight = stackHeight(children, CHILD_GAP)
+    const contentHeight = Math.max(node.height, childHeight)
+    return { node, children, childHeight, contentHeight, height: contentHeight }
   }
   const groupsByDepartment = groupBy(filtered.groups, group => group.departmentId)
+  const selectedCycles = map?.flywheels.filter(f => f.presentation === 'department-cycle' && view.flywheelIds.includes(f.id))
+  const cyclesByDepartment = groupBy(selectedCycles ?? [], f => f.departmentId)
   const departments = filtered.departments.map(dept => {
     const side = sides.get(dept.id)!.side, groups = groupsByDepartment.get(dept.id) ?? []
     const expanded = view.level !== 'departments' && !collapsed.has(dept.id)
@@ -215,7 +219,7 @@ export function buildDutyMapLayout(projection: DutyMapProjection, view: DutyMapV
         groupExpanded ? duties.map(d => tree({ kind: 'duty', id: d.id }, d.title, side, 'group:' + group.id, [], 0)) : [], duties.length, groupExpanded)
     }) : []
     const result = tree({ kind: 'department', id: dept.id }, dept.name, side, 'company', children, groups.length, expanded && groups.length > 0)
-    result.cycles = map?.flywheels.filter(f => view.flywheelIds.includes(f.id) && f.presentation === 'department-cycle' && f.departmentId === dept.id).map(f => ({
+    result.cycles = cyclesByDepartment.get(dept.id)?.map(f => ({
       flywheelId: f.id, departmentId: dept.id, x: 0, y: 0, ...getFlywheelLabelSize(f.title),
     }))
     for (const cycle of result.cycles ?? []) result.height += CHILD_GAP + cycle.height
@@ -226,7 +230,7 @@ export function buildDutyMapLayout(projection: DutyMapProjection, view: DutyMapV
     node.x = node.side === 'right' ? parent.x + parent.width + gap : parent.x - gap - node.width
     node.y = top + (item.contentHeight - node.height) / 2
     nodes.push(node)
-    let childY = top + (item.contentHeight - stackHeight(item.children.map(c => c.height), CHILD_GAP)) / 2
+    let childY = top + (item.contentHeight - item.childHeight) / 2
     for (const child of item.children) { place(child, node, childY, NODE_GAP); childY += child.height + CHILD_GAP }
     let cycleTop = top + item.contentHeight + CHILD_GAP
     for (const cycle of item.cycles ?? []) {
@@ -238,7 +242,7 @@ export function buildDutyMapLayout(projection: DutyMapProjection, view: DutyMapV
   }
   for (const side of ['left', 'right'] as const) {
     const items = departments.filter(d => d.node.side === side).sort((a, b) => sides.get(a.node.ref.id)!.order - sides.get(b.node.ref.id)!.order)
-    let top = -stackHeight(items.map(d => d.height), DEPARTMENT_GAP) / 2
+    let top = -stackHeight(items, DEPARTMENT_GAP) / 2
     for (const item of items) { place(item, hub, top, 48); top += item.height + DEPARTMENT_GAP }
   }
   const moveRect = (rect: DutyMapRect, dx: number, dy: number) => { rect.x += dx; rect.y += dy }

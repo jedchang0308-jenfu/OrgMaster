@@ -1,3 +1,4 @@
+import { groupBy } from './collections'
 import { dutyMapTargetKey } from './dutyMap'
 import type { DutyMapData, DutyMapNodeRef, DutyMapProjection } from './dutyMap'
 import type { DutyMapEdit } from './dutyMapEditing'
@@ -31,6 +32,7 @@ export type DutyMapClipboard = DeepReadonly<{
 function sourceNodes(source: Source): DutyMapClipboardNode[] {
   if (!source.map) throw new Error('此版本尚未建立職掌圖')
   const map = source.map
+  const memberships = groupBy(map.memberships, m => m.dutyId)
   return [
     ...source.departments.map((d, i): DutyMapClipboardNode => {
       const layout = map.departmentLayout.find(l => l.departmentId === d.id)
@@ -38,7 +40,7 @@ function sourceNodes(source: Source): DutyMapClipboardNode[] {
     }),
     ...map.groups.map((g): DutyMapClipboardNode => ({ ref: { kind: 'group', id: g.id }, parent: { kind: 'department', id: g.departmentId }, title: g.title, order: g.order, description: null, planningStage: null })),
     ...source.duties.map((d, i): DutyMapClipboardNode => {
-      const membership = map.memberships.find(m => m.dutyId === d.id)
+      const membership = memberships.get(d.id)?.[0]
       return { ref: { kind: 'duty', id: d.id }, parent: membership ? { kind: 'group', id: membership.groupId } : null, title: d.title, order: membership?.order ?? i, description: d.description, planningStage: membership?.planningStage ?? null }
     }),
   ]
@@ -60,26 +62,25 @@ export function normalizeDutyMapForestRoots(source: Source, refs: readonly DutyM
 
 function collectForest(source: Source, roots: readonly DutyMapNodeRef[]) {
   const nodes = sourceNodes(source), byKey = new Map(nodes.map(n => [dutyMapTargetKey(n.ref), n]))
-  const children = new Map<string, DutyMapClipboardNode[]>()
-  for (const node of nodes) if (node.parent) {
-    const key = dutyMapTargetKey(node.parent), siblings = children.get(key) ?? []
-    siblings.push(node); children.set(key, siblings)
-  }
-  children.forEach(siblings => siblings.sort((a, b) => a.order - b.order))
+  const children = groupBy(nodes, n => n.parent && dutyMapTargetKey(n.parent))
   const result: DutyMapClipboardNode[] = [], visited = new Set<string>()
   const visit = (ref: DutyMapNodeRef) => {
     const key = dutyMapTargetKey(ref), node = byKey.get(key)
     if (!node) throw new Error('剪下來源已變更，請重新剪下')
     if (visited.has(key)) return
     visited.add(key); result.push(node)
-    children.get(key)?.forEach(child => visit(child.ref))
+    children.get(key)?.sort((a, b) => a.order - b.order).forEach(child => visit(child.ref))
   }
   roots.forEach(visit)
   return result
 }
 
 export function getDutyMapCutStructureFingerprint(source: Source, roots: readonly DutyMapNodeRef[]) {
-  return JSON.stringify({ roots: roots.map(dutyMapTargetKey), nodes: collectForest(source, roots)
+  return fingerprint(roots, collectForest(source, roots))
+}
+
+function fingerprint(roots: readonly DutyMapNodeRef[], nodes: DutyMapClipboardNode[]) {
+  return JSON.stringify({ roots: roots.map(dutyMapTargetKey), nodes: nodes
     .map(n => ({ key: dutyMapTargetKey(n.ref), parent: n.parent && dutyMapTargetKey(n.parent), order: n.order, side: n.side }))
     .sort((a, b) => a.key.localeCompare(b.key)) })
 }
@@ -96,17 +97,19 @@ export function createDutyMapClipboard(projection: DutyMapProjection, refs: read
   return freezeSnapshot(structuredClone({ schemaVersion: 1 as const, mode, versionId: projection.versionId, rootRefs, nodes,
     chapterLinks: projection.map!.chapterLinks.filter(l => keys.has(dutyMapTargetKey(l.target))),
     methodLinks: projection.map!.methodLinks.filter(l => keys.has(dutyMapTargetKey(l.target))),
-    sourceStructureFingerprint: getDutyMapCutStructureFingerprint(projection, rootRefs),
+    sourceStructureFingerprint: fingerprint(rootRefs, nodes),
   }))
 }
 
 export function getDutyMapClipboardText(clipboard: DutyMapClipboard): string {
   const lines: string[] = []
+  const byKey = groupBy(clipboard.nodes, n => dutyMapTargetKey(n.ref))
+  const children = groupBy(clipboard.nodes, n => n.parent && dutyMapTargetKey(n.parent))
   const visit = (ref: DutyMapNodeRef, depth: number) => {
-    const node = clipboard.nodes.find(n => dutyMapTargetKey(n.ref) === dutyMapTargetKey(ref))
+    const node = byKey.get(dutyMapTargetKey(ref))?.[0]
     if (!node) throw new Error('剪貼簿缺少職掌節點')
     lines.push('\t'.repeat(depth) + node.title.replace(/[\r\n\t]+/g, ' '))
-    clipboard.nodes.filter(n => n.parent && dutyMapTargetKey(n.parent) === dutyMapTargetKey(ref)).sort((a, b) => a.order - b.order).forEach(n => visit(n.ref, depth + 1))
+    children.get(dutyMapTargetKey(ref))?.sort((a, b) => a.order - b.order).forEach(n => visit(n.ref, depth + 1))
   }
   clipboard.rootRefs.forEach(ref => visit(ref, 0))
   return lines.join('\n')

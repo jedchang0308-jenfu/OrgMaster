@@ -97,13 +97,16 @@ function relationTargetKey(relation: DutyPositionRelation) {
  */
 export function normalizeDutyRelations(relations: DutyPositionRelation[]) {
   const byKey = new Map<string, DutyPositionRelation>()
+  let legacy = false
   for (const relation of relations) {
+    if (relation.relationType === LEGACY_DUTY_RELATION_TYPE) legacy = true
     const key = relationTargetKey(relation)
     const current = byKey.get(key)
     if (!current || current.relationType === LEGACY_DUTY_RELATION_TYPE && relation.relationType !== LEGACY_DUTY_RELATION_TYPE) {
       byKey.set(key, relation)
     }
   }
+  if (!legacy) return [...byKey.values()]
   return Array.from(byKey.values(), relation => relation.relationType === LEGACY_DUTY_RELATION_TYPE
     ? { ...relation, relationType: 'execute' as const, isPrimaryExecutor: false }
     : relation)
