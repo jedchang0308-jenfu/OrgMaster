@@ -179,7 +179,7 @@ Google的授權模型允許同一managed user同時具有Cloud Identity Free與G
 6. Policy變更不回寫歷史published assignment，只建立新建議與需複核清單。current phase不啟用任何低風險Role全自動provisioning；未來如需自動化須另做Human Decision Gate、reconciliation與rollback。
 7. 對外effective assignment view維持既有V1欄位；管理UI另只透過app-scoped role capability projection取得必要的Position／Employee、recommended／adopted／assigned與source摘要。完整provenance／audit仍屬OrgMaster私有資料，不開放AI-PDM直接讀表。
 
-完整跨系統契約見[Jenfu Platform DEV-005](../../../Jenfu-Management-system/ai-doc/specs/DEV-005-position-derived-application-role-assignment.md)。`#效用理論`
+完整跨系統契約見[Jenfu Platform DEV-005](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/99f37e82ee1c72a6c7b8525d4567c50d8b8785c0/ai-doc/specs/DEV-005-position-derived-application-role-assignment.md)。`#效用理論`
 
 ### RD Implementation Ready refinement
 
@@ -211,7 +211,7 @@ Google的授權模型允許同一managed user同時具有Cloud Identity Free與G
 7. OrgMaster不可用時只凍結治理mutation。AI-PDM runtime只讀Tier-0 app-filtered effective entitlement，不同步呼叫OrgMaster HTTP；AI-PDM可永久顯示last-known-good holder snapshot，但必須標示authority資料時間且不得拿snapshot參與授權或mutation precondition。
 8. AI-PDM `system_admin`頁不顯示「尚未採用職位」或Position控制，只顯示「由 OrgMaster 管理」、redacted特權身分、資料時間與前往既有「角色指派」的導引。principal role計數單位是「特權身分 N 個」，不是自然人數。
 
-跨系統權威契約見[Jenfu Platform DEV-009](../../../Jenfu-Management-system/ai-doc/specs/DEV-009-system-admin-privileged-principal-governance.md)；OrgMaster direct implementation contract見DEV-040 §23。`009-S0～S4`已完成local／isolated implementation與targeted QA-QC；S1 PostgreSQL、S2 OrgMaster normal-path browser、S3 AI-PDM aggregate與S4 cross-repo均有frozen report／candidate SHA，S4另逐檔驗章S1～S3 receipt。此狀態不代表production schema已apply、真實principal／grant已建立、bootstrap、deploy或release已完成；下一步固定為`009-R1 Release Gate Required`。
+跨系統權威契約見[Jenfu Platform DEV-009](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/99f37e82ee1c72a6c7b8525d4567c50d8b8785c0/ai-doc/specs/DEV-009-system-admin-privileged-principal-governance.md)；OrgMaster direct implementation contract見DEV-040 §23。`009-S0～S4`已完成local／isolated implementation與targeted QA-QC；S1 PostgreSQL、S2 OrgMaster normal-path browser、S3 AI-PDM aggregate與S4 cross-repo均有frozen report／candidate SHA，S4另逐檔驗章S1～S3 receipt。此狀態不代表production schema已apply、真實principal／grant已建立、bootstrap、deploy或release已完成；下一步固定為`009-R1 Release Gate Required`。
 
 ## 2026-09-17 DEV-050 App-local Managed Login Amendment
 
