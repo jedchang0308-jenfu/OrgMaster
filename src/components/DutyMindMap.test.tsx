@@ -70,6 +70,20 @@ describe('DutyMindMap RD UI checks', () => {
     expect([...host.querySelectorAll('button')].some(button => button.textContent?.includes('請 AI 盤點'))).toBe(false)
   })
 
+  it('wraps focus in the topic menu and returns to the canvas on Escape', async () => {
+    const { host } = await mount(fixture())
+    const node = host.querySelector('.duty-mind-map__node--group')!
+    act(() => node.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })))
+    const items = host.querySelectorAll('[aria-label="心智圖操作"] [role="menuitem"]')
+    expect(items.length).toBeGreaterThan(1)
+    expect(document.activeElement).toBe(items[0])
+    act(() => items[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })))
+    expect(document.activeElement).toBe(items[items.length - 1])
+    act(() => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    expect(host.querySelector('[aria-label="心智圖操作"]')).toBeNull()
+    expect(document.activeElement).toBe(host.querySelector('.duty-mind-map__viewport'))
+  })
+
   it('combines chapters across sections and clears only the chapter choices', async () => {
     const p = fixture(), { host, current } = await mount(p)
     const department = p.departments.find(d => d.name === '財務部')!

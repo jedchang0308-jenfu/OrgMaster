@@ -1,5 +1,6 @@
 import { InlineSpinner } from './InlineSpinner'
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { navigateMenu } from './menuKeyboard'
 import { Ellipsis } from 'lucide-react'
 import { useAuthSession } from '../auth/AuthGate'
 import { writesBlocked } from '../continuity'
@@ -47,19 +48,6 @@ export function AccountMenu({ employees, reloadBlocked }: { employees: Employee[
       window.removeEventListener('keydown', closeEscape, true)
     }
   }, [open])
-
-  function navigateMenu(event: KeyboardEvent<HTMLDivElement>) {
-    const buttons = [...(panelRef.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])]
-    const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
-    let next: number
-    if (event.key === 'ArrowDown') next = (index + 1) % buttons.length
-    else if (event.key === 'ArrowUp') next = (index - 1 + buttons.length) % buttons.length
-    else if (event.key === 'Home') next = 0
-    else if (event.key === 'End') next = buttons.length - 1
-    else return
-    event.preventDefault()
-    buttons[next]?.focus()
-  }
 
   async function checkUpdate() {
     if (checkingRef.current) return

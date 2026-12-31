@@ -33,6 +33,8 @@ describe('DEV-049 managed login owner API', () => {
     const origin = await listen({ resolveAlias: vi.fn(), verifyIdentity: vi.fn() } as unknown as ManagedLoginOwnerServiceV1)
     const response = await fetch(`${origin}/api/internal/managed-login/v1`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ contractVersion: 'jenfu.managed-login.v1', action: 'resolveAlias', requestId, employeeNumber: null }) })
     expect(response.status).toBe(401)
+    expect(response.headers.get('content-type')).toBe('application/json; charset=utf-8')
+    expect(response.headers.get('cache-control')).toBe('no-store')
     expect(await response.json()).toMatchObject({ contractVersion: 'jenfu.managed-login.v1', code: 'caller_or_token_invalid' })
   })
 

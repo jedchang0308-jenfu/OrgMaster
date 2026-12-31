@@ -1973,26 +1973,9 @@ function ProtectedApp() {
         : '目前版本為唯讀；請先進入草稿編輯或現行版維護')
       return
     }
-    if (selected) {
-      addSibling(selectedId)
-      return
-    }
-
-    const id = crypto.randomUUID()
-    const departmentId = departments[0]?.id
-    if (!departmentId) return
-    const roleInput = newPositionRoleInput(roles)
-    const result = runOrganizationCommand({
-      type: 'ADD_POSITION',
-      position: { id, parentPositionId: null, organizationLevelId: [...organizationLevels].sort((first, second) => first.order - second.order)[0]?.id ?? null, roleId: roleInput.roleId, departmentId, title: '新職位' },
-      role: roleInput.role,
-      order: hierarchyNodes.filter((node) => node.parentId === null).length,
-    })
-    if (result.status !== 'applied') return
-    selectPosition(id)
-    queueTitleEdit()
-    centerNodeInCanvas(id)
-  }, [addSibling, centerNodeInCanvas, departments, hierarchyNodes, organizationLevels, queueTitleEdit, roles, runOrganizationCommand, selected, selectedId])
+    if (selected) addSibling(selectedId)
+    else addRoot()
+  }, [addRoot, addSibling, selected, selectedId])
 
   const createEmployee = useCallback((name: string, departmentIds: string[]) => {
     if (!workspaceMutationAllowedRef.current) {

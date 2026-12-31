@@ -5,6 +5,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import type { CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { getMindMapTitleTyping } from './mindMap/mindMapKeyboard'
+import { navigateMenu } from './menuKeyboard'
 import { getDropModeFromPointer } from './mindMap/mindMapDropPointer'
 import { createDutyMapDropPreview, DutyMapDropPreview } from './DutyMapDropPreview'
 import { Search, X, Maximize, Expand, Shrink, Focus, Minus, Plus, Info, ChevronLeft, ChevronRight, ListTree, Hand, MousePointer2, Copy, Scissors, ClipboardPaste, GitBranchPlus } from 'lucide-react'
@@ -1086,7 +1087,15 @@ export function DutyMindMap({ versionId, revision, methodRefresh, comparisonTarg
             <button type="button" aria-label="上一個搜尋結果" disabled={!searchResults.length} onClick={() => revealSearch(searchIndex - 1)}><ChevronLeft size={15} /></button><button type="button" aria-label="下一個搜尋結果" disabled={!searchResults.length} onClick={() => revealSearch(searchIndex + 1)}><ChevronRight size={15} /></button><button type="button" aria-label="關閉搜尋" onClick={() => setSearchOpen(false)}><X size={15} /></button>
           </div>}
           <div className="duty-mind-map__zoom" aria-label="畫布控制"><button type="button" title="全圖" aria-label="全圖" onClick={canvas.fit}><Maximize size={15} /></button><button type="button" title="聚焦選定主題" aria-label="聚焦選定主題" onClick={focusSelected}><Focus size={15} /></button><span className="duty-mind-map__control-separator" /><button type="button" aria-label="縮小關係圖" onClick={() => canvas.zoomBy(-ZOOM_BUTTON_STEP)}><Minus size={15} /></button><button type="button" aria-label="100%" title="實際大小（Ctrl+0）" onClick={() => canvas.zoomTo(1)}><output aria-label="縮放比例">{getZoomPercentText(canvas.scale)}</output></button><button type="button" aria-label="放大關係圖" onClick={() => canvas.zoomBy(ZOOM_BUTTON_STEP)}><Plus size={15} /></button></div>
-          {menu && <div className="duty-mind-map__context-menu" role="menu" aria-label="心智圖操作" style={{ left: menu.x, top: menu.y }} onPointerDown={e => e.stopPropagation()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') { setMenu(null); viewport.current?.focus() } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) { e.preventDefault(); const items = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('[role=menuitem]')]; const i = items.indexOf(document.activeElement as HTMLButtonElement); items[e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus() } }}>
+          {menu && <div className="duty-mind-map__context-menu" role="menu" aria-label="心智圖操作" style={{ left: menu.x, top: menu.y }} onPointerDown={e => e.stopPropagation()} onKeyDown={e => {
+            e.stopPropagation()
+            if (e.key === 'Escape') {
+              setMenu(null)
+              viewport.current?.focus()
+              return
+            }
+            navigateMenu(e, '[role=menuitem]')
+          }}>
             {menu.key.startsWith('duty:') && onPositionCommand && positionState && <button type="button" role="menuitem" onClick={() => { openPositionEditor(menu.key.slice(5)); setMenu(null) }}>配置職位…</button>}
             {(selected || selectedKey === 'company') && <button type="button" role="menuitem" onClick={() => captureClipboard('copy')}><Copy size={15} />複製<span>Ctrl+C</span></button>}
             {selected && onEdit && <button type="button" role="menuitem" onClick={() => captureClipboard('cut')}><Scissors size={15} />剪下<span>Ctrl+X</span></button>}

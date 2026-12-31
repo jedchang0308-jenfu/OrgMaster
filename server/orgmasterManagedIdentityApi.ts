@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { sendJson } from './responseBody'
 import type { Connect, Plugin, PreviewServer, ViteDevServer } from 'vite'
 import type { AssignEmployeeNumberRequestV1, ConfirmManagedIdentityLinkRequestV1, FindManagedIdentityCandidateRequestV1, ManagedIdentityRefreshRequestV1 } from '../src/managedIdentity/types'
 import { verifiedGovernanceActor } from './orgmasterRequestIdentity'
@@ -8,13 +9,6 @@ import { createLocalDeterministicDirectoryPort, createGoogleDirectoryAuthPort, c
 export const MANAGED_IDENTITY_API_PATH = '/api/orgmaster/employees'
 export const MANAGED_IDENTITY_NUMBERS_API_PATH = '/api/orgmaster/employee-numbers'
 const MAX_BODY_BYTES = 8 * 1024
-
-function sendJson(response: ServerResponse, status: number, payload: unknown) {
-  response.statusCode = status
-  response.setHeader('Content-Type', 'application/json; charset=utf-8')
-  response.setHeader('Cache-Control', 'no-store')
-  response.end(JSON.stringify(payload))
-}
 
 function statusFor(code: string) {
   if (code === 'IDENTITY_CONTEXT_REQUIRED') return 401
