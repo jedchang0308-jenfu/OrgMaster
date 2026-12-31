@@ -1,3 +1,4 @@
+import { groupBy } from './collections'
 import type { DutyMapData, DutyMapNodeRef } from './dutyMap'
 import { dutyMapTargetKey, pruneDutyMap, reconcileDutyMap, validateDutyMap } from './dutyMap'
 import { dutyMapClipboardRootKind, getDutyMapCutStructureFingerprint, normalizeDutyMapForestRoots } from './dutyMapClipboard'
@@ -50,6 +51,20 @@ function assertBusinessState(state: OrgDirectoryState) {
   if (!mapValidation.ok) throw new Error(mapValidation.message)
 }
 
+function arrange<T extends { order: number }>(
+  items: T[], sibling: (item: T) => boolean, id: (item: T) => string,
+  incoming: T[], mode: 'insert' | 'move' | 'paste', anchor?: string | null,
+) {
+  const moved = mode === 'insert' ? null : new Set(incoming.map(id))
+  const groups = groupBy(items, item => moved?.has(id(item)) ? null : sibling(item))
+  const siblings = (groups.get(true) ?? []).sort((a, b) => a.order - b.order)
+  const index = anchor ? siblings.findIndex(item => id(item) === anchor) : siblings.length
+  if (mode === 'paste' && index < 0) throw new Error('貼上錨點已失效')
+  const offset = mode === 'move' ? (index < 0 ? siblings.length : index) : index + (anchor ? 1 : 0)
+  siblings.splice(offset, 0, ...incoming)
+  return (groups.get(false) ?? []).concat(siblings.map((item, i) => ({ ...item, order: i * 10 })))
+}
+
 function pasteDutyMap(state: OrgDirectoryState, edit: Extract<DutyMapEdit, { type: 'paste' }>): OrgDirectoryState {
   const { clipboard, target, idMap } = edit, kind = dutyMapClipboardRootKind(clipboard, target)
   if (clipboard.schemaVersion !== 1) throw new Error('不支援此剪貼簿格式')
@@ -93,7 +108,8 @@ function pasteDutyMap(state: OrgDirectoryState, edit: Extract<DutyMapEdit, { typ
         map.groups.push({ id, title: node.title, departmentId: root ? parentId : copiedId(node.parent!), order: node.order })
       } else {
         if (!root && node.parent?.kind !== 'group') throw new Error('剪貼簿細項缺少大項')
-        next.duties = [...next.duties, { id, title: node.title, description: node.description }]
+        if (next.duties === state.duties) next.duties = state.duties.slice()
+        next.duties.push({ id, title: node.title, description: node.description })
         map.memberships.push({ dutyId: id, groupId: root ? parentId : copiedId(node.parent!), order: node.order, planningStage: node.planningStage })
       }
     }
@@ -106,18 +122,12 @@ function pasteDutyMap(state: OrgDirectoryState, edit: Extract<DutyMapEdit, { typ
   if (kind === 'group') {
     const moving = rootIds.map(id => map.groups.find(g => g.id === id)!)
     if (moving.some(g => !g)) throw new Error('貼上來源大項不存在')
-    const siblings = map.groups.filter(g => g.departmentId === parentId && !rootIds.includes(g.id)).sort((a, b) => a.order - b.order)
-    const index = afterId ? siblings.findIndex(g => g.id === afterId) + 1 : siblings.length
-    if (afterId && !index) throw new Error('貼上錨點已失效')
-    siblings.splice(index, 0, ...moving.map(g => ({ ...g, departmentId: parentId })))
-    map.groups = [...map.groups.filter(g => g.departmentId !== parentId && !rootIds.includes(g.id)), ...siblings.map((g, i) => ({ ...g, order: i * 10 }))]
+    map.groups = arrange(map.groups, g => g.departmentId === parentId, g => g.id,
+      moving.map(g => ({ ...g, departmentId: parentId })), 'paste', afterId)
   } else if (kind === 'duty') {
     const moving = rootIds.map(id => map.memberships.find(m => m.dutyId === id) ?? { dutyId: id, groupId: parentId, order: 0, planningStage: null })
-    const siblings = map.memberships.filter(m => m.groupId === parentId && !rootIds.includes(m.dutyId)).sort((a, b) => a.order - b.order)
-    const index = afterId ? siblings.findIndex(m => m.dutyId === afterId) + 1 : siblings.length
-    if (afterId && !index) throw new Error('貼上錨點已失效')
-    siblings.splice(index, 0, ...moving.map(m => ({ ...m, groupId: parentId })))
-    map.memberships = [...map.memberships.filter(m => m.groupId !== parentId && !rootIds.includes(m.dutyId)), ...siblings.map((m, i) => ({ ...m, order: i * 10 }))]
+    map.memberships = arrange(map.memberships, m => m.groupId === parentId, m => m.dutyId,
+      moving.map(m => ({ ...m, groupId: parentId })), 'paste', afterId)
   }
   return next
 }
@@ -212,34 +222,25 @@ function applyDutyMapEdit(state: OrgDirectoryState, edit: Exclude<DutyMapEdit, {
   } else if (edit.type === 'insert') {
     if (edit.parent.kind === 'department') {
       if (!state.departments.some(d => d.id === edit.parent.id) || map.groups.some(g => g.id === edit.id)) throw new Error('無法新增職掌大項')
-      const siblings = map.groups.filter(g => g.departmentId === edit.parent.id).sort((a,b) => a.order-b.order)
       const entry = { id: edit.id, departmentId: edit.parent.id, title: edit.title.trim() || '新職掌大項', order: 0 }
-      const index = edit.afterId ? siblings.findIndex(g => g.id === edit.afterId) + 1 : siblings.length
-      siblings.splice(index, 0, entry)
-      map.groups = [...map.groups.filter(g => g.departmentId !== edit.parent.id), ...siblings.map((g, i) => ({ ...g, order: i * 10 }))]
+      map.groups = arrange(map.groups, g => g.departmentId === edit.parent.id, g => g.id, [entry], 'insert', edit.afterId)
     } else if (edit.parent.kind === 'group') {
       if (!map.groups.some(g => g.id === edit.parent.id) || state.duties.some(d => d.id === edit.id)) throw new Error('無法新增細部職掌')
       next = { ...next, duties: [...state.duties, { id: edit.id, title: edit.title.trim() || '新細部職掌', description: null }] }
-      const siblings = map.memberships.filter(m => m.groupId === edit.parent.id).sort((a,b) => a.order-b.order)
-      const index = edit.afterId ? siblings.findIndex(m => m.dutyId === edit.afterId) + 1 : siblings.length
-      siblings.splice(index, 0, { dutyId: edit.id, groupId: edit.parent.id, order: 0, planningStage: null })
-      map.memberships = [...map.memberships.filter(m => m.groupId !== edit.parent.id), ...siblings.map((m, i) => ({ ...m, order: i * 10 }))]
+      const entry = { dutyId: edit.id, groupId: edit.parent.id, order: 0, planningStage: null }
+      map.memberships = arrange(map.memberships, m => m.groupId === edit.parent.id, m => m.dutyId, [entry], 'insert', edit.afterId)
     } else throw new Error('細部職掌已是最末層，請新增同層職掌')
   } else if (edit.type === 'move') {
     if (edit.target.kind === 'group' && edit.parent.kind === 'department') {
       const item = map.groups.find(g => g.id === edit.target.id)
       if (!item || !state.departments.some(d => d.id === edit.parent.id)) throw new Error('移動目標不存在')
-      const siblings = map.groups.filter(g => g.departmentId === edit.parent.id && g.id !== item.id).sort((a,b) => a.order-b.order)
-      const index = edit.beforeId ? siblings.findIndex(g => g.id === edit.beforeId) : siblings.length
-      siblings.splice(index < 0 ? siblings.length : index, 0, { ...item, departmentId: edit.parent.id })
-      map.groups = [...map.groups.filter(g => g.departmentId !== edit.parent.id && g.id !== item.id), ...siblings.map((g,i) => ({ ...g, order: i * 10 }))]
+      map.groups = arrange(map.groups, g => g.departmentId === edit.parent.id, g => g.id,
+        [{ ...item, departmentId: edit.parent.id }], 'move', edit.beforeId)
     } else if (edit.target.kind === 'duty' && edit.parent.kind === 'group') {
       const item = map.memberships.find(m => m.dutyId === edit.target.id)
       if (!item || !map.groups.some(g => g.id === edit.parent.id)) throw new Error('移動目標不存在')
-      const siblings = map.memberships.filter(m => m.groupId === edit.parent.id && m.dutyId !== item.dutyId).sort((a,b) => a.order-b.order)
-      const index = edit.beforeId ? siblings.findIndex(m => m.dutyId === edit.beforeId) : siblings.length
-      siblings.splice(index < 0 ? siblings.length : index, 0, { ...item, groupId: edit.parent.id })
-      map.memberships = [...map.memberships.filter(m => m.groupId !== edit.parent.id && m.dutyId !== item.dutyId), ...siblings.map((m,i) => ({ ...m, order: i * 10 }))]
+      map.memberships = arrange(map.memberships, m => m.groupId === edit.parent.id, m => m.dutyId,
+        [{ ...item, groupId: edit.parent.id }], 'move', edit.beforeId)
     } else throw new Error('大項可移到部門；細部職掌可移到大項')
   }
   return reconcileDutyMap(state, next)
