@@ -1,3 +1,4 @@
+import { finishStagingAdministrationPublication } from './orgmasterPersistenceRepository'
 import { projetBindings, projetId } from './projetCompatibility'
 import { PdmPublicationError } from './orgmasterPdmPublication'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -48,7 +49,15 @@ return async function handleAdministrationRequest(request:IncomingMessage,respon
    if(!match||request.method!=='GET'){response.statusCode=404;response.end(JSON.stringify({code:'ADMINISTRATION_ROUTE_NOT_FOUND',correlationId}));return true}
    result=await service.readAdministrationCommand(root,actor,decodeURIComponent(match[1]))
   }
-  if(path==='/administrators/commands'&&request.method==='POST')await (options.lifecycle??productionAdministrationLifecycle())?.runOnce().catch(()=>undefined)
+  if(path==='/administrators/commands'&&request.method==='POST') {
+    await (options.lifecycle??productionAdministrationLifecycle())?.runOnce().catch(()=>undefined)
+    if(process.env.ORGMASTER_DEPLOYMENT_ENV==='staging' && result && typeof result==='object' &&
+      'commandId' in result && typeof result.commandId==='string') {
+      await finishStagingAdministrationPublication(actor.principalId,result.commandId).catch(()=>{
+        console.warn(JSON.stringify({event:'administration_pdm_delivery_pending',correlationId}))
+      })
+    }
+  }
   response.statusCode=200;response.end(JSON.stringify({...result as object,correlationId}));return true
  }catch(error){
   if (error instanceof PdmPublicationError) {

@@ -335,6 +335,28 @@ describe('DEV-058 catalog-independent reduction', () => {
     const revoked = structuredClone(reduced); const restored = structuredClone(before)
     expect(isGovernanceReduction(revoked, restored)).toBe(false)
   })
+  it('binds an administrator change to an immediate publication and rejects a mismatched owner', async () => {
+    const { published } = await fixture()
+    const doc = structuredClone(published.document)
+    const prior = doc.publishedVersions.find(v => v.id === doc.activePolicyVersionId)!
+    if (prior.kind !== 'assignment-governance-v3') throw Error('test version')
+    const event = doc.auditEvents.find(e => e.entityId === prior.id)!
+    Object.assign(event, { action: 'UPSERT_ROLE_ASSIGNMENT', entityId: 'assignment', afterHash: 'other',
+      actorPrincipalId: prior.publishedByPrincipalId, occurredAt: prior.publishedAt,
+      commandResult: { operation: 'UPSERT_ROLE_ASSIGNMENT', outcome: 'published', versionId: prior.id, versionSnapshotHash: prior.snapshotHash } })
+    const current = structuredClone(prior)
+    current.id = 'admin-version'
+    current.policy.administration = { contractVersion: 'orgmaster.administration-policy.v1', version: 1, initializedByCommandId: null, grants: [] }
+    const { kind, policy, externalRoleCatalogs, organizationSnapshot, effectState } = current
+    current.snapshotHash = publicationSnapshotHash({kind, policy, externalRoleCatalogs, organizationSnapshot, effectState})
+    doc.publishedVersions = [prior, current]
+    doc.activePolicyVersionId = current.id
+    doc.auditEvents = [event, { ...event, entityType: 'administration', entityId: current.id,
+      commandResult: undefined, afterHash: publicationSnapshotHash(current.policy.administration) }]
+    expect(storedGovernanceCatalogs(doc)).toEqual(externalRoleCatalogs)
+    event.actorPrincipalId = 'another-actor'
+    expect(storedGovernanceCatalogs(doc)).toBeNull()
+  })
   it('rejects a reused catalog version with a different hash against audit-bound owner history', async () => {
     const { published } = await fixture()
     const catalogs = storedGovernanceCatalogs(published.document)!
