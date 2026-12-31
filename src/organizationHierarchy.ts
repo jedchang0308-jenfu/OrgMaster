@@ -103,40 +103,24 @@ function validateHierarchy(nodes: HierarchyNode[]): OrganizationValidationResult
   return { ok: true }
 }
 
-function validateDepartmentConnectivity(nodes: HierarchyNode[]): OrganizationValidationResult {
-  const byId = new Map(nodes.map((node) => [node.id, node]))
-  const adjacency = new Map<string, Set<string>>()
-  for (const node of nodes) adjacency.set(node.id, new Set())
-  for (const node of nodes) {
-    if (node.parentId === null) continue
-    const parent = byId.get(node.parentId)
-    if (parent?.departmentId && parent.departmentId === node.departmentId && node.departmentId) {
-      adjacency.get(node.id)?.add(parent.id)
-      adjacency.get(parent.id)?.add(node.id)
+function validateDepartmentConnectivity(
+  positions: Position[],
+  positionById: ReadonlyMap<string, Position>,
+): OrganizationValidationResult {
+  // validateHierarchy established a forest. Each connected part of a department
+  // has exactly one position without a parent in that same department.
+  const groups = new Map<string, { ids: string[]; roots: number }>()
+  for (const { id, departmentId, parentPositionId } of positions) {
+    if (!departmentId) continue
+    const group = groups.get(departmentId) ?? { ids: [], roots: 0 }
+    group.ids.push(id)
+    if (parentPositionId === null || positionById.get(parentPositionId)?.departmentId !== departmentId) {
+      group.roots += 1
     }
+    groups.set(departmentId, group)
   }
-
-  const groups = new Map<string, string[]>()
-  for (const node of nodes) {
-    if (!node.departmentId) continue
-    const group = groups.get(node.departmentId) ?? []
-    group.push(node.id)
-    groups.set(node.departmentId, group)
-  }
-  for (const [departmentId, ids] of groups) {
-    if (ids.length <= 1) continue
-    const seen = new Set<string>([ids[0]])
-    const queue = [ids[0]]
-    while (queue.length) {
-      const current = queue.shift()!
-      for (const adjacent of adjacency.get(current) ?? []) {
-        if (!seen.has(adjacent)) {
-          seen.add(adjacent)
-          queue.push(adjacent)
-        }
-      }
-    }
-    if (seen.size !== ids.length) return issue('DEPARTMENT_DISCONNECTED', ids, [departmentId])
+  for (const [departmentId, { ids, roots }] of groups) {
+    if (roots !== 1) return issue('DEPARTMENT_DISCONNECTED', ids, [departmentId])
   }
   return { ok: true }
 }
@@ -199,7 +183,7 @@ export function validateOrganizationState(
     if (incompleteIds.length) return issue('INCOMPLETE_LEVEL_ASSIGNMENT', incompleteIds)
   }
   if (options.allowDisconnectedDepartments) return { ok: true }
-  return validateDepartmentConnectivity(nodes)
+  return validateDepartmentConnectivity(activePositions, positionById)
 }
 
 export function collectActiveBranchIds(state: OrgDirectoryState, rootId: string) {

@@ -1,4 +1,5 @@
 import { getDepartmentLabel } from './organization'
+import { sortOrganizationLevels } from './organizationLevels'
 import type { Department, OrganizationLevel, PositionView } from './types'
 
 export interface DepartmentLevelGroup<T> {
@@ -19,12 +20,9 @@ export function groupByDepartmentAndLevel<T>(
 ): DepartmentLevelGroup<T>[] {
   if (!items.length) return []
   const departmentOrder = new Map(departments.map((department, index) => [department.id, index]))
-  const levelOrder = new Map(
-    [...organizationLevels]
-      .sort((first, second) => first.order - second.order || first.id.localeCompare(second.id))
-      .map((level, index) => [level.id, index]),
-  )
+  const levelOrder = new Map(sortOrganizationLevels(organizationLevels).map((level, index) => [level.id, index]))
   const departmentById = new Map(departments.map((department) => [department.id, department]))
+  const labels = new Map<string | null, string>()
   const levelById = new Map(organizationLevels.map((level) => [level.id, level]))
   const groups = new Map<string, DepartmentLevelGroup<T> & { departmentIndex: number; levelIndex: number }>()
 
@@ -39,7 +37,11 @@ export function groupByDepartmentAndLevel<T>(
       continue
     }
     const level = levelId ? levelById.get(levelId) : undefined
-    const departmentLabel = getDepartmentLabel(departmentById, departmentId)
+    let departmentLabel = labels.get(departmentId)
+    if (departmentLabel === undefined) {
+      departmentLabel = getDepartmentLabel(departmentById, departmentId)
+      labels.set(departmentId, departmentLabel)
+    }
     const levelLabel = level ? `L${level.order + 1} ${level.name}` : '未設定階級'
     groups.set(key, {
       key,

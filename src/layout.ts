@@ -118,24 +118,28 @@ export function buildDepartmentFrameRects(
 ) {
   const byId = new Map(members.map((member) => [member.id, member]))
   const grouped = new Map<string, HierarchyInput[]>()
+  const depths = new Map<string, number>()
   for (const member of members) {
     const departmentId = departmentOf(member)
     if (!departmentId || !visibleIds.has(member.id) || !positions[member.id]) continue
+    depths.set(member.id, getAncestorCount(byId, member.id))
     const group = grouped.get(departmentId) ?? []
     group.push(member)
     grouped.set(departmentId, group)
   }
 
-  const depths = new Map(members.map(m => [m.id, getAncestorCount(byId, m.id)]))
   return [...grouped.entries()].map(([departmentId, group]) => {
-    const anchor = [...group].sort((first, second) => {
-      const firstHasForeignParent = parentOf(first) === null || departmentOf(byId.get(parentOf(first)! ) ?? first) !== departmentId
-      const secondHasForeignParent = parentOf(second) === null || departmentOf(byId.get(parentOf(second)! ) ?? second) !== departmentId
-      return (preferBoundary ? Number(secondHasForeignParent) - Number(firstHasForeignParent) : 0)
-        || depths.get(first.id)! - depths.get(second.id)!
-        || first.order - second.order
-        || first.id.localeCompare(second.id)
-    })[0]
+    const boundary = (member: HierarchyInput) => {
+      const parent = parentOf(member)
+      return parent === null || departmentOf(byId.get(parent) ?? member) !== departmentId
+    }
+    const anchor = group.reduce((best, member) => {
+      const order = (preferBoundary ? Number(boundary(best)) - Number(boundary(member)) : 0)
+        || depths.get(member.id)! - depths.get(best.id)!
+        || member.order - best.order
+        || member.id.localeCompare(best.id)
+      return order < 0 ? member : best
+    })
     const bounds = group.reduce((current, member) => {
       const point = positions[member.id]
       const height = nodeHeights[member.id] ?? ORG_NODE_HEIGHT
@@ -260,31 +264,20 @@ function applyOrganizationLevelBands(
       || first.order - second.order
       || first.id.localeCompare(second.id)
     ))
-    const placed: Array<{ x: number; y: number; width: number; height: number }> = []
-    const positionById = new Map(group.map((member) => [member.id, {
-      member,
-      // A level guide is the shared top baseline for that level. Preserve
-      // branch structure through X positions and only move cards downward
-      // when their horizontal ranges actually collide.
-      desiredY: bandY,
-    }]))
-
+    const placed: Array<{ x: number; bottom: number }> = []
     for (const member of group) {
-      const candidate = positionById.get(member.id)!
-      let y = candidate.desiredY
+      // Start at the shared baseline and clear the lowest overlapping card.
+      let y = bandY
       const height = nodeHeights[member.id] ?? ORG_NODE_HEIGHT
       const x = positions[member.id].x
-      const overlappingPlaced = placed
-        .filter((other) => x < other.x + other.width
-          && x + ORG_NODE_WIDTH > other.x)
-        .sort((first, second) => first.y - second.y)
-      for (const other of overlappingPlaced) {
-        if (y < other.y + other.height + ORGANIZATION_LEVEL_NODE_GAP) {
-          y = other.y + other.height + ORGANIZATION_LEVEL_NODE_GAP
+      for (const other of placed) {
+        if (x < other.x + ORG_NODE_WIDTH && x + ORG_NODE_WIDTH > other.x
+          && y < other.bottom + ORGANIZATION_LEVEL_NODE_GAP) {
+          y = other.bottom + ORGANIZATION_LEVEL_NODE_GAP
         }
       }
       positions[member.id] = { x, y }
-      placed.push({ x, y, width: ORG_NODE_WIDTH, height })
+      placed.push({ x, bottom: y + height })
     }
 
     const height = group.length > 0
