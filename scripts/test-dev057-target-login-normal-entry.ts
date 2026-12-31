@@ -39,7 +39,7 @@ import { readFinancialRoleCatalog } from '../server/financialRoleCatalogReposito
 const root = process.cwd()
 const entranceSelection = process.env.DEV057_ENTRY ?? 'both'
 assert.ok(['both', 'orgmaster', 'platform', 'fixture', 'governance-fixture'].includes(entranceSelection))
-const bindingFile = process.env.DEV057_TARGET_LOGIN_BINDING ?? 'C:/Users/user/.codex/worktrees/38a4/Jenfu-Platform/output/dev-015/target-login/binding.json'
+const bindingFile = process.env.DEV057_TARGET_LOGIN_BINDING ?? resolve(process.env.DEV057_LOGIN_PLATFORM_ROOT ?? resolve(root, '../Jenfu-Platform'), 'output/dev-015/target-login/binding.json')
 const binding = JSON.parse(await readFile(bindingFile, 'utf8'))
 assert.equal(binding.status, 'READY')
 assert.equal(binding.database.host, '127.0.0.1')

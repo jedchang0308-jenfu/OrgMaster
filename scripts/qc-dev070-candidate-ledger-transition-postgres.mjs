@@ -14,7 +14,7 @@ const index=process.argv.indexOf('--config'),filename=process.argv[index+1]
 assert(index>=0&&path.isAbsolute(filename??''),'EXACT_TASK_CONFIG_REQUIRED')
 const config=JSON.parse(fs.readFileSync(filename)),url=new URL(config.migratorUrl)
 assert.equal(url.hostname,'127.0.0.1');assert.equal(url.port,'53461');assert.equal(url.pathname,'/jenfu_local_shared_daily')
-const ownedRoot='C:/Users/user/.codex/worktrees/eab6/OrgMaster/.codex-tmp/dev021-pg'
+const ownedRoot=path.resolve(import.meta.dirname, '../.codex-tmp/dev021-pg')
 const nonce=randomUUID().replaceAll('-',''),database='jenfu_local_dev021_transition_'+nonce.slice(0,12)
 const output=path.resolve('output/dev060-local-host/ledger84-to85-'+nonce+'.json')
 const dump=path.resolve('.codex-tmp/ledger84-to85-'+nonce+'.dump')

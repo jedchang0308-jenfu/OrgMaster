@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import {randomUUID,createHash} from 'node:crypto'
 
 export const GOOGLE_PROJED_LOCAL_SOURCE = 'db/migrations/local/059_dev021_google_projed_preauthorization.sql'
-export const GOOGLE_PROJED_TASK_DIRECTORY = 'C:/Users/user/.codex/worktrees/eab6/OrgMaster/.codex-tmp/dev021-pg'
+export const GOOGLE_PROJED_TASK_DIRECTORY = path.resolve(import.meta.dirname, '../../.codex-tmp/dev021-pg')
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u
 const fail = code => { throw Object.assign(new Error(code), { code }) }
 

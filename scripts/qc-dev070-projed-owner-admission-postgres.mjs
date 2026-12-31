@@ -8,8 +8,9 @@ import { executeMigration } from './lib/dev060-local-native-bootstrap-owner.mjs'
 import { sourceSha256, unwrapMigrationTransaction } from './lib/dev040-orgmaster-independent-release.mjs'
 
 // Existing manager owns one nonce loopback cluster and removes only that cluster.
-const platformRoot=process.env.DEV070_PLATFORM_FIXTURE_ROOT??'C:/Users/user/.codex/worktrees/6784/Jenfu-Platform'
-const greaseRoot=process.env.DEV070_GREASE_FIXTURE_ROOT??'C:/Users/user/.codex/worktrees/1857/Grease-Trap-Design-System'
+const platformRoot=process.env.DEV070_PLATFORM_FIXTURE_ROOT??path.resolve(import.meta.dirname, '../../Jenfu-Platform')
+const greaseRoot=process.env.DEV070_GREASE_FIXTURE_ROOT??path.resolve(import.meta.dirname, '../../Grease-Trap-Design-System')
+assert.ok(path.isAbsolute(platformRoot) && path.isAbsolute(greaseRoot), 'Absolute fixture sources required')
 const root=path.resolve('.codex-tmp/projed-admission-fixtures');await mkdir(root,{recursive:true})
 process.env.TEMP=root;process.env.TMP=root
 const report={scope:'nonce task-owned PG; synthetic pending transactions always rolled back; no product/provider proof',cases:[]}
