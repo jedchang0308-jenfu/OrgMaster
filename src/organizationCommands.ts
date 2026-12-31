@@ -146,12 +146,6 @@ function validateApplied(
   return { status: 'applied', state: normalized, changedPositionIds }
 }
 
-function processSiblings(state: OrgDirectoryState, processId: string, parentNodeId: string | null) {
-  return state.processNodes
-    .filter((node) => node.processId === processId && node.parentNodeId === parentNodeId)
-    .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
-}
-
 function isProcessNodeDescendant(state: OrgDirectoryState, candidateId: string, ancestorId: string) {
   const byId = new Map(state.processNodes.map((node) => [node.id, node]))
   let current = byId.get(candidateId)
@@ -165,11 +159,7 @@ function isProcessNodeDescendant(state: OrgDirectoryState, candidateId: string, 
   return false
 }
 
-function reorderProcessSiblings(state: OrgDirectoryState, nodeId: string, parentNodeId: string | null, insertIndex: number) {
-  const moving = state.processNodes.find((node) => node.id === nodeId)
-  if (!moving) return state
-  const siblings = processSiblings(state, moving.processId, parentNodeId).filter((node) => node.id !== nodeId)
-  const ids = siblings.map((node) => node.id)
+function reorderProcessSiblings(state: OrgDirectoryState, nodeId: string, parentNodeId: string | null, insertIndex: number, ids: string[]) {
   ids.splice(insertIndex, 0, nodeId)
   const orderById = new Map(ids.map((id, order) => [id, order]))
   return {
@@ -223,7 +213,7 @@ export function executeOrganizationCommand(
     const duty = state.duties.find((item) => item.id === command.dutyId)
     if (!duty) return reject(state, 'DUTY_RELATION_DUTY_MISSING')
     const nextDuty = { ...duty, ...(command.title === undefined ? {} : { title: command.title.trim() }), ...(command.description === undefined ? {} : { description: command.description?.trim() || null }) }
-    if (JSON.stringify(duty) === JSON.stringify(nextDuty)) return { status: 'noop', state }
+    if (duty.title === nextDuty.title && duty.description === nextDuty.description) return { status: 'noop', state }
     return validateApplied({ ...state, duties: state.duties.map((item) => item.id === duty.id ? nextDuty : item) }, [], state)
   }
 
@@ -232,7 +222,8 @@ export function executeOrganizationCommand(
     const processLinks = state.processNodeDutyLinks.filter((link) => link.dutyId === command.dutyId)
     if (processLinks.length) {
       const processNodeIds = processLinks.map((link) => link.processNodeId)
-      const processIds = state.processNodes.filter((node) => processNodeIds.includes(node.id)).map((node) => node.processId)
+      const linked = new Set(processNodeIds)
+      const processIds = state.processNodes.filter(node => linked.has(node.id)).map(node => node.processId)
       return reject(state, 'DUTY_PROCESS_LINK_IN_USE', [], [], [command.dutyId], [...new Set(processIds)], processNodeIds)
     }
     return validateApplied({
@@ -328,7 +319,7 @@ export function executeOrganizationCommand(
       ...(command.title === undefined ? {} : { title: command.title.trim() }),
       ...(command.description === undefined ? {} : { description: command.description?.trim() || null }),
     }
-    if (JSON.stringify(process) === JSON.stringify(nextProcess)) return { status: 'noop', state }
+    if (process.title === nextProcess.title && process.description === nextProcess.description) return { status: 'noop', state }
     return validateApplied({ ...state, processes: state.processes.map((item) => item.id === process.id ? nextProcess : item) }, [], state)
   }
 
@@ -355,7 +346,7 @@ export function executeOrganizationCommand(
     const node = state.processNodes.find((candidate) => candidate.id === command.nodeId)
     if (!node) return reject(state, 'PROCESS_NODE_NOT_FOUND', [], [], [], [command.nodeId], [command.nodeId])
     const nextNode = { ...node, title: command.title.trim() }
-    if (JSON.stringify(node) === JSON.stringify(nextNode)) return { status: 'noop', state }
+    if (node.title === nextNode.title) return { status: 'noop', state }
     return validateApplied({ ...state, processNodes: state.processNodes.map((candidate) => candidate.id === node.id ? nextNode : candidate) }, [], state)
   }
 
@@ -369,9 +360,10 @@ export function executeOrganizationCommand(
       const parent = state.processNodes.find((candidate) => candidate.id === command.parentNodeId)
       if (!parent || parent.processId !== node.processId) return reject(state, 'PROCESS_NODE_PARENT_INVALID', [], [], [], [node.processId], [node.id, command.parentNodeId])
     }
-    const siblingCount = processSiblings(state, node.processId, command.parentNodeId).filter((candidate) => candidate.id !== node.id).length
-    if (!Number.isInteger(command.insertIndex) || command.insertIndex < 0 || command.insertIndex > siblingCount) return reject(state, 'PROCESS_NODE_ORDER_INVALID', [], [], [], [node.processId], [node.id])
-    const next = reorderProcessSiblings(state, node.id, command.parentNodeId, command.insertIndex)
+    const siblings = state.processNodes.filter(n => n.processId === node.processId && n.parentNodeId === command.parentNodeId && n.id !== node.id)
+    if (!Number.isInteger(command.insertIndex) || command.insertIndex < 0 || command.insertIndex > siblings.length) return reject(state, 'PROCESS_NODE_ORDER_INVALID', [], [], [], [node.processId], [node.id])
+    siblings.sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
+    const next = reorderProcessSiblings(state, node.id, command.parentNodeId, command.insertIndex, siblings.map(n => n.id))
     return validateApplied(next, [], state)
   }
 
