@@ -1,4 +1,5 @@
 import dagre from '@dagrejs/dagre'
+import { groupBy } from './collections'
 import type { ProcessEdge, ProcessNode } from './types'
 
 export type ProcessPlanningLayoutMode = 'mindmap' | 'flow'
@@ -39,27 +40,20 @@ const RANK_SEPARATION = 100
 const PADDING = 36
 
 function projectedEdges(input: ProcessPlanningLayoutInput): ProcessPlanningLayoutEdge[] {
+  const ids = new Set(input.mode === 'flow' ? input.nodes.map(node => node.id) : [])
   const allowed = input.mode === 'mindmap'
     ? input.nodes.flatMap((node) => node.parentNodeId ? [{ id: `parent:${node.id}`, source: node.parentNodeId, target: node.id }] : [])
     : input.edges
-      .filter((edge) => input.nodes.some((node) => node.id === edge.fromNodeId) && input.nodes.some((node) => node.id === edge.toNodeId))
+      .filter((edge) => ids.has(edge.fromNodeId) && ids.has(edge.toNodeId))
       .map((edge) => ({ id: edge.id, source: edge.fromNodeId, target: edge.toNodeId }))
-  const adjacency = new Map<string, string[]>()
-  for (const edge of allowed) {
-    const targets = adjacency.get(edge.source) ?? []
-    targets.push(edge.target)
-    adjacency.set(edge.source, targets)
-  }
+  const adjacency = groupBy(allowed, edge => edge.source)
   const hasAlternatePath = (source: string, target: string, skipId: string) => {
-    const queue = [source]
     const seen = new Set([source])
-    while (queue.length) {
-      const current = queue.shift()!
-      for (const nextEdge of allowed) {
-        if (nextEdge.id === skipId || nextEdge.source !== current || seen.has(nextEdge.target)) continue
-        if (nextEdge.target === target) return true
-        seen.add(nextEdge.target)
-        queue.push(nextEdge.target)
+    for (const current of seen) {
+      for (const edge of adjacency.get(current) ?? []) {
+        if (edge.id === skipId || seen.has(edge.target)) continue
+        if (edge.target === target) return true
+        seen.add(edge.target)
       }
     }
     return false
@@ -89,53 +83,41 @@ function dagreLayout(nodes: ProcessNode[], edges: ProcessPlanningLayoutEdge[]): 
   const minX = Math.min(0, ...raw.map((node) => node.position.x))
   const minY = Math.min(0, ...raw.map((node) => node.position.y))
   const normalized = raw.map((node) => ({ ...node, position: { x: node.position.x - minX + PADDING, y: node.position.y - minY + PADDING } }))
-  return {
-    nodes: normalized,
-    edges,
-    width: Math.max(320, Math.max(0, ...normalized.map((node) => node.position.x + node.width)) + PADDING),
-    height: Math.max(220, Math.max(0, ...normalized.map((node) => node.position.y + node.height)) + PADDING),
-    engine: 'dagre',
-  }
+  return fitGraph(normalized, edges, 'dagre')
 }
 
 function fallbackLayout(nodes: ProcessNode[], edges: ProcessPlanningLayoutEdge[]): ProcessPlanningLayoutResult {
   const incoming = new Set(edges.map((edge) => edge.target))
-  const children = new Map<string, ProcessNode[]>()
-  for (const node of nodes) {
-    const siblings = children.get(node.parentNodeId ?? '__root__') ?? []
-    siblings.push(node)
-    children.set(node.parentNodeId ?? '__root__', siblings)
-  }
-  for (const siblings of children.values()) siblings.sort((first, second) => first.order - second.order || first.id.localeCompare(second.id))
+  const children = groupBy(nodes, node => node.parentNodeId ?? '__root__')
   const levels = new Map<string, number>()
   const visit = (node: ProcessNode, level: number, stack: Set<string>) => {
     if (stack.has(node.id)) return
     if ((levels.get(node.id) ?? -1) >= level) return
     levels.set(node.id, level)
-    const next = new Set(stack).add(node.id)
-    for (const child of children.get(node.id) ?? []) visit(child, level + 1, next)
+    stack.add(node.id)
+    for (const child of children.get(node.id) ?? []) visit(child, level + 1, stack)
+    stack.delete(node.id)
   }
   for (const node of children.get('__root__') ?? []) visit(node, 0, new Set())
   for (const node of nodes) if (!levels.has(node.id)) levels.set(node.id, incoming.has(node.id) ? 1 : 0)
-  const rows = new Map<number, ProcessNode[]>()
-  for (const node of nodes) {
-    const row = rows.get(levels.get(node.id) ?? 0) ?? []
-    row.push(node)
-    rows.set(levels.get(node.id) ?? 0, row)
-  }
+  // The input is already ordered. Each level keeps that order after grouping.
+  const rows = groupBy(nodes, node => levels.get(node.id) ?? 0)
   const positions = new Map<string, { x: number; y: number }>()
-  for (const [level, row] of [...rows.entries()].sort((a, b) => a[0] - b[0])) {
-    row.sort((first, second) => first.order - second.order || first.id.localeCompare(second.id))
+  for (const [level, row] of rows) {
     row.forEach((node, index) => positions.set(node.id, { x: PADDING + level * (NODE_WIDTH + RANK_SEPARATION), y: PADDING + index * (NODE_HEIGHT + NODE_SEPARATION) }))
   }
   const resultNodes = nodes.map((node) => ({ id: node.id, title: node.title, position: positions.get(node.id) ?? { x: PADDING, y: PADDING }, width: NODE_WIDTH, height: NODE_HEIGHT }))
-  return {
-    nodes: resultNodes,
-    edges,
-    width: Math.max(320, Math.max(0, ...resultNodes.map((node) => node.position.x + node.width)) + PADDING),
-    height: Math.max(220, Math.max(0, ...resultNodes.map((node) => node.position.y + node.height)) + PADDING),
-    engine: 'fallback',
+  return fitGraph(resultNodes, edges, 'fallback')
+}
+
+function fitGraph(nodes: ProcessPlanningLayoutNode[], edges: ProcessPlanningLayoutEdge[], engine: ProcessPlanningLayoutResult['engine']) {
+  let width = 320
+  let height = 220
+  for (const node of nodes) {
+    width = Math.max(width, node.position.x + node.width + PADDING)
+    height = Math.max(height, node.position.y + node.height + PADDING)
   }
+  return { nodes, edges, width, height, engine }
 }
 
 export function layoutProcessPlanningGraph(input: ProcessPlanningLayoutInput): ProcessPlanningLayoutResult {
