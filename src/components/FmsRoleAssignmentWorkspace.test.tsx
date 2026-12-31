@@ -264,6 +264,7 @@ describe('FMS role assignment workspace', () => {
   })
 
   it('previews and publishes a row-bound revoke for an inactive employee with a retired role', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-01T00:00:00.000Z'))
     const command = { commandId: 'command-generated', requestHash: 'revoke-request-hash', previewHash: 'revoke-preview-hash' }
     mocks.loadWorkspace.mockResolvedValueOnce(workspaceWithLegacyAssignment).mockResolvedValueOnce(workspaceWithLegacyAssignment)
     mocks.preview.mockResolvedValueOnce(revokePreview)
