@@ -4,7 +4,7 @@
 文件成熟度：`RD Implementation Ready`（已落地）  
 風險等級：Medium（跨資料模型、local migration、主要 UI flow）  
 權威來源：本文件  
-架構決策：`ai-doc/adr/ADR-001-position-hierarchy-authority.md`  
+架構決策見 [ADR-001 職位階層](../decisions/ADR-001-position-hierarchy-authority.md)。<br>
 父交付點：DEV-001、DEV-008、DEV-009、DEV-012  
 來源 ID：`USER-2026-08-12-POSITION-TREE-DEPARTMENT-GROUPS`
 

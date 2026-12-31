@@ -5,7 +5,7 @@
 來源：`USER-2026-08-18-POSITION-DUTY-RELATION-PERMANENT-TRANSFER`、DEV-028 Human Decision Brief `1A–56A／自訂`  
 風險等級：Medium（版本化主資料、職位刪除保留、本機持久草稿、CAS 與跨檔原子批次；不含登入、版本 ACL 或跨裝置協作）  
 權威範圍：DEV-028 第一階段的行為、資料、命令、本機草稿、併發、API 邊界、相容性與 QA／QC 契約  
-架構決策：`ai-doc/adr/ADR-006-versioned-duty-and-local-plan-storage-boundary.md`
+架構決策：`ai-doc/decisions/ADR-006-versioned-duty-and-local-plan-storage-boundary.md`
 
 ## 2026-08-23 Project Highest Principle Supersession
 
@@ -100,7 +100,7 @@ Current phase 成功結果：
 
 ## 4. Architecture Decision
 
-- 權威 ADR：`ai-doc/adr/ADR-006-versioned-duty-and-local-plan-storage-boundary.md`。
+- 權威 ADR：`ai-doc/decisions/ADR-006-versioned-duty-and-local-plan-storage-boundary.md`。
 - 正式職掌與關係屬於組織版本的一部分，進入 V6 `OrgDirectoryState`；本機 batch plan 使用版本外的獨立 workspace-side store。
 - 原因：正式資料必須跟著版本複製、切換及 Undo；未套用草稿須獨立 autosave、discard 與 apply，不能提前改寫正式版本。第一階段以 organization version ID 歸屬，不建立 principal ownership。
 - 此 ADR 同時保留 DEV-020 的 manifest＋per-version file 與 DEV-027 的獨立 governance store，不建立第三個政策權威。

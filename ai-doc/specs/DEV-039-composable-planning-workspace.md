@@ -54,8 +54,8 @@
 直接依賴：
 
 - `ai-doc/specs/DEV-039-feature-parity-manifest.md`：現行功能、正常入口、狀態、keyboard、authority與證據的逐項零遺失權威。
-- `ai-doc/adr/ADR-009-composable-workspace-shell-boundary.md`：可組合UI shell與domain authority的長期邊界。
-- `ai-doc/adr/ADR-008-process-planning-organization-version-authority.md`：Process、Duty、Position共用OrganizationDocument V7的資料權威。
+- `ai-doc/decisions/ADR-009-composable-workspace-shell-boundary.md`：可組合UI shell與domain authority的長期邊界。
+- `ai-doc/decisions/ADR-008-process-planning-organization-version-authority.md`：Process、Duty、Position共用OrganizationDocument V7的資料權威。
 - DEV-020／ADR-002：版本工作區、CAS、failed version與recovery contract。
 - DEV-032、DEV-034、DEV-036、DEV-037、DEV-038 domain contracts／baselines：各模組內部行為與權限權威；其中DEV-034／038的固定UI驗收已由本交付取代。
 

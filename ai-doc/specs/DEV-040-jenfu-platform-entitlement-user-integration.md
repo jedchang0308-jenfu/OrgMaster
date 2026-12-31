@@ -25,7 +25,7 @@
 來源 ID：`USER-2026-08-30-JENFU-PLATFORM-HCS-4A-5A-6B`、`USER-2026-08-30-JENFU-PLATFORM-HCS-ROLE-RESET-CUTOVER-ADMIN-SCOPE`、`USER-2026-08-30-JENFU-PLATFORM-HCS-PRESTAGE-PILOT-LEGACY-OBSERVATION`、`USER-2026-08-30-JENFU-PLATFORM-HCS-SUPERADMIN-ZERO-TOLERANCE-OBSERVATION-WINDOW`、`USER-2026-09-01-JENFU-ACCOUNT-TAXONOMY-1B-2A-3D`、`USER-2026-09-01-DEV040-ONE-TIME-DIRECT-UUIDV7-REKEY-EXCEPTION`
 父開發點：DEV-037
 跨 repository 交付：`C:\VIBE CODING\Jenfu-Management-system\ai-doc\dev_task.md` 的 DEV-001／DEV-004～009
-架構決策：`ai-doc/adr/ADR-007-external-role-catalog-assignment-boundary.md` 2026-08-30 amendment
+架構決策：`ai-doc/decisions/ADR-007-external-role-catalog-assignment-boundary.md` 2026-08-30 amendment
 
 ## 2026-09-03 DEV-010 Physical-Topology Successor Notice
 
@@ -1199,7 +1199,7 @@ scripts/qc-dev-009-privileged-postgres.mjs                      (new)
 output/qa/dev-009/browser-real/<run>/report.json                (frozen production artifact browser evidence)
 package.json                                                    (scripts only)
 ai-doc/specs/DEV-040-jenfu-platform-entitlement-user-integration.md
-ai-doc/adr/ADR-007-external-role-catalog-assignment-boundary.md
+ai-doc/decisions/ADR-007-external-role-catalog-assignment-boundary.md
 ai-doc/dev_task.md
 ai-doc/documentation_map.md
 ```

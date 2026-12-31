@@ -14,7 +14,7 @@
 
 父交付點：DEV-039；必要回歸基線：DEV-041
 
-架構決策：`ai-doc/adr/ADR-009-composable-workspace-shell-boundary.md` 的 DEV-042 amendment
+架構決策：`ai-doc/decisions/ADR-009-composable-workspace-shell-boundary.md` 的 DEV-042 amendment
 
 ## 0. 現行判定
 
@@ -363,7 +363,7 @@ interface WorkspaceRouteState {
 - `ai-doc/dev_task.md`
 - `ai-doc/documentation_map.md`
 - `ai-doc/specs/DEV-042-single-layer-workspace-contract.md`
-- `ai-doc/adr/ADR-009-composable-workspace-shell-boundary.md`
+- `ai-doc/decisions/ADR-009-composable-workspace-shell-boundary.md`
 
 ### 10.4 Explicit denylist／stop condition
 

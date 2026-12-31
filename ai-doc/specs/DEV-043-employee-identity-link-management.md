@@ -14,7 +14,7 @@
 
 - [DEV-040](DEV-040-jenfu-platform-entitlement-user-integration.md)：Employee、identity link、principal admission 與 IAM 邊界。
 - [DEV-042](DEV-042-single-layer-workspace-contract.md)：員工清單與相鄰可收合明細。
-- [ADR-007](../adr/ADR-007-external-role-catalog-assignment-boundary.md)：OrgMaster 為 principal mapping 與角色指派治理權威，共同 IAM 為 authentication authority。
+- [ADR-007](../decisions/ADR-007-external-role-catalog-assignment-boundary.md)：OrgMaster 為 principal mapping 與角色指派治理權威，共同 IAM 為 authentication authority。
 
 ## 1. 真正需求
 

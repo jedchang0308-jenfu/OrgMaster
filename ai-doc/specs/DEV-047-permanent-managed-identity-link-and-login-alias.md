@@ -21,7 +21,7 @@
 
 父契約與權威：
 
-- [ADR-007](../adr/ADR-007-external-role-catalog-assignment-boundary.md)：公司 managed identity、person-specific privileged identity、Google Admin／OrgMaster責任邊界的架構權威。
+- [ADR-007](../decisions/ADR-007-external-role-catalog-assignment-boundary.md)：公司 managed identity、person-specific privileged identity、Google Admin／OrgMaster責任邊界的架構權威。
 - [DEV-045](DEV-045-employee-account-enrollment.md)：保留 Employee↔principal one-to-many projection、identity-link single-writer、冪等、衝突與 local deterministic evidence；其 invite／create provider 不得升格為 production Cloud Identity provisioning。
 - [DEV-040](DEV-040-jenfu-platform-entitlement-user-integration.md)：保留登入 principal、Jenfu 應用角色／權限與跨系統 authority；本 DEV 不授予角色、不部署 production。
 - DEV-047 本文件是 Employee number、`human_daily_managed`、Google Directory 唯讀連結、登入 alias 與外部狀態投影的直接契約。若摘要文件與本文件衝突，以本文件為準。

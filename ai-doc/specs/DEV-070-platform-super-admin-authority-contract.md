@@ -1,5 +1,7 @@
 # DEV-070：平台超級管理員權威與首次初始化
 
+<a id="platform-super-admin"></a>
+
 ## 2026-12-21 · Platform DEV-022 統一權限（候選，未發布）
 
 本節取代下文平台任用不繼承業務權限的舊決策。每一位有效平台超管都擁有 Portal 與六應用的全部業務及管理權限。任免仍沿用既有原生操作，平台任用只接受已驗證的 Principal 與在職 Employee 精確配對，不依姓名、電子郵件、資料庫角色或前端宣告推定。直接任用獨立保存，與繼承重疊時使用平台來源一次。撤任後只剩仍有效的直接任用與一般業務授權。
@@ -172,7 +174,7 @@ FMS 不再向 OrgMaster handoff dynamic catalog，也不需要本人安裝 FMS �
 
 日期：2026-11-05；更新：2026-11-10（Asia/Taipei）。Native：ORGMASTER/DEV-070；來源：JENFU/DEV-022#authority-and-bootstrap。成熟度：`SOURCE_MERGED / LOCAL_ACCEPTED / PRODUCTION_NOT_AFFECTED`。PR #258 已 protected merge 為 `master@7d2f7db36fe0491ab4c9a77a0a7aa38b793bee3c`，merge-head Source QC 成功；本批只修正地端 bootstrap／fresh migration 044，沒有 production app executable delta，既有 `orgmaster-prod-e7a22862cc3f` 不需重建或切換。指定 Google personal／張仕杰 JFS0005 的正式 batch grant command 已回 HTTP 200，未知寫入結果已讀回，禁止重送。最低 AAL1、AAL2 亦接受、中文姓名不變；本批次不新增 FMS 財務業務角色、IAM、Secret 或正式資料寫入。exact candidate authenticated cold start 及 producer→consumer disposable PostgreSQL 驗證已完成；未變的真人與正常 UI 證據依證據重用契約沿用，不再要求相同登入或完整 A01–A08 重播。
 
-總控權威契約：`C:/VIBE CODING/.worktrees/Jenfu-Platform/dev022-platform-super-admin-20261105/ai-doc/specs/DEV-022-platform-super-admin-cross-project-plan.md`（Platform owner 開發 root；發布使用獨立 clean source checkout）；`C:/VIBE CODING/Jenfu-Platform` 原 root 僅作協調鏡本，不作 release source。相鄰責任沿 DEV-057 Principal／writer fencing 及 DEV-058 集中任用；不重開原驗收或替它們結案。[架構決策](../adr/ADR-007-external-role-catalog-assignment-boundary.md#platform-super-admin-20261105)。
+總控權威契約：`C:/VIBE CODING/.worktrees/Jenfu-Platform/dev022-platform-super-admin-20261105/ai-doc/specs/DEV-022-platform-super-admin-cross-project-plan.md`（Platform owner 開發 root；發布使用獨立 clean source checkout）；`C:/VIBE CODING/Jenfu-Platform` 原 root 僅作協調鏡本，不作 release source。相鄰責任沿 DEV-057 Principal／writer fencing 及 DEV-058 集中任用；不重開原驗收或替它們結案。[架構決策](../decisions/ADR-007-external-role-catalog-assignment-boundary.md#platform-super-admin-20261105)。
 
 ### FMS 行政投影 current-function forward（2026-11-25；Platform DEV-015 candidate）
 
@@ -450,6 +452,8 @@ TL結論：資料/API/SQL fence、actor、transaction、idempotency、UI 與驗�
 本窗口的「只讀相容」是指既有 legacy 權威列的消費相容，既有能力是否可操作仍依其原 server guard；不是把原管理者突然改成只能看畫面。普通 role editor 不得藉複製 protected permission／role、restore 或繞 v3 writer 建立新的管理資格。新 administration command 即使由既有 legacy Org admin 呼叫，仍須滿足新 root 條件。
 
 退場必須逐一完成：每位 legacy 管理者有明確且合適的新 grant、原等效允許行為及應拒絕情境已驗證、已確認沒有 runtime/UI/worker caller 依賴舊 authority。三者缺一即保留相容，不以一次 migration 全部撤權，也不把相容窗口永久當成新 grant 的替代來源。
+
+<a id="14-owner-release-source-的精確待辦"></a>
 
 ## 14. Owner release source：精確 DEV070 append
 

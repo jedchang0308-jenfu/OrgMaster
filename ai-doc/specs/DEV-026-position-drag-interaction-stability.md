@@ -15,9 +15,9 @@
 - `ai-doc/specs/DEV-017-position-tree-department-groups.md`
 - `ai-doc/specs/DEV-020-organization-version-workspace.md`
 - `ai-doc/specs/DEV-025-organization-level-bands.md`
-- `ai-doc/adr/ADR-001-position-hierarchy-authority.md`
-- `ai-doc/adr/ADR-002-version-workspace-storage-boundary.md`
-- `ai-doc/adr/ADR-003-organization-level-layout-authority.md`
+- `ai-doc/decisions/ADR-001-position-hierarchy-authority.md`
+- `ai-doc/decisions/ADR-002-version-workspace-storage-boundary.md`
+- `ai-doc/decisions/ADR-003-organization-level-layout-authority.md`
 
 ## 1. 問題與目標
 

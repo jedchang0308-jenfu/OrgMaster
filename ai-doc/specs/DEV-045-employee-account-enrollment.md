@@ -20,7 +20,7 @@
 - [DEV-040](DEV-040-jenfu-platform-entitlement-user-integration.md)：Employee、principal、identity admission、Firebase authentication與production authority boundary。
 - [DEV-044](DEV-044-local-test-role-one-click-login.md)：四種地端角色與development＋loopback一鍵登入。
 - [DEV-033](DEV-033-mobile-readonly-desktop-mutation-boundary.md)：桌面可寫、窄版與手機唯讀。
-- [ADR-007](../adr/ADR-007-external-role-catalog-assignment-boundary.md)：共同IAM擁有authentication；OrgMaster擁有Employee ↔ principal mapping與角色指派治理。
+- [ADR-007](../decisions/ADR-007-external-role-catalog-assignment-boundary.md)：共同IAM擁有authentication；OrgMaster擁有Employee ↔ principal mapping與角色指派治理。
 
 ## 1. 目標與完成定義
 

@@ -4,7 +4,7 @@
 日期：2026-08-17  
 來源 ID：`USER-2026-08-17-ORGANIZATION-LEVEL-BANDS`  
 父任務：DEV-004、DEV-008、DEV-017、DEV-020、DEV-021、DEV-022  
-架構決策：`ai-doc/adr/ADR-003-organization-level-layout-authority.md`
+架構決策：`ai-doc/decisions/ADR-003-organization-level-layout-authority.md`
 
 ## 1. Problem statement
 
