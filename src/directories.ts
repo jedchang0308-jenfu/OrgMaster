@@ -96,10 +96,8 @@ export function removeDepartmentFromDirectory(
       .map((item) => item.parentId === departmentId ? { ...item, parentId: nextParentId } : item),
     employees: state.employees.map((employee) => {
       if (!employee.departmentIds.includes(departmentId)) return employee
-      const remainingDepartmentIds = employee.departmentIds.filter((id) => id !== departmentId)
-      const departmentIds = replacement && !remainingDepartmentIds.includes(replacement.id)
-        ? [...remainingDepartmentIds, replacement.id]
-        : remainingDepartmentIds
+      const departmentIds = employee.departmentIds.filter(id => id !== departmentId)
+      if (replacement && !departmentIds.includes(replacement.id)) departmentIds.push(replacement.id)
       return { ...employee, departmentIds }
     }),
     positions: state.positions.map((position) => position.departmentId === departmentId

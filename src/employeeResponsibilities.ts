@@ -1,5 +1,5 @@
 import { firstById } from './collections'
-import { assignEmployee, currentDateKey, getActiveAssignments, isAssignmentActive, unassignEmployee } from './assignments'
+import { assignEmployee, currentDateKey, isAssignmentActive, unassignEmployee } from './assignments'
 import { resolveAdministrativeApprover } from './administrativeApproval'
 import type { OrgDirectoryState } from './types'
 
@@ -132,15 +132,7 @@ export function setAdministrativeApproverOverride(
   if (approverEmployeeId && !employee.primaryAssignmentId) return rejected(state, 'NO_PRIMARY_ASSIGNMENT')
 
   if (approverEmployeeId && !employee.administrativeApproverOverrideEmployeeId) {
-    const stateWithoutOverride: OrgDirectoryState = {
-      ...state,
-      employees: state.employees.map((candidate) => (
-        candidate.id === employeeId
-          ? { ...candidate, administrativeApproverOverrideEmployeeId: null }
-          : candidate
-      )),
-    }
-    const currentResolution = resolveAdministrativeApprover(stateWithoutOverride, employeeId, asOf)
+    const currentResolution = resolveAdministrativeApprover(state, employeeId, asOf)
     if (currentResolution.status === 'resolved') return rejected(state, 'HIERARCHY_APPROVER_ALREADY_UNIQUE')
   }
 
@@ -212,24 +204,20 @@ export function assignEmployeeWithResponsibilities(
   options: { asOf?: string; assignmentId?: string; allowMultipleAssignees?: boolean } = {},
 ): OrgDirectoryState {
   const asOf = options.asOf ?? currentDateKey()
-  const beforeActive = getActiveAssignments(state.assignments, asOf)
-  const sourceAssignment = sourcePositionId
-    ? beforeActive.find((assignment) => assignment.positionId === sourcePositionId && assignment.employeeId === employeeId)
-    : undefined
-  const beforeRegularCount = beforeActive.filter((assignment) => assignment.employeeId === employeeId && assignment.assignmentType === 'regular').length
   const assignments = assignEmployee(state.assignments, employeeId, targetPositionId, sourcePositionId, options)
   if (assignments === state.assignments) return state
 
-  const nextActive = getActiveAssignments(assignments, asOf)
-  const targetAssignment = nextActive.find((assignment) => assignment.positionId === targetPositionId && assignment.employeeId === employeeId)
+  const current = (a: OrgDirectoryState['assignments'][number]) => a.employeeId === employeeId && isAssignmentActive(a, asOf)
+  const targetAssignment = assignments.find(a => a.positionId === targetPositionId && current(a))
   const employee = state.employees.find((candidate) => candidate.id === employeeId)
   let nextState: OrgDirectoryState = { ...state, assignments }
 
   if (employee && targetAssignment) {
-    const movedPrimary = sourceAssignment?.id === employee.primaryAssignmentId
+    const source = sourcePositionId ? state.assignments.find(a => a.positionId === sourcePositionId && current(a)) : undefined
+    const movedPrimary = source?.id === employee.primaryAssignmentId
     const firstRegularAssignment = !employee.primaryAssignmentId
-      && beforeRegularCount === 0
       && targetAssignment.assignmentType === 'regular'
+      && !state.assignments.some(a => a.assignmentType === 'regular' && current(a))
     if (movedPrimary || firstRegularAssignment) {
       nextState = {
         ...nextState,

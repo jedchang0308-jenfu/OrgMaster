@@ -74,14 +74,13 @@ export function buildHierarchyNodesFromParts(
     })
 }
 
-function validateHierarchy(nodes: HierarchyNode[]): OrganizationValidationResult {
-  const byId = new Map(nodes.map((node) => [node.id, node]))
+function validateHierarchy(nodes: Position[], byId: ReadonlyMap<string, Position>): OrganizationValidationResult {
   const missingParentIds = nodes
-    .filter((node) => node.parentId !== null && !byId.has(node.parentId))
+    .filter((node) => node.parentPositionId !== null && !byId.has(node.parentPositionId))
     .map((node) => node.id)
   if (missingParentIds.length) return issue('MISSING_PARENT', missingParentIds)
 
-  const selfParentIds = nodes.filter((node) => node.parentId === node.id).map((node) => node.id)
+  const selfParentIds = nodes.filter((node) => node.parentPositionId === node.id).map((node) => node.id)
   if (selfParentIds.length) return issue('SELF_PARENT', selfParentIds)
 
   const state = new Map<string, 0 | 1 | 2>()
@@ -94,7 +93,7 @@ function validateHierarchy(nodes: HierarchyNode[]): OrganizationValidationResult
     }
     if (mark === 2) return
     state.set(id, 1)
-    const parentId = byId.get(id)?.parentId
+    const parentId = byId.get(id)?.parentPositionId
     if (parentId !== null && parentId !== undefined && byId.has(parentId)) visit(parentId)
     state.set(id, 2)
   }
@@ -146,11 +145,11 @@ export function validateOrganizationState(
   if (layoutDuplicates.length) return issue('DUPLICATE_LAYOUT_ID', layoutDuplicates)
 
   const activePositions = state.positions.filter((position) => position.status === 'active')
-  const activeIds = new Set(activePositions.map((position) => position.id))
+  const positionById = new Map(activePositions.map(position => [position.id, position]))
   const layoutIds = new Set(state.members.map((member) => member.id))
   const missingLayoutIds = activePositions.filter((position) => !layoutIds.has(position.id)).map((position) => position.id)
   if (missingLayoutIds.length) return issue('MISSING_LAYOUT', missingLayoutIds)
-  const orphanLayoutIds = state.members.filter((member) => !activeIds.has(member.id)).map((member) => member.id)
+  const orphanLayoutIds = state.members.filter((member) => !positionById.has(member.id)).map((member) => member.id)
   if (orphanLayoutIds.length) return issue('ORPHAN_LAYOUT', orphanLayoutIds)
 
   if (state.organizationLevels.length === 0) return issue('EMPTY_LEVEL_CATALOG')
@@ -158,8 +157,7 @@ export function validateOrganizationState(
   if (levelIdDuplicates.length) return issue('DUPLICATE_LEVEL_ID')
   const levelOrders = state.organizationLevels.map((level) => level.order)
   if (new Set(levelOrders).size !== levelOrders.length) return issue('DUPLICATE_LEVEL_ORDER')
-  const sortedOrders = [...levelOrders].sort((first, second) => first - second)
-  if (sortedOrders.some((order, index) => !Number.isInteger(order) || order !== index)) return issue('INVALID_LEVEL_ORDER')
+  if (levelOrders.some(order => !Number.isInteger(order) || order < 0 || order >= levelOrders.length)) return issue('INVALID_LEVEL_ORDER')
   const levelNames = state.organizationLevels.map((level) => level.name.trim())
   if (levelNames.some((name) => !name) || new Set(levelNames).size !== levelNames.length) return issue('DUPLICATE_LEVEL_NAME')
   const levelById = new Map(state.organizationLevels.map((level) => [level.id, level]))
@@ -174,10 +172,8 @@ export function validateOrganizationState(
     .map((position) => position.id)
   if (unknownDepartmentIds.length) return issue('UNKNOWN_DEPARTMENT', unknownDepartmentIds)
 
-  const nodes = buildHierarchyNodes(state)
-  const hierarchyResult = validateHierarchy(nodes)
+  const hierarchyResult = validateHierarchy(activePositions, positionById)
   if (!hierarchyResult.ok) return hierarchyResult
-  const positionById = new Map(activePositions.map((position) => [position.id, position]))
   const invalidLevelOrderIds = activePositions.flatMap((position) => {
     if (!position.parentPositionId || !position.organizationLevelId) return []
     const parent = positionById.get(position.parentPositionId)
@@ -198,13 +194,14 @@ export function validateOrganizationState(
 }
 
 export function collectActiveBranchIds(state: OrgDirectoryState, rootId: string) {
-  const nodes = buildHierarchyNodes(state)
+  const layouts = new Set(state.members.map(member => member.id))
+  const nodes = state.positions.filter(p => p.status === 'active' && layouts.has(p.id))
   const ids = new Set([rootId])
   let changed = true
   while (changed) {
     changed = false
     for (const node of nodes) {
-      if (node.parentId && ids.has(node.parentId) && !ids.has(node.id)) {
+      if (node.parentPositionId && ids.has(node.parentPositionId) && !ids.has(node.id)) {
         ids.add(node.id)
         changed = true
       }
