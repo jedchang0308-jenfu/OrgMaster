@@ -5,7 +5,7 @@
 決策來源：DEV-027 `RD Implementation Ready` engineering decision  
 適用範圍：DEV-027 OrgMaster local governance MVP 與後續 policy persistence
 
-權責修訂：`ai-doc/adr/ADR-007-external-role-catalog-assignment-boundary.md`。本 ADR 的獨立 store、不可變發布快照與 CAS 原則仍有效；外部應用角色／權限目錄在未來目標模型中只能是具來源版本的唯讀快照，不再是 OrgMaster 可編輯政策主檔。
+權責修訂：`ai-doc/decisions/ADR-007-external-role-catalog-assignment-boundary.md`。本 ADR 的獨立 store、不可變發布快照與 CAS 原則仍有效；外部應用角色／權限目錄在未來目標模型中只能是具來源版本的唯讀快照，不再是 OrgMaster 可編輯政策主檔。
 
 ## Context
 

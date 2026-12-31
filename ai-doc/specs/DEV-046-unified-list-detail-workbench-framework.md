@@ -21,7 +21,7 @@
 - [DEV-039](DEV-039-composable-planning-workspace.md)：保留可組合 workspace、panel owner、URL／session／browser-layout authority 與 domain mutation boundary。
 - [DEV-041](DEV-041-relation-drag-interaction-contract.md)：保留單一 `RelationPlacementSession`、strict MIME、registered resolver、共用 source／target binding 與 App mutation owner。
 - [DEV-042](DEV-042-single-layer-workspace-contract.md)：保留頂部 launcher、單實例 open-or-focus、panel-local composition 及既有完成證據；本 DEV 有意取代其 list-only module、固定清單寬度、detail 關閉後移除右欄及 Process 專用外框例外。
-- [ADR-009](../adr/ADR-009-composable-workspace-shell-boundary.md)：新增 DEV-046 amendment；不建立第二份 shell ADR。
+- [ADR-009](../decisions/ADR-009-composable-workspace-shell-boundary.md)：新增 DEV-046 amendment；不建立第二份 shell ADR。
 - [DEV-033](DEV-033-mobile-readonly-desktop-mutation-boundary.md)：手機／窄 viewport 維持完整唯讀；本 DEV 不以拖曳或寬度調整旁路 mutation boundary。
 
 Spec Impact Preflight：`Intentional replacement`。使用者已明確要求所有本次列入的功能統一為左清單＋右明細、層級先建立空明細框、清單可調寬並保存於帳號、拖曳共用且可逐步擴充，且細部風格與排版以現行「員工」工作台為視覺基準；因此不重複要求產品決策。DEV-042 的歷史完成狀態與證據保持有效，只由 DEV-046 接管上述新行為。

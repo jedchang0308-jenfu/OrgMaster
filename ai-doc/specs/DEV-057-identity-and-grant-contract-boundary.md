@@ -153,7 +153,17 @@ OrgMaster owner PR #270 受保護合併，source `263d4bb4683526d2bc29a6bd5c6cfb
 
 <a id="architecture-final"></a>
 
-## 唯一施工入口
+<a id="唯一施工入口"></a>
+
+## 身分與角色發布的責任範圍
+
+<a id="principal-implementation-contract"></a>
+
+身分以 Principal 為準。日常授權查有效任用與範圍，登入資格及撤權接續 [DEV-075](DEV-075-identity-acceptance.md#autonomy-p0)。DEV-049、050、055 引用的 [B 版識別、別名與寫入契約](../archived/DEV-057-identity-and-grant-contract-boundary-history-2026-10-03.md#principal-implementation-contract)用於追溯換版，不沿用其中已取代的登入步驟。
+
+<a id="dev-014-有效義務收尾員工編號命令"></a>
+
+[DEV-014 員工編號命令與驗證界線](../qa/DEV-057-employee-number-command-correction-2026-10-05.md)涵蓋有效義務與當次正式探測。歷次登入及未驗案例仍按原結果判定。
 
 Lifecycle v2 的 current owner-exit evidence 與本 slice 唯一續接：[R7 lifecycle owner exit](../qa/DEV-057-lifecycle-enabled-startup-correction-2026-10-06.md)；機器可讀安全投影：[owner-exit receipt/hash projection](../qa/evidence/DEV014-ORGMASTER-OWNER-LIFECYCLE-EXIT-20261006.json)。沿既有 ORGMASTER/DEV-057 與 JENFU/DEV-014#lifecycle-v2，不建立新 DEV。
 
@@ -243,23 +253,23 @@ OrgMaster uses the same Platform password-provider session exchange for candidat
 
 <a id="production-r3-release"></a>
 
-歷史段落：[production-r3-release](DEV-057-identity-and-grant-contract-boundary-history-2026-10-03.md#production-r3-release)；查明舊決策或證據時才讀取。
+歷史段落：[production-r3-release](../archived/DEV-057-identity-and-grant-contract-boundary-history-2026-10-03.md#production-r3-release)；查明舊決策或證據時才讀取。
 
 <a id="production-r2-correction"></a>
 
-歷史段落：[production-r2-correction](DEV-057-identity-and-grant-contract-boundary-history-2026-10-03.md#production-r2-correction)；查明舊決策或證據時才讀取。
+歷史段落：[production-r2-correction](../archived/DEV-057-identity-and-grant-contract-boundary-history-2026-10-03.md#production-r2-correction)；查明舊決策或證據時才讀取。
 
 <a id="principal-producer-impact"></a>
 
-歷史段落：[principal-producer-impact](DEV-057-identity-and-grant-contract-boundary-history-2026-10-03.md#principal-producer-impact)；查明舊決策或證據時才讀取。
+歷史段落：[principal-producer-impact](../archived/DEV-057-identity-and-grant-contract-boundary-history-2026-10-03.md#principal-producer-impact)；查明舊決策或證據時才讀取。
 
 <a id="principal-review-20260924"></a>
 
-歷史段落：[principal-review-20260924](DEV-057-identity-and-grant-contract-boundary-history-2026-10-03.md#principal-review-20260924)；查明舊決策或證據時才讀取。
+歷史段落：[principal-review-20260924](../archived/DEV-057-identity-and-grant-contract-boundary-history-2026-10-03.md#principal-review-20260924)；查明舊決策或證據時才讀取。
 
 <a id="principal-owner-command-amendment"></a>
 
-歷史段落：[principal-owner-command-amendment](DEV-057-identity-and-grant-contract-boundary-history-2026-10-03.md#principal-owner-command-amendment)；查明舊決策或證據時才讀取。
+歷史段落：[principal-owner-command-amendment](../archived/DEV-057-identity-and-grant-contract-boundary-history-2026-10-03.md#principal-owner-command-amendment)；查明舊決策或證據時才讀取。
 
 ## Historical applied-image predecessor source — 2026-10-11
 

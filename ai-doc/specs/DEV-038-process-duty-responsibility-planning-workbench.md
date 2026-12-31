@@ -16,7 +16,7 @@
 
 風險等級：High（OrganizationDocument V6→V7、四個新領域集合、Duty delete referential guard、同頁雙畫布 selection／drag，以及跨 DEV-034／036 的同 revision 驗證）
 
-架構決策：`ai-doc/adr/ADR-008-process-planning-organization-version-authority.md`
+架構決策：`ai-doc/decisions/ADR-008-process-planning-organization-version-authority.md`
 
 ## DEV-039 UI successor notice（2026-08-28）
 

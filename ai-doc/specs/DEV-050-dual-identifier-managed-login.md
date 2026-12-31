@@ -16,7 +16,7 @@
 
 決策來源：使用者要求免費身分方案、同一 Google 帳號可用員編／公司 Email 登入，並要求開發文件、架構定案及技術主管優化。
 追溯 ID：`USER-2026-09-17-CLOUD-IDENTITY-FREE-DUAL-IDENTIFIER-LOGIN-BRIEF`、`USER-2026-09-17-DEV050-DEVELOPMENT-DOCUMENT`、`USER-2026-09-17-DEV050-ARCHITECTURE-CONFIRMATION`、`USER-2026-09-17-DEV050-RD-TECH-LEAD-OPTIMIZATION`。
-父契約：[DEV-049](DEV-049-existing-google-primary-account-link.md)、[DEV-047](DEV-047-permanent-managed-identity-link-and-login-alias.md)、[ADR-007](../adr/ADR-007-external-role-catalog-assignment-boundary.md)。
+父契約：[DEV-049](DEV-049-existing-google-primary-account-link.md)、[DEV-047](DEV-047-permanent-managed-identity-link-and-login-alias.md)、[ADR-007](../decisions/ADR-007-external-role-catalog-assignment-boundary.md)。
 
 ## 1. 產品結果與非目標
 

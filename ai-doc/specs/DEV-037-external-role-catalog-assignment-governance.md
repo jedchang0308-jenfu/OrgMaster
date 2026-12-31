@@ -8,7 +8,7 @@
 日期：2026-08-27
 來源 ID：`USER-2026-08-27-EXTERNAL-ROLE-CATALOG-ASSIGNMENT-BOUNDARY`
 父交付點：DEV-027
-架構決策：`ai-doc/adr/ADR-007-external-role-catalog-assignment-boundary.md`、`ai-doc/adr/ADR-005-governance-policy-snapshot-boundary.md`
+架構決策：`ai-doc/decisions/ADR-007-external-role-catalog-assignment-boundary.md`、`ai-doc/decisions/ADR-005-governance-policy-snapshot-boundary.md`
 
 ## 2026-10-12 已撤銷指派操作（目前本地切片）
 

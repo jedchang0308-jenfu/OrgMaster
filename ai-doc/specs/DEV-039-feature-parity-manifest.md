@@ -12,7 +12,7 @@
 
 主工程契約：`ai-doc/specs/DEV-039-composable-planning-workspace.md`
 
-架構決策：`ai-doc/adr/ADR-009-composable-workspace-shell-boundary.md`
+架構決策：`ai-doc/decisions/ADR-009-composable-workspace-shell-boundary.md`
 
 盤點日期：`2026-09-01`
 

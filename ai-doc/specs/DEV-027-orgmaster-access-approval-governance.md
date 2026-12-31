@@ -8,7 +8,7 @@
 日期：2026-08-18  
 來源 ID：`USER-2026-08-18-ORGMASTER-AI-PDM-AUTHORIZATION-APPROVAL`  
 父任務：DEV-008、DEV-017、DEV-019、DEV-020、DEV-021  
-架構決策：`ai-doc/adr/ADR-007-external-role-catalog-assignment-boundary.md`（目前目標權威）、`ai-doc/adr/ADR-004-authorization-approval-policy-boundary.md`（已取代的歷史決策）、`ai-doc/adr/ADR-005-governance-policy-snapshot-boundary.md`
+架構決策：`ai-doc/decisions/ADR-007-external-role-catalog-assignment-boundary.md`（目前目標權威）、`ai-doc/decisions/ADR-004-authorization-approval-policy-boundary.md`（已取代的歷史決策）、`ai-doc/decisions/ADR-005-governance-policy-snapshot-boundary.md`
 
 ## 0. 2026-08-27 target authority amendment
 

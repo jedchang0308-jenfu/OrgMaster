@@ -6,7 +6,7 @@
 父任務：DEV-028  
 風險等級：Medium（主要 UI 流程、可持久草案 union、投影器與批次套用擴充；不含正式 schema、權限或部署變更）  
 權威範圍：DEV-029 Current Phase 的頁面層級、拖放語意、草案資料、投影／套用、相容性與驗收契約  
-沿用架構決策：`ai-doc/adr/ADR-006-versioned-duty-and-local-plan-storage-boundary.md`
+沿用架構決策：`ai-doc/decisions/ADR-006-versioned-duty-and-local-plan-storage-boundary.md`
 
 ## 2026-08-23 Project Highest Principle Supersession
 

@@ -87,7 +87,7 @@ Brief 階段的兩個待決策依使用者「補上 RD 可實作」指令，以�
 
 ## 4. Architecture Decision
 
-- 權威 ADR：`ai-doc/adr/ADR-002-version-workspace-storage-boundary.md`。
+- 權威 ADR：`ai-doc/decisions/ADR-002-version-workspace-storage-boundary.md`。
 - 工作區採「manifest＋每版本獨立 current-schema 文件」，不採單一大型 workspace JSON。
 - 原因：不同草稿需要獨立 revision、獨立寫入與獨立損壞範圍；未來發布也需要穩定版本 ID 與來源關係。
 

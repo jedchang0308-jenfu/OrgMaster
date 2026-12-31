@@ -5,7 +5,7 @@
 修訂日期：2026-09-08（Google Admin完整Cloud Identity／Workspace生命週期＋OrgMaster零provider write／exact link／alias login continuity／stale read guard／hybrid read sync；前次含Jenfu Platform `system_admin` exact privileged-principal治理、account taxonomy與`040-ID1` one-time direct UUIDv7 rekey）
 決策來源：使用者確認「各系統權限細節應由該系統設定，OrgMaster 只負責分配角色」
 適用範圍：DEV-027、DEV-035、DEV-037、DEV-040 與後續 OrgMaster／外部應用權限串接
-取代：`ai-doc/adr/ADR-004-authorization-approval-policy-boundary.md` 的外部應用角色／權限／審核政策權威條款
+取代：`ai-doc/decisions/ADR-004-authorization-approval-policy-boundary.md` 的外部應用角色／權限／審核政策權威條款
 保留：ADR-004 的共用 IAM `2A`、AI-PDM approval transaction／domain apply 邊界；ADR-005 的獨立治理 store 與不可變發布快照原則
 
 <a id="platform-super-admin-20261105"></a>
