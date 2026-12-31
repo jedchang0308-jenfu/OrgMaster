@@ -109,12 +109,6 @@ function CollaborationGrowth({ value, editable, onCommit }: {
   </section>
 }
 
-function nodePath(projection: DutyMapProjection, ref: DutyMapNodeRef) {
-  const group = projection.map?.groups.find(g => ref.kind === 'group' ? g.id === ref.id : projection.map?.memberships.some(m => m.dutyId === ref.id && m.groupId === g.id))
-  const dept = projection.departments.find(d => d.id === (ref.kind === 'department' ? ref.id : group?.departmentId))
-  return [dept?.name, ref.kind === 'duty' ? group?.title : null, ref.kind !== 'department' ? nodeTitle(projection, ref) : null].filter(Boolean).join(' › ')
-}
-
 export function DutyMindMap({ versionId, revision, methodRefresh, comparisonTarget, onCompare, onReturnToComparison, context, onContextChange, onOpenMethod, onCreateDraft, onOpenDraftWorkspace, positionState, onPositionCommand, requestedDutyId, onRequestedDutyHandled, editableState, onEdit, hasUnsavedChanges = false, onSave, detailWidthPx = 310, onDetailWidthCommit, onNavigate = () => undefined }: DutyMindMapProps) {
   useEffect(() => {
     if (!positionState || positionState.duties.length < 300 || typeof requestIdleCallback === 'undefined') return

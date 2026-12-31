@@ -1,10 +1,7 @@
+import { getAncestorCount, isDescendantById, parentOf } from './organizationHierarchy'
 import type { HierarchyNode, LayoutResult, OrganizationLevel, OrganizationLevelBand, OrgMember, Point } from './types'
 
 type HierarchyInput = HierarchyNode | OrgMember
-
-function parentOf(member: HierarchyInput) {
-  return 'parentId' in member ? member.parentId ?? null : null
-}
 
 function departmentOf(member: HierarchyInput) {
   return 'departmentId' in member ? member.departmentId ?? null : null
@@ -112,19 +109,6 @@ function collectVisibleDescendants(
   return result
 }
 
-function getNodeDepth(byId: Map<string, HierarchyInput>, id: string) {
-  let depth = 0
-  let cursor = byId.get(id)
-  const visited = new Set<string>()
-  while (cursor && parentOf(cursor) && !visited.has(parentOf(cursor)!)) {
-    const parentId = parentOf(cursor)!
-    visited.add(parentId)
-    cursor = byId.get(parentId)
-    depth += 1
-  }
-  return depth
-}
-
 export function buildDepartmentFrameRects(
   members: HierarchyInput[],
   positions: Record<string, Point>,
@@ -142,7 +126,7 @@ export function buildDepartmentFrameRects(
     grouped.set(departmentId, group)
   }
 
-  const depths = new Map(members.map(m => [m.id, getNodeDepth(byId, m.id)]))
+  const depths = new Map(members.map(m => [m.id, getAncestorCount(byId, m.id)]))
   return [...grouped.entries()].map(([departmentId, group]) => {
     const anchor = [...group].sort((first, second) => {
       const firstHasForeignParent = parentOf(first) === null || departmentOf(byId.get(parentOf(first)! ) ?? first) !== departmentId
@@ -474,22 +458,11 @@ export function isDescendant(
   ancestorId: string,
 ) {
   const byId = new Map(members.map((member) => [member.id, member]))
-  let cursor = byId.get(possibleDescendantId)
-  const visited = new Set<string>()
-
-  while (cursor && parentOf(cursor)) {
-    const parentId = parentOf(cursor)!
-    if (parentId === ancestorId) return true
-    if (visited.has(parentId)) return false
-    visited.add(parentId)
-    cursor = byId.get(parentId)
-  }
-
-  return false
+  return isDescendantById(byId, possibleDescendantId, ancestorId)
 }
 
 export function getDepth(members: HierarchyInput[], id: string) {
-  return 1 + getNodeDepth(new Map(members.map(member => [member.id, member])), id)
+  return 1 + getAncestorCount(new Map(members.map(member => [member.id, member])), id)
 }
 
 export function normalizeOrders(members: HierarchyInput[], parentId: string | null) {

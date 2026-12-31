@@ -218,28 +218,37 @@ export function collectActiveBranchIds(state: OrgDirectoryState, rootId: string)
   return ids
 }
 
-export function getHierarchyDepth(nodes: HierarchyNode[], id: string) {
-  const byId = new Map(nodes.map((node) => [node.id, node]))
-  let depth = 1
-  let cursor = byId.get(id)
+type HierarchyInput = HierarchyNode | OrgMember
+
+export function parentOf(member: HierarchyInput) {
+  return 'parentId' in member ? member.parentId ?? null : null
+}
+
+function ancestorIds(byId: ReadonlyMap<string, HierarchyInput>, id: string, stopAt?: string) {
+  let node = byId.get(id)
   const visited = new Set<string>()
-  while (cursor?.parentId && !visited.has(cursor.parentId)) {
-    visited.add(cursor.parentId)
-    cursor = byId.get(cursor.parentId)
-    depth += 1
+  while (node) {
+    const parentId = parentOf(node)
+    if (!parentId || visited.has(parentId)) break
+    visited.add(parentId)
+    if (parentId === stopAt) break
+    node = byId.get(parentId)
   }
-  return depth
+  return visited
+}
+
+export function getAncestorCount(byId: ReadonlyMap<string, HierarchyInput>, id: string) {
+  return ancestorIds(byId, id).size
+}
+
+export function getHierarchyDepth(nodes: HierarchyNode[], id: string) {
+  return 1 + getAncestorCount(new Map(nodes.map(node => [node.id, node])), id)
+}
+
+export function isDescendantById(byId: ReadonlyMap<string, HierarchyInput>, id: string, ancestorId: string) {
+  return ancestorIds(byId, id, ancestorId).has(ancestorId)
 }
 
 export function isHierarchyDescendant(nodes: HierarchyNode[], possibleDescendantId: string, ancestorId: string) {
-  const byId = new Map(nodes.map((node) => [node.id, node]))
-  let cursor = byId.get(possibleDescendantId)
-  const visited = new Set<string>()
-  while (cursor?.parentId) {
-    if (cursor.parentId === ancestorId) return true
-    if (visited.has(cursor.parentId)) return false
-    visited.add(cursor.parentId)
-    cursor = byId.get(cursor.parentId)
-  }
-  return false
+  return isDescendantById(new Map(nodes.map(node => [node.id, node])), possibleDescendantId, ancestorId)
 }

@@ -133,16 +133,14 @@
   .governance-role-assignment-form .button { grid-column: 2; }
 }
 
-.governance-assignment-form label,
-.governance-dialog-reason {
+.governance-assignment-form label {
   display: grid;
   gap: 5px;
   color: #687487;
   font-size: 11px;
 }
 
-.governance-assignment-form select,
-.governance-dialog-reason input {
+.governance-assignment-form select {
   width: 100%;
   min-height: 36px;
   min-width: 0;
@@ -239,66 +237,6 @@
   .governance-version-record > .button { align-self: flex-start; }
 }
 
-.governance-dialog-summary {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1px;
-  overflow: hidden;
-  margin: 14px 0;
-  border: 1px solid #e1e6ef;
-  border-radius: 9px;
-  background: #e1e6ef;
-}
-
-.governance-dialog-summary > div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 9px 10px;
-  background: #fff;
-}
-
-.governance-dialog-summary dt {
-  color: #7b8495;
-  font-size: 10px;
-}
-
-.governance-dialog-summary dd {
-  overflow: hidden;
-  margin: 0;
-  color: #25324a;
-  font-size: 11px;
-  font-weight: 700;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.governance-dialog-blockers,
-.governance-dialog-error {
-  margin: 12px 0;
-  border-radius: 8px;
-  padding: 10px 12px;
-  background: #fff5e9;
-  color: #8b4c12;
-  font-size: 11px;
-  line-height: 1.5;
-}
-
-.governance-dialog-blockers ul {
-  margin: 6px 0 0;
-  padding-left: 18px;
-}
-
-.governance-dialog-error {
-  background: #fff0f0;
-  color: #b13d3d;
-}
-
-.governance-dialog-reason {
-  margin-top: 14px;
-}
-
 .governance-employee-link {
   border: 0;
   padding: 0;
@@ -341,10 +279,6 @@
 
   .governance-heading-actions {
     flex-wrap: wrap;
-  }
-
-  .governance-dialog-summary {
-    grid-template-columns: 1fr;
   }
 
   .governance-error {

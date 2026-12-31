@@ -2,7 +2,7 @@ import { isolatePanel } from './components/workspace/isolatePanel'
 import { prepareDutyAudit, rememberAudit } from './dutyPlanningPresentation'
 import { ScenarioComparisonDialog } from './components/ScenarioComparisonDialog'
 import { InlineSpinner } from './components/InlineSpinner'
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import {
   applyNodeChanges,
   getViewportForBounds,
@@ -18,7 +18,7 @@ import {
   type OnNodeDrag,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { AlertTriangle, Check, MousePointerClick, Trash2, UserRoundPlus } from 'lucide-react'
+import { AlertTriangle, Trash2, UserRoundPlus } from 'lucide-react'
 import { AuthGate, useAuthSession } from './auth/AuthGate'
 import { OrgMasterPermissionProvider, useOrgMasterPermissions } from './auth/OrgMasterPermissionProvider'
 import { appEntryRoute } from './auth/appEntryRoute'
@@ -81,8 +81,7 @@ import { DEFAULT_DUTY_MAP_VIEW, type DutyMapNodeRef, type DutyMapViewState } fro
 import { dutyMapNavigationContext } from './workspace/dutyNavigation'
 import { editDutyMap } from './dutyMapEditing'
 import { initializeDutyMapDraft } from './dutyMapDraft'
-import { DutyDetailDrawer } from './components/DutyDetailDrawer'
-import { DutyDeleteDialog, DutyEditDialog } from './components/DutyDialogs'
+import { DutyEditDialog } from './components/DutyDialogs'
 import { startOpeningDirectory } from './components/GovernanceUsers'
 import { VersionWorkspacePanel } from './components/VersionWorkspacePanel'
 import {
@@ -92,7 +91,7 @@ import {
 } from './components/RoleCombinationRiskPanel'
 import { buildPositionViews, TODAY } from './organization'
 import { getNextOrganizationLevelId } from './organizationLevels'
-import { buildHierarchyNodes, buildHierarchyNodesFromParts, getHierarchyDepth } from './organizationHierarchy'
+import { buildHierarchyNodes, buildHierarchyNodesFromParts } from './organizationHierarchy'
 import { buildDepartmentGroups } from './departmentGroups'
 import { resolveEscapeDismissAction, type WorkspacePanelId } from './panelDismissal'
 import { executeOrganizationCommand, type OrganizationCommand, type OrganizationCommandResult } from './organizationCommands'
@@ -440,7 +439,7 @@ function ProtectedApp() {
   const { currentState, currentSignature, commit: commitHistory, commitState: commitStateHistory, undo, redo, replaceState } = useOrgHistory(initialState)
   const {
     members, employees, departments, roles, positions, assignments, roleCombinationRiskRules, organizationLevels,
-    organizationLayout, duties, dutyPositionRelations, processes, processNodes, processEdges, processNodeDutyLinks,
+    organizationLayout, duties, dutyPositionRelations, processes,
   } = currentState
   const [workspaceLayoutNotice, setWorkspaceLayoutNotice] = useState('')
   const reportWorkspaceLayoutPersistenceFailure = useCallback(() => {
@@ -562,7 +561,6 @@ function ProtectedApp() {
     if (relationPlacementOutcomeTimerRef.current !== null) window.clearTimeout(relationPlacementOutcomeTimerRef.current)
   }, [])
   const [dutyEditDialog, setDutyEditDialog] = useState<'create' | null>(null)
-  const [dutyDeleteDialog, setDutyDeleteDialog] = useState(false)
   const [workspaceEnvironment, setWorkspaceEnvironment] = useState<WorkspaceEnvironment>(() => ({
     viewportWidth: window.innerWidth,
     hoverCapable: window.matchMedia('(hover: hover)').matches,
@@ -591,11 +589,6 @@ function ProtectedApp() {
     const focused = workspaceController.state.session.focusedPanel
     document.title = focused ? `${getWorkspaceModule(focused).label}｜OrgMaster` : 'OrgMaster 工作台'
   }, [workspaceController.state.session.focusedPanel])
-
-  const openProcessPlanningPage = useCallback((processId?: string | null, view: 'mindmap' | 'flow' = 'mindmap') => {
-    const context = { view, processId: processId ?? null, processNodeId: null, dutyId: null }
-    workspaceController.openOrFocus('processes', context, 'cross-panel')
-  }, [workspaceController.openOrFocus])
 
   const openDutyMapPage = useCallback((dutyId?: string | null, focusPositionId?: string | null) => {
     const existing = workspaceController.state.session.panels.duties?.context
@@ -2262,13 +2255,12 @@ function ProtectedApp() {
     if (!match) {
       clearDragPreviewTimer()
       const activeCandidate = positionDragRef.current.candidate
-      const activeDistance = activeCandidate
-        ? getDropCandidateDistance(point, activeCandidate, draggedNode.id, geometry.nodes, geometry.hierarchyNodes)
-        : null
       if (!isTreeYDrag
         && positionDragRef.current.phase === 'previewed'
-        && activeCandidate
-        && shouldRetainDropPreview(activeDistance)) return
+        && activeCandidate) {
+        const distance = getDropCandidateDistance(point, activeCandidate, draggedNode.id, geometry.nodes, geometry.hierarchyNodes)
+        if (shouldRetainDropPreview(distance)) return
+      }
       positionDragRef.current = clearPositionDragCandidate(positionDragRef.current)
       setDragPreview(null)
       setAssignmentNotice('')
@@ -2355,9 +2347,6 @@ function ProtectedApp() {
     const releaseMatch = isTreeYDrag
       ? null
       : findDropCandidate(releasePoint, draggedNode.id, geometry.nodes, currentHierarchyNodes)
-    const releaseDistance = interaction.candidate
-      ? getDropCandidateDistance(releasePoint, interaction.candidate, draggedNode.id, geometry.nodes, currentHierarchyNodes)
-      : null
     const canCommit = canCommitPositionDrag(interaction, releaseMatch?.candidate ?? null)
     const candidate = canCommit ? releaseMatch?.candidate ?? null : null
     const moveCommand = candidate ? moveCommandFromCandidate(draggedNode.id, candidate, currentHierarchyNodes) : null
@@ -2678,9 +2667,6 @@ function ProtectedApp() {
   ])
 
   const selectedChildCount = selected ? childCount.get(selected.id) ?? 0 : 0
-  const selectedDutyForConfiguration = effectiveDutyConfigurationLocation.dutyId
-    ? duties.find((duty) => duty.id === effectiveDutyConfigurationLocation.dutyId) ?? null
-    : null
   const runDutyConfigurationCommand = useCallback((command: OrganizationCommand) => {
     if (!dutyConfigurationWritable) {
       setDutyConfigurationError('目前版本為唯讀；請先進入草稿編輯或現行版維護')
@@ -2937,39 +2923,7 @@ function ProtectedApp() {
     }
     return null
   }
-  const closeDutyConfigurationDetail = () => {
-    const dutyId = selectedDutyForConfiguration?.id ?? null
-    void workspaceController.requestWorkspaceDetailTransition('duties', { visible: false }).then((result) => {
-      if (result.kind === 'allow') focusAfterClose(() => dutyId ? findDirectoryDataElement('data-duty-id', dutyId) : null)
-    })
-  }
   const organizationInspector = renderOrganizationInspector()
-  const dutyConfigurationDetail = dutyConfigurationActive && workspaceController.state.session.openDetails.includes('duties') ? (
-    <DutyDetailDrawer
-      duty={selectedDutyForConfiguration}
-      state={currentState}
-      editingEnabled={dutyConfigurationWritable}
-      placementMode="organization-chart"
-      displayMode="panel"
-       onClose={closeDutyConfigurationDetail}
-      onPatchDuty={(patch) => {
-        if (!selectedDutyForConfiguration) return
-        runDutyConfigurationCommand({ type: 'PATCH_DUTY', dutyId: selectedDutyForConfiguration.id, ...patch })
-      }}
-      onRemoveRelation={(relationId) => runDutyConfigurationCommand({ type: 'REMOVE_DUTY_RELATION', relationId })}
-      onDeleteDuty={() => setDutyDeleteDialog(true)}
-      onSelectPendingRelation={(relationId) => {
-        const relation = currentState.dutyPositionRelations.find((item) => item.id === relationId)
-        if (!relation) return
-        const lane = relation.relationType === 'execute' ? (relation.isPrimaryExecutor ? 'primary-execute' : 'collaborate') : relation.relationType
-        setDutyConfigurationLocation((current) => ({ ...current, active: true, dutyId: relation.dutyId, lane, sourceRelationId: relation.id }))
-        const current = workspaceController.state.session.panels.duties?.context
-        if (current) workspaceController.updatePanelContext('duties', { ...current, view: 'configuration', dutyId: relation.dutyId, lane, sourceRelationId: relation.id })
-        workspaceController.setDetailVisibility('duties', false)
-        setDutyConfigurationError(null)
-      }}
-    />
-  ) : undefined
   // Panel input, filtering and navigation do not change the underlying canvas.
   const shareChartSelection = workspaceController.setSharedSelection
   const chart = useMemo(() => (
@@ -3424,18 +3378,6 @@ function ProtectedApp() {
       {workspaceLayoutNotice && renderGlobalOverlay(<div className="workspace-layout-notice" role="status">{workspaceLayoutNotice}</div>)}
 
       {dutyEditDialog === 'create' && renderGlobalOverlay(<DutyEditDialog onCancel={() => setDutyEditDialog(null)} onSave={saveNewDuty} />)}
-      {dutyDeleteDialog && selectedDutyForConfiguration && renderGlobalOverlay(<DutyDeleteDialog dutyTitle={selectedDutyForConfiguration.title} relationCount={currentState.dutyPositionRelations.filter((relation) => relation.dutyId === selectedDutyForConfiguration.id).length} onCancel={() => setDutyDeleteDialog(false)} onConfirm={() => {
-        const result = runDutyConfigurationCommand({ type: 'DELETE_DUTY', dutyId: selectedDutyForConfiguration.id })
-        if (result?.status === 'applied') {
-          setDutyDeleteDialog(false)
-           workspaceController.setDetailVisibility('duties', false)
-          const next = { ...effectiveDutyConfigurationLocation, active: dutyConfigurationActive, dutyId: null, lane: null, focusPositionId: null, sourceRelationId: null }
-          setDutyConfigurationLocation(next)
-          const current = workspaceController.state.session.panels.duties?.context
-          if (current) workspaceController.updatePanelContext('duties', { ...current, dutyId: null, lane: null, focusPositionId: null, sourceRelationId: null })
-        }
-      }} />)}
-
       {directoryDialog?.type === 'add-employee' && (
         renderGlobalOverlay(<AddEmployeeDialog
           departments={departments}

@@ -3367,45 +3367,6 @@ button.directory-detail__assignment-department-link:not(.is-static):focus-visibl
   cursor: pointer;
 }
 
-.panel-edit-button {
-  min-width: 64px;
-  height: 32px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  padding: 0 10px;
-  border: 1px solid #d8e0ef;
-  border-radius: 8px;
-  color: var(--blue-deep);
-  background: #f7f9ff;
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1;
-  cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
-}
-
-.panel-edit-button:hover {
-  border-color: #b8c8f7;
-  background: var(--blue-soft);
-}
-
-.panel-edit-button:focus-visible {
-  border-color: var(--blue);
-  background: var(--blue-soft);
-  outline: 2px solid #91aaff;
-  outline-offset: 2px;
-}
-
-.panel-edit-button:disabled {
-  color: #9aa4b2;
-  border-color: #e2e6ec;
-  background: #f5f6f8;
-  cursor: not-allowed;
-  opacity: 0.8;
-}
-
 .directory-panel__meta .panel-dismiss-button,
 .inspector__header .panel-dismiss-button,
 .role-risk-panel__header .panel-dismiss-button {
@@ -3570,17 +3531,6 @@ button.directory-detail__assignment-department-link:not(.is-static):focus-visibl
     flex-basis: 44px;
     width: 44px;
     height: 44px;
-  }
-
-  .panel-edit-button {
-    min-width: 44px;
-    width: 44px;
-    height: 44px;
-    padding: 0;
-  }
-
-  .panel-edit-button__text {
-    display: none;
   }
 
   .directory-panel__header {

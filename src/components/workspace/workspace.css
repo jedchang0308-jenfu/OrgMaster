@@ -250,7 +250,6 @@
   .governance-assignment-form { grid-template-columns: 1fr; }
   .governance-section-heading { align-items: flex-start; }
   .governance-heading-actions { flex-wrap: wrap; }
-  .governance-dialog-summary { grid-template-columns: 1fr; }
   .governance-error { align-items: flex-start; flex-direction: column; }
   .governance-privileged__header,
   .governance-privileged__subheading { align-items: flex-start; flex-direction: column; }
