@@ -1,4 +1,4 @@
-import { DROP_CANDIDATE_EXIT_RADIUS, sameDropCandidate, type DropCandidate } from './drag'
+import { DROP_CANDIDATE_EXIT_RADIUS, sameDropCandidate, type DragNode, type DropCandidate } from './drag'
 import type { Point } from './types'
 
 export const POSITION_DRAG_THRESHOLD = 6
@@ -111,15 +111,18 @@ export interface PositionYSnapResult {
 
 export function snapPositionY(
   y: number,
-  nodes: Array<{ id: string; position: Point }>,
+  nodes: DragNode[],
   movingId: string,
 ): PositionYSnapResult {
-  const nearest = nodes
-    .filter((node) => node.id !== movingId)
-    .map((node) => ({ node, distance: Math.abs(node.position.y - y) }))
-    .sort((first, second) => first.distance - second.distance || first.node.id.localeCompare(second.node.id))[0]
-
-  return nearest && nearest.distance <= POSITION_Y_SNAP_RADIUS
-    ? { y: nearest.node.position.y, targetId: nearest.node.id }
-    : { y, targetId: null }
+  let nearest: DragNode | undefined
+  let distance = POSITION_Y_SNAP_RADIUS
+  for (const node of nodes) {
+    if (node.id === movingId) continue
+    const delta = Math.abs(node.position.y - y)
+    if (delta < distance || (delta === distance && (!nearest || node.id.localeCompare(nearest.id) < 0))) {
+      nearest = node
+      distance = delta
+    }
+  }
+  return nearest ? { y: nearest.position.y, targetId: nearest.id } : { y, targetId: null }
 }

@@ -7,6 +7,7 @@ import { isDescendantById, parentOf } from './organizationHierarchy'
 import type { ChildrenAxis, HierarchyNode, OrgMember, Point } from './types'
 
 type HierarchyInput = HierarchyNode | OrgMember
+export type DragNode = { id: string; position: Point }
 
 export type DropCandidate =
   | {
@@ -32,7 +33,6 @@ interface DropZone {
     width: number
     height: number
   }
-  priority: number
 }
 
 const CHILD_ZONE_INSET_X = ORG_NODE_WIDTH * 0.28
@@ -70,7 +70,6 @@ function createChildZone(targetId: string, position: Point): DropZone {
       width: ORG_NODE_WIDTH - CHILD_ZONE_INSET_X * 2,
       height: ORG_NODE_HEIGHT - CHILD_ZONE_INSET_Y * 2,
     },
-    priority: 0,
   }
 }
 
@@ -78,7 +77,7 @@ function createSiblingZone(
   parentId: string | null,
   insertIndex: number,
   siblings: HierarchyInput[],
-  nodeById: Map<string, { position: Point }>,
+  nodeById: Map<string, DragNode>,
   childrenAxis: ChildrenAxis,
 ): DropZone | null {
   const before = siblings[insertIndex - 1]
@@ -103,7 +102,6 @@ function createSiblingZone(
         width: SLOT_WIDTH,
         height: ORG_NODE_HEIGHT + SLOT_CROSS_PADDING * 2,
       },
-      priority: 1,
     }
   }
 
@@ -122,19 +120,19 @@ function createSiblingZone(
       width: ORG_NODE_WIDTH + SLOT_CROSS_PADDING * 2,
       height: SLOT_WIDTH,
     },
-    priority: 1,
   }
 }
 
 function buildDropZones(
   draggedId: string,
-  nodes: Array<{ id: string; position: Point }>,
+  nodes: DragNode[],
   members: HierarchyInput[],
 ) {
   const nodeById = new Map(nodes.map((node) => [node.id, node]))
   const memberById = new Map(members.map((member) => [member.id, member]))
   const zones: DropZone[] = []
 
+  // Equal distances keep the first zone, so child targets must precede sibling slots.
   for (const node of nodes) {
     if (node.id === draggedId || isDescendantById(memberById, node.id, draggedId)) continue
     zones.push(createChildZone(node.id, node.position))
@@ -166,28 +164,37 @@ export function getDropCandidateDistance(
   point: Point,
   candidate: DropCandidate,
   draggedId: string,
-  nodes: Array<{ id: string; position: Point }>,
+  nodes: DragNode[],
   members: HierarchyInput[],
 ) {
   const zone = buildDropZones(draggedId, nodes, members).find(zone => sameDropCandidate(zone.candidate, candidate))
   return zone ? distanceToRect(point, zone.rect) : null
 }
 
+export function evaluateDropCandidates(
+  point: Point,
+  draggedId: string,
+  nodes: DragNode[],
+  members: HierarchyInput[],
+  active: DropCandidate | null,
+) {
+  let match: DropCandidateMatch | null = null
+  let activeDistance: number | null = null
+  for (const { candidate, rect } of buildDropZones(draggedId, nodes, members)) {
+    const distance = distanceToRect(point, rect)
+    if (active && activeDistance === null && sameDropCandidate(candidate, active)) activeDistance = distance
+    if (distance <= MAGNET_RADIUS && (!match || distance < match.distance)) {
+      match = { candidate, distance }
+    }
+  }
+  return { match, activeDistance }
+}
+
 export function findDropCandidate(
   point: Point,
   draggedId: string,
-  nodes: Array<{ id: string; position: Point }>,
+  nodes: DragNode[],
   members: HierarchyInput[],
 ): DropCandidateMatch | null {
-  const matches = buildDropZones(draggedId, nodes, members)
-    .map((zone) => ({
-      candidate: zone.candidate,
-      distance: distanceToRect(point, zone.rect),
-      priority: zone.priority,
-    }))
-    .filter((match) => match.distance <= MAGNET_RADIUS)
-    .sort((a, b) => a.distance - b.distance || a.priority - b.priority)
-
-  const match = matches[0]
-  return match ? { candidate: match.candidate, distance: match.distance } : null
+  return evaluateDropCandidates(point, draggedId, nodes, members, null).match
 }

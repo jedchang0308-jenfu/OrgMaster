@@ -15,6 +15,14 @@ function nodesFromLayout(members = hierarchy) {
 }
 
 describe('drop candidate slots', () => {
+  it('prefers the first child over a tied sibling slot', () => {
+    const roots = hierarchy.slice(0, 2).map(node => ({ ...node, parentId: null }))
+    const nodes = roots.map(({ id }) => ({ id, position: { x: 0, y: 0 } }))
+    const point = { x: ORG_NODE_WIDTH / 2, y: ORG_NODE_HEIGHT / 2 }
+    const hit = findDropCandidate(point, 'moving', nodes, roots)
+    expect(hit?.candidate).toEqual({ type: 'child', targetId: roots[0].id })
+  })
+
   it('excludes a moving branch even when its intermediate position is hidden', () => {
     const [parent, child, grandchild] = hierarchy
     const members = [

@@ -51,9 +51,10 @@ import { PositionContextMenu } from './components/PositionContextMenu'
 import { OrgNode, type OrgFlowNode } from './components/OrgNode'
 import { OrgChartLayers } from './components/OrthogonalEdge'
 import {
+  evaluateDropCandidates,
   findDropCandidate,
-  getDropCandidateDistance,
   sameDropCandidate,
+  type DragNode,
   type DropCandidate,
 } from './drag'
 import {
@@ -197,7 +198,7 @@ interface DragPreview {
 }
 
 interface PositionDragGeometry {
-  nodes: Array<{ id: string; position: Point }>
+  nodes: DragNode[]
   hierarchyNodes: HierarchyNode[]
 }
 
@@ -2246,79 +2247,56 @@ function ProtectedApp() {
         }
     const nextOffset = calculateDragOffset(point, origin, grabOffset)
     positionDragRef.current = updatePositionDragPointer(interaction, point)
-    const isTreeYDrag = !levelOrderPreview
-      && organizationLayout.mode === 'tree'
-      && isVerticalPositionDrag(nextOffset)
-    const match = isTreeYDrag
-      ? null
-      : findDropCandidate(point, draggedNode.id, geometry.nodes, geometry.hierarchyNodes)
+    const treeLayout = !levelOrderPreview && organizationLayout.mode === 'tree'
+    const { phase, candidate, stableSince } = interaction
+    const { match, activeDistance } = treeLayout && isVerticalPositionDrag(nextOffset)
+      ? { match: null, activeDistance: null }
+      : evaluateDropCandidates(point, draggedNode.id, geometry.nodes, geometry.hierarchyNodes, candidate)
     if (!match) {
       clearDragPreviewTimer()
-      const activeCandidate = positionDragRef.current.candidate
-      if (!isTreeYDrag
-        && positionDragRef.current.phase === 'previewed'
-        && activeCandidate) {
-        const distance = getDropCandidateDistance(point, activeCandidate, draggedNode.id, geometry.nodes, geometry.hierarchyNodes)
-        if (shouldRetainDropPreview(distance)) return
-      }
+      if (phase === 'previewed' && shouldRetainDropPreview(activeDistance)) return
       positionDragRef.current = clearPositionDragCandidate(positionDragRef.current)
       setDragPreview(null)
       setAssignmentNotice('')
-      if (!levelOrderPreview && organizationLayout.mode === 'tree') {
+      if (treeLayout) {
         const snapped = snapPositionY(origin.y + nextOffset.y, geometry.nodes, draggedNode.id)
         setDragVisualOffset((current) => {
           const adjusted = { x: 0, y: snapped.y - origin.y }
           return sameOptionalPoint(current ?? undefined, adjusted) ? current : adjusted
         })
         setDragSnapTargetId(snapped.targetId)
-      } else {
-        setDragVisualOffset((current) => sameOptionalPoint(current ?? undefined, nextOffset) ? current : nextOffset)
-        setDragSnapTargetId(null)
+        return
       }
-      return
     }
 
     setDragVisualOffset((current) => sameOptionalPoint(current ?? undefined, nextOffset) ? current : nextOffset)
     setDragSnapTargetId(null)
+    if (!match) return
 
-    const activeCandidate = positionDragRef.current.candidate
-    if (activeCandidate && !sameDropCandidate(activeCandidate, match.candidate)) {
-      const activeDistance = getDropCandidateDistance(
-        point,
-        activeCandidate,
-        draggedNode.id,
-        geometry.nodes,
-        geometry.hierarchyNodes,
-      )
-      if (activeDistance !== null && match.distance + CANDIDATE_SWITCH_MARGIN >= activeDistance) return
-    }
-
-    if (positionDragRef.current.phase === 'previewed'
-      && sameDropCandidate(positionDragRef.current.candidate, match.candidate)) return
+    const sameCandidate = sameDropCandidate(candidate, match.candidate)
+    if (!sameCandidate && activeDistance !== null && match.distance + CANDIDATE_SWITCH_MARGIN >= activeDistance) return
+    if (sameCandidate && phase === 'previewed') return
 
     const now = performance.now()
-    if (positionDragRef.current.phase === 'candidate-pending'
-      && sameDropCandidate(positionDragRef.current.candidate, match.candidate)) {
-      if (now - (positionDragRef.current.stableSince ?? now) < PREVIEW_STABLE_MS) return
-      clearDragPreviewTimer()
+    const pending = sameCandidate && phase === 'candidate-pending'
+    if (pending && now - (stableSince ?? now) < PREVIEW_STABLE_MS) return
+    clearDragPreviewTimer()
+    if (pending) {
       previewPositionCandidate(draggedNode.id, match.candidate)
       return
-    } else {
-      clearDragPreviewTimer()
-      positionDragRef.current = setPendingPositionDragCandidate(positionDragRef.current, match.candidate, now)
-      setDragPreview(null)
-      setAssignmentNotice('')
-      dragPreviewTimerRef.current = window.setTimeout(() => {
-        dragPreviewTimerRef.current = null
-        previewPositionCandidate(draggedNode.id, match.candidate)
-      }, PREVIEW_STABLE_MS)
-      return
     }
+    positionDragRef.current = setPendingPositionDragCandidate(positionDragRef.current, match.candidate, now)
+    setDragPreview(null)
+    setAssignmentNotice('')
+    dragPreviewTimerRef.current = window.setTimeout(() => {
+      dragPreviewTimerRef.current = null
+      previewPositionCandidate(draggedNode.id, match.candidate)
+    }, PREVIEW_STABLE_MS)
   }, [clearDragPreviewTimer, hierarchyNodes, levelOrderPreview, nodes, organizationLayout.mode, previewPositionCandidate, screenToFlowPosition])
 
   const onNodeDragStop: OnNodeDrag<OrgFlowNode> = useCallback((event, draggedNode) => {
     clearDragPreviewTimer()
-    if (!workspaceMutationAllowedRef.current) {
+    const clearDrag = () => {
       positionDragRef.current = resetPositionDrag()
       positionDragGeometryRef.current = null
       dragOriginRef.current = null
@@ -2327,8 +2305,8 @@ function ProtectedApp() {
       setDragVisualOffset(null)
       setDragSnapTargetId(null)
       setDragPreview(null)
-      return
     }
+    if (!workspaceMutationAllowedRef.current) return clearDrag()
     const interaction = positionDragRef.current
     const origin = dragOriginRef.current ?? draggedNode.position
     const grabOffset = dragGrabOffsetRef.current ?? { x: ORG_NODE_WIDTH / 2, y: ORG_NODE_HEIGHT / 2 }
@@ -2354,14 +2332,7 @@ function ProtectedApp() {
     const yOverride = isTreeYDrag && !result
       ? snapPositionY(releasePoint.y - grabOffset.y, geometry.nodes, draggedNode.id)
       : null
-    positionDragRef.current = resetPositionDrag()
-    positionDragGeometryRef.current = null
-    dragOriginRef.current = null
-    dragGrabOffsetRef.current = null
-    setDraggingId(null)
-    setDragVisualOffset(null)
-    setDragSnapTargetId(null)
-    setDragPreview(null)
+    clearDrag()
     setAssignmentNotice('')
     if (result?.status === 'applied') {
       setOrganizationIssue(null)
