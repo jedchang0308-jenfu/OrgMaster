@@ -66,7 +66,7 @@ OrgMaster 成為外部 Application Role 的集中指派治理端，但不成為�
 - `Human Confirmed / 2026-08-27`：每個外部系統自行擁有 Application Role、Permission、Role-Permission mapping 與領域審核政策。
 - `Human Confirmed`：OrgMaster 擁有 principal mapping、employee-to-role assignment、scope、有效期間、撤銷／重新啟用、角色代理、指派發布與 governance-change audit。
 - `Human Confirmed / 2A retained`：正式身分使用共用 IAM 的不可變 `issuer + subject UID`；OrgMaster 不保存密碼或 MFA secret。
-- `Human Confirmed`：目前只修改 OrgMaster；`C:\VIBE CODING\AI_PDM` 保持不變。
+- `Human Confirmed`：目前只修改 OrgMaster；`【AI_PDM 專案根目錄】` 保持不變。
 - `Intentional Replacement`：ADR-007 已取代 ADR-004／DEV-027 對「OrgMaster 可編輯外部 role／permission／領域 approval policy」的目標權威；歷史 local V1 delivery 不回寫。
 
 ## 3. Spec Impact Preflight
@@ -374,7 +374,7 @@ Future integration 的目的，是讓外部應用提供權威 catalog，並消�
 
 ## 19. Repository and File Boundary
 
-Canonical repo：`C:\VIBE CODING\OrgMaster`
+Canonical repo：`【OrgMaster 專案根目錄】`
 Git branch：`master`
 Baseline：以 RD 開始當下的 working tree 為 source of truth；目前不是 clean baseline，多個既有 DEV 共享 `App.tsx`、governance server／UI 與文件。
 
@@ -413,7 +413,7 @@ Baseline：以 RD 開始當下的 working tree 為 source of truth；目前不�
 
 ### 19.3 Explicit denylist
 
-- `C:\VIBE CODING\AI_PDM\**`：只讀 source reference；不得修改、格式化、產生 migration 或測試資料。
+- `【AI_PDM 專案根目錄】\**`：只讀 source reference；不得修改、格式化、產生 migration 或測試資料。
 - organization V5／workspace、duty、management-method product files：除 `App.tsx` 傳 prop 外不得修改。
 - `vite.config.ts`、`package.json`、lockfile、hosting／infra／credential：本 DEV 不需要變更。
 - `data/orgmaster-governance.v1*.json`：runtime migration 只能讀取；不得由 RD 手工編輯或提交。
@@ -787,7 +787,7 @@ QC 依 `ai-doc/qa/DEV-037-external-role-assignment-validation-plan.md` 凍結的
 
 - 本次 Implementation Ready文件不 stage、commit、push或建立 branch；RD開始時需再次記錄 `git status --short`，把 allowlist內既有 dirty內容視為受保護 baseline。
 - per-slice只修改第 19 節 allowlist；發現同檔無法區分的其他任務變更時停止該檔並回報，不用 reset解決。
-- AI-PDM 在 RD前後各記錄 `git -C "C:\VIBE CODING\AI_PDM" status --short` 與兩個 source ref diff；before／after必須完全相同。本文件的 source hash只證明 2026-08-27唯讀盤點，不授權同步。
+- AI-PDM 在 RD前後各記錄 `git -C "$env:ORGMASTER_DEV057_PDM_ROOT" status --short` 與兩個 source ref diff；before／after必須完全相同。本文件的 source hash只證明 2026-08-27唯讀盤點，不授權同步。
 - 變更觸及 local runtime與 local V2 data migration，但不新增 dependency、hosting、provider或 production env。QA isolation env只在 development生效。
 - `RD Implementation Ready` 不等於 Release Ready。若後續要 deploy／release、正式 IAM／DB或 AI-PDM integration，必須進 release／integration gate；本文件不提供 production backup、rollback或 smoke命令。
 

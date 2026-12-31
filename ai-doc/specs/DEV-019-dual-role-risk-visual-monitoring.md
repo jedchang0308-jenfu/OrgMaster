@@ -284,10 +284,10 @@ interface PositionRiskVisualState {
 
 ### 9.1 Repo 與變更邊界
 
-- 工作區：`C:\VIBE CODING\OrgMaster`。此目錄目前不是 Git repository，因此 RD 以本節的明確檔案清單控制修改範圍，不能以 git status 作為唯一邊界證據。
+- 工作區：`【OrgMaster 專案根目錄】`。此目錄目前不是 Git repository，因此 RD 以本節的明確檔案清單控制修改範圍，不能以 git status 作為唯一邊界證據。
 - 不新增 npm dependency；沿用 React、Vitest、React Flow 與 lucide-react。
 - V2 fallback 與 V3 主文件的既有職位 Role 映射需保持一致；本次修復同步修正 `設計專員`、`行政總務` 的錯誤總經理 Role 參照。
-- 不修改 protected runtime `C:\VIBE CODING\ProJED\ProJED`，也不占用、停止或清理 `127.0.0.1:4173`。
+- 不修改 protected runtime `【ProJED 專案根目錄】`，也不占用、停止或清理 `127.0.0.1:4173`。
 
 | 類型 | 檔案 | 具體責任 |
 |---|---|---|

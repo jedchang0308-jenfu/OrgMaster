@@ -24,14 +24,14 @@
 日期：2026-09-11
 來源 ID：`USER-2026-08-30-JENFU-PLATFORM-HCS-4A-5A-6B`、`USER-2026-08-30-JENFU-PLATFORM-HCS-ROLE-RESET-CUTOVER-ADMIN-SCOPE`、`USER-2026-08-30-JENFU-PLATFORM-HCS-PRESTAGE-PILOT-LEGACY-OBSERVATION`、`USER-2026-08-30-JENFU-PLATFORM-HCS-SUPERADMIN-ZERO-TOLERANCE-OBSERVATION-WINDOW`、`USER-2026-09-01-JENFU-ACCOUNT-TAXONOMY-1B-2A-3D`、`USER-2026-09-01-DEV040-ONE-TIME-DIRECT-UUIDV7-REKEY-EXCEPTION`
 父開發點：DEV-037
-跨 repository 交付：`C:\VIBE CODING\Jenfu-Management-system\ai-doc\dev_task.md` 的 DEV-001／DEV-004～009
+跨 repository 交付：`【Jenfu-Platform 專案根目錄】\ai-doc\dev_task.md` 的 DEV-001／DEV-004～009
 架構決策：`ai-doc/decisions/ADR-007-external-role-catalog-assignment-boundary.md` 2026-08-30 amendment
 
 ## 2026-09-03 DEV-010 Physical-Topology Successor Notice
 
 - 本契約的OrgMaster domain、identity、role assignment、entitlement、fail-closed與existing-user reconciliation語意不變，既有local／isolated證據仍可使用。
-- 三系統共用資料庫的physical target與schema end state由Platform [DEV-010 direct spec](../../../Jenfu-Management-system/ai-doc/specs/DEV-010-three-system-database-consolidation-contract.md)接管：現有`orgmaster`及私有`access_governance`物件映射至`orgmaster_core`；跨app `organization`與publication views映射至`orgmaster_contract`，consumer遷移完成前保留compatibility adapters。
-- DEV-010的Platform-only `010-N1A`與三repo `010-N2`均達RD Implementation Ready；N1A只寫`jenfu_infra` bootstrap ledger，不建立OrgMaster migration receipt。OrgMaster app ledger、010 migration、required producer signatures、fixture與single-pool contract由N2C package負責，須先取得N1A 10 unit＋30 QC PASS並完成N2A freeze才可實作。[DEV-010 QA／QC plan](../../../Jenfu-Management-system/ai-doc/qa/DEV-010-three-system-database-consolidation-validation-plan.md)的N2 fixed 48案尚未執行，N1B 10案與R1 15案仍未授權。因此DEV-040 production switch與DEV-006 S4B不得沿舊AI-PDM-named target或尚未驗證的新target直接執行。
+- 三系統共用資料庫的physical target與schema end state由Platform [DEV-010 direct spec](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/99f37e82ee1c72a6c7b8525d4567c50d8b8785c0/ai-doc/specs/DEV-010-three-system-database-consolidation-contract.md)接管：現有`orgmaster`及私有`access_governance`物件映射至`orgmaster_core`；跨app `organization`與publication views映射至`orgmaster_contract`，consumer遷移完成前保留compatibility adapters。
+- DEV-010的Platform-only `010-N1A`與三repo `010-N2`均達RD Implementation Ready；N1A只寫`jenfu_infra` bootstrap ledger，不建立OrgMaster migration receipt。OrgMaster app ledger、010 migration、required producer signatures、fixture與single-pool contract由N2C package負責，須先取得N1A 10 unit＋30 QC PASS並完成N2A freeze才可實作。[DEV-010 QA／QC plan](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/99f37e82ee1c72a6c7b8525d4567c50d8b8785c0/ai-doc/qa/DEV-010-three-system-database-consolidation-validation-plan.md)的N2 fixed 48案尚未執行，N1B 10案與R1 15案仍未授權。因此DEV-040 production switch與DEV-006 S4B不得沿舊AI-PDM-named target或尚未驗證的新target直接執行。
 
 ## 1. Outcome
 
@@ -131,7 +131,7 @@ AI-PDM 已具備可遷移的 identity bridge：
 6. Position改名不改Role／Permission。position-based assignment的source Position assignment結束時，該entitlement立即不再effective並失效session／cache；manual assignment不連帶撤銷。
 7. Policy變更不回寫歷史published assignment，只建立新建議與需複核清單。current phase不啟用自動provisioning；任何未來低風險自動化需另過Human Decision Gate。
 
-完整跨系統契約與效用比較以[Jenfu Platform DEV-005](../../../Jenfu-Management-system/ai-doc/specs/DEV-005-position-derived-application-role-assignment.md)為準。
+完整跨系統契約與效用比較以[Jenfu Platform DEV-005](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/99f37e82ee1c72a6c7b8525d4567c50d8b8785c0/ai-doc/specs/DEV-005-position-derived-application-role-assignment.md)為準。
 
 ### 5.3 Staged authority cutover
 
@@ -300,7 +300,7 @@ legacy role在正常`orgmaster-authority`下只讀且零authorization read。自
 
 ## 14. QA／QC and Evidence Contract
 
-跨系統驗證計畫為 [Jenfu Management System DEV-001 QA／QC](../../../Jenfu-Management-system/ai-doc/qa/DEV-001-phase1-platform-integration-validation-plan.md)。OrgMaster至少須提供：
+跨系統驗證計畫為 [Jenfu Management System DEV-001 QA／QC](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/99f37e82ee1c72a6c7b8525d4567c50d8b8785c0/ai-doc/qa/DEV-001-phase1-platform-integration-validation-plan.md)。OrgMaster至少須提供：
 
 - normal role-governance entry與desktop mutation／mobile read-only evidence；
 - app-scoped allow、cross-app deny、self-elevation deny與super-admin override evidence；
@@ -314,7 +314,7 @@ DEV-037 local-only evidence只作regression baseline，不可替代DEV-040 fresh
 
 ## 15. Cross-repository Authority
 
-跨系統欄位、Session、Portal、AI-PDM enforcement、delivery slices與總體acceptance以 [Jenfu Management System DEV-001主契約](../../../Jenfu-Management-system/ai-doc/specs/DEV-001-phase1-platform-integration-contract.md) 為準；本文件是OrgMaster直接契約。若兩者出現相反語意，停止implementation並回PM／ADR，不以較新的commit時間自行覆寫。
+跨系統欄位、Session、Portal、AI-PDM enforcement、delivery slices與總體acceptance以 [Jenfu Management System DEV-001主契約](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/99f37e82ee1c72a6c7b8525d4567c50d8b8785c0/ai-doc/specs/DEV-001-phase1-platform-integration-contract.md) 為準；本文件是OrgMaster直接契約。若兩者出現相反語意，停止implementation並回PM／ADR，不以較新的commit時間自行覆寫。
 
 ## 16. Stop Conditions and Re-entry
 
@@ -330,11 +330,11 @@ DEV-037 local-only evidence只作regression baseline，不可替代DEV-040 fresh
 
 `040-ID1A／040-ID1B`目前為`Local Implementation Complete / Targeted QA-QC PASS`。ID1A固定非UUIDv7 Employee一次性direct rekey、有效UUIDv7保留、reference closure與單一V8 baseline；ID1B固定account taxonomy、redacted projection、owner baseline與跨repo IAR v2 generator。RD成果僅限local／isolated gate；不得停用`info@`、建立production identity link、發布role、切repository／authority、改traffic或deploy。
 
-下游consumer contract為[Platform DEV-006第13節](../../../Jenfu-Management-system/ai-doc/specs/DEV-006-cloud-sql-orgmaster-persistence-implementation.md)：ID1B依第20.4～20.6節擁有projection、AI-PDM read-only reconciliation與IAR v2 receipt；Platform DEV-006 `006-S4A`只vendor receipt schema並驗證hash／freshness／PASS，再與PCR組合。DEV-006不得讀projection、推測taxonomy、建立Employee或寫OrgMaster資料。
+下游consumer contract為[Platform DEV-006第13節](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/99f37e82ee1c72a6c7b8525d4567c50d8b8785c0/ai-doc/specs/DEV-006-cloud-sql-orgmaster-persistence-implementation.md)：ID1B依第20.4～20.6節擁有projection、AI-PDM read-only reconciliation與IAR v2 receipt；Platform DEV-006 `006-S4A`只vendor receipt schema並驗證hash／freshness／PASS，再與PCR組合。DEV-006不得讀projection、推測taxonomy、建立Employee或寫OrgMaster資料。
 
 ## 17. DEV-004 OrgMaster Auth Adapter Implementation Boundary
 
-使用者選擇平台引導題`11B`，共同IAM／app-local session先於完整Cloud SQL persistence切片進入Implementation Readiness。跨repo權威為 [Jenfu Platform DEV-004實作契約](../../../Jenfu-Management-system/ai-doc/specs/DEV-004-common-iam-app-local-session-implementation.md)；本節只固定OrgMaster app-owned影響：
+使用者選擇平台引導題`11B`，共同IAM／app-local session先於完整Cloud SQL persistence切片進入Implementation Readiness。跨repo權威為 [Jenfu Platform DEV-004實作契約](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/99f37e82ee1c72a6c7b8525d4567c50d8b8785c0/ai-doc/specs/DEV-004-common-iam-app-local-session-implementation.md)；本節只固定OrgMaster app-owned影響：
 
 - 建立production-capable Node BFF／static server，讓既有Vite middleware factory可同時註冊於dev與production entry；`vite preview`不得作production runtime。
 - auth middleware必須先於document／workspace／governance／management-method API，除auth mode／Firebase exchange外，未驗證request在任何business data read前即deny。
@@ -859,7 +859,7 @@ ADR判定：ADR-007已記錄`040-ID1 One-time Rekey Amendment`。本次ID1A／ID
 
 分類：`Human Confirmed / Compatible V3 Upgrade / RD Implementation Complete / Local-Isolated Targeted QA-QC PASS / Production Release Gated`
 
-跨repo authority為[Platform DEV-005](../../../Jenfu-Management-system/ai-doc/specs/DEV-005-position-derived-application-role-assignment.md)第14～27節；本節固定OrgMaster直接實作，不重複改變AI-PDM Role-to-Permission authority。
+跨repo authority為[Platform DEV-005](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/99f37e82ee1c72a6c7b8525d4567c50d8b8785c0/ai-doc/specs/DEV-005-position-derived-application-role-assignment.md)第14～27節；本節固定OrgMaster直接實作，不重複改變AI-PDM Role-to-Permission authority。
 
 ### 21.1 Target outcome and compatibility
 
@@ -871,7 +871,7 @@ ADR判定：ADR-007已記錄`040-ID1 One-time Rekey Amendment`。本次ID1A／ID
 
 ### 21.2 Exact V3 model
 
-`GovernancePolicyDataV3`新增`positionRolePolicies`、`applicationPositionAdoptions`與`managementGrants`；`GovernanceRoleAssignmentV3`新增`basis=manual|position_adoption`、`subjectKind=employee|principal`、`targetPrincipalId`、`sources[]`、external metadata與created audit snapshot。`PositionRolePolicyV1`是recommendation；`ApplicationPositionAdoptionV1`是AI-PDM app-scoped採用，兩者不得共用status／version／audit。Target V3沒有per-employee recommendation ID／accept／dismiss decision或legacy basis；未上線local foundation在`005-S2`前刪除／重構，fixture直接重建，不建立production migration相容層。若`040-ID1B`已實作，V3同時保留第20.4節`principalAdmissions`契約。完整欄位見Platform direct spec第17節與[角色能力UI契約](../../../Jenfu-Management-system/ai-doc/specs/DEV-005-ai-pdm-role-capability-ui.md)。
+`GovernancePolicyDataV3`新增`positionRolePolicies`、`applicationPositionAdoptions`與`managementGrants`；`GovernanceRoleAssignmentV3`新增`basis=manual|position_adoption`、`subjectKind=employee|principal`、`targetPrincipalId`、`sources[]`、external metadata與created audit snapshot。`PositionRolePolicyV1`是recommendation；`ApplicationPositionAdoptionV1`是AI-PDM app-scoped採用，兩者不得共用status／version／audit。Target V3沒有per-employee recommendation ID／accept／dismiss decision或legacy basis；未上線local foundation在`005-S2`前刪除／重構，fixture直接重建，不建立production migration相容層。若`040-ID1B`已實作，V3同時保留第20.4節`principalAdmissions`契約。完整欄位見Platform direct spec第17節與[角色能力UI契約](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/99f37e82ee1c72a6c7b8525d4567c50d8b8785c0/ai-doc/specs/DEV-005-ai-pdm-role-capability-ui.md)。
 
 OrgMaster只接受AI-PDM active catalog，並使用每個entry的`role_definition_hash`驗證recommendation policy與permission preview：internal roles為`workspace=company-jenfu`；external specialist固定manual direct、exact project且必填另一位active internal sponsor／review date／finite hard expiry，其active Employee identity anchor必須`departmentIds=[]`、`primaryAssignmentId=null`且無active Position assignment，不進內部組織樹或recommendation；system admin為`principal` subject、exact active `human_privileged` target及global scope，固定manual direct且禁止recommendation／delegation／self-assignment。一般內部role為`employee` subject且只投影active `human_personal` principal。`department` scope在Current phase拒絕；不得用Position／department名稱取代resource scope。assignment catalog version只作核准時provenance；active catalog仍有相同stable ID／code且subject／scope相容時，version不同本身不阻擋effective。missing／retired／code drift／subject-scope不相容deny，catalog unavailable回503，payload／lock／hash mismatch回409。
 
@@ -1003,7 +1003,7 @@ npm run qc:jms-dev-005:postgres      PASS（7／7）
 
 分類：`Human Confirmed / Compatible Reliability Amendment / RD Tech Lead Re-review PASS / RD Implementation Ready / Local S0～S3＋C1 Implemented / Targeted QA-QC PASS / Production Release Gated`
 
-跨repo authority為[Platform DEV-008](../../../Jenfu-Management-system/ai-doc/dev_task.md)。本節只固定OrgMaster bulk read、command receipt與isolated test runtime邊界；不改canonical assignment、recommended／adopted／assigned、effective entitlement或DEV-005 transaction語意。
+跨repo authority為[Platform DEV-008](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/99f37e82ee1c72a6c7b8525d4567c50d8b8785c0/ai-doc/dev_task.md)。本節只固定OrgMaster bulk read、command receipt與isolated test runtime邊界；不改canonical assignment、recommended／adopted／assigned、effective entitlement或DEV-005 transaction語意。
 
 ### 22.1 Bulk projection and authority time
 
@@ -1100,7 +1100,7 @@ DEV-008 core不新增`dev:local:no-browser`或Platform三repo launcher。OrgMast
 
 RD技術主管複審：`PASS after correction / P0=0 / P1=0`。本節以shared full-policy classifier取代分散五欄判斷，並以既有verified OrgMaster session＋provider `auth_time`取代未落地的獨立step-up receipt。
 
-跨repo authority為[Platform DEV-009](../../../Jenfu-Management-system/ai-doc/specs/DEV-009-system-admin-privileged-principal-governance.md)。本節只固定OrgMaster direct implementation；不改AI-PDM role／Permission ownership、不新增runtime同步HTTP dependency，也不推翻第21節的一般Role → Position → Employee流程。
+跨repo authority為[Platform DEV-009](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/99f37e82ee1c72a6c7b8525d4567c50d8b8785c0/ai-doc/specs/DEV-009-system-admin-privileged-principal-governance.md)。本節只固定OrgMaster direct implementation；不改AI-PDM role／Permission ownership、不新增runtime同步HTTP dependency，也不推翻第21節的一般Role → Position → Employee流程。
 
 ### 23.1 Product boundary and normal entry
 

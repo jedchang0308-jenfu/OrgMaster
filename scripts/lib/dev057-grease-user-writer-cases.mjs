@@ -1,3 +1,4 @@
+import path from 'node:path'
 import assert from 'node:assert/strict'
 import {readFile,mkdir,writeFile} from 'node:fs/promises'
 import {randomUUID,createHash} from 'node:crypto'
@@ -5,11 +6,14 @@ const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex
 export async function verifyGreaseUserWriter(fixture){
  const {admin,handle,human,check}=fixture
  assert.equal(handle.targetClass,'task-owned-local');assert.equal(handle.host,'127.0.0.1')
+ const nativeRoot = process.env.ORGMASTER_DEV057_GREASE_ROOT ?? path.resolve(import.meta.dirname, '../../../Grease-Trap-Design-System')
+ assert.ok(path.isAbsolute(nativeRoot), 'ORGMASTER_DEV057_GREASE_ROOT must be absolute')
+ const migrations = await Promise.all(['001_cases.sql','002_platform_sessions.sql','003_session_scope_audit.sql']
+   .map(file => readFile(path.join(nativeRoot, 'db/migrations', file), 'utf8')))
  const output=new URL('../../output/dev057-grease-writer-gate/',import.meta.url);await mkdir(output,{recursive:true})
  await admin.query('CREATE ROLE jenfu_grease_trap_migrator NOLOGIN; CREATE SCHEMA grease_trap_core; CREATE SCHEMA grease_trap_contract; GRANT USAGE ON SCHEMA grease_trap_core,grease_trap_contract TO jenfu_grease_trap_runtime; GRANT USAGE ON SCHEMA grease_trap_contract TO jenfu_orgmaster_migrator,jenfu_platform_migrator')
  // Load the native owner's existing fixture schema. Never arrange native core business rows.
- const nativeRoot=process.env.ORGMASTER_DEV057_GREASE_ROOT??'C:/Users/user/.codex/worktrees/60ca/Grease-Trap-Design-System'
- for(const file of ['001_cases.sql','002_platform_sessions.sql','003_session_scope_audit.sql'])await admin.query(await readFile(new URL('file:///'+nativeRoot+'/db/migrations/'+file),'utf8'))
+ for (const sql of migrations) await admin.query(sql)
  const runtime=human.runtime,actor={...human.actor,principalId:human.principalId}
  await runtime.query("SET statement_timeout='30s'")
  assert.equal((await runtime.query('SHOW plan_cache_mode')).rows[0].plan_cache_mode,'auto')

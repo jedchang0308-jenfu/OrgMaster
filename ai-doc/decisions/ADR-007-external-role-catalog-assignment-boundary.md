@@ -12,7 +12,7 @@
 
 ## 2026-11-05／11-06 平台管理權威與相容窗口
 
-本目標沿 [ORGMASTER/DEV-070](../specs/DEV-070-platform-super-admin-authority-contract.md)，總控權威為 clean Platform root `C:/VIBE CODING/.worktrees/Jenfu-Platform/dev022-platform-super-admin-20261105` 的 JENFU/DEV-022，原 `C:/VIBE CODING/Jenfu-Platform` 僅協調鏡本。使用者已明示指定 jedchang0308@jenfu.com.tw／張仕杰／JFS0005，於正式與真實地端沿同一 Google personal、最低真 AAL1（接受 AAL2）、中文姓名，完整實作至部署發布。原 Documents Only 階段不是產品已實作證明，也不限制該完整目標；前次回合聚焦開發文件，完整成果授權延續；目前已恢復同一目標的source、隔離驗證與draft PR工程，不把文件聚焦當作人類取消或持續禁止完整交付。
+本目標沿 [ORGMASTER/DEV-070](../specs/DEV-070-platform-super-admin-authority-contract.md)，總控權威為 clean Platform root `【Jenfu-Platform 任務根目錄】` 的 JENFU/DEV-022，原 `【Jenfu-Platform 專案根目錄】` 僅協調鏡本。使用者已明示指定 jedchang0308@jenfu.com.tw／張仕杰／JFS0005，於正式與真實地端沿同一 Google personal、最低真 AAL1（接受 AAL2）、中文姓名，完整實作至部署發布。原 Documents Only 階段不是產品已實作證明，也不限制該完整目標；前次回合聚焦開發文件，完整成果授權延續；目前已恢復同一目標的source、隔離驗證與draft PR工程，不把文件聚焦當作人類取消或持續禁止完整交付。
 
 OrgMaster 已發布 administration 是新 exact-Principal root/app-admin 任免的唯一權威；root 不從 Employee/email/domain 或既有 Org/PDM system-admin 推導，沒有 public first-login 自授入口，亦不要求指定人員另建 privileged persona。各 app 保留其能力定義與最終 server 判權；root 不取得 Cloud IAM、DB owner、Secret 或自動業務免驗權。
 
@@ -179,7 +179,7 @@ Google的授權模型允許同一managed user同時具有Cloud Identity Free與G
 6. Policy變更不回寫歷史published assignment，只建立新建議與需複核清單。current phase不啟用任何低風險Role全自動provisioning；未來如需自動化須另做Human Decision Gate、reconciliation與rollback。
 7. 對外effective assignment view維持既有V1欄位；管理UI另只透過app-scoped role capability projection取得必要的Position／Employee、recommended／adopted／assigned與source摘要。完整provenance／audit仍屬OrgMaster私有資料，不開放AI-PDM直接讀表。
 
-完整跨系統契約見[Jenfu Platform DEV-005](../../../Jenfu-Management-system/ai-doc/specs/DEV-005-position-derived-application-role-assignment.md)。`#效用理論`
+完整跨系統契約見[Jenfu Platform DEV-005](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/99f37e82ee1c72a6c7b8525d4567c50d8b8785c0/ai-doc/specs/DEV-005-position-derived-application-role-assignment.md)。`#效用理論`
 
 ### RD Implementation Ready refinement
 
@@ -211,7 +211,7 @@ Google的授權模型允許同一managed user同時具有Cloud Identity Free與G
 7. OrgMaster不可用時只凍結治理mutation。AI-PDM runtime只讀Tier-0 app-filtered effective entitlement，不同步呼叫OrgMaster HTTP；AI-PDM可永久顯示last-known-good holder snapshot，但必須標示authority資料時間且不得拿snapshot參與授權或mutation precondition。
 8. AI-PDM `system_admin`頁不顯示「尚未採用職位」或Position控制，只顯示「由 OrgMaster 管理」、redacted特權身分、資料時間與前往既有「角色指派」的導引。principal role計數單位是「特權身分 N 個」，不是自然人數。
 
-跨系統權威契約見[Jenfu Platform DEV-009](../../../Jenfu-Management-system/ai-doc/specs/DEV-009-system-admin-privileged-principal-governance.md)；OrgMaster direct implementation contract見DEV-040 §23。`009-S0～S4`已完成local／isolated implementation與targeted QA-QC；S1 PostgreSQL、S2 OrgMaster normal-path browser、S3 AI-PDM aggregate與S4 cross-repo均有frozen report／candidate SHA，S4另逐檔驗章S1～S3 receipt。此狀態不代表production schema已apply、真實principal／grant已建立、bootstrap、deploy或release已完成；下一步固定為`009-R1 Release Gate Required`。
+跨系統權威契約見[Jenfu Platform DEV-009](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/99f37e82ee1c72a6c7b8525d4567c50d8b8785c0/ai-doc/specs/DEV-009-system-admin-privileged-principal-governance.md)；OrgMaster direct implementation contract見DEV-040 §23。`009-S0～S4`已完成local／isolated implementation與targeted QA-QC；S1 PostgreSQL、S2 OrgMaster normal-path browser、S3 AI-PDM aggregate與S4 cross-repo均有frozen report／candidate SHA，S4另逐檔驗章S1～S3 receipt。此狀態不代表production schema已apply、真實principal／grant已建立、bootstrap、deploy或release已完成；下一步固定為`009-R1 Release Gate Required`。
 
 ## 2026-09-17 DEV-050 App-local Managed Login Amendment
 

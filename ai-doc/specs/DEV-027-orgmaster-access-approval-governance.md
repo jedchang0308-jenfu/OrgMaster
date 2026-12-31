@@ -273,7 +273,7 @@ completed local V1 simulator 可使用測試 fixture 或記憶體中的 ephemera
 
 開始修改產品程式前，必須：
 
-- 以 `C:\VIBE CODING\OrgMaster` 作 canonical source root；本目錄目前不是 Git worktree，因此 RD 必須以第 19 節 allowlist 保護檔案邊界，不得把未列檔案視為可改範圍。
+- 以 `【OrgMaster 專案根目錄】` 作 canonical source root；本目錄目前不是 Git worktree，因此 RD 必須以第 19 節 allowlist 保護檔案邊界，不得把未列檔案視為可改範圍。
 - 先執行第 21 節 baseline test／build；baseline 失敗即停止，不以 DEV-027 掩蓋既有錯誤。
 - 保持 OrgMaster-only execution boundary。
 
@@ -321,8 +321,8 @@ completed local V1 simulator 可使用測試 fixture 或記憶體中的 ephemera
 
 不得從另一 repo runtime import 或直接讀取 AI-PDM 檔案。RD 在 OrgMaster `aiPdmCatalog.ts` 保存唯讀 fixture，來源與基準為：
 
-- `C:\VIBE CODING\AI_PDM\src\lib\numbering-permission-codes.ts`，SHA-256 `0560A929FDA8D9123B65CDB51577F89C65E2EBA7CCD327454F403D9E1E647362`；完整複製當下 page／action code arrays。
-- `C:\VIBE CODING\AI_PDM\src\lib\pdm-approval-owner-route.ts`，SHA-256 `E0ADDE9998F7737324CB67D73EB60E93E0BC05EFD95EA3A84767C754E1C58986`；approval action fixture 固定為：
+- `【AI_PDM 專案根目錄】\src\lib\numbering-permission-codes.ts`，SHA-256 `0560A929FDA8D9123B65CDB51577F89C65E2EBA7CCD327454F403D9E1E647362`；完整複製當下 page／action code arrays。
+- `【AI_PDM 專案根目錄】\src\lib\pdm-approval-owner-route.ts`，SHA-256 `E0ADDE9998F7737324CB67D73EB60E93E0BC05EFD95EA3A84767C754E1C58986`；approval action fixture 固定為：
   - `numbering.candidate_bundle_review`
   - `numbering.candidate_publication_review`
   - `numbering.drawing_revision_lifecycle_review`
@@ -761,7 +761,7 @@ Management endpoints require `orgmaster.governance.manage`；publish／active-ve
 
 ## 20. Repo, module and file allowlist
 
-Canonical source root：`C:\VIBE CODING\OrgMaster`（非 Git worktree，本輪以檔案 allowlist 保護使用者內容）。
+Canonical source root：`【OrgMaster 專案根目錄】`（非 Git worktree，本輪以檔案 allowlist 保護使用者內容）。
 
 ### 20.1 New production modules
 
@@ -802,7 +802,7 @@ Canonical source root：`C:\VIBE CODING\OrgMaster`（非 Git worktree，本輪�
 - `data/orgmaster-governance.v1.json` 與 `.previous.json` 只能由 store 建立／更新，不手動編輯、不放進組織 workspace manifest。
 - Tests 只能用 `mkdtemp` 自己的 root；不得讀寫 canonical `data/`。
 
-除上述檔案、DEV-027 文件與 QA evidence 目錄外均為 out of scope。特別禁止修改 `src/types.ts`、`src/documentStorage.ts`、既有 V5 fixtures與 `C:\VIBE CODING\AI_PDM`。
+除上述檔案、DEV-027 文件與 QA evidence 目錄外均為 out of scope。特別禁止修改 `src/types.ts`、`src/documentStorage.ts`、既有 V5 fixtures與 `【AI_PDM 專案根目錄】`。
 
 ## 21. Migration, transaction and failure recovery
 

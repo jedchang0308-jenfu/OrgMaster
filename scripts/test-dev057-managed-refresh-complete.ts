@@ -10,7 +10,9 @@ import { readManagedRefreshImpactPrincipals } from '../server/orgmasterManagedRe
 import { withOrgmasterPdmRevocationClient, reconcileOrgmasterPdmPublications } from '../server/orgmasterPdmPublication'
 
 const root = process.cwd()
-const settings = JSON.parse(await readFile('C:/Users/user/.codex/worktrees/38a4/Jenfu-Platform/output/dev-015/target-login/settings.json', 'utf8'))
+const platform = resolve(process.env.DEV057_LOGIN_PLATFORM_ROOT ?? resolve(root, '../Jenfu-Platform'))
+const settings = JSON.parse(await readFile(resolve(platform, 'output/dev-015/target-login/settings.json'), 'utf8'))
+if (resolve(settings.roots.platform) !== platform) throw new Error('DEV057_PLATFORM_SOURCE_MISMATCH')
 const roots = { ...settings.roots, orgmaster: root }
 const { withTargetLoginFixture } = await import(pathToFileURL(resolve(roots.platform, 'scripts/lib/dev015-target-login-fixture.mjs')).href)
 const { createAdditionalAdministrationTargetFixture, drainAdministrationFixtureEvents } = await import(pathToFileURL(resolve(root, 'scripts/lib/dev070-administration-postgres-fixture.mjs')).href)

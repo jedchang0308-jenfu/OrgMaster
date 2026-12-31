@@ -8,7 +8,7 @@
 
 **12/14 前批結果。** [121 新入口完整驗收](#dev057-121-final)身分與兩份名單 180／180 相符，38 項時間判定中有 7 項成長率超標。僅 Platform 超管的原生命令另行補驗通過，前次逾時保留。[120 舊入口](#dev057-120-compat)分時測量，不能據此單獨歸因。[資格欄簡化](#dev057-121-ui)通過元件自查後，完整驗收為 32／38，見[七站連線上限及原批次](#dev057-seven-capacity)。草稿 #353 未合併、未發布。
 
-**P0 · ORGMASTER/DEV-057**　來源 ID [`JENFU/DEV-015#six-app-health`](../../../Jenfu-Platform/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#six-app-health)。依[共用量測與成長測試](../../../Jenfu-Platform/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#health-measurement)回填本站版本、樣本、失敗及未驗範圍。沿[相容、回復與退役條件](../../../Jenfu-Platform/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#health-retirement)獨立交付。本節為新一輪開發契約。 DEV-020 負責工作區，DEV-070 負責管理員資格，DEV-040 承接本專案發布工具。
+**P0 · ORGMASTER/DEV-057**　來源 ID [`JENFU/DEV-015#six-app-health`](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/99f37e82ee1c72a6c7b8525d4567c50d8b8785c0/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#six-app-health)。依[共用量測與成長測試](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/99f37e82ee1c72a6c7b8525d4567c50d8b8785c0/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#health-measurement)回填本站版本、樣本、失敗及未驗範圍。沿[相容、回復與退役條件](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/99f37e82ee1c72a6c7b8525d4567c50d8b8785c0/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#health-retirement)獨立交付。本節為新一輪開發契約。 DEV-020 負責工作區，DEV-070 負責管理員資格，DEV-040 承接本專案發布工具。
 
 **接手基線。** [#352](https://github.com/jedchang0308-jenfu/OrgMaster/pull/352) 已合併至 `e83b0c4`，[發布流程](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/49110529086) 完成。先核對含 113、114 的版本。沿用[兩輪 510 筆結果與測試入口](https://github.com/jedchang0308-jenfu/OrgMaster/blob/e83b0c4f37c7e8c9859d9bacb99a9d43ee4ecae0/ai-doc/specs/DEV-057-governance-read-performance.md#1213-第二輪完整清單與登入)。既有 Platform 身分的四組隔離測試，完整操作中位數 9.11 → 5.04 秒。清單請求開始前已經過 2.13–2.63 秒，清單 HTTP 另佔 2.48–2.67 秒。只改清單無法達成 2 秒目標。正式 AI-PDM 分頁 503 仍按[原始案例](#governance-503)獨立回歸。
 
@@ -92,7 +92,7 @@
 於乾淨候選工作樹使用 Node 24、PG18 及已安裝的專案依賴。唯讀引用 Platform 38a4 的固定雜湊備份和 73d8 候選的原生模組、依賴。執行一輪即可，無需啟動瀏覽器、既有服務或耐久測試。
 
 ```powershell
-node scripts/test-dev057-health.mjs C:/Users/user/.codex/worktrees/38a4/Jenfu-Platform concurrent 0 C:/Users/user/.codex/worktrees/73d8/Jenfu-Platform
+node scripts/test-dev057-health.mjs 【Jenfu-Platform 任務根目錄】 concurrent 0 【Jenfu-Platform 任務根目錄】
 ```
 
 [驗證入口](../../scripts/lib/dev057-concurrent-login.mts)獨立還原拋棄 PG，現行腳本套用 111–118。原 510 筆是治理清單筆數，現行工作區有 506 筆員工紀錄。備份中 500 個容量帳號使用專用 issuer，符合隔離 Firebase issuer 的 managed identity 只有 3 個。沿[成長樣本](../../scripts/test-dev057-current-governance.mjs)另建 10 組員工、Principal 與 provider pair，保留原有綁定。測試前置加一般 OrgMaster 任用，沒有管理權。以版本化帳號、Portal 身分和可見性、授權世代與 OrgMaster 登入資格逐一核對。前置不符時標記 `BLOCKED`，不縮小分母。
@@ -142,8 +142,8 @@ SQL 是單次配對。瀏覽器為 `health-1797199905777/after-journey-check/res
 **供獨立驗證的入口。** 兩工作樹須乾淨且前後版本不變。Node 24、已裝專案依賴、PG18、無視窗 Edge。38a4 僅提供原備份及 binding，73d8 提供實際載入的候選與相依。使用相同建置時沿用，前端來源有變更才在本站執行 `npm run build`。依序單獨執行，各自清理。下列為 118 指令。117 與 118 的完整計時均已執行，開發自查的 `journey-check` 單獨記錄。舊版 `growth/direct/platform` 只用於追溯早期 115。
 
 ```powershell
-$backup = 'C:/Users/user/.codex/worktrees/38a4/Jenfu-Platform'
-$candidate = 'C:/Users/user/.codex/worktrees/73d8/Jenfu-Platform'
+$backup = '【Jenfu-Platform 任務根目錄】'
+$candidate = '【Jenfu-Platform 任務根目錄】'
 node scripts/test-dev057-health.mjs $backup sparse 0 $candidate
 node scripts/test-dev057-health.mjs $backup profile
 node scripts/test-dev057-health.mjs $backup journeys 0 $candidate
@@ -292,8 +292,8 @@ node scripts/test-dev057-health.mjs $backup journeys 0 $candidate
 **交給 Luna。** 需 OrgMaster 及 73d8 Platform 均乾淨，Platform 已提交 119 消費端，38a4 僅提供原合成備份與綁定。交接時 73d8 的 `a862d3db` 另有未提交檔，故尚未執行 120 的跨站資格對照與完整登入。沿用 1b98 已建置的 `dist/index.html`（SHA-256 前綴 `3b749ee3dab4ec6c`），如更換建置輸入才重建。使用單一拋棄式 PG18、單一無視窗 Edge，依序執行。identity 與 profile 自查已完成，可沿用。後三項依主控安排，在同機低負載且輸入固定時執行，預留約 30 分鐘，屬安排估計。
 
 ```powershell
-$backup = 'C:/Users/user/.codex/worktrees/38a4/Jenfu-Platform'
-$candidate = 'C:/Users/user/.codex/worktrees/73d8/Jenfu-Platform'
+$backup = '【Jenfu-Platform 任務根目錄】'
+$candidate = '【Jenfu-Platform 任務根目錄】'
 node scripts/test-dev057-health.mjs $backup identity
 node scripts/test-dev057-health.mjs $backup profile
 node scripts/test-dev057-health.mjs $backup sparse 0 $candidate
@@ -373,8 +373,8 @@ node scripts/test-dev057-health.mjs $backup journeys 0 $candidate
 
 ```powershell
 $env:Path = "C:\Program Files\PostgreSQL\18\bin;$env:Path"
-$backup = 'C:/Users/user/.codex/worktrees/38a4/Jenfu-Platform'
-$candidate = 'C:/Users/user/.codex/worktrees/73d8/Jenfu-Platform'
+$backup = '【Jenfu-Platform 任務根目錄】'
+$candidate = '【Jenfu-Platform 任務根目錄】'
 node scripts/test-dev057-health.mjs $backup sparse 0 $candidate
 node scripts/test-dev057-health.mjs $backup journeys 0 $candidate
 ```
@@ -467,7 +467,7 @@ node scripts/test-dev057-health.mjs $backup journeys 0 $candidate
 ```powershell
 $env:Path = "C:\Program Files\PostgreSQL\18\bin;$env:Path"
 node scripts/test-dev057-pool-capacity.mjs
-node scripts/test-dev057-health.mjs C:/Users/user/.codex/worktrees/38a4/Jenfu-Platform concurrent 0 C:/Users/user/.codex/worktrees/73d8/Jenfu-Platform
+node scripts/test-dev057-health.mjs 【Jenfu-Platform 任務根目錄】 concurrent 0 【Jenfu-Platform 任務根目錄】
 ```
 
 **跨站與回復限制。** Platform #304 的 `verifyReleasedOwnerPoolBinding` 仍綁定較早的工廠。即使使用本次變更前的 `c5f7d5c4`，其本機 Principal 與 standalone 兩檔也與 `bdb5f5a5` 不同。主控須依實際生效修訂和候選各自審查來源、映像及下列 Git 原始位元 SHA-256。本站的舊 DEV-038 owner 工具只接受六站收據，無法證明七站。七站正式容量與無重疊切換仍待主控和 owner 驗證。禁止以舊收據、僅有最大實例 1 或 0% 流量標籤作為無重疊證明。
@@ -496,7 +496,7 @@ node scripts/test-dev057-health.mjs C:/Users/user/.codex/worktrees/38a4/Jenfu-Pl
 2. 在代表性多 App、多身分類型資料及相近併發下，以超級管理員分別從 Platform、OrgMaster 進「角色治理 → 使用者管理 → AI-PDM」，重載並在「全部」、AI-PDM、ProJED 間切換。比較改前後同一資料的名單、資格、筆數及篩選結果；AI-PDM 分頁讀其他 App 的資格 0 次。成功樣本清單 API 200，畫面顯示預期名單，逾時／503 為 0；快速切換後不能被舊回應覆寫。
 3. 驗有權但零筆時顯示空清單、無管理權或登入失效時依原授權拒絕、必要來源中斷時明示讀取失敗。留兩入口的樣本數、失敗率、點擊至名單可用、SQL 耗時／掃描列數與暫存量，在原 timeout 下比較；正式觀察沿相同入口及自然請求記錄。兩筆歷史值作逐筆對照。
 
-**共用登入的上游相依。** JENFU/DEV-015 需要 AI-PDM、JF-FMS、油脂截留器三者按 Principal＋App 取得目前有效資格與版本。先驗現有版本化 reader 的實際計畫，若需新增則由 OrgMaster 維護單一目標契約。確認所有影響該資格的來源都會反映在版本，同一人的其他 App 獨立異動不改本目標；各 client 分開交接。[Platform 共用 SSO 驗收](../../../Jenfu-Platform/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#shared-target-sso)
+**共用登入的上游相依。** JENFU/DEV-015 需要 AI-PDM、JF-FMS、油脂截留器三者按 Principal＋App 取得目前有效資格與版本。先驗現有版本化 reader 的實際計畫，若需新增則由 OrgMaster 維護單一目標契約。確認所有影響該資格的來源都會反映在版本，同一人的其他 App 獨立異動不改本目標；各 client 分開交接。[Platform 共用 SSO 驗收](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/99f37e82ee1c72a6c7b8525d4567c50d8b8785c0/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#shared-target-sso)
 
 <a id="workspace-summary"></a>
 
@@ -510,7 +510,7 @@ node scripts/test-dev057-health.mjs C:/Users/user/.codex/worktrees/38a4/Jenfu-Pl
 
 - **針對性驗證：** `server/orgmasterWorkspaceStore.test.ts` 與 `src/workspace/serverSynchronization.test.ts` 共 24 個案例通過，涵蓋冷／暖摘要、文件單獨修訂、深層／JSON 損壞、改名／封存、CAS、未儲存衝突、隱藏暫停與請求防重疊。命令為 `node node_modules/vitest/vitest.mjs run server/orgmasterWorkspaceStore.test.ts src/workspace/serverSynchronization.test.ts --configLoader runner --maxWorkers=1 --testTimeout=30000 --pool=threads`。先前 sandbox 的 5 秒測試及 fork 啟動逾時保留為環境失敗，後續同案例通過；不作正式驗收解讀。
 - **實際 PostgreSQL 18.4：** `node scripts/test-dev020-workspace-summary-postgres.mjs` 使用自有一次性資料庫與 101 份合成版本，每輪均為 1 條摘要 SQL。冷啟動驗證 101 份全文／236.49 ms，暖機 0 份／40.49 ms，僅文件改動而目錄 SHA 不變時 1 份／10.44 ms，再次暖機 0 份／11.12 ms。`EXPLAIN ANALYZE` 為 102 列、6.712 ms、26 shared-hit blocks；無關角色執行 reader 與 runtime 直讀 table 均被 42501 拒絕，資料庫程序、port 與資料目錄已清理。這些耗時只屬隔離樣本，尚未取得正式自然流量改後對照。
-- **兩個正常頁面：** 使用本任務獨立 `13020`、無視窗 Edge 與合成 `dev-principal-local-admin`，同一現行版及三份草稿。無變更時兩窗版本 GET 0 次；只存選定草稿且目錄修訂不變時，每窗僅 GET 該版 1 次；改名／封存只更新摘要。另一窗存檔時保留本機未儲存部門並顯示衝突，放行延遲的舊 PUT 後 API 回 409，現行版內容不變。前三項成功證據沿用；dirty 案例第一次被 Vite source full reload 打斷，停止來源變動後只續跑該案並通過。[結果](../../output/playwright/dev020-workspace-summary/result.json)／[原失敗與前三項成功](../../output/playwright/dev020-workspace-summary/failure.json)／[衝突畫面](../../output/playwright/dev020-workspace-summary/unsaved-conflict.png)。測試 JSON 資料帶本任務 marker 並已清除，未使用正式資料或真人 Google 身分。
+- **兩個正常頁面：** 使用本任務獨立 `13020`、無視窗 Edge 與合成 `dev-principal-local-admin`，同一現行版及三份草稿。無變更時兩窗版本 GET 0 次；只存選定草稿且目錄修訂不變時，每窗僅 GET 該版 1 次；改名／封存只更新摘要。另一窗存檔時保留本機未儲存部門並顯示衝突，放行延遲的舊 PUT 後 API 回 409，現行版內容不變。前三項成功證據沿用；dirty 案例第一次被 Vite source full reload 打斷，停止來源變動後只續跑該案並通過。原附件未隨庫。測試 JSON 資料帶本任務 marker 並已清除，未使用正式資料或真人 Google 身分。
 - **明示界限：** 無異動 0 份全文是已驗證修訂的暖機行為；程序冷啟動或摘要快取逐出時仍需完整 parser 驗證既存文件，以保留損壞資料辨識。快取最多 2,048 份修訂，不新增資料庫寫入或跳過 parser；正式 migration／發布及正式自然樣本由本專案 owner 後續流程接續。
 
 <a id="managed-refresh"></a>
@@ -521,12 +521,12 @@ node scripts/test-dev057-health.mjs C:/Users/user/.codex/worktrees/38a4/Jenfu-Pl
 
 以實際背景角色、含個人連結及委派的隔離資料走一次排程刷新。驗證成功提交、應涵蓋的人員及原本應拒絕的呼叫端。發布後用自然發生的同類刷新讀回完成結果，再看後續週期是否仍有相同拒絕。單看排程 HTTP 200 或錯誤筆數下降不足以判定完成。
 
-**2026-12-11 原生刷新提交與收尾。** [整鏈腳本](../../scripts/test-dev057-managed-refresh-complete.ts) 在另一個自有完整 PostgreSQL fixture 套 099，使用實際 `orgmaster-prod-runtime@jenfu-platform-prod.iam` 與已登錄的 `principal-workload:orgmaster-managed-identity-lifecycle`，經原生 repository `enqueueDue → claimRefresh → completeRefresh`，不是手造 leased 成功。首次原案實際失敗於 `PROJED_EMPLOYEE_RELATIONSHIP_FENCE_MISSING`：088 的 statement fence key 只有 trigger depth，observations upsert 的 INSERT／UPDATE 互相覆寫。保留該 [failure](../../output/dev057-managed-refresh/failure.json)，加入 103 forward-only 關聯／操作／深度分鍵後，原生 complete 交易提交成功。
+**2026-12-11 原生刷新提交與收尾。** [整鏈腳本](../../scripts/test-dev057-managed-refresh-complete.ts) 在另一個自有完整 PostgreSQL fixture 套 099，使用實際 `orgmaster-prod-runtime@jenfu-platform-prod.iam` 與已登錄的 `principal-workload:orgmaster-managed-identity-lifecycle`，經原生 repository `enqueueDue → claimRefresh → completeRefresh`，不是手造 leased 成功。首次原案實際失敗於 `PROJED_EMPLOYEE_RELATIONSHIP_FENCE_MISSING`：088 的 statement fence key 只有 trigger depth，observations upsert 的 INSERT／UPDATE 互相覆寫。保留該 failure（原附件未隨庫），加入 103 forward-only 關聯／操作／深度分鍵後，原生 complete 交易提交成功。
 
 - 原生 claim 1 筆、lease generation／attempt 均為 1；讀回 queue=`completed/applied`、observation=`suspended`、identity=`conflict`，authority 加 1。同一 claim 重播回 `applied` 且不再次加版。
 - 三個受控候選包含本人、停用的歷史別名、未來／遞迴／循環委派對象；四個 PDM impact 判定階段全部沿同一份三人 scope。未登錄 workload 的 runtime 仍被拒絕。
 - 原生 lifecycle delivery 後再執行 publication reconciliation，實際讀回 `prepare`、`published` 及 terminal `{ selected: 1, completed: 1 }`，沒有以 queue 完成推定發布閉合。PDM 收據傳輸是合成 receiver；OrgMaster queue、寫入、CAS、audit／publication／lifecycle 交易為真實 PostgreSQL。Directory `suspended` 也是隔離合成觀察，不代表真人 Google／正式排程驗收。
-- [最終結果](../../output/dev057-managed-refresh/result.json) 包含上述提交、scope、重播、terminal 及 cleanup；自有 port 與資料目錄均已清除。正式自然刷新樣本與下一週期拒絕率仍待發布後觀察，不以這份隔離結果宣稱正式完成。
+- 最終結果（原附件未隨庫） 包含上述提交、scope、重播、terminal 及 cleanup；自有 port 與資料目錄均已清除。正式自然刷新樣本與下一週期拒絕率仍待發布後觀察，不以這份隔離結果宣稱正式完成。
 
 <a id="directory-and-session"></a>
 
@@ -546,7 +546,7 @@ node scripts/test-dev057-health.mjs C:/Users/user/.codex/worktrees/38a4/Jenfu-Pl
 - **失效來源與一般存檔：** Principal、provider pair、員工關係、Directory／admission、lifecycle 與有效發布改動會在同交易使快照失效。零筆 UPDATE 或相同列不失效。非 current 草稿、治理 draft-only、current 文件非員工內容，以及實際 copy-batch writer 切換到相同登入來源的批次，不使所有登入重新解析；current 員工、發布或來源完整性變動仍會失效。首次讀取、相關來源變動、有效邊界到達時會重新讀 canonical，不能將暖機零展開解讀為永久不查權威來源。
 - **例外分支：** 只有能另以本地普通角色、Platform root 或 OrgMaster direct-admin 證明入站的身分會快取。若唯一入站依據是外部 AI-PDM 管理員 catalog，仍逐請求讀 canonical，避免未受 OrgMaster trigger 管理的外部 catalog 變動被快照遮蔽。本機持續登入與 synthetic development profile 沿既有保護及驗證路徑；正式環境不採用本機旗標。這一版沒有合併 PDM 普通發布 v2。
 - **針對性測試：** `node node_modules/vitest/vitest.mjs run --configLoader runner --no-cache --maxWorkers=1 server/orgmasterAuthApi.test.ts server/orgmasterSessionRepository.test.ts server/orgmasterGovernanceWriteActor.test.ts`，三檔 **57/57** 通過。涵蓋快照路徑不再呼叫 JS Principal／epoch reader、即時 epoch 與 revoked-before 拒絕、失效／到期 session、不符 Principal、來源中斷及 writer 原綁定／本機限制。`tsc --noEmit` 與 DB boundary 通過，僅保留既有 036 warning。
-- **真實隔離 PG／HTTP 八案：** 設定 `ORGMASTER_DEV057_PROJED_ROOT=C:/Users/user/.codex/worktrees/a04f/ProJED`、`ORGMASTER_DEV057_PDM_ROOT=C:/VIBE CODING/AI_PDM`，執行 `C:/VIBE CODING/ProJED/ProJED/node_modules/.bin/tsx.cmd scripts/test-dev057-projed-employee-links-postgres.mjs --governance-readers --session-snapshot-only`。八案全部通過：正式 schema 無本機欄位、五次實際 HTTP（**10 SQL、0 次 canonical 展開、合計 50.680 ms**）、writer helper（**2 SQL、0 次 canonical 展開**）、來源改動只重驗一次、草稿／current 非身分內容、到期邊界重驗、真 copy-batch 一般存檔、已提交登出／到期與 writer 拒絕。runtime 直接改私有快照 table 被 42501 拒絕，資料庫／HTTP 資源由 fixture 清理。heartbeat 每分鐘若需寫入，該次仍可多一條活動時間 UPDATE，不包含在上述暖機樣本。
+- **真實隔離 PG／HTTP 八案：** 設定 `ORGMASTER_DEV057_PROJED_ROOT=【ProJED 任務根目錄】`、`ORGMASTER_DEV057_PDM_ROOT=【AI_PDM 專案根目錄】`，執行 `【ProJED 專案根目錄】/node_modules/.bin/tsx.cmd scripts/test-dev057-projed-employee-links-postgres.mjs --governance-readers --session-snapshot-only`。八案全部通過：正式 schema 無本機欄位、五次實際 HTTP（**10 SQL、0 次 canonical 展開、合計 50.680 ms**）、writer helper（**2 SQL、0 次 canonical 展開**）、來源改動只重驗一次、草稿／current 非身分內容、到期邊界重驗、真 copy-batch 一般存檔、已提交登出／到期與 writer 拒絕。runtime 直接改私有快照 table 被 42501 拒絕，資料庫／HTTP 資源由 fixture 清理。heartbeat 每分鐘若需寫入，該次仍可多一條活動時間 UPDATE，不包含在上述暖機樣本。
 
 以上是 task-owned PostgreSQL 與合成 verified session 的 RD 自查。首次 SSO、跨站真人入口、正式一般流量與寫入整鏈的實測不由此八案代替；正式自然樣本仍須發布後依相同操作讀回。
 
@@ -561,7 +561,7 @@ OrgMaster 負責分類發布意圖及提供可讀的新版本。普通 PDM 任�
 
 ## 2026-12-11 隔離開發與配對紀錄
 
-候選工作樹為 `C:\Users\user\.codex\worktrees\6d2b\OrgMaster`，分支 `codex/orgmaster-governance-read-performance`，受保護遠端基底 b66120f。此節隨驗證進展更新。
+候選工作樹為 `【OrgMaster 任務根目錄】`，分支 `codex/orgmaster-governance-read-performance`，受保護遠端基底 b66120f。此節隨驗證進展更新。
 
 - 096 提供 Platform `read_portal_target_visibility_v1(text,text)`，欄位為 application_id、assignment_version bigint、authorization_version text、visibility_state。authorization_version 為本人目標有效資格摘要，供發碼與換碼比較。assignment_version 維持既有 assertion 數值相容。未知人／不支援 App／無資格回零列，依賴失敗拋錯。
 - 096 提供 ProJED `read_projed_application_administrators_v1(text,text)`，第二參數可 NULL，回傳原 v1 tuple，保留舊無參數與列舉 view。已與 ProJED 0eac33bd 的實際 consumer 在一次性 PostgreSQL 18.4 驗證有效一列、Employee 不符零列、原 view 等價及 ACL。同一有效管理員的原view實際計畫33.892 ms，point reader8.947 ms，皆1列、temp讀寫0；資料量仍須與Platform505人及ProJED正常入口配對。
@@ -605,27 +605,27 @@ append metadata、來源hash、ledger及工具映像均由原owner驗證；若�
 
 ### 跨站正常入口配對進度（隔離合成資料）
 
-`scripts/test-dev057-target-login-normal-entry.ts` 使用 Platform 保留的 `65080/dev014_27aa94b27c3c4f018245`、原生 Portal login／authorize／換碼及 OrgMaster production auth／session repositories，只有 logical Portal 的本機 TLS transport 與 synthetic service token 是 fixture adapter。2026-12-11 11:43 UTC 的 OrgMaster-origin 正常入口實際完成 callback 303（3299.11 ms）與 `/api/auth/me` 200（2046.16／2348.17 ms），Principal／Employee 均與 fixture binding 相同。這不是治理清單通過；後續正常 UI 顯示「目前無法確認操作權限」。[本輪原始失敗及已完成步驟](../../output/dev057-normal-entry/failure-2026-12-11T11-43-57-980Z.json)
+`scripts/test-dev057-target-login-normal-entry.ts` 使用 Platform 保留的 `65080/dev014_27aa94b27c3c4f018245`、原生 Portal login／authorize／換碼及 OrgMaster production auth／session repositories，只有 logical Portal 的本機 TLS transport 與 synthetic service token 是 fixture adapter。2026-12-11 11:43 UTC 的 OrgMaster-origin 正常入口實際完成 callback 303（3299.11 ms）與 `/api/auth/me` 200（2046.16／2348.17 ms），Principal／Employee 均與 fixture binding 相同。這不是治理清單通過；後續正常 UI 顯示「目前無法確認操作權限」。本輪原始失敗及已完成步驟（原附件未隨庫）
 
-前置工作區只有 minimal manifest／Employee list，已沿真 SSO session context 的正常 v3 CAS writer 補足 App envelope／UI 必要集合；506 筆原 Employee 欄位逐筆相同，未改 active policy。client 在 COMMIT 等候時失去回應，保留失敗且未重送；provider 後續讀回 authority version 9、預期 actor／reason、兩個新 canonical revision，確認實際提交，ProJED／油脂 deferred queues 均為 0。[實際提交讀回](../../output/dev057-normal-entry/ui-fixture-repair-diff.json)。正常 callback 成功後，缺少 `ai_pdm_contract.v_application_role_catalog_v2`（v3 probe 不存在；SQLSTATE 42P01）使 active catalog registry 拒絕；financial bundled source 可讀。另原治理 draft 缺 id／admission fingerprint／期限 null／assignment snapshot 等 UI 必要欄位，owned audit-bound catalogs 為 null，精簡問題見 [validation summary](../../output/dev057-normal-entry/owned-governance-validation-summary.json)。需 producer owner 補原生 catalog 後，以正常 writer 修復 draft metadata 並證明 published policy／資格未改，再續治理 UI；不加入 fallback 或跳過 validator。
+前置工作區只有 minimal manifest／Employee list，已沿真 SSO session context 的正常 v3 CAS writer 補足 App envelope／UI 必要集合；506 筆原 Employee 欄位逐筆相同，未改 active policy。client 在 COMMIT 等候時失去回應，保留失敗且未重送；provider 後續讀回 authority version 9、預期 actor／reason、兩個新 canonical revision，確認實際提交，ProJED／油脂 deferred queues 均為 0。實際提交讀回（原附件未隨庫）。正常 callback 成功後，缺少 `ai_pdm_contract.v_application_role_catalog_v2`（v3 probe 不存在；SQLSTATE 42P01）使 active catalog registry 拒絕；financial bundled source 可讀。另原治理 draft 缺 id／admission fingerprint／期限 null／assignment snapshot 等 UI 必要欄位，owned audit-bound catalogs 為 null，精簡問題見 validation summary（原附件未隨庫）。需 producer owner 補原生 catalog 後，以正常 writer 修復 draft metadata 並證明 published policy／資格未改，再續治理 UI；不加入 fallback 或跳過 validator。
 
 本輪自有 14880 runtime、TLS forwarder、無視窗 Edge 均已關閉並確認 port 釋放，Platform PG／broker 保留給同組 owner。Platform 首頁入口及兩入口完整治理清單仍未通過，正式真人入口／自然樣本亦未取得。
 
-後續 Platform owner 已按 AI-PDM owner 包安裝原生 v2 catalog，收據為 `38a4/Jenfu-Platform/output/dev-015/target-login/pdm-catalog-installed.json`。OrgMaster runtime 對同一共享庫的 **LIVE PLAN_ONLY** 已通過：9 個 PDM v7 角色、SHA `4d624b16…`，以及 financial v5／7 角色；正常完整 validator 為 0 issues。[候選驗證](../../output/dev057-normal-entry/ui-governance-plan.json) 明示 `VALIDATED_ONLY_NO_WRITE`，published policy、Employee、原身份欄位及任用對象／角色／範圍／狀態相同。這是 draft metadata 候選驗證，尚未以此宣稱正常 writer 或治理 UI 通過。
+後續 Platform owner 已按 AI-PDM owner 包安裝原生 v2 catalog，收據為 `38a4/Jenfu-Platform/output/dev-015/target-login/pdm-catalog-installed.json`。OrgMaster runtime 對同一共享庫的 **LIVE PLAN_ONLY** 已通過：9 個 PDM v7 角色、SHA `4d624b16…`，以及 financial v5／7 角色；正常完整 validator 為 0 issues。候選驗證（原附件未隨庫） 明示 `VALIDATED_ONLY_NO_WRITE`，published policy、Employee、原身份欄位及任用對象／角色／範圍／狀態相同。這是 draft metadata 候選驗證，尚未以此宣稱正常 writer 或治理 UI 通過。
 
-107 套用後，沿真 SSO context 的正常 v3 writer 已提交 draft metadata，並精確 provider 讀回，[收據](../../output/dev057-normal-entry/ui-governance-commit-readback.json) 記錄 active id／全部 published versions／audit、Employee revision、本人 point 資格及 epoch 在同交易相等；三 App 授權摘要由 owner 連線在獨占窗口前後的**不同 snapshot** 比較相等。未改歷史發布資料。兩條真入口均完成 callback／session／`me`，但 500 人共享 fixture 的正常全部及 AI-PDM 清單都在原 30 秒 SQL timeout 取消，API 503；[Platform 原始失敗](../../output/dev057-normal-entry/platform-failure-2026-12-11T12-03-25-348Z.json) 與同目錄 OrgMaster failure 各自保留，清單驗收仍未通過。
+107 套用後，沿真 SSO context 的正常 v3 writer 已提交 draft metadata，並精確 provider 讀回，收據（原附件未隨庫） 記錄 active id／全部 published versions／audit、Employee revision、本人 point 資格及 epoch 在同交易相等；三 App 授權摘要由 owner 連線在獨占窗口前後的**不同 snapshot** 比較相等。未改歷史發布資料。兩條真入口均完成 callback／session／`me`，但 500 人共享 fixture 的正常全部及 AI-PDM 清單都在原 30 秒 SQL timeout 取消，API 503；Platform 原始失敗（原附件未隨庫） 與同目錄 OrgMaster failure 各自保留，清單驗收仍未通過。
 
 這輪另發現 runtime 接受的歷史 `gov-old` 沒有 `organizationSnapshot`，GET 治理摘要直接 dereference 造成 500。修正僅將歷史摘要欄位回 `organizationVersionId: null`，相應 summary 型別可為 null；不補造歷史 snapshot，也不改新發布必要欄位或 validator。真 HTTP regression 同時驗回 200、現行摘要不變、原始檔 bytes 未改，以及損壞 draft 仍拒絕。`server/orgmasterGovernanceApi.test.ts` **25/25**、`tsc --noEmit` 通過；正常 UI 待清單 reader 修正與 FMS 獨占窗口結束後續驗。正常 governance GET 既有 `ensureGovernanceStore` 可能同步 system catalog，後續驗收會按可能寫入的入口安排共享窗口。
 
 108／109 及 FMS native catalog／control owner 提交後，兩入口的正常 AI-PDM／全部清單皆回 200、各顯示508人；逐筆保留原30秒503對照。Platform 單次 AI-PDM 3899.53／4321.94ms、全部10592.28／12446.09ms、ProJED685.78ms。兩入口的資格篩選均為具資格2／不具資格506／已停用0／全部508，空搜尋顯示0筆；這些是正常UI篩選結果，不宣稱原始API資料集為零筆。
 
-同一真 SSO session、同508筆資料，在原 SQL 30 秒期限下另外完成 AI-PDM／全部各4路一輪，**8／8 HTTP200、0次503**。AI-PDM 四筆4544.28–4743.06ms，全部13117.58–13251.83ms；各組回傳508人、同App完整資料摘要一致（只排除每次查詢本來更新的 `employeeRelationship.observedAt`）。[不可覆寫的獨立結果](../../output/dev057-normal-entry/independent-results-before110.json) 綁定執行腳本／integration bundle、108／109共享收據及固定 eeb17fa server reference SHA，並保留整體 `INCOMPLETE_WITH_RETAINED_FAILURES`：6人Email／其中4人顯示名稱的真實跨分頁差異未放寬。角色頁已實際導入，但當輪runner缺接既有油脂資格middleware造成404；會補用 production service／middleware，再續角色與快切，不以假回應遮蔽。各分頁已成功讀取及8路結果沿用，不重跑完整併發輪；110僅補展示等價與兩入口視覺。以上均為隔離合成500人樣本，非正式自然流量。
+同一真 SSO session、同508筆資料，在原 SQL 30 秒期限下另外完成 AI-PDM／全部各4路一輪，**8／8 HTTP200、0次503**。AI-PDM 四筆4544.28–4743.06ms，全部13117.58–13251.83ms；各組回傳508人、同App完整資料摘要一致（只排除每次查詢本來更新的 `employeeRelationship.observedAt`）。不可覆寫的獨立結果（原附件未隨庫） 綁定執行腳本／integration bundle、108／109共享收據及固定 eeb17fa server reference SHA，並保留整體 `INCOMPLETE_WITH_RETAINED_FAILURES`：6人Email／其中4人顯示名稱的真實跨分頁差異未放寬。角色頁已實際導入，但當輪runner缺接既有油脂資格middleware造成404；會補用 production service／middleware，再續角色與快切，不以假回應遮蔽。各分頁已成功讀取及8路結果沿用，不重跑完整併發輪；110僅補展示等價與兩入口視覺。以上均為隔離合成500人樣本，非正式自然流量。
 
-**110 後最終兩入口 PASS。** [完整結果](../../output/dev057-normal-entry/result-both.json) 綁定 source `42d068ed7545d2f5de71af544f2bf7d9dee29c61`、110 owner receipt、執行 integration bundle SHA `7a0c13c68e479330b745762a5b52027c3979b69a26833bde3046319a1446319d`；同時獨立核對固定 eeb17fa server reference SHA `60c2edea…`。實際執行為 production modules 加具名隔離 transport 的 integration bundle，沒有宣稱直接啟動該 reference server 檔。Platform／OrgMaster callback 均303、session／me均200；兩入口508筆名單、資格、分類、姓名、Email與員工關係逐欄相等，唯一排除上述 observedAt。兩份正規化完整集合 SHA 均為 `a050ce2d9e5644f7f4b079fb3e30fce45efb987157a6c363afddda8a04c20a3d`。
+**110 後最終兩入口 PASS。** 完整結果（原附件未隨庫） 綁定 source `42d068ed7545d2f5de71af544f2bf7d9dee29c61`、110 owner receipt、執行 integration bundle SHA `7a0c13c68e479330b745762a5b52027c3979b69a26833bde3046319a1446319d`；同時獨立核對固定 eeb17fa server reference SHA `60c2edea…`。實際執行為 production modules 加具名隔離 transport 的 integration bundle，沒有宣稱直接啟動該 reference server 檔。Platform／OrgMaster callback 均303、session／me均200；兩入口508筆名單、資格、分類、姓名、Email與員工關係逐欄相等，唯一排除上述 observedAt。兩份正規化完整集合 SHA 均為 `a050ce2d9e5644f7f4b079fb3e30fce45efb987157a6c363afddda8a04c20a3d`。
 
 原搜尋沿 UI 實測姓名1筆、Email2筆、無符合搜尋0筆。經使用者明細的「查看角色」進正常角色頁，實際 production 油脂資格 service／middleware 回200、沒有角色頁錯誤。兩入口均先保留真實PDM回應、完成ProJED及較新的PDM請求，再放行舊回應；實際舊回應 fulfilled 後仍停在AI-PDM／508列。未登入清單401。代表 AI-PDM API 為2050.18／1966.57ms、正常全部4809.83–5182.52ms；沒有提高SQL30秒期限。已有8／8併發、資格篩選及重載結果以不可覆寫的 before110 收據SHA `07ea05cc…` 明確重用，不再整輪重跑。原503、6人展示差異、runner定位及漏middleware的各次失敗均保留；最終PASS只補關閉其受影響範圍。
 
-HTTP driver直接證明所送 `applicationId=ai-pdm` 及實際回應；它不觀測SQL函式內層calls。「其他App資格0次」是定版097／110單App資格分流與110隔離probe的組合證據：110只增加一次ProJED既有versioned raw顯示metadata batch，不讀取其登入資格，也未將姓名／Email排除比較。瀏覽器已檢視正常AI-PDM與角色頁截圖。自有14880、TLS50298、無視窗Edge與臨時cert均完成清理並讀回；共享PG／Portal由原owner保留。[清理讀回](../../output/dev057-normal-entry/cleanup-readback.json)。正式真人／自然流量仍未取得，這是RD隔離整鏈驗收。
+HTTP driver直接證明所送 `applicationId=ai-pdm` 及實際回應；它不觀測SQL函式內層calls。「其他App資格0次」是定版097／110單App資格分流與110隔離probe的組合證據：110只增加一次ProJED既有versioned raw顯示metadata batch，不讀取其登入資格，也未將姓名／Email排除比較。瀏覽器已檢視正常AI-PDM與角色頁截圖。自有14880、TLS50298、無視窗Edge與臨時cert均完成清理並讀回；共享PG／Portal由原owner保留。清理讀回（原附件未隨庫）。正式真人／自然流量仍未取得，這是RD隔離整鏈驗收。
 
 
 ### PDM 原生恢復任用與管理命令單人帳號相依
@@ -666,7 +666,7 @@ FMS owner 以真 verified actor 正常發布的原生 artifact 已由 OrgMaster 
 
 同資料、同時點的實際 source 計畫：原 **501 loops／6392.714ms**，批次 **1 loop／2311.202ms**。完整 plans 與結果位於 `output/dev057-scaled-directory/before-mapping-plan.json`、`after-mapping-plan.json`、`result.json`。此數字僅支持所測環境，不推定正式耗時。109 另處理共享實測的 point-warmed generic plan 問題；本次500人合成樣本 baseline auto 944.480ms，未重現共享的30秒取消，如實記錄，未強制把 PostgreSQL 自動選計畫必慢當成產品 oracle。兩輪先前 `Missing expected rejection` 保留在該次執行結果，改為紀錄實際成功且核完整 tuple或精確57014後才完成同資料驗證；未第三次調資料求慢。109後預設auto的混用、完整名單、局部設定覆蓋／還原、continuity及ACL另由對應五案通過。
 
-命令：設定 `ORGMASTER_DEV057_PLATFORM_ROOT=C:/Users/user/.codex/worktrees/38a4/Jenfu-Platform`、`ORGMASTER_DEV057_PROJED_ROOT=C:/Users/user/.codex/worktrees/a04f/ProJED`、`ORGMASTER_DEV057_PDM_ROOT=C:/Users/user/.codex/worktrees/57bd/AI_PDM`，執行 `C:/VIBE CODING/ProJED/ProJED/node_modules/.bin/tsx.cmd scripts/test-dev057-projed-employee-links-postgres.mjs --governance-readers --scaled-directory-only`。成功程序 exit0，隔離 fixture 沿既有 finally 收尾；未向共享或正式業務來源寫入。108 source 為 `db/migrations/108_dev057_bulk_pdm_mapping_cardinality.sql`，案例為 `scripts/lib/dev057-scaled-directory-cases.mjs`；主流程接線、109與正式 metadata 由各 owner 維護。DB boundary 通過，僅既有036警告。
+命令：設定 `ORGMASTER_DEV057_PLATFORM_ROOT=【Jenfu-Platform 任務根目錄】`、`ORGMASTER_DEV057_PROJED_ROOT=【ProJED 任務根目錄】`、`ORGMASTER_DEV057_PDM_ROOT=【AI_PDM 任務根目錄】`，執行 `【ProJED 專案根目錄】/node_modules/.bin/tsx.cmd scripts/test-dev057-projed-employee-links-postgres.mjs --governance-readers --scaled-directory-only`。成功程序 exit0，隔離 fixture 沿既有 finally 收尾；未向共享或正式業務來源寫入。108 source 為 `db/migrations/108_dev057_bulk_pdm_mapping_cardinality.sql`，案例為 `scripts/lib/dev057-scaled-directory-cases.mjs`；主流程接線、109與正式 metadata 由各 owner 維護。DB boundary 通過，僅既有036警告。
 
 
 ### 混合本人／全部帳號查詢的函式計畫快取（109）
@@ -685,11 +685,11 @@ FMS owner 以真 verified actor 正常發布的原生 artifact 已由 OrgMaster 
 
 ### 108／109共享配對與FMS原生目錄實際提交
 
-主流程在共享隔離庫套108／109後，真Org runtime、預設外部auto／jit on／30s／READ COMMITTED READ ONLY，三輪八次本人讀取後的exact全員聚合為1584.610／1026.561／989.046 ms；504位完整可任用人員、1004筆原始帳號逐欄及摘要與冷oracle一致。行政state三輪777.479／584.714／629.554 ms、owner continuity通過。外部plan mode仍auto，batch／policy／generation91／governance revision／pending0前後一致，未寫業務資料。收據 [109 shared read-only](../../output/dev057-shared-point-readers/109-readonly.json)。此樣本在FMS發布前取得；正式自然流量尚未取得。
+主流程在共享隔離庫套108／109後，真Org runtime、預設外部auto／jit on／30s／READ COMMITTED READ ONLY，三輪八次本人讀取後的exact全員聚合為1584.610／1026.561／989.046 ms；504位完整可任用人員、1004筆原始帳號逐欄及摘要與冷oracle一致。行政state三輪777.479／584.714／629.554 ms、owner continuity通過。外部plan mode仍auto，batch／policy／generation91／governance revision／pending0前後一致，未寫業務資料。收據 109 shared read-only（原附件未隨庫）。此樣本在FMS發布前取得；正式自然流量尚未取得。
 
 2026-12-11 12:32:21 UTC，既有真SSO actor沿正常 `publishFinancialCatalog`／verified-session v3 writer提交同一原生目錄command，治理revision讀回 `4fdf86fc758fdc4ed28b4ea665a1313f80631b5aeda59f928a5b0def780873ed`、ready=true。非治理artifacts、AI-PDM／油脂有效授權摘要、Principal epoch、published policy、既有editable draft與非FMS catalog均保留；未整包重建fixture。接著重新驗原生receiver授權讀回，12:33:03 UTC沿 `transition_fms_session_publication_v1` CAS由revision0啟用到1，operation SHA `c218e152a675883e4d99ab44a18f07a424332b1bd3b8d22270150b6c5ee0d452`，未直接UPDATE控制表。
 
-12:34:54 UTC只讀封存：enabled=true／revision1／ready=true，真正SESSION_USER `fms_runtime` 透過 `read_fms_session_publication_epoch_v1()` 讀回文字 `1`；當前native catalog版本、兩個hash及publisher Principal／Employee與owner artifact、共享binding逐項一致。收據於 [FMS catalog readback](../../output/dev057-fms-native-catalog/readback.json)、[normal publication](../../output/dev057-fms-native-catalog/publication.json)、[owner CAS transition](../../output/dev057-fms-native-catalog/transition.json)、[authenticated receiver](../../output/dev057-fms-native-catalog/receiver-readiness.json)。寫入窗口已交回workspace，後續未再共享寫入、未操作Platform core。這些證據不代替FMS真client完整SSO、native session及業務頁驗收；該範圍由main owner續行，也不代表正式服務已發布。
+12:34:54 UTC只讀封存：enabled=true／revision1／ready=true，真正SESSION_USER `fms_runtime` 透過 `read_fms_session_publication_epoch_v1()` 讀回文字 `1`；當前native catalog版本、兩個hash及publisher Principal／Employee與owner artifact、共享binding逐項一致。收據於 原附件未隨庫。寫入窗口已交回workspace，後續未再共享寫入、未操作Platform core。這些證據不代替FMS真client完整SSO、native session及業務頁驗收；該範圍由main owner續行，也不代表正式服務已發布。
 
 ### 分頁與全部清單共同顯示 metadata（110）
 
@@ -713,11 +713,11 @@ FMS owner 以真 verified actor 正常發布的原生 artifact 已由 OrgMaster 
 
 Grease owner原命令`537bf910-a2e7-4ce0-ad93-eb01795a09de`於108／109套用前被30秒取消；原PG context精確落在`manage_grease_trap_qualification_v1`的active target EXISTS，沿全員typed accounts進`evaluate_pdm_accounts_v1`，尚未到完整directory回傳。原owner保留grant409、command receipt不存在、一般qualification0、open transaction0，cleanup另報USER_QUALIFICATION_MISSING；未重送舊command。與109已證實的mixed point→all計畫敏感屬同一canonical callsite，不據此新增111。
 
-現役共享只讀拆測仍完整504人：user目錄2199.845 ms、administrator目錄3637.509 ms、完整兩組6523.826 ms。inner plan的display LATERAL各504 loops、每次約1.1–1.3 ms；帳號全列每角色兩次、各約0.85–1.11秒。這是此500人樣本及30秒限制下的量測，未宣稱普通業務API無條件快速。[現役函式及拆測](../../output/dev057-grease-writer-gate/readonly-probe.json)
+現役共享只讀拆測仍完整504人：user目錄2199.845 ms、administrator目錄3637.509 ms、完整兩組6523.826 ms。inner plan的display LATERAL各504 loops、每次約1.1–1.3 ms；帳號全列每角色兩次、各約0.85–1.11秒。這是此500人樣本及30秒限制下的量測，未宣稱普通業務API無條件快速。現役函式及拆測（原附件未隨庫）
 
-自有PG重用固定500 managed／1000 aliases種子，僅套此gate，不重跑已驗108／109十一案。六個相關現役函式只規一CRLF／LF後body與設定完全相同；原default auto／30s、每次八次本人前序，正常grant5.884秒、replay5.487秒、retire3.997秒、restore6.335秒，完整501 users與501 administrators未截斷。四案驗正常verified-session任免、once-only request／stored result、0→1→2→3 CAS、舊CAS／unknown target／錯epoch拒絕、其他tuple及排序／administrator集合保持、原result immutable、治理revision不變及兩queue0。第一輪僅函式換行比對失敗保留；產品SQL未因測試而改。入口`--governance-readers --scaled-directory-only --grease-user-writer-only`，正常finally清理自有PG。[自有writer gate](../../output/dev057-grease-writer-gate/own-postgres-user-writer.json)
+自有PG重用固定500 managed／1000 aliases種子，僅套此gate，不重跑已驗108／109十一案。六個相關現役函式只規一CRLF／LF後body與設定完全相同；原default auto／30s、每次八次本人前序，正常grant5.884秒、replay5.487秒、retire3.997秒、restore6.335秒，完整501 users與501 administrators未截斷。四案驗正常verified-session任免、once-only request／stored result、0→1→2→3 CAS、舊CAS／unknown target／錯epoch拒絕、其他tuple及排序／administrator集合保持、原result immutable、治理revision不變及兩queue0。第一輪僅函式換行比對失敗保留；產品SQL未因測試而改。入口`--governance-readers --scaled-directory-only --grease-user-writer-only`，正常finally清理自有PG。自有writer gate（原附件未隨庫）
 
-主控交由Grease owner14862單一grant-user後，本流程只讀封存：新命令`48096d03-1f3d-4c9b-9124-655a94221078` HTTP200、只有一筆收據、request逐欄與owner相同，stored result保留users504／administrators504。request SHA `e1797ddf3f7099d79bd3d6855e4945391d4cfd3067655cbdbe92e3f7b2f19069`，result SHA `aa1e46e6028167991774ede37bb40b62ba63e0e79aab726cf6867b68b3e043ef`。controller產生validFrom至receipt時間為8029 ms，並非獨立SQL計時。owner既有自然到期report為LIVE_CODE_DIGEST_CHANGE_PASS；後續cleanup命令亦一筆收據，user現retired／version2，永久admin仍active／無期限。原537仍零收據，未由此流程另grant、replay或碰Grease core；真client結果沿owner原始report，不以ownPG四案替代。[Native owner只讀核對](../../output/dev057-grease-writer-gate/native-owner-readback.json)
+主控交由Grease owner14862單一grant-user後，本流程只讀封存：新命令`48096d03-1f3d-4c9b-9124-655a94221078` HTTP200、只有一筆收據、request逐欄與owner相同，stored result保留users504／administrators504。request SHA `e1797ddf3f7099d79bd3d6855e4945391d4cfd3067655cbdbe92e3f7b2f19069`，result SHA `aa1e46e6028167991774ede37bb40b62ba63e0e79aab726cf6867b68b3e043ef`。controller產生validFrom至receipt時間為8029 ms，並非獨立SQL計時。owner既有自然到期report為LIVE_CODE_DIGEST_CHANGE_PASS；後續cleanup命令亦一筆收據，user現retired／version2，永久admin仍active／無期限。原537仍零收據，未由此流程另grant、replay或碰Grease core；真client結果沿owner原始report，不以ownPG四案替代。Native owner只讀核對（原附件未隨庫）
 
 ### 正式發布讀回（2026-12-11）
 
@@ -727,7 +727,7 @@ Grease owner原命令`537bf910-a2e7-4ce0-ad93-eb01795a09de`於108／109套用前
 
 正式 `orgmaster_core.schema_migrations` **105筆**：90筆 replay、096–110共15筆 forward applied，boundary PASS、`jenfu_dev`／`jenfu_stg` 拒絕皆成立。manifest SHA `9c0e76bfcd74954218e1c7c835a12b4dbf2c2d8bf1f54866db3693314e1cbd9b`；ERP094／095及local091未加入。096 source／applied SHA 分別為 `79d6c73d308005528a19a53869ee6c2bb0670e1967f94573786012157e552454`／`c393f2a9d4d0d73a6d5a1789b01ba897c7dd6def8c7e2b253207d0c3d4d64382`；100為 `d4c5137b06d043abe88ae0b974ea9b07362cef0b5de97ea55d3653a20c0ef58e`／`91aef6ad2970046b4490dd9031e50b842f68125bdeb334ada0b45762dc97f4ab`。不可變 bundle逐項綁定原始檔及套用內容，manifest與stage前序位元組checksum另讀回一致；這不是另開正式DB查pg_proc／ACL。
 
-封存根為 `gs://jenfu-platform-prod-orgmaster-release/receipts/releases/ORGMASTER-REL-20261211133827121-973D6A3/cb58a9fae47d553d7e0d001a200b2b511700c36c760316ea1b355c5bcde232f4/`；`terminal.json`、`canonical.json`、`verify.json`、`migrate.json` 及 manifest 的本機副本／引用見 [production readback](../../output/dev057-production-release/readback.json)。provider receipt 的 byte hash 與其內部 `receiptSha256` 是不同摘要，鏈結依前者核實。
+封存根為 `gs://jenfu-platform-prod-orgmaster-release/receipts/releases/ORGMASTER-REL-20261211133827121-973D6A3/cb58a9fae47d553d7e0d001a200b2b511700c36c760316ea1b355c5bcde232f4/`；`terminal.json`、`canonical.json`、`verify.json`、`migrate.json` 及 manifest 的本機副本／引用見 production readback（原附件未隨庫）。provider receipt 的 byte hash 與其內部 `receiptSha256` 是不同摘要，鏈結依前者核實。
 
 正式 candidate 沿既有煙測 Principal 通過 Platform SSO、OrgMaster callback、session reload、authenticated probe、governance session、managed identity讀取及未登入／撤銷401。100%切流後 canonical 再通過真 Platform SSO、session reload、資料庫preferences GET200、未登入與撤銷401。這些是正式既有測試身分的正常授權入口，未新增或提高正式帳號權限；它們沒有執行原超管的508人分頁或工作區雙窗，不能取代前述原始案例。
 
@@ -737,11 +737,11 @@ Grease owner原命令`537bf910-a2e7-4ce0-ad93-eb01795a09de`於108／109套用前
 
 現役仍為 `orgmaster-prod-674c47b1289a`／100%。台北12/11 21:51:33至12/12 00:44:54的既有日誌窗，背景路由170次200、3次503；原`projed_employee_links_v1` permission denied／42501為0。相同CloudSQL查詢在原12/11 08:33:00–13:08:59正控制可找到344筆錯誤（此明確窗比原342筆紀錄多含邊界，未改寫原分母）。三筆503為23:51、23:52、23:53，其後23:54至00:44共51次200。對應Platform正式`dev038-hold` revision於同三分鐘的`/api/internal/pdm-session-revocation/v1/reconcile`也回503；OrgMaster cycle等待此reconciliation，支持相依服務維護的解釋，但未以時間重疊宣稱三輪refresh已提交或已知其完整response code。Scheduler只回UNAVAILABLE／upstream503，未封存cycle response body。
 
-同窗workspace摘要GET **45/45 HTTP200**，中位215.32ms、範圍159.91–3270.17ms；分三段18／18／9次，request-start間距中位約1.745／1.773／1.750秒，扣前次latency後約1.53秒，符合現役可見頁面完成讀取後1500ms再排程。版本全文GET3次。這是route及時間觀察，不能從access log識別同一session、兩個視窗、版本revision、SQL全文解析次數或未儲存衝突；本輪不製造寫入補案例。[自然觀察](../../output/dev057-production-release/2026-12-12-observation/summary.json)／[週期與503](../../output/dev057-production-release/2026-12-12-observation/periods.json)。
+同窗workspace摘要GET **45/45 HTTP200**，中位215.32ms、範圍159.91–3270.17ms；分三段18／18／9次，request-start間距中位約1.745／1.773／1.750秒，扣前次latency後約1.53秒，符合現役可見頁面完成讀取後1500ms再排程。版本全文GET3次。這是route及時間觀察，不能從access log識別同一session、兩個視窗、版本revision、SQL全文解析次數或未儲存衝突；本輪不製造寫入補案例。原附件未隨庫。
 
 既有`dev014-production-lifecycle-readback.mjs`的migrator完整snapshot在讀refresh前硬限64筆ledger；正式105筆故不直接重跑必敗模式。新增同檔`refresh-window`模式及原migration Job入口的封閉`--managed-refresh-readback`，固定原`jenfu_prod`、真migrator SESSION_USER／role、repeatable-read READ ONLY與10秒SQL期限；只聚合owner既存refresh outbox，不讀無關ledger、不執行claim／enqueue／complete或Directory。`--created-after`綁既有release terminal時間，保守排除切流至terminal間的樣本；completed_at判定窗內完成，current last_error_code只代表更新列目前最後錯誤，明示不是歷史每次錯誤數。pending／過期lease另取目前全體合計，applied／superseded／dead分開，不因HTTP200推定成功。輸出沿原GCS不可變發布，只接受source綁定的`DEV014-LIFECYCLE-READBACK/refresh-window/<source>/`；原工具Docker recipe補入現有builder傳入的SOURCE_REVISION，讓入口驗證映像內的來源值。不新增IAM／Secret、DB路由、SQL override或release gate。
 
-95項相關Node／包裝測試通過（含原migration／v2邊界）；自有PG18.4實際驗105筆ledger不可讀但不相依、舊完成排除、過期pending保留、applied與其他終態分開、未COMMIT完成列不可見而COMMIT後才增加、唯讀前後資料摘要不變與錯SESSION_USER拒絕。首輪sandbox loopback拒絕已自動清理，次輪測試cleanup方法名稱錯誤已核實唯一PID／port後清理；修正後PG與port均釋放，未碰共享65080。包裝首輪的Git fixture sandbox拒絕及缺精確pg閉包亦保留，沿既有lockfile14個小型依賴安裝後同案例通過。[原生SQL結果](../../output/dev057-refresh-readback/postgres.json)。正式工具產物仍需受保護來源、required CI與既有owner工具rotation後才可執行；這段測試本身不是正式refresh完成證據。
+95項相關Node／包裝測試通過（含原migration／v2邊界）；自有PG18.4實際驗105筆ledger不可讀但不相依、舊完成排除、過期pending保留、applied與其他終態分開、未COMMIT完成列不可見而COMMIT後才增加、唯讀前後資料摘要不變與錯SESSION_USER拒絕。首輪sandbox loopback拒絕已自動清理，次輪測試cleanup方法名稱錯誤已核實唯一PID／port後清理；修正後PG與port均釋放，未碰共享65080。包裝首輪的Git fixture sandbox拒絕及缺精確pg閉包亦保留，沿既有lockfile14個小型依賴安裝後同案例通過。原生SQL結果（原附件未隨庫）。正式工具產物仍需受保護來源、required CI與既有owner工具rotation後才可執行；這段測試本身不是正式refresh完成證據。
 
 供持有正式Edge的人依正常session只讀：`GET /api/orgmaster/governance/session`看既有permissions／management.workspaceAccess；`GET /api/orgmaster/workspace`看manifestRevision、currentVersionId與versions摘要；需要已選版正文時才`GET /api/orgmaster/workspace/versions/:id`。員工明細「員工編號與登入身分」沿`GET /api/orgmaster/employees/:employeeId/managed-identity`，實際service以`orgmaster.identity.view`或manage權限把關，回`identity.state/directoryState/freshness`及capabilities；不回completedAt／applied合計，fresh不能證明這次release後刷新。這些GET不執行刷新；UI的「重新整理狀態」實際是POST enqueue，本次不點。現役HTTP/API沒有可讀refresh request終態合計的管理入口，合計沿上述owner READ ONLY模式。
 
@@ -749,7 +749,7 @@ Grease owner原命令`537bf910-a2e7-4ce0-ad93-eb01795a09de`於108／109套用前
 
 Platform owner持有的同一正式Google身分，台北00:44:55從Portal地圖進OrgMaster使用者管理、切AI-PDM，**7筆／1.863秒**；00:46:00由OrgMaster正常首頁進相同分頁，**7筆／4.574秒**，兩次均已選AI-PDM、無中央映射不可用警示。兩個計時起點不同，各一個樣本且含自動化開銷，不互相比成改善倍率或p95；正式7人與隔離508人各保留原分母。本流程未占用Edge、未要求重登、改權或重跑已通過案例。
 
-主控原收據為`38a4/Jenfu-Platform/output/dev-015/formal-owner-readbacks/shared-edge-ui-readback-20261212.json`（SHA-256 `360a4a397738c4aebc13858a5697678bded70f41875787402ba62731c3d31345`）。同輪request metadata（SHA-256 `6dd0d9537470adf6ce349466eef8e73b612b10a7a094aa4b56cf1168ee58d7e4`）逐筆綁定OrgMaster現役`orgmaster-prod-674c47b1289a`：AI-PDM GET兩次200、1.447／2.590秒；其前全部清單GET亦200、5.351／5.930秒。只取本專案行為，不以其他App補充案的結果覆蓋OrgMaster已通過的入口。[UI交接](../../output/dev057-production-release/2026-12-12-observation/formal-ui-handoff.json)／[對應request metadata](../../output/dev057-production-release/2026-12-12-observation/formal-ui-network-handoff.json)。
+主控原收據為`38a4/Jenfu-Platform/output/dev-015/formal-owner-readbacks/shared-edge-ui-readback-20261212.json`（SHA-256 `360a4a397738c4aebc13858a5697678bded70f41875787402ba62731c3d31345`）。同輪request metadata（SHA-256 `6dd0d9537470adf6ce349466eef8e73b612b10a7a094aa4b56cf1168ee58d7e4`）逐筆綁定OrgMaster現役`orgmaster-prod-674c47b1289a`：AI-PDM GET兩次200、1.447／2.590秒；其前全部清單GET亦200、5.351／5.930秒。只取本專案行為，不以其他App補充案的結果覆蓋OrgMaster已通過的入口。原附件未隨庫。
 
 這份正式結果關閉先前「原超管兩入口分頁未驗」；工作區目前已證正常摘要週期，仍未在正式環境製造跨窗修改／未儲存衝突。正式一般API的上游／重型SQL次數也未由access log直接量測，沿原隔離同API計數證據及正式session煙測，不擴張為正式全流量結論。紀錄回填不另做runtime發布。
 
@@ -761,7 +761,7 @@ Platform owner持有的同一正式Google身分，台北00:44:55從Portal地圖�
 
 持久快照窗為台北 **12/11 21:51:33–12/12 01:12:51.991**：**96筆periodic，全為completed／applied**；首筆完成22:06:07.977、末筆翌日01:05:07.799。窗內applied=96，目前open=0、expired lease=0，窗內更新列的current last-error分類為空；maxAttempts=2，故不將目前last-error空解讀為所有歷史attempt皆無失敗。這是SELECT可見的已提交outbox列，未以HTTP200推定；該次診斷DB writes=0、Directory reads=0，沒有製造refresh、改權或外部事件。收據保留`fullDev014Complete=false`，代表這個定向讀回不宣稱整個DEV-014範圍完成，不是本次96筆讀回失敗。
 
-不可變結果：`gs://jenfu-platform-prod-orgmaster-release/receipts/releases/DEV014-LIFECYCLE-READBACK/refresh-window/257c62b99ad9122d5c09b0084b1c5cde45148aac/dev057-release-973d6a3-20261212-r1.json`，bytes SHA **`bc6b8643945f1f33b9fa733fd956a292e1019632d3f55bcd34596e45572791fe`**。[原快照](../../output/dev057-refresh-readback/production/snapshot.json)／[來源、execution、Job與服務對照](../../output/dev057-refresh-readback/production/readback.json)。這項結果關閉先前正式自然刷新完成樣本不足；原42501及`projed_employee_links_v1` permission denied在原始觀察及補齊至01:12:51的尾窗均**0筆**，[尾窗](../../output/dev057-production-release/2026-12-12-observation/permission-tail.json)。三筆23:51–23:53 HTTP503仍保留，與Platform holding reconcile503及現役client分類的對照見[相依服務觀察](../../output/dev057-production-release/2026-12-12-observation/platform-503-correlation.json)；沒有用自然完成96筆反推那三輪沒有其他失敗或改寫首敗。
+不可變結果：`gs://jenfu-platform-prod-orgmaster-release/receipts/releases/DEV014-LIFECYCLE-READBACK/refresh-window/257c62b99ad9122d5c09b0084b1c5cde45148aac/dev057-release-973d6a3-20261212-r1.json`，bytes SHA **`bc6b8643945f1f33b9fa733fd956a292e1019632d3f55bcd34596e45572791fe`**。原附件未隨庫。這項結果關閉先前正式自然刷新完成樣本不足；原42501及`projed_employee_links_v1` permission denied在原始觀察及補齊至01:12:51的尾窗均**0筆**，尾窗（原附件未隨庫）。三筆23:51–23:53 HTTP503仍保留，與Platform holding reconcile503及現役client分類的對照見相依服務觀察（原附件未隨庫）；沒有用自然完成96筆反推那三輪沒有其他失敗或改寫首敗。
 
 ### 12/12 登入至完整預設清單的後續效能切片（111／112，已發布）
 
@@ -776,14 +776,14 @@ Platform owner持有的同一正式Google身分，台北00:44:55從Portal地圖�
 
 原生13案差分同時證實全部與各App完整清單、普通／root-only／App-only／撤回／future／expired、native typed empty、管理gate、UNAVAILABLE／全域錯誤與ACL一致。測試輸入未做授權資料DML，policy／revision／generation172及510個owner前後相同；來源探針同source下publication讀取16→8、mapping3→1、point12→6。owner-context ABBA全清單11.461／13.914秒（before）與12.695／10.268秒（after）本身不穩，保留不單獨用以宣稱穩定改善；HTTP兩輪才是本次實際相同入口的比較。各類SQL只計driver已觀測邊界，不是PG總statement或函式內層呼叫合計，前後背景workspace輪詢次數也不同。
 
-後測 [比較摘要](../../output/dev057-login-performance/benchmark/comparison-capacity24.json)、[完整HTTP after](../../output/dev057-login-performance/benchmark/after-candidate111112/result.json)、[同交易ABBA](../../output/dev057-directory-qualification/same-transaction-timing.json)；冷／暖各一輪、前後新runtime pool並非清空PG shared buffers，不能外推正式p95。這份首輪HTTP紀錄是受保護合併前工作樹候選，不是當時已發布的正式效果；最終固定來源及發布見下文。對缺少public source view但底層仍在的拒絕差分另做針對性檢查，未將健康來源下PASS擴張為所有降級語意已通過。
+後測 原附件未隨庫；冷／暖各一輪、前後新runtime pool並非清空PG shared buffers，不能外推正式p95。這份首輪HTTP紀錄是受保護合併前工作樹候選，不是當時已發布的正式效果；最終固定來源及發布見下文。對缺少public source view但底層仍在的拒絕差分另做針對性檢查，未將健康來源下PASS擴張為所有降級語意已通過。
 
 候選111來源審查另外抓到一個實際拒絕回歸：僅rename public `v_active_principal_mappings_v1`、底層fixture仍在時，已知pair在canonical為42P01，新clone卻仍回一筆。第一個有效失敗保存在`.codex-tmp/dev057-pair-public-dependency-before.log`，該隔離PG已finally清理；未套正式。修正方向是在新pair入口先以LIMIT0驗原v2及其mapping／App-admin／root public來源存在與SELECT權限，不執行重型資格；以三來源missing／ACL及known／unknown／null／empty差分確認，再刷新最終111雜湊與HTTP after。健康來源的既有速度與逐欄結果可作先前候選證據，最終版本另綁修正後讀回。
 
 上述public來源反例修後，原生component **18/18 PASS**：三個public來源各missing／ACL，已知普通、App-admin、root及unknown／null／empty pair皆與canonical逐欄或固定SQLSTATE／message相同，既有12案仍保留。111最終source SHA `8a2e530d8e3768b572ec1c907b298d81ea9fe0dcc6f3b6cb9213d3baf17d91f2`、applied SHA `149605612d8eae5204f4d3ffe2fe811b1ce429960c81efdf3accaa79e11a4ad9`；112source SHA `1f2b6481525769cfd66aa62b75d9aa3fe634f3bc717fdce67a9e6d496f85d347`、applied SHA `bf24b59372c0e1db60f5fa4e2690749da779306490e72d28c6f71fe3b55890fa`。最終caller與展示路徑未再改；下段HTTP最終after已綁該guard同步後讀回。CI的canonical來源覆蓋也補常用ALTER及literal deparse→EXECUTE變更偵測，直接CREATE、動態改寫正例與普通read反例皆在既有metadata測試通過；不宣稱可解析任意計算出的SQL字串。
 
 
-最終guard已在同一隔離庫按產品精確body同步（owner／ACL／OID／config、private helper、075及101均不變，未改業務資料）；[同步收據](../../output/dev057-login-performance/restored-native-after/111-public-guard-sync.json)。修正後以相同before、前端、原生入口重驗，冷／暖DOM為 **10.914／14.636秒**，完整目錄SQL **5.144／8.346秒**；仍510筆同hash、native me各一次、anonymous401、SQL錯誤0。callback Principal SELECT各一次1.220／1.080秒，首次me snapshot各一次1.735／1.627秒。[最終比較](../../output/dev057-login-performance/benchmark/comparison-final-public-guards.json)保留先前after19.193／21.186秒，不能把guard本身當額外加速原因；這些小樣本也顯示主機負載／執行變異，均非正式延遲分布。
+最終guard已在同一隔離庫按產品精確body同步（owner／ACL／OID／config、private helper、075及101均不變，未改業務資料）；同步收據（原附件未隨庫）。修正後以相同before、前端、原生入口重驗，冷／暖DOM為 **10.914／14.636秒**，完整目錄SQL **5.144／8.346秒**；仍510筆同hash、native me各一次、anonymous401、SQL錯誤0。callback Principal SELECT各一次1.220／1.080秒，首次me snapshot各一次1.735／1.627秒。最終比較（原附件未隨庫）保留先前after19.193／21.186秒，不能把guard本身當額外加速原因；這些小樣本也顯示主機負載／執行變異，均非正式延遲分布。
 
 另用同24槽、相同統計與同一RR交易，OrgMaster分支A/B/B/A的原canonical為4301／4304毫秒，新共用輸入為2646／2781毫秒，平均減少36.9%；每次均3個完整tuple，temp935 blocks不變。FMS約2523、PDM約2224毫秒的分支未改，不把這兩段耗時宣稱已優化。plain runtime全清單9702毫秒／510，native完整JSON摘要與before一致。最終所有HTTP、broker與Edge皆關閉；自有PG64367／postmaster34280沿自身control正常停止，keeper exit0，clientsClosed／clusterStopped／portReleased／tempRemoved均true（清理128,291,038 bytes），未停止其他owner服務。
 
@@ -794,11 +794,11 @@ Platform owner持有的同一正式Google身分，台北00:44:55從Portal地圖�
 
 正式工具初次唯讀check因服務baseline之後已有257c62b的獨立唯讀工具rotation而拒絕`TOOL_ROTATION_STATE_BASELINE_CHANGED`；尚未改正式資源。沿既有`--applied-infra-baseline-source=257c62b99ad9122d5c09b0084b1c5cde45148aac`封閉接續，重驗原收據、live Job及完整after-state後正常APPLIED，沒有改gate或手改state。tool build `a3785073-2e34-4d5c-b32d-dfc8efdd9318`成功，工具digest `sha256:be6dc10fb08b3ed3e6d07bf63583a64cab99d23183e09860a52d7d96f84ded4a`；owner receipt為`gs://jenfu-platform-prod-orgmaster-release/receipts/tool-rotations/1f2f3224032a55976495a3ff6af0997f91d69ead/app-infra.json`，bytes SHA `655409b061bf06b38b1fb276ad11af3aa59852b5760802d66c05ea0399b746af`，DDL0。`deploy:production --check --dev057-login-performance-append`為READY／精確pending2，之後由同一普通入口派發full_release。
 
-正式release為`ORGMASTER-REL-20261212033254187-1F2F322`，capsule SHA `dee2a3366032a258f331816627f72c93728016e5aab695416a2c7ba65e4b1881`；[owner workflow 48925771697](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/48925771697)各階段SUCCESS，台北 **12/12 11:45:28.199**終態RELEASED、remainingHumanAction0。正式帳本 **107筆，applied2／replayed105**；下載的新bundle與相同已驗來源重新構建完全一致，原105個entry與前版GCS bundle逐筆相等，111／112 source及applied hash均同上，不含ERP094／095或local091。manifest SHA `dd449d20c2c2cc31bd77922d00632b698424bb2fc08c7cd6a956ec1e7c25fede`，bundle bytes SHA `dbd163cce8c7d5888426e3431eaed577e742c4d641e5a899d82fc5587b02615b`，migration receipt bytes SHA `868621d140fe277fc454695386cb1f86c7f7d5dac789b6a2b94850704b500ce6`。[正式migration讀回](../../output/dev057-login-production-release/migration-readback.json)。
+正式release為`ORGMASTER-REL-20261212033254187-1F2F322`，capsule SHA `dee2a3366032a258f331816627f72c93728016e5aab695416a2c7ba65e4b1881`；[owner workflow 48925771697](https://github.com/jedchang0308-jenfu/OrgMaster/actions/runs/48925771697)各階段SUCCESS，台北 **12/12 11:45:28.199**終態RELEASED、remainingHumanAction0。正式帳本 **107筆，applied2／replayed105**；下載的新bundle與相同已驗來源重新構建完全一致，原105個entry與前版GCS bundle逐筆相等，111／112 source及applied hash均同上，不含ERP094／095或local091。manifest SHA `dd449d20c2c2cc31bd77922d00632b698424bb2fc08c7cd6a956ec1e7c25fede`，bundle bytes SHA `dbd163cce8c7d5888426e3431eaed577e742c4d641e5a899d82fc5587b02615b`，migration receipt bytes SHA `868621d140fe277fc454695386cb1f86c7f7d5dac789b6a2b94850704b500ce6`。正式migration讀回（原附件未隨庫）。
 
-獨立provider GET確認 **`orgmaster-prod-f038356ad5ba`／100%**、Ready=true，映像digest `sha256:ae3e05c1879897154e4987079fa70a38735a392f1a596552250b77ca856915de`與terminal／canonical一致，原674c47b1289a為此次previous revision。[完整發布讀回](../../output/dev057-login-production-release/readback.json)、[provider](../../output/dev057-login-production-release/provider-final.json)、[revision](../../output/dev057-login-production-release/revision-final.json)。候選正常驗證另有governance session與本人managed identity GET200；正式canonical為正常Platform SSO→OrgMaster callback→me200→偏好設定GET200、匿名401、登出後舊session401。這證明本次實際部署的登入reader與快照caller可運作；權限撤回／到期的更多分支沿18／13案隔離證據，沒有製造正式改權。
+獨立provider GET確認 **`orgmaster-prod-f038356ad5ba`／100%**、Ready=true，映像digest `sha256:ae3e05c1879897154e4987079fa70a38735a392f1a596552250b77ca856915de`與terminal／canonical一致，原674c47b1289a為此次previous revision。原附件未隨庫。候選正常驗證另有governance session與本人managed identity GET200；正式canonical為正常Platform SSO→OrgMaster callback→me200→偏好設定GET200、匿名401、登出後舊session401。這證明本次實際部署的登入reader與快照caller可運作；權限撤回／到期的更多分支沿18／13案隔離證據，沒有製造正式改權。
 
-正式新revision的唯讀日誌窗 **11:44:11.792–11:50:38.186**：callback303／3.653秒、首次me200／2.167秒各一筆；偏好設定GET200約6.865毫秒，登出後me401。該窗無`users/v1`，沒有可辨認的完整清單筆數或UI可操作時間，亦未由access log辨認人員；沒有新revision ERROR／42501／42883／42P01紀錄。這是有界單窗，不宣稱正式全流量無錯，亦不把背景路由HTTP200當刷新已提交。[唯讀觀察](../../output/dev057-login-production-release/request-observations.json)。
+正式新revision的唯讀日誌窗 **11:44:11.792–11:50:38.186**：callback303／3.653秒、首次me200／2.167秒各一筆；偏好設定GET200約6.865毫秒，登出後me401。該窗無`users/v1`，沒有可辨認的完整清單筆數或UI可操作時間，亦未由access log辨認人員；沒有新revision ERROR／42501／42883／42P01紀錄。這是有界單窗，不宣稱正式全流量無錯，亦不把背景路由HTTP200當刷新已提交。唯讀觀察（原附件未隨庫）。
 
 既有全清單正常入口仍是`GET /api/orgmaster/users/v1`（不帶application參數）。目前owner canonical profile只設偏好設定一個authenticated probe；其既有憑證僅在workflow中，本機兩個對應credential環境值均不存在，收據不含可重用cookie，也不能由governance-session200推定完整目錄管理權限。因此此聊天未額外呼叫正式全清單，沒有新增帳號、任用、IAM／Secret或另造憑證取得方式；同一正式超管的全流程時間／筆數留待主控既有正常入口獨立讀回。不可把本機510人27.03／36.13→10.91／14.64秒，或上述不同身分的正式smoke，宣稱成正式7人整個登入已同條件改善到該秒數。文件回填不另重跑runtime發布。
 

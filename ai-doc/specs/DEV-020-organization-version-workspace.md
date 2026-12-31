@@ -687,7 +687,7 @@ output/playwright/dev-020/version-compare-split-1440x900.png
 - ADR-002：已建立並Accepted；manifest＋per-version file、CAS與legacy preservation為DEV-020權威儲存決策。
 - Deferred Scope Audit：發布／回復已保存於第21節future capsule；永久刪除、Auth／多人／cloud與AI推薦不影響current implementation正確性，不建立額外current DEV。
 - RD Readiness Gate：資料、API、state、concurrency、migration、failure recovery、file impact、acceptance、QA／QC、stop conditions均已明確；P0／P1 readiness blocker為0。DEV-021 是執行排序 gate，不是文件 readiness blocker。
-- Git boundary：`C:\VIBE CODING\OrgMaster`目前不是Git repository；本輪以實際檔案範圍保護，未建立commit／branch／PR。
+- Git boundary：`【OrgMaster 專案根目錄】`目前不是Git repository；本輪以實際檔案範圍保護，未建立commit／branch／PR。
 
 ## 23. 變更紀錄
 

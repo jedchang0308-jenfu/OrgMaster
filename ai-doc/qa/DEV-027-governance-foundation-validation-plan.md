@@ -8,7 +8,7 @@
 
 ## 1. Scope and evidence boundary
 
-驗證對象只包含 `C:\VIBE CODING\OrgMaster` 的 local governance MVP：V1 store、local development identity adapter、management API、permission evaluator、reviewer resolver、governance UI與existing OrgMaster regression。
+驗證對象只包含 `【OrgMaster 專案根目錄】` 的 local governance MVP：V1 store、local development identity adapter、management API、permission evaluator、reviewer resolver、governance UI與existing OrgMaster regression。
 
 本計畫不能證明：
 
@@ -173,7 +173,7 @@ Browser QC臨時runtime若由本任務啟動，完成前只停止該verified pro
 - G3：full regression `npm test -- --run` 167 tests passed；build 再次通過。API smoke verified session、no-header 401、draft CAS mutation、publish、permission allow、revoke／reactivate、audit chain and sanitized subject response。
 - G4：real browser QC 使用 temporary OrgMaster runtime `localhost:5001`（既有 `localhost:5000` runtime 保留）；1440×900、1024×768、390×844 通過，console errors 0，mobile horizontal overflow false，治理入口／測試器／發布確認與 Escape 關閉通過。
 - Artifacts：`output/playwright/dev-027/governance-1440x900.png`、`governance-1024x768.png`、`governance-390x844.png`、`governance-publish-confirm.png`、`governance-simulator-results.png`。
-- Boundary：未修改 `C:\VIBE CODING\AI_PDM`；production IAM／DB、cross-repo adapter、deploy 與 release 仍是 Phase 3／4 gate。Temporary runtime port 5001 已釋放；protected 4173 未操作。
+- Boundary：未修改 `【AI_PDM 專案根目錄】`；production IAM／DB、cross-repo adapter、deploy 與 release 仍是 Phase 3／4 gate。Temporary runtime port 5001 已釋放；protected 4173 未操作。
 
 ## 10. Recovery evidence (2026-08-26 / DEV-035)
 

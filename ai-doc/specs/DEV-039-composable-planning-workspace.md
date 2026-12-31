@@ -2003,7 +2003,7 @@ Artifact：`output/playwright/dev039/F039-S7-E3-lifecycle-iab.png`。本輪可�
 
 本輪只加強可觀測性與 lifecycle focus recovery：`App.tsx` 保存 typed source payload，在 `CANCEL` 後以兩個 animation frame 依 Employee／Duty／Process 的穩定 data attributes 尋回來源焦點；未新增 resolver、MIME、mutation owner、補償 store 或第二輸入路徑。`E2-INVALID` 已補同一 B16 瀏覽器 record（Employee→ProcessNode，不相容 pair；visible fail-closed、source focus與zero-mutation），但 dirty／history／autosave 欄位仍未齊。E2 aggregate 維持 `Partial／Open`，E1 ProcessNode↔Duty native 維持 `blocked／not-run`，E3 listener cleanup 維持 `Partial／Open`，因此 E4 仍為 `Blocked`。
 
-可重跑 script：`output/playwright/dev039/e2-admission.pw.ts`；本機需使用與helper相同的 Playwright `1.62.1` CLI（目前可用 `node C:\Users\user\AppData\Local\npm-cache\_npx\420ff84f11983ee5\node_modules\playwright\cli.js test --config playwright.config.mjs`），避免`npx`另載一份測試runtime造成雙module。四案均在同一 fixture 完成後以既有 workspace PATCH `archive`，本輪 archive response `200`、fixture final status `archived`、manifest revision `3e34c7b96ea677430ebc2ae28f2cb80e0f3abb6606f7c5925014c85fa0e6c009`；task-owned 5080 runtime 已停止且 port 已釋放。這些是瀏覽器觀察與 zero-mutation evidence，不代表 E2 aggregate、QA-QC、commit、merge、deploy 或 release 完成。
+歷史測試使用 `e2-admission.pw.ts`，腳本未隨此版本交付，以下僅記錄當時參數。若重建，先將 `DEV039_PLAYWRIGHT_CLI` 指向 helper 同套件的 cli.js；本機需使用與helper相同的 Playwright `1.62.1` CLI（參數為 `node $env:DEV039_PLAYWRIGHT_CLI test --config playwright.config.mjs`），避免`npx`另載一份測試runtime造成雙module。四案均在同一 fixture 完成後以既有 workspace PATCH `archive`，本輪 archive response `200`、fixture final status `archived`、manifest revision `3e34c7b96ea677430ebc2ae28f2cb80e0f3abb6606f7c5925014c85fa0e6c009`；task-owned 5080 runtime 已停止且 port 已釋放。這些是瀏覽器觀察與 zero-mutation evidence，不代表 E2 aggregate、QA-QC、commit、merge、deploy 或 release 完成。
 
 環境備註：改名後的三案 serial replay 曾有一次 `console.error: Failed to load resource: net::ERR_NO_BUFFER_SPACE`，沒有 `pageerror`、domain mutation 或 API 變更；同一 COMMIT-REJECT 案隨後以 isolated replay 取得 diagnostics `[]`。該訊息屬 runner／資源層暫態，未被當作產品零錯誤證據；E2 仍依欄位完整度保守標示 `partial`。
 
@@ -2035,11 +2035,11 @@ Artifact：`output/playwright/dev039/F039-S7-E3-lifecycle-iab.png`。本輪可�
 | Persistence snapshot | 四案在操作前後讀取既有「儲存與備份」狀態；均為「已自動保存到電腦」，trigger title 無「未儲存變更」 | 可見 dirty／autosave 未因 failure path 殘留；不宣稱 listener cleanup 或 409 recovery 已完成 |
 | Assignment API readback | 四案皆 status `200`，assignment／duty relation／process link IDs 與 hydrated baseline 相同（E2-INVALID 的有效配置只在 Undo probe 中短暫存在） | 補強 zero-mutation evidence；E2 aggregate 仍依完整 schema 保守維持 `Partial／Open` |
 
-本輪測試結果為 `4 passed (19.1s)`；測試只觀察既有 DocumentMenu、assignment helper、history 與 autosave，不新增 debug state、API、resolver、MIME、mutation owner 或第二保存路徑。由於 runner 尚未輸出 history length、listener inventory、重新切回 editable 與 409/recovery 全欄位，四案仍不得單案升為 `pass`，E3／E4 狀態不變。可重跑命令如下：
+本輪測試結果為 `4 passed (19.1s)`；測試只觀察既有 DocumentMenu、assignment helper、history 與 autosave，不新增 debug state、API、resolver、MIME、mutation owner 或第二保存路徑。由於 runner 尚未輸出 history length、listener inventory、重新切回 editable 與 409/recovery 全欄位，四案仍不得單案升為 `pass`，E3／E4 狀態不變。歷史命令參數，需另備測試腳本與設定。
 
 ```powershell
 $env:DEV039_E2_VERSION_ID='draft-<fresh-fixture-id>'
-node C:\Users\user\AppData\Local\npm-cache\_npx\420ff84f11983ee5\node_modules\playwright\cli.js test --config playwright.config.mjs
+node $env:DEV039_PLAYWRIGHT_CLI test --config playwright.config.mjs
 ```
 
 #### 26.21.3 E2 listener lifecycle／owner cleanup rerun（2026-09-01，歷史／中間補強）
@@ -2069,11 +2069,11 @@ node C:\Users\user\AppData\Local\npm-cache\_npx\420ff84f11983ee5\node_modules\pl
 
 五案共同完成既有 persistence menu snapshot，操作前後均為「已自動保存到電腦」且沒有「未儲存變更」；API relation／assignment／link IDs均與各自 hydrated baseline一致（E2-INVALID 的有效配置僅在 Undo probe 中短暫存在）。本輪只補 evidence helper 的 re-entry／409 route與既有 `App.tsx` owner lifecycle 行為，沒有新增 debug state、resolver、MIME、mutation owner、store、schema、API或第二保存路徑。E2 的 re-entry／409 欄位已閉合；aggregate 仍維持 `Partial／Open`，因嚴格 schema 尚未直接暴露 history length，並等待 QA-QC 對五案整體判定。E1 ProcessNode↔Duty native 仍 `blocked／not-run`，E3 standalone／reveal lifecycle仍 `Partial／Open`，E4維持 `Blocked`。
 
-可重跑命令：
+歷史命令參數，需另備測試腳本與設定。
 
 ```powershell
 $env:DEV039_E2_VERSION_ID='draft-<fresh-fixture-id>'
-node C:\Users\user\AppData\Local\npm-cache\_npx\420ff84f11983ee5\node_modules\playwright\cli.js test --config playwright.config.mjs e2-admission.pw.ts
+node $env:DEV039_PLAYWRIGHT_CLI test --config playwright.config.mjs e2-admission.pw.ts
 ```
 
 #### 26.21.5 E3 lifecycle browser probe／combined admission rerun（2026-09-01，歷史摘要）
@@ -2373,8 +2373,8 @@ npm test -- --run src/components/ProcessPlanningCanvas.lifecycle.test.tsx src/wo
 
 | Viewport | Fixture／revision | Strict transport／result | Cleanup／artifact |
 | --- | --- | --- | --- |
-| `1440×900` | `draft-430665c2-a669-454d-a592-e50766a8aa96`；`30d75f95530fe1a94fa447a7ba2f60419176b6aae19a050a0a70bbcbd84b2d88` → `5e7a9c82ebc7c18b37448d4f83c53f519d435bb0246420874e86a53256bf50c2` | `dragstart→dragenter→dragover→drop→dragend`；strict MIME於source／target必要事件可讀；新增 `process-duty-2`，保留 `process-link-dev039-b16-linked-primary` | archive=`archived`、manifest revision=`6aef350334038315535e4e9b436ae5a803f9e1c725a8a2239ba2ee551a1fab34`；[JSON](../../output/playwright/dev039/F039-S7-E1-process-duty-native-1440x900.json)、[PNG](../../output/playwright/dev039/F039-S7-E1-cdp-process-duty-1440x900.png) |
-| `1024×768` | `draft-71867b51-ba53-41eb-a86f-9ead100e5cf8`；`78387b891f1a7fdadb60d50059a965e3497a4666113f2747504fd3a791ea7ed2` → `ccb242db183f90c5e1578e8c522900d04e5a0d9bb124d098f9e198255aecaccd` | `dragstart→dragenter→dragover→drop→dragend`；strict MIME於source／target必要事件可讀；新增 `process-duty-2`，保留 `process-link-dev039-b16-linked-primary` | archive=`archived`、task-owned 5080已釋放、5000未觸碰；archive manifest revision未由compact runner輸出，未推測；[JSON](../../output/playwright/dev039/F039-S7-E1-process-duty-native-1024x768.json)、[PNG](../../output/playwright/dev039/F039-S7-E1-cdp-process-duty-1024x768.png) |
+| `1440×900` | `draft-430665c2-a669-454d-a592-e50766a8aa96`；`30d75f95530fe1a94fa447a7ba2f60419176b6aae19a050a0a70bbcbd84b2d88` → `5e7a9c82ebc7c18b37448d4f83c53f519d435bb0246420874e86a53256bf50c2` | `dragstart→dragenter→dragover→drop→dragend`；strict MIME於source／target必要事件可讀；新增 `process-duty-2`，保留 `process-link-dev039-b16-linked-primary` | archive=`archived`、manifest revision=`6aef350334038315535e4e9b436ae5a803f9e1c725a8a2239ba2ee551a1fab34`；[JSON]（本機留存，版本未核 `../../output/playwright/dev039/F039-S7-E1-process-duty-native-1440x900.json`）、[PNG]（本機留存，版本未核 `../../output/playwright/dev039/F039-S7-E1-cdp-process-duty-1440x900.png`） |
+| `1024×768` | `draft-71867b51-ba53-41eb-a86f-9ead100e5cf8`；`78387b891f1a7fdadb60d50059a965e3497a4666113f2747504fd3a791ea7ed2` → `ccb242db183f90c5e1578e8c522900d04e5a0d9bb124d098f9e198255aecaccd` | `dragstart→dragenter→dragover→drop→dragend`；strict MIME於source／target必要事件可讀；新增 `process-duty-2`，保留 `process-link-dev039-b16-linked-primary` | archive=`archived`、task-owned 5080已釋放、5000未觸碰；archive manifest revision未由compact runner輸出，未推測；[JSON]（本機留存，版本未核 `../../output/playwright/dev039/F039-S7-E1-process-duty-native-1024x768.json`）、[PNG]（本機留存，版本未核 `../../output/playwright/dev039/F039-S7-E1-cdp-process-duty-1024x768.png`） |
 
 兩個 viewport record 都只作第17.5項的 viewport extension，不另造 E1 aggregate 或 evidence manifest；正式判定仍由四筆 E1 strict direction record、E2／E3及正式 QA-QC共同決定。`1024×768` 的 archive status 已為 `archived`，但因 compact output 沒有 manifest revision，文件刻意保留 `null`，不得把未知值當成已知。E4 仍為 `Candidate Freeze Ready / Authorization Pending`，本節不授權 commit、merge、deploy 或 release。
 

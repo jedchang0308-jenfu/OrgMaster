@@ -56,7 +56,7 @@
 
 ### 4.2 Out of scope
 
-- 修改 `C:\VIBE CODING\AI_PDM`、AI-PDM adapter、approval work item、decision 或 apply state。
+- 修改 `【AI_PDM 專案根目錄】`、AI-PDM adapter、approval work item、decision 或 apply state。
 - 正式 IAM、database、remote migration、credential、deploy 或 release。
 - 新增／刪除 Application Role、permission matrix、delegation editor 或 approval policy editor。
 - 非 global scope 的角色指派 UI；domain／API 仍保留既有 scope 能力。

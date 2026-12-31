@@ -608,7 +608,7 @@ export function buildDutyPlanningUrl(input?: {
 
 ### 19.1 Automated commands
 
-在workspace root `C:\VIBE CODING\OrgMaster` 執行：
+在workspace root `【OrgMaster 專案根目錄】` 執行：
 
 ```powershell
 npm test -- src/dutyPlanning.test.ts src/dutyPlacement.test.ts src/dutyPlanningPresentation.test.ts src/organizationCommands.duty.test.ts
@@ -631,7 +631,7 @@ Test matrix至少覆蓋：
 
 - Evidence root固定為`output/playwright/dev-029/`，已保存`manifest.md`與五個viewport主畫面；primary move、non-primary chooser、planned grouping、conflict recovery及console／network摘要均記錄於manifest與本輪瀏覽器 session。
 - Viewport固定為`1440×900`、`1279×800`、`1024×768`、`1023×768`、`390×844`；每一尺寸檢查route、overflow、scroll owner、popover、focus ring及visible error。
-- Browser runtime若需`npm run dev:local`，開始前記錄project、port 5000與process tree；結束後只停止該次DEV-029 runtime並確認5000釋放。不得停止、重啟或清除受保護的`C:\VIBE CODING\ProJED\ProJED`／`127.0.0.1:4173`；清理後確認4173仍可達。
+- Browser runtime若需`npm run dev:local`，開始前記錄project、port 5000與process tree；結束後只停止該次DEV-029 runtime並確認5000釋放。不得停止、重啟或清除受保護的`【ProJED 專案根目錄】`／`127.0.0.1:4173`；清理後確認4173仍可達。
 - QC fail條件：raw code／HTTP／route字串可見、drop寫入正式state、source降級而非移除、Duty重複卡、窄版可寫、popover裁切、焦點遺失、console uncaught error、API 5xx或任何CAS／atomicity regression。
 
 ### 19.3 Rollback and data recovery

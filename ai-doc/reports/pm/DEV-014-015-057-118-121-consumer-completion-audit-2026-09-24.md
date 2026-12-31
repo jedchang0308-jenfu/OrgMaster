@@ -33,5 +33,5 @@
 
 ## 邊界與後續序列
 
-只使用兩個核准的 Free-only disposable fixture；不修改其他 Employee、七個付費帳號、既有 binding 或 permission，不購買席次。完成真人 Google 互動後，依序重新讀回 source／image／Job binding、bridge → authority switch／replay → Platform／AI-PDM L4 → negative／rate／race／logout → observation／cleanup。跨專案彙總見 Platform [completion audit](../../../../Jenfu-Platform/ai-doc/reports/pm/DEV-014-015-057-118-121-completion-audit-2026-09-24.md)。
+只使用兩個核准的 Free-only disposable fixture；不修改其他 Employee、七個付費帳號、既有 binding 或 permission，不購買席次。完成真人 Google 互動後，依序重新讀回 source／image／Job binding、bridge → authority switch／replay → Platform／AI-PDM L4 → negative／rate／race／logout → observation／cleanup。跨專案彙總見 Platform [completion audit](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/99f37e82ee1c72a6c7b8525d4567c50d8b8785c0/ai-doc/reports/pm/DEV-014-015-057-118-121-completion-audit-2026-09-24.md)。
 

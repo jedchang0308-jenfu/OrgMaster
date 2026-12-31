@@ -14,6 +14,8 @@ import {validateGoogleProjedSetupConfig,GOOGLE_PROJED_LOCAL_SOURCE,GOOGLE_PROJED
 const i=process.argv.indexOf('--config'),filename=process.argv[i+1]
 assert(i>=0&&path.isAbsolute(filename??''),'EXACT_TASK_CONFIG_REQUIRED')
 const config=JSON.parse(fs.readFileSync(filename));validateGoogleProjedSetupConfig(config)
+const platformRoot = process.env.DEV060_PLATFORM_FIXTURE_ROOT ?? path.resolve(import.meta.dirname, '../../Jenfu-Platform')
+assert.ok(path.isAbsolute(platformRoot), 'DEV060_PLATFORM_FIXTURE_ROOT must be absolute')
 const compatibilityOnly=process.argv.includes('--compatibility-only')
 const url=new URL(config.migratorUrl),runtimeUrl=new URL(config.databaseUrl),nonce=randomUUID().replaceAll('-','')
 const name='jenfu_local_dev021_google_projed_'+nonce.slice(0,12),dump=path.resolve('.codex-tmp/google-projed-'+nonce+'.dump')
@@ -119,7 +121,7 @@ try{
  report.distinctUidAndGoogleSubject=true
  const native=(await copy.query("SELECT * FROM orgmaster_contract.v_projed_principal_admissions_v1 WHERE principal_id='local-dev021-google-suite' AND principal_issuer='https://securetoken.google.com/jenfu-platform-nonprod'")).rows
  assert.equal(native.length,1);assert.equal(native[0].employee_id,'employee-local-dev021-google-suite');assert.equal(native[0].mapping_revision,first.mappingRevision)
- const row=native[0],parserPath=path.join(process.env.DEV060_PLATFORM_FIXTURE_ROOT??'C:/Users/user/.codex/worktrees/6784/Jenfu-Platform','src/lib/auth/projed-principal-contract.ts')
+ const row=native[0],parserPath=path.join(platformRoot,'src/lib/auth/projed-principal-contract.ts')
  const {parseProjedPrincipalPublication}=await import(pathToFileURL(parserPath).href)
  const parsed=parseProjedPrincipalPublication({contractVersion:row.contract_version,principalId:row.principal_id,principalKind:row.principal_kind,employeeId:row.employee_id,
   identityIssuer:row.principal_issuer,identitySubject:row.principal_subject,googleSubject:row.google_subject,mappingRevision:String(row.mapping_revision),publishedAt:row.published_at.toISOString()})

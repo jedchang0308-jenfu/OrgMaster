@@ -528,7 +528,7 @@ Provider raw error不得直出。可重試性、使用者文案與audit reason�
 
 ## 16. Exact repository and file contract
 
-Canonical repo：`C:\VIBE CODING\OrgMaster`，branch=`master`，readiness review基準=`c8cc16f`加既有dirty worktree。RD不得回復、覆寫或格式化不屬DEV-045的既有修改；若下列檔案出現無法逐段隔離的同區變更，依Stop conditions回PM，不使用reset或checkout清除。
+Canonical repo：`【OrgMaster 專案根目錄】`，branch=`master`，readiness review基準=`c8cc16f`加既有dirty worktree。RD不得回復、覆寫或格式化不屬DEV-045的既有修改；若下列檔案出現無法逐段隔離的同區變更，依Stop conditions回PM，不使用reset或checkout清除。
 
 ### 16.1 新增檔案
 

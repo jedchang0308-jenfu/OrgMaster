@@ -35,7 +35,7 @@ function optionsFromArgs(): Options {
     entry, matrix: flags.has('--matrix'), tabs: flags.has('--tabs'), soakMinutes: Number(values['--soak-minutes'] ?? 0),
     phase: values['--phase'] ?? '', sourceRoot: resolve(values['--source-root'] ?? root), sourceRef: values['--source-ref'] ?? null,
     frontendRoot: resolve(values['--frontend-root'] ?? root),
-    platformRoot: resolve(values['--platform-root'] ?? 'C:/Users/user/.codex/worktrees/38a4/Jenfu-Platform'),
+    platformRoot: resolve(values['--platform-root'] ?? process.env.DEV057_LOGIN_PLATFORM_ROOT ?? resolve(root, '../Jenfu-Platform')),
     binding: resolve(values['--binding'] ?? 'output/dev057-login-performance/restored-fixture/binding.json'),
     output: resolve(values['--output'] ?? 'output/dev057-login-performance/benchmark'), rounds: Number(values['--rounds'] ?? 1),
     sequence: (values['--sequence'] ?? 'cold,warm').split(','), warmup: Number(values['--warmup-me-count'] ?? 8),
