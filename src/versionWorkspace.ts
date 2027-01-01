@@ -95,6 +95,7 @@ export function validateWorkspaceManifest(manifest: unknown): WorkspaceMutationR
 
   const ids = new Set<string>()
   let currentCount = 0
+  let currentId: string | undefined
   for (const entry of value.entries) {
     if (!entry || typeof entry !== 'object') return { ok: false, code: 'WORKSPACE_ENTRY_INVALID' }
     const candidate = entry as Partial<OrgWorkspaceEntry>
@@ -115,6 +116,7 @@ export function validateWorkspaceManifest(manifest: unknown): WorkspaceMutationR
     ) return { ok: false, code: 'WORKSPACE_ENTRY_INVALID' }
     if (candidate.kind === 'current') {
       currentCount += 1
+      currentId = candidate.id
       if (candidate.status !== 'active' || candidate.archivedAt !== null || candidate.name !== '現行版') {
         return { ok: false, code: 'WORKSPACE_CURRENT_INVALID' }
       }
@@ -131,8 +133,7 @@ export function validateWorkspaceManifest(manifest: unknown): WorkspaceMutationR
     ids.add(candidate.id)
   }
 
-  const current = value.entries.find((entry) => entry.kind === 'current')
-  if (currentCount !== 1 || !current || current.id !== value.currentVersionId) return { ok: false, code: 'WORKSPACE_CURRENT_INVALID' }
+  if (currentCount !== 1 || currentId !== value.currentVersionId) return { ok: false, code: 'WORKSPACE_CURRENT_INVALID' }
   for (const entry of value.entries) {
     if (entry.basedOnVersionId !== null && (!ids.has(entry.basedOnVersionId) || entry.basedOnVersionId === entry.id)) {
       return { ok: false, code: 'WORKSPACE_SOURCE_INVALID' }
@@ -140,7 +141,8 @@ export function validateWorkspaceManifest(manifest: unknown): WorkspaceMutationR
   }
 
   const activeDraftNames = new Set<string>()
-  for (const entry of value.entries.filter((item) => item.kind === 'draft' && item.status === 'active')) {
+  for (const entry of value.entries) {
+    if (entry.kind !== 'draft' || entry.status !== 'active') continue
     const key = entry.name.toLocaleLowerCase('zh-Hant')
     if (activeDraftNames.has(key)) return { ok: false, code: 'WORKSPACE_NAME_DUPLICATE' }
     activeDraftNames.add(key)
@@ -171,6 +173,12 @@ export function createCleanV8WorkspaceManifest(currentVersionId: string, created
   return createWorkspaceManifest(currentVersionId, createdAt)
 }
 
+function activeDraftNamed(manifest: OrgWorkspaceManifest, name: string, exceptId?: string) {
+  const key = name.toLocaleLowerCase('zh-Hant')
+  return manifest.entries.some(entry => entry.id !== exceptId && entry.kind === 'draft'
+    && entry.status === 'active' && entry.name.toLocaleLowerCase('zh-Hant') === key)
+}
+
 export function createDraftEntry(
   manifest: OrgWorkspaceManifest,
   sourceVersionId: string,
@@ -185,8 +193,7 @@ export function createDraftEntry(
   const normalizedName = normalizeWorkspaceName(name)
   if (normalizedName.length < 1 || normalizedName.length > 60) return { ok: false, code: 'WORKSPACE_NAME_INVALID' }
   if (manifest.entries.some((entry) => entry.id === id)) return { ok: false, code: 'WORKSPACE_DUPLICATE_ID' }
-  const key = normalizedName.toLocaleLowerCase('zh-Hant')
-  if (manifest.entries.some((entry) => entry.kind === 'draft' && entry.status === 'active' && entry.name.toLocaleLowerCase('zh-Hant') === key)) {
+  if (activeDraftNamed(manifest, normalizedName)) {
     return { ok: false, code: 'WORKSPACE_NAME_DUPLICATE' }
   }
   return {
@@ -209,13 +216,7 @@ export function renameDraftEntry(manifest: OrgWorkspaceManifest, versionId: stri
   if (entry.kind !== 'draft') return { ok: false, code: 'WORKSPACE_CURRENT_INVALID' }
   const normalizedName = normalizeWorkspaceName(name)
   if (normalizedName.length < 1 || normalizedName.length > 60) return { ok: false, code: 'WORKSPACE_NAME_INVALID' }
-  const duplicate = manifest.entries.some((candidate) => (
-    candidate.id !== versionId
-    && candidate.kind === 'draft'
-    && candidate.status === 'active'
-    && candidate.name.toLocaleLowerCase('zh-Hant') === normalizedName.toLocaleLowerCase('zh-Hant')
-  ))
-  if (duplicate) return { ok: false, code: 'WORKSPACE_NAME_DUPLICATE' }
+  if (activeDraftNamed(manifest, normalizedName, versionId)) return { ok: false, code: 'WORKSPACE_NAME_DUPLICATE' }
   return { ok: true, value: { ...manifest, entries: manifest.entries.map((candidate) => candidate.id === versionId ? { ...candidate, name: normalizedName } : candidate) } }
 }
 
@@ -232,21 +233,16 @@ export function restoreDraftEntry(manifest: OrgWorkspaceManifest, versionId: str
   if (!entry) return { ok: false, code: 'WORKSPACE_ENTRY_NOT_FOUND' }
   if (entry.kind === 'current') return { ok: false, code: 'WORKSPACE_CURRENT_INVALID' }
   if (entry.status === 'active') return { ok: true, value: manifest }
-  const duplicate = manifest.entries.some((candidate) => (
-    candidate.id !== versionId
-    && candidate.kind === 'draft'
-    && candidate.status === 'active'
-    && candidate.name.toLocaleLowerCase('zh-Hant') === entry.name.toLocaleLowerCase('zh-Hant')
-  ))
-  if (duplicate) return { ok: false, code: 'WORKSPACE_NAME_DUPLICATE' }
+  if (activeDraftNamed(manifest, entry.name, versionId)) return { ok: false, code: 'WORKSPACE_NAME_DUPLICATE' }
   return { ok: true, value: { ...manifest, entries: manifest.entries.map((candidate) => candidate.id === versionId ? { ...candidate, status: 'active', archivedAt: null } : candidate) } }
 }
 
 export function sortWorkspaceEntries(entries: OrgWorkspaceVersionSummary[]) {
+  const updated = new Map(entries.map(entry => [entry, Date.parse(entry.updatedAt)]))
   return [...entries].sort((first, second) => {
     if (first.kind !== second.kind) return first.kind === 'current' ? -1 : 1
     if (first.status !== second.status) return first.status === 'active' ? -1 : 1
-    return Date.parse(second.updatedAt) - Date.parse(first.updatedAt) || first.name.localeCompare(second.name, 'zh-Hant') || first.id.localeCompare(second.id)
+    return updated.get(second)! - updated.get(first)! || first.name.localeCompare(second.name, 'zh-Hant') || first.id.localeCompare(second.id)
   })
 }
 

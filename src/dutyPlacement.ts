@@ -93,15 +93,14 @@ export function evaluateDutyDrop(state: OrgDirectoryState, intents: DutyPlanInte
   if (existingPlacementForSource(intents, relation.id)) return { kind: 'reject', code: 'PLACEMENT_CONFLICT', message: '這個責任關係已經有規劃，請先復原原規劃' }
   if (relation.target.positionId === target.positionId) return { kind: 'reject', code: 'TARGET_INVALID', message: '目標職位必須不同於來源職位' }
   if (dutyColumnForRelation(relation) !== target.column) return { kind: 'reject', code: 'RELATION_TYPE_MISMATCH', message: '只能在相同責任欄移動或複製' }
+  if (relation.isPrimaryExecutor) return { kind: 'stage', source, target }
   const duplicate = state.dutyPositionRelations.some((candidate) => candidate.id !== relation.id
     && candidate.dutyId === relation.dutyId
     && candidate.relationType === relation.relationType
     && candidate.target.kind === 'position'
     && candidate.target.positionId === target.positionId)
-  if (duplicate && !relation.isPrimaryExecutor) return { kind: 'reject', code: 'TARGET_DUPLICATE', message: '目標職位已有相同責任關係' }
-  return relation.isPrimaryExecutor
-    ? { kind: 'stage', source, target }
-    : { kind: 'choose-move-copy', source, target }
+  if (duplicate) return { kind: 'reject', code: 'TARGET_DUPLICATE', message: '目標職位已有相同責任關係' }
+  return { kind: 'choose-move-copy', source, target }
 }
 
 export function createDutyDropIntent(

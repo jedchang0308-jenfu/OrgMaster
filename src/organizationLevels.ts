@@ -30,7 +30,7 @@ export function getNextOrganizationLevelId(levels: OrganizationLevel[], levelId:
 
 export function getOrganizationLevelProgress(state: Pick<OrgDirectoryState, 'positions'>) {
   const active = state.positions.filter((position) => position.status === 'active')
-  const assigned = active.filter((position) => position.organizationLevelId !== null)
-  return { assigned: assigned.length, total: active.length, complete: active.length === assigned.length }
+  const assigned = active.reduce((count, p) => p.organizationLevelId === null ? count : count + 1, 0)
+  return { assigned, total: active.length, complete: active.length === assigned }
 }
 

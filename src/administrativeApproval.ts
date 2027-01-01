@@ -1,4 +1,4 @@
-import { currentDateKey, getActiveAssignments } from './assignments'
+import { currentDateKey, isAssignmentActive } from './assignments'
 import type { OrgDirectoryState } from './types'
 
 export type AdministrativeApprovalUnresolvedReason =
@@ -46,11 +46,11 @@ export function resolveAdministrativeApprover(
     }
   }
 
-  const activeAssignments = getActiveAssignments(state.assignments, asOf)
-  const primaryAssignment = activeAssignments.find((assignment) => (
+  const primaryAssignment = state.assignments.find((assignment) => (
     assignment.id === employee.primaryAssignmentId
       && assignment.employeeId === employeeId
       && assignment.assignmentType === 'regular'
+      && isAssignmentActive(assignment, asOf)
   ))
   if (!primaryAssignment) {
     return {
@@ -124,18 +124,19 @@ export function resolveAdministrativeApprover(
     }
   }
 
-  const supervisorEmployees = [...new Set(
-    activeAssignments
-      .filter((assignment) => assignment.positionId === supervisorPosition.id)
-      .map((assignment) => assignment.employeeId),
-  )]
-  const otherEmployees = supervisorEmployees.filter((candidate) => candidate !== employeeId)
-  if (otherEmployees.length === 1) {
+  const others = new Set<string>()
+  let occupied = false
+  for (const a of state.assignments) {
+    if (a.positionId !== supervisorPosition.id || !isAssignmentActive(a, asOf)) continue
+    occupied = true
+    if (a.employeeId !== employeeId && others.add(a.employeeId).size > 1) break
+  }
+  if (others.size === 1) {
     return {
       status: 'resolved',
       source: 'position_hierarchy',
       employeeId,
-      approverEmployeeId: otherEmployees[0],
+      approverEmployeeId: [...others][0],
       primaryAssignmentId: primaryAssignment.id,
       primaryPositionId: primaryPosition.id,
       supervisorPositionId: supervisorPosition.id,
@@ -145,9 +146,9 @@ export function resolveAdministrativeApprover(
   return {
     status: 'unresolved',
     employeeId,
-    reason: supervisorEmployees.length === 0
+    reason: !occupied
       ? 'PARENT_POSITION_VACANT'
-      : otherEmployees.length === 0
+      : others.size === 0
         ? 'SELF_APPROVAL_ONLY'
         : 'PARENT_POSITION_MULTIPLE_ASSIGNEES',
     primaryAssignmentId: primaryAssignment.id,

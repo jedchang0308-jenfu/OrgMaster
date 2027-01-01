@@ -96,19 +96,20 @@ function relationTargetKey(relation: DutyPositionRelation) {
  * relation id so references remain stable.
  */
 export function normalizeDutyRelations(relations: DutyPositionRelation[]) {
-  const byKey = new Map<string, { relation: DutyPositionRelation; priority: number }>()
+  const byKey = new Map<string, DutyPositionRelation>()
+  let legacy = false
   for (const relation of relations) {
-    const priority = relation.relationType === LEGACY_DUTY_RELATION_TYPE ? 1 : 0
-    const canonical = relation.relationType === LEGACY_DUTY_RELATION_TYPE
-      ? { ...relation, relationType: 'execute' as const, isPrimaryExecutor: false }
-      : relation
-    const key = relationTargetKey(canonical)
+    if (relation.relationType === LEGACY_DUTY_RELATION_TYPE) legacy = true
+    const key = relationTargetKey(relation)
     const current = byKey.get(key)
-    if (!current || priority < current.priority) {
-      byKey.set(key, { relation: canonical, priority })
+    if (!current || current.relationType === LEGACY_DUTY_RELATION_TYPE && relation.relationType !== LEGACY_DUTY_RELATION_TYPE) {
+      byKey.set(key, relation)
     }
   }
-  return [...byKey.values()].map(({ relation }) => relation)
+  if (!legacy) return [...byKey.values()]
+  return Array.from(byKey.values(), relation => relation.relationType === LEGACY_DUTY_RELATION_TYPE
+    ? { ...relation, relationType: 'execute' as const, isPrimaryExecutor: false }
+    : relation)
 }
 
 export function normalizeDutyRelationOrders(relations: DutyPositionRelation[]): DutyPositionRelation[] {
@@ -190,8 +191,8 @@ export function validateDutyState(state: OrgDirectoryState): DutyValidationResul
     }
   }
   for (const [key, orders] of denseGroups) {
-    const sorted = [...orders].sort((a, b) => a - b)
-    if (sorted.some((order, index) => order !== index) || (key.endsWith('primary-execute') && sorted.some((order) => order !== 0))) {
+    if (orders.length > 1) orders.sort((a, b) => a - b)
+    if (orders.some((order, index) => order !== index) || (key.endsWith('primary-execute') && orders.length > 1)) {
       return issue('DUTY_RELATION_ORDER_INVALID')
     }
   }
@@ -209,9 +210,10 @@ export function deriveDutyAnomalies(state: Pick<OrgDirectoryState, 'duties' | 'd
     }
   }
   for (const duty of state.duties) {
-    if (!executors.has(duty.id)) {
+    const primary = executors.get(duty.id)
+    if (primary === undefined) {
       result.push({ id: `duty:${duty.id}:no-executor`, type: 'no-executor', severity: 'high', dutyId: duty.id })
-    } else if (!executors.get(duty.id)) {
+    } else if (!primary) {
       result.push({ id: `duty:${duty.id}:missing-primary`, type: 'missing-primary-executor', severity: 'medium', dutyId: duty.id })
     }
   }

@@ -46,12 +46,17 @@ function laneForRelation(relation: DutyPositionRelation): DutyConfigurationExact
 function newRelationId(state: OrgDirectoryState, requested?: string) {
   if (requested && !state.dutyPositionRelations.some((relation) => relation.id === requested)) return requested
   let index = state.dutyPositionRelations.length + 1
-  while (state.dutyPositionRelations.some((relation) => relation.id === `rel-duty-${index}`)) index += 1
-  return `rel-duty-${index}`
+  let id = `rel-duty-${index}`
+  while (state.dutyPositionRelations.some(relation => relation.id === id)) id = `rel-duty-${++index}`
+  return id
 }
 
 function relationOrder(state: OrgDirectoryState, dutyId: string, relationType: DutyRelationType) {
-  return state.dutyPositionRelations.filter((relation) => relation.dutyId === dutyId && relation.relationType === relationType).length
+  let order = 0
+  for (const relation of state.dutyPositionRelations) {
+    if (relation.dutyId === dutyId && relation.relationType === relationType) order += 1
+  }
+  return order
 }
 
 export function resolveDutyConfigurationCommand(state: OrgDirectoryState, intent: DutyConfigurationIntent): DutyConfigurationResolution {
@@ -60,31 +65,16 @@ export function resolveDutyConfigurationCommand(state: OrgDirectoryState, intent
   if (!position) return { status: 'invalid', code: 'POSITION_NOT_FOUND' }
   if (!intent.lane) return { status: 'invalid', code: 'LANE_REQUIRED' }
 
-  const relations = getActiveDutyRelations(state, intent.dutyId)
   const mapped = relationForLane(intent.lane)
-  const target = relations.find((relation) => relation.target.kind === 'position' && relation.target.positionId === intent.positionId && relation.relationType === mapped.relationType)
-  const source = intent.sourceRelationId ? state.dutyPositionRelations.find((relation) => relation.id === intent.sourceRelationId) : undefined
   if (intent.sourceRelationId) {
+    const source = state.dutyPositionRelations.find(r => r.id === intent.sourceRelationId)
     if (!source || source.dutyId !== intent.dutyId || source.target.kind !== 'pending-reassignment') return { status: 'invalid', code: 'SOURCE_RELATION_INVALID' }
-    const sourceLane = laneForRelation(source)
-    const allowed = sourceLane === intent.lane
-    if (!allowed) return { status: 'invalid', code: 'SOURCE_LANE_MISMATCH' }
-    return {
-      status: 'command',
-      command: {
-        type: 'UPSERT_DUTY_RELATION',
-        relation: {
-          id: source.id,
-          dutyId: intent.dutyId,
-          relationType: mapped.relationType,
-          target: { kind: 'position', positionId: intent.positionId },
-          isPrimaryExecutor: mapped.isPrimaryExecutor,
-          order: mapped.isPrimaryExecutor ? 0 : relationOrder(state, intent.dutyId, mapped.relationType),
-        },
-      },
-    }
+    if (laneForRelation(source) !== intent.lane) return { status: 'invalid', code: 'SOURCE_LANE_MISMATCH' }
+    return upsert(state, intent, mapped, source.id)
   }
 
+  const relations = getActiveDutyRelations(state, intent.dutyId)
+  const target = relations.find(r => r.target.kind === 'position' && r.target.positionId === intent.positionId && r.relationType === mapped.relationType)
   if (target) {
     if (intent.lane === 'primary-execute' && !target.isPrimaryExecutor) {
       const primary = relations.find((relation) => relation.relationType === 'execute' && relation.isPrimaryExecutor)
@@ -101,16 +91,19 @@ export function resolveDutyConfigurationCommand(state: OrgDirectoryState, intent
   if (intent.lane === 'primary-execute') {
     const primary = relations.find((relation) => relation.relationType === 'execute' && relation.isPrimaryExecutor)
     if (primary && primary.target.kind === 'position' && primary.target.positionId !== intent.positionId) {
-      const targetExecute = relations.find((relation) => relation.relationType === 'execute' && relation.target.kind === 'position' && relation.target.positionId === intent.positionId)
-      return { status: 'command', command: { type: 'TRANSFER_PRIMARY_DUTY_EXECUTOR', dutyId: intent.dutyId, sourceRelationId: primary.id, targetPositionId: intent.positionId, targetRelationId: targetExecute?.id ?? newRelationId(state, intent.newRelationId) } }
+      return { status: 'command', command: { type: 'TRANSFER_PRIMARY_DUTY_EXECUTOR', dutyId: intent.dutyId, sourceRelationId: primary.id, targetPositionId: intent.positionId, targetRelationId: newRelationId(state, intent.newRelationId) } }
     }
   }
+  return upsert(state, intent, mapped)
+}
+
+function upsert(state: OrgDirectoryState, intent: DutyConfigurationIntent, mapped: ReturnType<typeof relationForLane>, id?: string): DutyConfigurationResolution {
   return {
     status: 'command',
     command: {
       type: 'UPSERT_DUTY_RELATION',
       relation: {
-        id: newRelationId(state, intent.newRelationId),
+        id: id ?? newRelationId(state, intent.newRelationId),
         dutyId: intent.dutyId,
         relationType: mapped.relationType,
         target: { kind: 'position', positionId: intent.positionId },
@@ -186,20 +179,7 @@ export function resolveDutyConfigurationAssignmentCommand(state: OrgDirectorySta
     if (existingSameType) return { status: 'noop', code: 'DUPLICATE_ASSIGNMENT' }
   }
 
-  return {
-    status: 'command',
-    command: {
-      type: 'UPSERT_DUTY_RELATION',
-      relation: {
-        id: source?.id ?? newRelationId(state, intent.newRelationId),
-        dutyId: intent.dutyId,
-        relationType: mapped.relationType,
-        target: { kind: 'position', positionId: intent.positionId },
-        isPrimaryExecutor: mapped.isPrimaryExecutor,
-        order: mapped.isPrimaryExecutor ? 0 : relationOrder(state, intent.dutyId, mapped.relationType),
-      },
-    },
-  }
+  return upsert(state, intent, mapped, source?.id)
 }
 
 export type DutyConfigurationDropIntent = DutyConfigurationIntent
@@ -216,8 +196,10 @@ export function projectDutyConfiguration(state: OrgDirectoryState, positionId: s
     'primary-execute': [], collaborate: [], review: [], countersign: [],
   }
   const duties = new Map(state.duties.map((duty) => [duty.id, duty]))
-  const relations = state.dutyPositionRelations.filter((relation) => relation.target.kind === 'position' && relation.target.positionId === positionId && (!dutyId || relation.dutyId === dutyId))
-  for (const relation of relations) laneLabels[laneForRelation(relation)].push(duties.get(relation.dutyId)?.title ?? relation.dutyId)
+  for (const relation of state.dutyPositionRelations) {
+    if (relation.target.kind !== 'position' || relation.target.positionId !== positionId || (dutyId && relation.dutyId !== dutyId)) continue
+    laneLabels[laneForRelation(relation)].push(duties.get(relation.dutyId)?.title ?? relation.dutyId)
+  }
   const labels = Object.values(laneLabels).flat()
   return { labels, laneLabels }
 }

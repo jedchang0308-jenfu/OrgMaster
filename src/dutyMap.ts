@@ -164,13 +164,17 @@ export function reconcileDutyMap(previous: OrgDirectoryState, next: OrgDirectory
   if (!removedDepartments.size && !removedDuties.size) return next
   const map = next.dutyMap
   const removedGroups = new Set(map.groups.filter(value => removedDepartments.has(value.departmentId)).map(value => value.id))
+  return { ...next, dutyMap: pruneDutyMap(map, removedDuties, removedGroups, removedDepartments) }
+}
+
+export function pruneDutyMap(map: DutyMapData, removedDuties: Set<string>, removedGroups: Set<string>, removedDepartments = new Set<string>()): DutyMapData {
   const retainedTarget = (target: DutyMapNodeRef) => !(
     target.kind === 'department' && removedDepartments.has(target.id)
     || target.kind === 'group' && removedGroups.has(target.id)
     || target.kind === 'duty' && removedDuties.has(target.id)
   )
   const removedFlywheels = new Set(map.flywheels.filter(value => value.departmentId && removedDepartments.has(value.departmentId)).map(value => value.id))
-  return { ...next, dutyMap: {
+  return {
     ...map,
     groups: map.groups.filter(value => !removedGroups.has(value.id)),
     memberships: map.memberships.filter(value => !removedDuties.has(value.dutyId) && !removedGroups.has(value.groupId)),
@@ -181,7 +185,7 @@ export function reconcileDutyMap(previous: OrgDirectoryState, next: OrgDirectory
     relationships: map.relationships.filter(value => !removedFlywheels.has(value.flywheelId) && !removedDepartments.has(value.fromDepartmentId) && !removedDepartments.has(value.toDepartmentId)),
     departmentLayout: map.departmentLayout.filter(value => !removedDepartments.has(value.departmentId)),
     sourceBindings: map.sourceBindings.filter(value => retainedTarget(value.target)),
-  } }
+  }
 }
 
 export function buildDutyMapProjection(

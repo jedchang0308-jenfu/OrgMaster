@@ -66,17 +66,15 @@ export function getDutyPlanningViewportMode(width: number): DutyPlanningViewport
 function orderDepartmentsByHierarchy(departments: Department[]) {
   const ids = new Set(departments.map(d => d.id))
   const childrenByParent = groupBy(departments, d => d.parentId && ids.has(d.parentId) ? d.parentId : null)
-  const ordered: Department[] = []
   const visited = new Set<string>()
   const visit = (department: Department) => {
     if (visited.has(department.id)) return
     visited.add(department.id)
-    ordered.push(department)
     for (const child of childrenByParent.get(department.id) ?? []) visit(child)
   }
   for (const root of childrenByParent.get(null) ?? []) visit(root)
   for (const department of departments) visit(department)
-  return ordered
+  return visited
 }
 
 export function sortDutyMatrixPositions(
@@ -88,13 +86,12 @@ export function sortDutyMatrixPositions(
   const activePositions = positions.filter((position) => position.status === 'active')
   const memberOrderById = new Map(members.map((member) => [member.id, member.order]))
   const levelOrderById = new Map(organizationLevels.map((level) => [level.id, level.order]))
-  const orderedDepartmentIds = orderDepartmentsByHierarchy(departments).map(d => d.id)
-  const knownDepartmentIds = new Set(orderedDepartmentIds)
+  const knownDepartmentIds = orderDepartmentsByHierarchy(departments)
   const byDepartment = groupBy(activePositions, position => position.departmentId)
   const unknownDepartmentIds = [...byDepartment.keys()]
     .filter((id): id is string => Boolean(id && !knownDepartmentIds.has(id)))
     .sort((first, second) => first.localeCompare(second))
-  const groupIds: Array<string | null> = [...orderedDepartmentIds, ...unknownDepartmentIds, null]
+  const groupIds: Array<string | null> = [...knownDepartmentIds, ...unknownDepartmentIds, null]
   const compareSiblings = (first: Position, second: Position) => {
     const memberOrder = (memberOrderById.get(first.id) ?? Number.MAX_SAFE_INTEGER) - (memberOrderById.get(second.id) ?? Number.MAX_SAFE_INTEGER)
     if (memberOrder) return memberOrder
@@ -119,7 +116,9 @@ export function sortDutyMatrixPositions(
       ordered.push(position)
       for (const child of childrenByParent.get(position.id) ?? []) visit(child)
     }
+    const start = ordered.length
     for (const root of childrenByParent.get(null) ?? []) visit(root)
+    if (ordered.length - start === group.length) continue
     // Invalid legacy cycles must not make a position disappear from this read-only projection.
     for (const position of group.filter(p => !visited.has(p.id)).sort(compareRoots)) visit(position)
   }
@@ -163,6 +162,7 @@ function filterMatrixPositions(state: OrgDirectoryState, sortedPositions: Positi
   filters: { dutyQuery: string; positionQuery: string; departmentId: string }) {
   const dutyIds = matchingDutyIds(state, filters.dutyQuery)
   const query = normalizedDutyQuery(filters.positionQuery)
+  if (!filters.departmentId && !query) return { positions: sortedPositions, dutyIds }
   const positions = sortedPositions.filter(p => (!filters.departmentId || p.departmentId === filters.departmentId)
     && (!query || p.title.toLowerCase().includes(query)))
   return { positions, dutyIds }
@@ -208,9 +208,9 @@ export function resolveDutyMasterPositionId(
   requestedPositionId: string | null,
   currentPositionId: string | null,
 ): string | null {
-  const ids = new Set(summaries.map((summary) => summary.position.id))
-  if (currentPositionId && ids.has(currentPositionId)) return currentPositionId
-  if (requestedPositionId && ids.has(requestedPositionId)) return requestedPositionId
+  const present = (id: string) => summaries.some(s => s.position.id === id)
+  if (currentPositionId && present(currentPositionId)) return currentPositionId
+  if (requestedPositionId && present(requestedPositionId)) return requestedPositionId
   return summaries[0]?.position.id ?? null
 }
 
@@ -231,7 +231,7 @@ export function buildDutyExpandedPositionSections(
   return positions.map((position) => {
     const positionRows = rows.get(position.id) ?? []
     const visibleRows = dutyIds ? positionRows.filter((row) => dutyIds.has(row.dutyId)) : positionRows
-    const groups = DUTY_MASTER_COLUMNS
+    const groups = !visibleRows.length ? [] : DUTY_MASTER_COLUMNS
       .map((column) => ({
         id: column.id,
         label: column.label,
@@ -249,9 +249,10 @@ export function buildDutyExpandedPositionSections(
 }
 
 export function buildDutyAnomalyCategories(state: OrgDirectoryState): DutyAnomalyCategory[] {
-  const dutyById = new Map(state.duties.map((duty) => [duty.id, duty]))
-  const relations = firstById(state.dutyPositionRelations)
   const anomalies = deriveDutyAnomalies(state)
+  if (!anomalies.length) return []
+  const dutyById = new Map(state.duties.map(duty => [duty.id, duty]))
+  const relations = firstById(state.dutyPositionRelations)
   return statusOptions.map(({ id, label }) => {
     const items = anomalies
       .filter((anomaly) => anomaly.type === id)

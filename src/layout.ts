@@ -1,3 +1,4 @@
+import { groupBy } from './collections'
 import { getAncestorCount, isDescendantById, parentOf } from './organizationHierarchy'
 import type { HierarchyNode, LayoutResult, OrganizationLevel, OrganizationLevelBand, OrgMember, Point } from './types'
 
@@ -48,18 +49,8 @@ interface DepartmentFrameRect {
 }
 
 function orderedChildren(members: HierarchyInput[]) {
-  const children = new Map<string | null, HierarchyInput[]>()
-
-  for (const member of members) {
-    const siblings = children.get(parentOf(member)) ?? []
-    siblings.push(member)
-    children.set(parentOf(member), siblings)
-  }
-
-  for (const siblings of children.values()) {
-    siblings.sort((a, b) => a.order - b.order)
-  }
-
+  const children = groupBy(members, parentOf)
+  for (const siblings of children.values()) siblings.sort((a, b) => a.order - b.order)
   return children
 }
 
@@ -85,9 +76,10 @@ function siblingGap(first: HierarchyInput, second: HierarchyInput, axis: 'horizo
 
 function departmentLevelGap(parent: HierarchyInput, childMembers: HierarchyInput[]) {
   const parentDepartment = departmentOf(parent)
+  if (parentDepartment === null) return LEVEL_GAP
   return childMembers.some((child) => {
     const childDepartment = departmentOf(child)
-    return parentDepartment !== null && childDepartment !== null && childDepartment !== parentDepartment
+    return childDepartment !== null && childDepartment !== parentDepartment
   })
     ? DEPARTMENT_VERTICAL_GAP
     : LEVEL_GAP
@@ -246,19 +238,11 @@ function applyOrganizationLevelBands(
   const positions = Object.fromEntries(Object.entries(layout.positions).map(([id, point]) => [id, { ...point }]))
   const originalPositions = layout.positions
   const visibleMembers = members.filter((member) => layout.visibleIds.has(member.id) && positions[member.id])
-  const memberByLevel = new Map<string, HierarchyInput[]>()
-  for (const member of visibleMembers) {
-    const levelId = organizationLevelOf(member)
-    if (!levelId) continue
-    const group = memberByLevel.get(levelId) ?? []
-    group.push(member)
-    memberByLevel.set(levelId, group)
-  }
-
+  const memberByLevel = groupBy(visibleMembers, member => organizationLevelOf(member) || null)
   const levelBands: OrganizationLevelBand[] = []
   let bandY = 28
   for (const level of [...levels].sort((first, second) => first.order - second.order || first.id.localeCompare(second.id))) {
-    const group = [...(memberByLevel.get(level.id) ?? [])].sort((first, second) => (
+    const group = (level.id && memberByLevel.get(level.id) || []).sort((first, second) => (
       originalPositions[first.id].y - originalPositions[second.id].y
       || originalPositions[first.id].x - originalPositions[second.id].x
       || first.order - second.order
@@ -287,7 +271,7 @@ function applyOrganizationLevelBands(
     bandY += height + ORGANIZATION_LEVEL_BAND_GAP
   }
 
-  const unassigned = visibleMembers.filter((member) => !organizationLevelOf(member))
+  const unassigned = memberByLevel.get(null) ?? []
   if (unassigned.length > 0) {
     const minimumY = bandY
     const originalMinimum = unassigned.reduce((minimum, member) => Math.min(minimum, positions[member.id].y), Number.POSITIVE_INFINITY)
@@ -311,17 +295,14 @@ function applyPositionYOverrides(
 ): LayoutResult {
   if (!positionYOverrides || !Object.keys(positionYOverrides).length) return layout
   const positions = { ...layout.positions }
-  for (const member of members) {
-    const override = positionYOverrides[member.id]
-    if (!layout.visibleIds.has(member.id) || !Number.isFinite(override)) continue
-    positions[member.id] = { ...positions[member.id], y: Math.max(0, override) }
+  let height = 0
+  for (const { id } of members) {
+    if (!layout.visibleIds.has(id)) continue
+    const override = positionYOverrides[id]
+    if (Number.isFinite(override)) positions[id] = { ...positions[id], y: Math.max(0, override) }
+    if (positions[id]) height = Math.max(height, positions[id].y + (nodeHeights[id] ?? ORG_NODE_HEIGHT))
   }
-  const visibleMembers = members.filter((member) => layout.visibleIds.has(member.id) && positions[member.id])
-  return {
-    ...layout,
-    positions,
-    height: visibleMembers.reduce((maximum, member) => Math.max(maximum, positions[member.id].y + (nodeHeights[member.id] ?? ORG_NODE_HEIGHT)), 0),
-  }
+  return { ...layout, positions, height }
 }
 
 export function layoutOrganization(
@@ -349,10 +330,9 @@ export function layoutOrganization(
     const nodeHeight = nodeHeights[id] ?? ORG_NODE_HEIGHT
 
     const childMembers = member.collapsed ? [] : (children.get(id) ?? [])
-    const childLayouts = childMembers.map((child) => buildSubtree(child.id))
     const positions: Record<string, Point> = {}
 
-    if (childLayouts.length === 0) {
+    if (childMembers.length === 0) {
       positions[id] = { x: 0, y: 0 }
       visiting.delete(id)
       return {
@@ -363,6 +343,7 @@ export function layoutOrganization(
       }
     }
 
+    const childLayouts = childMembers.map(child => buildSubtree(child.id))
     if (member.childrenAxis === 'horizontal') {
       const horizontalGaps = childMembers.slice(1).map((child, index) => siblingGap(childMembers[index], child, 'horizontal'))
       const childrenWidth = childLayouts.reduce((sum, child) => sum + child.width, 0)
@@ -419,14 +400,13 @@ export function layoutOrganization(
     }
   }
 
-  const roots = (children.get(null) ?? []).filter((root) => byId.has(root.id))
-  const rootLayouts = roots.map((root) => buildSubtree(root.id))
+  const roots = children.get(null) ?? []
   const positions: Record<string, Point> = {}
   let cursorX = 0
   let height = 0
 
-  for (let index = 0; index < rootLayouts.length; index += 1) {
-    const root = rootLayouts[index]
+  for (let index = 0; index < roots.length; index += 1) {
+    const root = buildSubtree(roots[index].id)
     translate(root.positions, cursorX, 0, positions)
     const nextRoot = roots[index + 1]
     cursorX += root.width + (nextRoot ? siblingGap(roots[index], nextRoot, 'horizontal') : 0)
@@ -462,8 +442,7 @@ export function normalizeOrders(members: HierarchyInput[], parentId: string | nu
   const ordered = members
     .filter((member) => parentOf(member) === parentId)
     .sort((a, b) => a.order - b.order)
-    .map((member, order) => ({ ...member, order }))
-  const orderById = new Map(ordered.map((member) => [member.id, member.order]))
+  const orderById = new Map(ordered.map((member, order) => [member.id, order]))
 
   return members.map((member) => {
     const order = orderById.get(member.id)

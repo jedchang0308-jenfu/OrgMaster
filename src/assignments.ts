@@ -25,7 +25,7 @@ function closeActiveAssignments(
   asOf: string,
 ) {
   return assignments.map((assignment) => (
-    isAssignmentActive(assignment, asOf) && predicate(assignment)
+    predicate(assignment) && isAssignmentActive(assignment, asOf)
       ? { ...assignment, validTo: asOf }
       : assignment
   ))
@@ -39,16 +39,11 @@ export function assignEmployee(
   options: AssignmentOptions = {},
 ) {
   const asOf = options.asOf ?? currentDateKey()
-  const activeAssignments = getActiveAssignments(assignments, asOf)
-  const targetAssignments = activeAssignments.filter((assignment) => assignment.positionId === targetPositionId)
-  const targetAssignment = targetAssignments.find((assignment) => assignment.employeeId === employeeId)
-  const sourceAssignment = sourcePositionId
-    ? activeAssignments.find((assignment) => (
-      assignment.positionId === sourcePositionId && assignment.employeeId === employeeId
-    ))
-    : null
-
   if (sourcePositionId === targetPositionId) return assignments
+  const currentAt = (id: string) => assignments.find(a =>
+    a.employeeId === employeeId && a.positionId === id && isAssignmentActive(a, asOf))
+  const sourceAssignment = sourcePositionId ? currentAt(sourcePositionId) : null
+  const targetAssignment = currentAt(targetPositionId)
   if (targetAssignment) {
     if (!sourceAssignment) return assignments
     return closeActiveAssignments(assignments, (assignment) => assignment.id === sourceAssignment.id, asOf)

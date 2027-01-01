@@ -46,10 +46,9 @@ export function writeDutyMapView(value: DutyMapViewState, params: URLSearchParam
 export function sanitizeDutyMapView(value: DutyMapViewState, state: OrgDirectoryState): DutyMapViewState {
   const groups = new Set(state.dutyMap?.groups.map(group => group.id) ?? [])
   const departments = new Set(state.departments.map(department => department.id))
-  const duties = new Set(state.duties.map(duty => duty.id))
   const { departmentId, chapterId, methodId, flywheelId, ...current } = value as DutyMapViewState & LegacySelections
   const node = value.selectedNode
-  const nodeExists = node && (node.kind === 'department' ? departments.has(node.id) : node.kind === 'group' ? groups.has(node.id) : duties.has(node.id))
+  const nodeExists = node && (node.kind === 'department' ? departments.has(node.id) : node.kind === 'group' ? groups.has(node.id) : state.duties.some(duty => duty.id === node.id))
   return {
     ...current,
     showMethods: value.showMethods !== false,

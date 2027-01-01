@@ -227,24 +227,21 @@ function applyGapIntent(
 }
 
 function preflightPlacementConflicts(intents: DutyRelationPlacementIntent[], issues: DutyPlanIssue[]) {
-  const sourceIds = new Map<string, DutyRelationPlacementIntent>()
-  const newIds = new Map<string, DutyRelationPlacementIntent>()
-  const primaryTargets = new Map<string, DutyRelationPlacementIntent>()
+  const sourceIds = new Set<string>()
+  const newIds = new Set<string>()
+  const primaryTargets = new Set<string>()
   for (const intent of intents) {
-    const previousSource = sourceIds.get(intent.sourceRelationId)
-    if (previousSource) addIssue(issues, intent, 'PLACEMENT_CONFLICT', '同一來源關係在同一草案只能配置一次')
-    else sourceIds.set(intent.sourceRelationId, intent)
+    if (sourceIds.has(intent.sourceRelationId)) addIssue(issues, intent, 'PLACEMENT_CONFLICT', '同一來源關係在同一草案只能配置一次')
+    else sourceIds.add(intent.sourceRelationId)
     const newRelationId = intent.resolution.newRelationId
     if (newRelationId) {
-      const previousId = newIds.get(newRelationId)
-      if (previousId) addIssue(issues, intent, 'PLACEMENT_CONFLICT', '草案內新增關係識別碼重複')
-      else newIds.set(newRelationId, intent)
+      if (newIds.has(newRelationId)) addIssue(issues, intent, 'PLACEMENT_CONFLICT', '草案內新增關係識別碼重複')
+      else newIds.add(newRelationId)
     }
     if (intent.sourceIsPrimaryExecutor) {
       const key = `${intent.dutyId}:${intent.resolution.targetPositionId}`
-      const previousTarget = primaryTargets.get(key)
-      if (previousTarget) addIssue(issues, intent, 'PRIMARY_CONFLICT', '同一職掌的主執行目標重複')
-      else primaryTargets.set(key, intent)
+      if (primaryTargets.has(key)) addIssue(issues, intent, 'PRIMARY_CONFLICT', '同一職掌的主執行目標重複')
+      else primaryTargets.add(key)
     }
   }
 }
@@ -258,7 +255,6 @@ function applyPlacementIntent(
 ) {
   const sourceIndex = state.dutyPositionRelations.findIndex((relation) => relation.id === intent.sourceRelationId)
   const source = sourceIndex >= 0 ? state.dutyPositionRelations[sourceIndex] : null
-  const target = activePosition(state, intent.resolution.targetPositionId)
   if (!source || source.target.kind !== 'position'
     || source.dutyId !== intent.dutyId
     || source.target.positionId !== intent.sourcePositionId
@@ -267,6 +263,7 @@ function applyPlacementIntent(
     addIssue(issues, intent, 'SOURCE_STALE', '來源關係已不存在或內容已改變')
     return
   }
+  const target = activePosition(state, intent.resolution.targetPositionId)
   if (!target || target.id === intent.sourcePositionId) {
     addIssue(issues, intent, 'TARGET_INVALID', '目標職位不存在、已失效或與來源相同')
     return
@@ -350,9 +347,7 @@ export function projectDutyPlan(state: OrgDirectoryState, intents: DutyPlanInten
   for (const intent of canonical) {
     if (intent.kind === 'pending-reassignment') applyPendingIntent(next, intent, issues, changedRelationIds, changedDutyIds)
   }
-  for (const intent of canonical) {
-    if (intent.kind === 'place-relation') applyPlacementIntent(next, intent, issues, changedRelationIds, changedDutyIds)
-  }
+  for (const intent of placements) applyPlacementIntent(next, intent, issues, changedRelationIds, changedDutyIds)
   for (const intent of canonical) {
     if (intent.kind !== 'pending-reassignment' && intent.kind !== 'place-relation') applyGapIntent(next, intent, issues, changedRelationIds, changedDutyIds)
   }

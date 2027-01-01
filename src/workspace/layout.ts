@@ -108,31 +108,30 @@ function nodeAtPath(root: WorkspaceLayoutNodeV1 | null, path: number[]): Workspa
   return current
 }
 
-function replaceAtPath(root: WorkspaceLayoutNodeV1, path: number[], replacement: WorkspaceLayoutNodeV1): WorkspaceLayoutNodeV1 | null {
-  if (path.length === 0) return replacement
+function replaceAtPath(root: WorkspaceLayoutNodeV1, path: number[], replacement: WorkspaceLayoutNodeV1, depth = 0): WorkspaceLayoutNodeV1 | null {
+  if (depth === path.length) return replacement
   if (root.kind !== 'split') return null
-  const [part, ...remaining] = path
+  const part = path[depth]
   if (part !== 0 && part !== 1) return null
   const child = part === 0 ? root.first : root.second
-  const next = replaceAtPath(child, remaining, replacement)
+  const next = replaceAtPath(child, path, replacement, depth + 1)
   if (!next) return null
   return part === 0 ? { ...root, first: next } : { ...root, second: next }
 }
 
-function findStackPath(root: WorkspaceLayoutNodeV1 | null, moduleId: WorkspaceModuleId, path: number[] = []): number[] | null {
+function findStackPath(root: WorkspaceLayoutNodeV1 | null, moduleId?: WorkspaceModuleId, path: number[] = []): number[] | null {
   if (!root) return null
-  if (root.kind === 'stack') return root.tabs.includes(moduleId) ? path : null
-  return findStackPath(root.first, moduleId, [...path, 0]) ?? findStackPath(root.second, moduleId, [...path, 1])
+  if (root.kind === 'stack') return moduleId === undefined || root.tabs.includes(moduleId) ? path : null
+  path.push(0)
+  if (findStackPath(root.first, moduleId, path)) return path
+  path[path.length - 1] = 1
+  if (findStackPath(root.second, moduleId, path)) return path
+  path.pop()
+  return null
 }
 
 export function findWorkspacePanelPath(layout: WorkspaceLayoutV1, moduleId: WorkspaceModuleId) {
   return findStackPath(layout.root, moduleId)
-}
-
-function firstStackPath(root: WorkspaceLayoutNodeV1 | null, path: number[] = []): number[] | null {
-  if (!root) return null
-  if (root.kind === 'stack') return path
-  return firstStackPath(root.first, [...path, 0]) ?? firstStackPath(root.second, [...path, 1])
 }
 
 function insertAtTarget(root: WorkspaceLayoutNodeV1, moduleId: WorkspaceModuleId, target: LayoutDropTarget): WorkspaceLayoutNodeV1 | null {
@@ -141,17 +140,7 @@ function insertAtTarget(root: WorkspaceLayoutNodeV1, moduleId: WorkspaceModuleId
   if (target.kind === 'stack') {
     return replaceAtPath(root, target.stackPath, { ...targetNode, tabs: [...targetNode.tabs, moduleId], activeTab: moduleId })
   }
-  const incoming = stack(moduleId)
-  const horizontal = target.edge === 'left' || target.edge === 'right'
-  const incomingFirst = target.edge === 'left' || target.edge === 'top'
-  const split: WorkspaceLayoutNodeV1 = {
-    kind: 'split',
-    axis: horizontal ? 'horizontal' : 'vertical',
-    ratio: DEFAULT_RATIO,
-    first: incomingFirst ? incoming : targetNode,
-    second: incomingFirst ? targetNode : incoming,
-  }
-  return replaceAtPath(root, target.stackPath, split)
+  return replaceAtPath(root, target.stackPath, splitStack(targetNode, moduleId, target.edge))
 }
 
 export function insertWorkspacePanel(
@@ -161,7 +150,7 @@ export function insertWorkspacePanel(
 ): WorkspaceLayoutV1 {
   if (collectLayoutModules(layout).includes(moduleId)) return layout
   if (!layout.root) return { ...layout, root: stack(moduleId) }
-  const fallbackPath = firstStackPath(layout.root)
+  const fallbackPath = target ? null : findStackPath(layout.root)
   const resolvedTarget = target ?? (fallbackPath ? { kind: 'stack' as const, stackPath: fallbackPath } : null)
   if (!resolvedTarget) return layout
   const root = insertAtTarget(layout.root, moduleId, resolvedTarget)
@@ -196,7 +185,7 @@ export function removeWorkspacePanel(layout: WorkspaceLayoutV1, moduleId: Worksp
 }
 
 export function moveWorkspacePanel(layout: WorkspaceLayoutV1, moduleId: WorkspaceModuleId, target: LayoutDropTarget): WorkspaceLayoutV1 {
-  if (!layout.root || !collectLayoutModules(layout).includes(moduleId)) return layout
+  if (!layout.root) return layout
   const originalTarget = nodeAtPath(layout.root, target.stackPath)
   if (!originalTarget || originalTarget.kind !== 'stack') return layout
   const targetContainsModule = originalTarget.tabs.includes(moduleId)
@@ -206,11 +195,11 @@ export function moveWorkspacePanel(layout: WorkspaceLayoutV1, moduleId: Workspac
     : originalTarget.activeTab
   if (!targetAnchor) return layout
   const removed = removeWorkspacePanel(layout, moduleId)
-  if (!removed.root) return layout
+  if (removed === layout || !removed.root) return layout
   const targetPath = findStackPath(removed.root, targetAnchor)
   if (!targetPath) return layout
   const inserted = insertWorkspacePanel(removed, moduleId, { ...target, stackPath: targetPath })
-  return collectLayoutModules(inserted).includes(moduleId) ? inserted : layout
+  return inserted === removed ? layout : inserted
 }
 
 export function splitWorkspacePanelFromProjectedStack(
@@ -229,17 +218,20 @@ export function splitWorkspacePanelFromProjectedStack(
     tabs: remainingTabs,
     activeTab: preferredActiveTab && remainingTabs.includes(preferredActiveTab) ? preferredActiveTab : remainingTabs[0],
   }
+  return { ...layout, root: splitStack(remaining, moduleId, edge) }
+}
+
+function splitStack(remaining: WorkspaceLayoutNodeV1, moduleId: WorkspaceModuleId, edge: LayoutEdge): WorkspaceLayoutNodeV1 {
   const incoming = stack(moduleId)
   const horizontal = edge === 'left' || edge === 'right'
   const incomingFirst = edge === 'left' || edge === 'top'
-  const root: WorkspaceLayoutNodeV1 = {
+  return {
     kind: 'split',
     axis: horizontal ? 'horizontal' : 'vertical',
     ratio: DEFAULT_RATIO,
     first: incomingFirst ? incoming : remaining,
     second: incomingFirst ? remaining : incoming,
   }
-  return { ...layout, root }
 }
 
 export function resizeWorkspaceSplit(layout: WorkspaceLayoutV1, splitPath: number[], ratio: number): WorkspaceLayoutV1 {
@@ -269,15 +261,16 @@ export function reconcileWorkspaceLayout(
   openPanels: readonly WorkspaceModuleId[],
   focusedPanel: WorkspaceModuleId | null,
 ): WorkspaceLayoutV1 {
-  const desired = [...new Set(openPanels)]
+  const desired = new Set(openPanels)
+  const open = new Set(collectLayoutModules(layout))
   let next = layout
-  for (const moduleId of collectLayoutModules(next)) if (!desired.includes(moduleId)) next = removeWorkspacePanel(next, moduleId)
+  for (const moduleId of open) if (!desired.has(moduleId)) next = removeWorkspacePanel(next, moduleId)
   for (const moduleId of desired) {
-    if (collectLayoutModules(next).includes(moduleId)) continue
+    if (open.has(moduleId)) continue
     const focusPath = focusedPanel && next.root ? findStackPath(next.root, focusedPanel) : null
     next = insertWorkspacePanel(next, moduleId, focusPath ? { kind: 'stack', stackPath: focusPath } : undefined)
   }
-  if (focusedPanel && desired.includes(focusedPanel)) next = focusWorkspacePanel(next, focusedPanel)
+  if (focusedPanel && desired.has(focusedPanel)) next = focusWorkspacePanel(next, focusedPanel)
   return next
 }
 
@@ -293,7 +286,7 @@ export function resolveAutomaticPanelTarget(
   availableWidth: number,
 ): LayoutDropTarget | undefined {
   if (!layout.root) return undefined
-  const focusedPath = focusedPanel ? findStackPath(layout.root, focusedPanel) : firstStackPath(layout.root)
+  const focusedPath = findStackPath(layout.root, focusedPanel ?? undefined)
   if (!focusedPath) return undefined
   const focusedStack = nodeAtPath(layout.root, focusedPath)
   if (!focusedStack || focusedStack.kind !== 'stack') return undefined

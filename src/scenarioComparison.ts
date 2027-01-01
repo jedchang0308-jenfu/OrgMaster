@@ -218,7 +218,7 @@ function snapshot(state: OrgDirectoryState, methodNames: Map<string, string>) {
 }
 
 function changed(a?: Field, b?: Field) {
-  return JSON.stringify(a?.value) !== JSON.stringify(b?.value)
+  return a?.value !== b?.value && JSON.stringify(a?.value) !== JSON.stringify(b?.value)
 }
 
 function describe(item: Item | undefined, keys: string[]) {
@@ -228,17 +228,25 @@ function describe(item: Item | undefined, keys: string[]) {
 
 export function buildScenarioComparison(input: ScenarioComparisonInput): ScenarioComparisonRow[] {
   const names = new Map(input.readableMethods?.map(m => [m.id, m.title]))
-  for (const m of input.methodDifferences) names.set(m.methodId, m.title)
+  const methodRows = new Map<string, ScenarioMethodDifference>()
+  const added = new Set<string>()
+  for (const m of input.methodDifferences) {
+    names.set(m.methodId, m.title)
+    methodRows.set(JSON.stringify(['method', m.methodId, m.kind]), m)
+    if (m.kind === 'added') added.add(m.methodId)
+  }
   const base = snapshot(input.baseline, names)
   const draft = snapshot(input.draft, names)
-  const current = snapshot(input.current, names)
+  let current: ReturnType<typeof snapshot> | undefined
   const rows: ScenarioComparisonRow[] = []
   for (const id of new Set([...base.items.keys(), ...draft.items.keys()])) {
-    const before = base.items.get(id), after = draft.items.get(id), live = current.items.get(id)
+    const before = base.items.get(id), after = draft.items.get(id)
     const item = after ?? before!
     const keys = Object.keys(item.fields)
     const draftChanged = (key: string) => changed(before?.fields[key], after?.fields[key])
     if (!keys.some(draftChanged)) continue
+    current ??= snapshot(input.current, names)
+    const live = current.items.get(id)
     const liveChanged = (key: string) => changed(before?.fields[key], live?.fields[key])
     const visible = keys.filter(key => draftChanged(key) || liveChanged(key))
     rows.push({
@@ -249,9 +257,6 @@ export function buildScenarioComparison(input: ScenarioComparisonInput): Scenari
     })
   }
 
-  const methodRows = new Map<string, ScenarioMethodDifference>()
-  for (const m of input.methodDifferences) methodRows.set(JSON.stringify(['method', m.methodId, m.kind]), m)
-  const added = new Set(input.methodDifferences.filter(m => m.kind === 'added').map(m => m.methodId))
   for (const [id, m] of methodRows) {
     if (m.kind === 'body' && (added.has(m.methodId) || (!m.documents && m.baseline === m.draft))) continue
     rows.push({

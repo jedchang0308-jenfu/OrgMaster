@@ -19,9 +19,8 @@ const governanceDateTime = new Intl.DateTimeFormat('zh-TW', {
 export function formatGovernanceDateTime(value: string) {
   const date = new Date(value)
   if (!Number.isFinite(date.getTime())) return '時間未記錄'
-  const parts = Object.fromEntries(
-    governanceDateTime.formatToParts(date).map(({ type, value: partValue }) => [type, partValue]),
-  ) as Record<string, string>
+  const parts: Record<string, string> = {}
+  for (const part of governanceDateTime.formatToParts(date)) parts[part.type] = part.value
   return `${parts.year}/${parts.month}/${parts.day} ${parts.hour}:${parts.minute}`
 }
 
@@ -181,10 +180,6 @@ const ISSUE_MESSAGES: Record<string, string> = {
   EXTERNAL_CATALOG_UNAVAILABLE: '外部角色目錄暫時無法取得。',
 }
 
-function validationIssues(value: unknown): ValidationIssueLike[] {
-  return Array.isArray(value) ? value.filter((issue): issue is ValidationIssueLike => Boolean(issue) && typeof issue === 'object') : []
-}
-
 export function describeGovernanceFailure(error: unknown): GovernanceFailureView {
   const candidate = error && typeof error === 'object' ? error as ApiFailureLike : {}
   const code = typeof candidate.code === 'string'
@@ -192,15 +187,16 @@ export function describeGovernanceFailure(error: unknown): GovernanceFailureView
     : error instanceof Error && error.message in FAILURE_MESSAGES
       ? error.message
       : 'GOVERNANCE_REQUEST_FAILED'
-  const messages = validationIssues(candidate.issues).map((issue) => {
-    const issueCode = typeof issue.code === 'string' ? issue.code : ''
-    if (ISSUE_MESSAGES[issueCode]) return ISSUE_MESSAGES[issueCode]
-    return typeof issue.message === 'string' && issue.message.trim() ? issue.message.trim() : null
-  }).filter((message): message is string => Boolean(message))
-  const uniqueMessages = [...new Set(messages)]
+  const messages = new Set<string>()
+  for (const issue of Array.isArray(candidate.issues) ? candidate.issues : []) {
+    if (!issue || typeof issue !== 'object') continue
+    const { code, message } = issue as ValidationIssueLike
+    const text = ISSUE_MESSAGES[typeof code === 'string' ? code : ''] || (typeof message === 'string' && message.trim())
+    if (text) messages.add(text)
+  }
   return {
     code,
-    message: uniqueMessages.length ? uniqueMessages.join('；') : FAILURE_MESSAGES[code] ?? '治理操作未完成，請重新操作。',
+    message: messages.size ? [...messages].join('；') : FAILURE_MESSAGES[code] ?? '治理操作未完成，請重新操作。',
     canReload: ['REVISION_CONFLICT', 'ORGANIZATION_VERSION_INVALID', 'GOVERNANCE_READ_FAILED', 'ORGMASTER_UNAVAILABLE', 'EXTERNAL_CATALOG_VERSION_CONFLICT', 'EXTERNAL_CATALOG_STALE', 'EXTERNAL_CATALOG_UNAVAILABLE', 'ENTITLEMENT_AUTHORITY_VERSION_CONFLICT'].includes(code),
   }
 }

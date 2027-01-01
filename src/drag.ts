@@ -3,7 +3,8 @@ import {
   ORG_NODE_WIDTH,
   SIBLING_GAP,
 } from './layout'
-import { isDescendantById, parentOf } from './organizationHierarchy'
+import { groupBy } from './collections'
+import { parentOf } from './organizationHierarchy'
 import type { ChildrenAxis, HierarchyNode, OrgMember, Point } from './types'
 
 type HierarchyInput = HierarchyNode | OrgMember
@@ -55,10 +56,10 @@ export function sameDropCandidate(first: DropCandidate | null, second: DropCandi
   return false
 }
 
-function distanceToRect(point: Point, rect: DropZone['rect']) {
+function distanceToRect(point: Point, rect: DropZone['rect'], limit = Infinity) {
   const dx = Math.max(rect.x - point.x, 0, point.x - (rect.x + rect.width))
   const dy = Math.max(rect.y - point.y, 0, point.y - (rect.y + rect.height))
-  return Math.hypot(dx, dy)
+  return dx > limit || dy > limit ? Infinity : Math.hypot(dx, dy)
 }
 
 function createChildZone(targetId: string, position: Point): DropZone {
@@ -76,14 +77,10 @@ function createChildZone(targetId: string, position: Point): DropZone {
 function createSiblingZone(
   parentId: string | null,
   insertIndex: number,
-  siblings: HierarchyInput[],
-  nodeById: Map<string, DragNode>,
+  beforePosition: Point | undefined,
+  afterPosition: Point | undefined,
   childrenAxis: ChildrenAxis,
 ): DropZone | null {
-  const before = siblings[insertIndex - 1]
-  const after = siblings[insertIndex]
-  const beforePosition = before ? nodeById.get(before.id)?.position : undefined
-  const afterPosition = after ? nodeById.get(after.id)?.position : undefined
   if (!beforePosition && !afterPosition) return null
 
   if (childrenAxis === 'horizontal') {
@@ -123,41 +120,38 @@ function createSiblingZone(
   }
 }
 
-function buildDropZones(
+function visitDropZones(
   draggedId: string,
   nodes: DragNode[],
   members: HierarchyInput[],
+  visit: (zone: DropZone) => boolean,
 ) {
-  const nodeById = new Map(nodes.map((node) => [node.id, node]))
-  const memberById = new Map(members.map((member) => [member.id, member]))
-  const zones: DropZone[] = []
+  const memberById = new Map(members.map(member => [member.id, member]))
+  // Include hidden intermediates. Duplicate IDs resolve to the last member as in parent traversal.
+  const children = groupBy([...memberById.values()], parentOf)
+  const blocked = new Set([draggedId])
+  for (const id of blocked) {
+    if (id) for (const child of children.get(id) ?? []) blocked.add(child.id)
+  }
 
   // Equal distances keep the first zone, so child targets must precede sibling slots.
   for (const node of nodes) {
-    if (node.id === draggedId || isDescendantById(memberById, node.id, draggedId)) continue
-    zones.push(createChildZone(node.id, node.position))
+    if (!blocked.has(node.id) && visit(createChildZone(node.id, node.position))) return
   }
-
-  const siblingGroups = new Map<string | null, HierarchyInput[]>()
-  for (const member of members) {
-    if (!nodeById.has(member.id) || member.id === draggedId) continue
-    const parentId = parentOf(member)
-    const siblings = siblingGroups.get(parentId) ?? []
-    siblings.push(member)
-    siblingGroups.set(parentId, siblings)
-  }
-
-  for (const [parentId, siblings] of siblingGroups) {
-    if (parentId && (parentId === draggedId || isDescendantById(memberById, parentId, draggedId))) continue
+  const nodeById = new Map(nodes.map(node => [node.id, node]))
+  const visible = members.filter(member => member.id !== draggedId && nodeById.has(member.id))
+  for (const [parentId, siblings] of groupBy(visible, parentOf)) {
+    if (parentId && blocked.has(parentId)) continue
     siblings.sort((a, b) => a.order - b.order)
-    const childrenAxis = parentId ? memberById.get(parentId)?.childrenAxis ?? 'horizontal' : 'horizontal'
-    for (let insertIndex = 0; insertIndex <= siblings.length; insertIndex += 1) {
-      const zone = createSiblingZone(parentId, insertIndex, siblings, nodeById, childrenAxis)
-      if (zone) zones.push(zone)
+    const axis = parentId ? memberById.get(parentId)?.childrenAxis ?? 'horizontal' : 'horizontal'
+    let before: Point | undefined
+    for (let index = 0; index <= siblings.length; index++) {
+      const after = index < siblings.length ? nodeById.get(siblings[index].id)?.position : undefined
+      const zone = createSiblingZone(parentId, index, before, after, axis)
+      if (zone && visit(zone)) return
+      before = after
     }
   }
-
-  return zones
 }
 
 export function getDropCandidateDistance(
@@ -167,8 +161,13 @@ export function getDropCandidateDistance(
   nodes: DragNode[],
   members: HierarchyInput[],
 ) {
-  const zone = buildDropZones(draggedId, nodes, members).find(zone => sameDropCandidate(zone.candidate, candidate))
-  return zone ? distanceToRect(point, zone.rect) : null
+  let distance: number | null = null
+  visitDropZones(draggedId, nodes, members, zone => {
+    if (!sameDropCandidate(zone.candidate, candidate)) return false
+    distance = distanceToRect(point, zone.rect)
+    return true
+  })
+  return distance as number | null
 }
 
 export function evaluateDropCandidates(
@@ -180,14 +179,14 @@ export function evaluateDropCandidates(
 ) {
   let match: DropCandidateMatch | null = null
   let activeDistance: number | null = null
-  for (const { candidate, rect } of buildDropZones(draggedId, nodes, members)) {
-    const distance = distanceToRect(point, rect)
-    if (active && activeDistance === null && sameDropCandidate(candidate, active)) activeDistance = distance
-    if (distance <= MAGNET_RADIUS && (!match || distance < match.distance)) {
-      match = { candidate, distance }
-    }
-  }
-  return { match, activeDistance }
+  visitDropZones(draggedId, nodes, members, ({ candidate, rect }) => {
+    const current = activeDistance === null && sameDropCandidate(candidate, active)
+    const distance = distanceToRect(point, rect, current ? Infinity : MAGNET_RADIUS)
+    if (current) activeDistance = distance
+    if (distance <= MAGNET_RADIUS && (!match || distance < match.distance)) match = { candidate, distance }
+    return match?.distance === 0 && (!active || activeDistance !== null)
+  })
+  return { match: match as DropCandidateMatch | null, activeDistance: activeDistance as number | null }
 }
 
 export function findDropCandidate(

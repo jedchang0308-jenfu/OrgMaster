@@ -1,6 +1,5 @@
 import { firstById, groupBy } from './collections'
 import type {
-  DutyPositionRelation,
   OrgDirectoryState,
   ProcessDefinition,
   ProcessNode,
@@ -132,18 +131,19 @@ function isValidDescription(value: string | null) {
 }
 
 function checkOrders<T extends { order: number; id: string }>(items: T[]) {
-  const ordered = [...items].sort(byOrderAndId)
-  return ordered.every((item, index) => item.order === index)
+  const inOrder = (item: T, index: number) => item.order === index
+  return items.every(inOrder) || [...items].sort(byOrderAndId).every(inOrder)
 }
 
-function parentCycle(byId: ReadonlyMap<string, ProcessNode>, start: ProcessNode) {
+function parentCycle(byId: ReadonlyMap<string, ProcessNode>, start: ProcessNode, checked: Set<string>) {
   const seen = new Set<string>()
   let cursor: ProcessNode | undefined = start
-  while (cursor?.parentNodeId) {
+  while (cursor?.parentNodeId && !checked.has(cursor.id)) {
     if (seen.has(cursor.id)) return true
     seen.add(cursor.id)
     cursor = byId.get(cursor.parentNodeId)
   }
+  for (const id of seen) checked.add(id)
   return false
 }
 
@@ -158,6 +158,7 @@ export function validateProcessPlanningState(state: OrgDirectoryState): ProcessP
   }
   if (!checkOrders(state.processes)) return { ok: false, issue: emptyIssue('PROCESS_NODE_ORDER_INVALID', { processIds: state.processes.map((process) => process.id) }) }
 
+  const checked = new Set<string>()
   const nodeById = new Map<string, ProcessNode>()
   for (const node of state.processNodes) {
     if (nodeById.has(node.id)) return { ok: false, issue: emptyIssue('PROCESS_NODE_ID_DUPLICATE', { processNodeIds: [node.id] }) }
@@ -169,7 +170,7 @@ export function validateProcessPlanningState(state: OrgDirectoryState): ProcessP
     if (node.parentNodeId !== null) {
       const parent = nodeById.get(node.parentNodeId)
       if (!parent || parent.processId !== node.processId) return { ok: false, issue: emptyIssue('PROCESS_NODE_PARENT_INVALID', { processIds: [node.processId], processNodeIds: [node.id, node.parentNodeId] }) }
-      if (parentCycle(nodeById, node)) return { ok: false, issue: emptyIssue('PROCESS_NODE_CYCLE', { processIds: [node.processId], processNodeIds: [node.id, parent.id] }) }
+      if (parentCycle(nodeById, node, checked)) return { ok: false, issue: emptyIssue('PROCESS_NODE_CYCLE', { processIds: [node.processId], processNodeIds: [node.id, parent.id] }) }
     }
   }
   const siblingGroups = groupBy(state.processNodes, node => siblingKey(node.processId, node.parentNodeId))
@@ -194,6 +195,7 @@ export function validateProcessPlanningState(state: OrgDirectoryState): ProcessP
     edgePairs.add(pair)
   }
 
+  if (!state.processNodeDutyLinks.length) return { ok: true }
   const linkIds = new Set<string>()
   const linkPairs = new Set<string>()
   const linksByNode = new Map<string, ProcessNodeDutyLink[]>()
@@ -219,12 +221,6 @@ export function validateProcessPlanningState(state: OrgDirectoryState): ProcessP
   return { ok: true }
 }
 
-function relationPositionIds(relations: DutyPositionRelation[], dutyIds: Set<string>) {
-  return new Set(relations.flatMap((relation) => (
-    dutyIds.has(relation.dutyId) && relation.target.kind === 'position' ? [relation.target.positionId] : []
-  )))
-}
-
 export function resolveProcessPlanningHighlights(state: OrgDirectoryState, selection: ProcessPlanningSelection): ProcessPlanningHighlights {
   const processNodeIds = new Set<string>()
   const dutyIds = new Set<string>()
@@ -248,16 +244,14 @@ export function resolveProcessPlanningHighlights(state: OrgDirectoryState, selec
       if (node && (!selection.processId || node.processId === selection.processId)) processNodeIds.add(node.id)
     }
   }
-  if (dutyIds.size) {
-    includeNodes(dutyIds)
-    for (const positionId of relationPositionIds(state.dutyPositionRelations, dutyIds)) positionIds.add(positionId)
+  if (dutyIds.size) includeNodes(dutyIds)
+  const selected = new Set<string>()
+  for (const { target, dutyId } of state.dutyPositionRelations) {
+    if (target.kind !== 'position') continue
+    if (dutyIds.has(dutyId)) positionIds.add(target.positionId)
+    if (selection.positionId && target.positionId === selection.positionId) selected.add(dutyId)
   }
-  if (selection.positionId) {
-    const positionDutyIds = new Set(state.dutyPositionRelations
-      .filter((relation) => relation.target.kind === 'position' && relation.target.positionId === selection.positionId)
-      .map((relation) => relation.dutyId))
-    for (const dutyId of positionDutyIds) dutyIds.add(dutyId)
-    includeNodes(positionDutyIds)
-  }
+  for (const id of selected) dutyIds.add(id)
+  if (selected.size) includeNodes(selected)
   return { processNodeIds, dutyIds, positionIds }
 }

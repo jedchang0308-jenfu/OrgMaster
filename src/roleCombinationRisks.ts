@@ -56,11 +56,11 @@ function validationFailure(
 }
 
 export function canonicalRolePairKey(roleAId: string, roleBId: string): string {
-  return [roleAId, roleBId].sort().join('::')
+  return roleAId < roleBId ? `${roleAId}::${roleBId}` : `${roleBId}::${roleAId}`
 }
 
 function canonicalPositionPair(positionAId: string, positionBId: string): readonly [string, string] {
-  return [positionAId, positionBId].sort() as [string, string]
+  return positionAId < positionBId ? [positionAId, positionBId] : [positionBId, positionAId]
 }
 
 export function validateRoleCombinationRiskRules(
@@ -70,8 +70,10 @@ export function validateRoleCombinationRiskRules(
   if (!Array.isArray(rules)) return validationFailure('INVALID_RISK_RULE_SHAPE', [])
 
   const roleIds = new Set(roles.map((role) => role.id))
-  const idOwner = new Map<string, string[]>()
-  const pairOwner = new Map<string, string[]>()
+  const seenIds = new Set<string>()
+  const duplicateIds: string[] = []
+  const pairOwner = new Map<string, string>()
+  const duplicatePairs: string[] = []
 
   for (const value of rules) {
     if (!isRecord(value)) return validationFailure('INVALID_RISK_RULE_SHAPE', [])
@@ -87,22 +89,15 @@ export function validateRoleCombinationRiskRules(
       return validationFailure('RISK_RULE_UNKNOWN_ROLE', [id])
     }
 
-    const ids = idOwner.get(id) ?? []
-    ids.push(id)
-    idOwner.set(id, ids)
-
-    const pairKey = canonicalRolePairKey(roleAId, roleBId)
-    const pairRuleIds = pairOwner.get(pairKey) ?? []
-    pairRuleIds.push(id)
-    pairOwner.set(pairKey, pairRuleIds)
+    if (seenIds.has(id)) duplicateIds.push(id)
+    else seenIds.add(id)
+    const key = canonicalRolePairKey(roleAId, roleBId)
+    const owner = pairOwner.get(key)
+    if (owner) duplicatePairs.push(owner, id)
+    else pairOwner.set(key, id)
   }
 
-  const duplicateIds = [...idOwner.entries()]
-    .filter(([, ids]) => ids.length > 1)
-    .flatMap(([id]) => [id])
   if (duplicateIds.length) return validationFailure('DUPLICATE_RISK_RULE_ID', duplicateIds)
-
-  const duplicatePairs = [...pairOwner.values()].filter((ids) => ids.length > 1).flat()
   if (duplicatePairs.length) return validationFailure('RISK_RULE_DUPLICATE_PAIR', duplicatePairs)
 
   return { ok: true }
@@ -115,9 +110,9 @@ export function upsertRoleCombinationRiskRule(
 ): RoleCombinationRiskRuleMutationResult {
   const existingIndex = rules.findIndex((rule) => rule.id === candidate.id)
   const normalizedCandidate = { ...candidate, reason: candidate.reason.trim() }
-  const next = existingIndex === -1
-    ? [...rules, normalizedCandidate]
-    : rules.map((rule, index) => index === existingIndex ? { ...normalizedCandidate, id: rule.id } : rule)
+  const next = rules.slice()
+  if (existingIndex === -1) next.push(normalizedCandidate)
+  else next[existingIndex] = normalizedCandidate
   const validation = validateRoleCombinationRiskRules(next, roles)
   return validation.ok ? { ok: true, rules: next } : validation
 }
@@ -150,11 +145,10 @@ export function deriveRoleCombinationRiskMatches({
   const validation = validateRoleCombinationRiskRules(rules, roles)
   if (!validation.ok) return []
 
-  const enabledRuleByPair = new Map(
-    rules
-      .filter((rule) => rule.enabled)
-      .map((rule) => [canonicalRolePairKey(rule.roleAId, rule.roleBId), rule]),
-  )
+  const enabledRuleByPair = new Map<string, RoleCombinationRiskRule>()
+  for (const rule of rules) {
+    if (rule.enabled) enabledRuleByPair.set(canonicalRolePairKey(rule.roleAId, rule.roleBId), rule)
+  }
   if (enabledRuleByPair.size === 0) return []
 
   const validRoleIds = new Set(roles.map((role) => role.id))
@@ -202,17 +196,15 @@ export function buildPositionRiskVisualStates(
   matches: RoleCombinationRiskMatch[],
 ): PositionRiskVisualState[] {
   const states = new Map<string, { level: RoleCombinationRiskLevel; counterparts: Set<string> }>()
-  for (const match of matches) {
-    const [first, second] = match.positionIds
-    for (const [positionId, counterpartId] of [[first, second], [second, first]] as const) {
-      const current = states.get(positionId)
-      if (!current) {
-        states.set(positionId, { level: match.level, counterparts: new Set([counterpartId]) })
-        continue
-      }
-      if (LEVEL_PRIORITY[match.level] > LEVEL_PRIORITY[current.level]) current.level = match.level
-      current.counterparts.add(counterpartId)
-    }
+  function include(id: string, other: string, level: RoleCombinationRiskLevel) {
+    const current = states.get(id)
+    if (!current) return void states.set(id, { level, counterparts: new Set([other]) })
+    if (LEVEL_PRIORITY[level] > LEVEL_PRIORITY[current.level]) current.level = level
+    current.counterparts.add(other)
+  }
+  for (const { positionIds: [first, second], level } of matches) {
+    include(first, second, level)
+    include(second, first, level)
   }
 
   return [...states.entries()]
@@ -232,9 +224,10 @@ export function selectVisibleRoleRiskRelations(
   if (!focusedPositionId || !visiblePositionIds.has(focusedPositionId)) return []
   const relations = new Map<string, RoleRiskVisualRelation>()
   for (const match of matches) {
-    if (!match.positionIds.includes(focusedPositionId)) continue
-    if (!match.positionIds.every((positionId) => visiblePositionIds.has(positionId))) continue
-    const id = `role-risk-relation::${match.positionIds[0]}::${match.positionIds[1]}`
+    const [a, b] = match.positionIds
+    if (a !== focusedPositionId && b !== focusedPositionId) continue
+    if (!visiblePositionIds.has(a === focusedPositionId ? b : a)) continue
+    const id = `role-risk-relation::${a}::${b}`
     const current = relations.get(id)
     if (!current || LEVEL_PRIORITY[match.level] > LEVEL_PRIORITY[current.level]) {
       relations.set(id, { id, positionIds: match.positionIds, level: match.level })

@@ -54,17 +54,17 @@ function effective(from: string, to: string | null, at: number) {
   const start = Date.parse(from), end = to === null ? Infinity : Date.parse(to)
   return Number.isFinite(start) && (to === null || Number.isFinite(end)) && start <= at && at < end
 }
-function overlaps(left: GovernanceRoleAssignmentV2, request: EmployeeRecommendationRequest) {
-  const sameScope = left.scope.kind === 'global' || (left.scope.kind === request.scope.kind
-    && left.scope.value === request.scope.value)
-  return sameScope && Date.parse(left.validFrom) < (request.validTo === null ? Infinity : Date.parse(request.validTo))
-    && Date.parse(request.validFrom) < (left.validTo === null ? Infinity : Date.parse(left.validTo))
+function overlaps(left: GovernanceRoleAssignmentV2, scope: GovernanceScopeV1, start: number, end: number) {
+  const sameScope = left.scope.kind === 'global' || (left.scope.kind === scope.kind && left.scope.value === scope.value)
+  return sameScope && Date.parse(left.validFrom) < end && start < (left.validTo === null ? Infinity : Date.parse(left.validTo))
 }
 
 /** Use saved, effective assignments; reporting titles never imply inherited application access. */
 export function recommendationSources(state: OrgDirectoryState, assignments: GovernanceRoleAssignmentV2[], request: EmployeeRecommendationRequest, actorEmployeeId: string | null, at: number) {
+  const start = Date.parse(request.validFrom)
+  const end = request.validTo === null ? Infinity : Date.parse(request.validTo)
   const assigned = new Set(assignments.filter(value => value.applicationId === request.applicationId
-    && value.roleId === request.roleId && value.status === 'active' && overlaps(value, request)).map(value => value.employeeId))
+    && value.roleId === request.roleId && value.status === 'active' && overlaps(value, request.scope, start, end)).map(value => value.employeeId))
   const employees = state.employees.filter(employee => employee.status === 'active' && !assigned.has(employee.id)
     && !(request.roleId === 'role-pdm-admin' && employee.id === actorEmployeeId))
   const eligibleEmployees = new Set(employees.map(employee => employee.id))
@@ -72,6 +72,7 @@ export function recommendationSources(state: OrgDirectoryState, assignments: Gov
   const assignedPositions = new Set(currentAssignments.map(value => value.positionId))
   const positions = state.positions.filter(position => position.status === 'active' && assignedPositions.has(position.id)
     && (request.scope.kind !== 'department' || position.departmentId === request.scope.value))
+  if (!positions.length) return { employees, currentAssignments, positions, context: [] }
   const roles = firstById(state.roles)
   const departments = firstById(state.departments)
   const parents = firstById(state.positions.filter(p => p.status === 'active'))
@@ -92,7 +93,13 @@ export function recommendationSources(state: OrgDirectoryState, assignments: Gov
 }
 
 // Negated responsibility clauses do not constitute positive administration evidence.
-function positiveText(value: string) { return value.toLowerCase().split(/[。；;\n]/).filter(part => !/(不負責|不含|不涉及|無權|不得|禁止|毋須|不需)/.test(part)).join(' ') }
+function positiveText(value: string) {
+  const text = value.toLowerCase()
+  const negation = /不負責|不含|不涉及|無權|不得|禁止|毋須|不需/
+  const separator = /[。；;\n]/
+  if (!separator.test(text)) return negation.test(text) ? '' : text
+  return text.split(separator).filter(part => !negation.test(part)).join(' ')
+}
 function explicitAdministration(value: string) {
   return /系統管理[員者]|(?:pdm|帳號|權限|資訊系統|資訊平台|it系統).{0,12}(?:管理|維護|設定|配置|administrat)|(?:管理|維護|設定|配置).{0,12}(?:pdm|帳號|權限|資訊系統|資訊平台|it系統)/i.test(positiveText(value))
 }
@@ -111,13 +118,13 @@ function businessMatch(code: string, value: string) {
   return false
 }
 export function ruleRecommendationMatches(context: RecommendationPosition[], role: ExternalRoleCatalogRoleV1): RecommendationMatch[] {
-  return context.flatMap(position => {
-    const admin = role.code === 'pdm_admin'
-    const dutyIds = position.duties.filter(duty => admin ? explicitAdministration(`${duty.title} ${duty.description}`) : businessMatch(role.code, `${duty.title} ${duty.description}`)).map(duty => duty.dutyId)
-    const titleMatch = admin ? explicitAdministration(`${position.title} ${position.organizationRole}`)
-      : businessMatch(role.code, `${position.title} ${position.organizationRole}`)
-    return titleMatch || dutyIds.length ? [{ positionId: position.positionId, dutyIds }] : []
-  })
+  const matches: RecommendationMatch[] = []
+  const test = role.code === 'pdm_admin' ? explicitAdministration : (text: string) => businessMatch(role.code, text)
+  for (const position of context) {
+    const dutyIds = position.duties.filter(duty => test(`${duty.title} ${duty.description}`)).map(duty => duty.dutyId)
+    if (dutyIds.length || test(`${position.title} ${position.organizationRole}`)) matches.push({ positionId: position.positionId, dutyIds })
+  }
+  return matches
 }
 
 export function expandRecommendationMatches(sources: ReturnType<typeof recommendationSources>, matches: RecommendationMatch[]) {
@@ -129,8 +136,12 @@ export function expandRecommendationMatches(sources: ReturnType<typeof recommend
   for (const match of matches) {
     const position = positions.get(match.positionId)?.[0]
     if (!position) continue
-    const duties = position.duties.filter(duty => match.dutyIds.includes(duty.dutyId))
-    const reason = duties.length ? `職掌：${duties.slice(0, 2).map(duty => duty.title).join('、')}` : `職位：${position.title}${position.organizationRole && position.organizationRole !== position.title ? `（${position.organizationRole}）` : ''}`
+    const duties: string[] = []
+    for (const duty of position.duties) {
+      if (match.dutyIds.includes(duty.dutyId)) duties.push(duty.title)
+      if (duties.length === 2) break
+    }
+    const reason = duties.length ? `職掌：${duties.join('、')}` : `職位：${position.title}${position.organizationRole && position.organizationRole !== position.title ? `（${position.organizationRole}）` : ''}`
     for (const assignment of assignments.get(match.positionId) ?? []) {
       const employee = employees.get(assignment.employeeId)
       if (!employee || candidates.has(employee.id)) continue
